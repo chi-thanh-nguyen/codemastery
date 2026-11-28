@@ -20,6 +20,21 @@
 > publication filtering (ADR011 §22). Valid hidden same-Course mappings stay
 > excluded from guidance; foreign or missing targets fail integrity validation.
 
+> **PR #313 author-side implementation — 28 November 2026:** All eight CT33 GET
+> bindings, both Mastery Maps, owner insights/history/attempts, Learner Home and
+> the CT13 mastery-distribution producer are implemented on this PR branch.
+> Home uses page-level graph/mastery/history queries and the same current-guidance
+> validity predicate as the Course guidance read. Map/Home ancestry is asserted
+> through Course after admission (ADR011 §23); explicit Unknown stays distinct
+> from missing evidence, with null score/time where Assessment has no evidence.
+> Execution recommendation-history inputs are available under the held Course root
+> without weakening reporting transaction requirements. This supplies a producer
+> for AD13; it does not implement AD13 orchestration or claim whole-flow acceptance.
+> Course CT33 producers and the bounded joined-learner notification producer are
+> included. CO06's Administrator admission companion remains in active PR #312.
+> Frontend screens, AD08, Admin orchestration, independent review, protected
+> integration, release and deployment are separate.
+
 ## 1. Purpose and Scope
 
 Mastery-Based Adaptive Learning is CodeMastery's selected advanced component:

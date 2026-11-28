@@ -14415,6 +14415,214 @@ fields; authenticated pusher is `chi-thanh-nguyen`. AI-assisted implementation,
 tests and this author audit are attributed to OpenAI Codex. Declared Git fields
 are not legal-identity or personal-implementation proof.
 
+## AD16 and Course scope author verification — 28 November 2026
+
+### Authority, revisions and responsibility
+
+The Project Leader explicitly authorized full AD16 (#171), CO15 (#178), remaining
+legitimate Course-owned implementation, necessary supporting files, bounded
+technical decisions, tests, author-side audit/remediation, commit/push and an
+update to existing PR #313. Code, documentation and test changes are AI-assisted
+by OpenAI Codex. Graphify was queried for navigation; its 5 November graph was
+stale, so every material conclusion was checked against current source/contracts.
+No external inference service or new product dependency was added.
+
+Initial live main: `451eb96d0b09a49892c6f7ff8d082d024dcfc513`; initial PR HEAD:
+`78783a296f9f516ce9207dea9ffcee776c5c667b`, branch
+`feature/ad16-mastery-map-insights-rest`. A normal merge preserves the contributor's
+history and latest main (including PR #310's shared integration foundation).
+The working checkout is isolated; pre-existing worktrees and changes are untouched.
+Task commits use the contributor's exact existing author/committer metadata under
+the Leader's confirmed agreement. This metadata is attribution, not legal-identity
+proof or a fabricated signature. The authenticated publishing account is checked
+separately as `chi-thanh-nguyen`.
+
+Live Issue bodies, all four inventory pages, PR discussions/reviews and PR #312/#299
+were inspected. Exactly twelve retained CO Issues were found. No Issue/Project
+status, review, merge rule, release or deployment is changed by this assignment.
+
+### AD16 checkpoint and endpoint matrix
+
+| Checkpoint | Effective source and final implementation | Verification and remaining boundary |
+| --- | --- | --- |
+| AD16.map | ADR011 §§12–13,22–23, ADR016; `MasteryQueryService` learner/owner compositions, Course admitted state/ancestry and Assessment AS16 evidence | Every skill, all states, explicit/implicit Unknown, null evidence, canonical published mappings, directed/sorted prerequisites, corruption rejection, stored mastery unchanged; one RR read-only snapshot |
+| AD16.insights | ADR011 §14; `LearnerInsightsService`, `EnrollmentService` and Course queries | ACTIVE/COMPLETED, names through Auth, exact progress/counts, ownership and hidden refusal, unfiltered marker, complete history and Assessment attempt summaries; no cross-module repository access |
+| AD16.reporting | ADR012 §13.2; `readMasteryDistribution` and bulk owning-module mastery projection | All Course skills, supplied joined population, four counts, zero cases and Java name/UUID order; only future PlatformMetricsService, no public Admin operation added |
+| AD16.rest | ADR011 §15, OpenAPI B6, CT01/CT03/CT18; exact authenticated GET matchers and application admission | Eight operations reachable; syntax before role/resource, 401/400/403/404/500, paging, null fields, no-store, unrelated default-deny; frontend wire types synchronized without screen activation |
+| AD13 read handoff | ADR011 §§7,9,23.2; `RecommendationService.readExecutionHistory` | Held-root READ COMMITTED execution read, unique current guidance plus greatest all-type history instant; reporting remains read-only RR; no AD13 orchestration |
+| Home bulk composition | ADR011 §15; bulk Course refs, skills/prerequisites/mappings/mastery/history and admitted ancestry | Same population/order/page as course-progress; one query per Adaptive dataset, no Course graph fan-out; identical shared visibility predicate, no older-row fallback or writes |
+
+All eight implemented CT33 GET operations:
+
+1. `/api/courses/{courseId}/mastery-map`
+2. `/api/courses/{courseId}/adaptive-guidance`
+3. `/api/me/recommendations`
+4. `/api/instructor/courses/{courseId}/learners`
+5. `/api/instructor/courses/{courseId}/learners/{learnerId}`
+6. `/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map`
+7. `/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations`
+8. `/api/instructor/courses/{courseId}/learners/{learnerId}/attempts`
+
+The practice-recommendation endpoint and PR #304's placement/guidance behavior
+are preserved. OpenAPI implementation status is updated only for these reachable
+reads. Instructor history is audit data and intentionally unfiltered. No stored
+mastery is recomputed by a read; AS16 evidence and stored state remain separate.
+
+### Retained Course Issue matrix
+
+“Complete” below describes owning-module production code, not whole-Issue QA,
+consumer implementation, independent acceptance, protected integration or release.
+Existing working implementations were inspected rather than rewritten because an
+Issue was open. Production tests remain in the established suites/harness.
+
+| Issue | Initial implementation and confirmed missing code | Delivered/preserved result | Verification / external dependency |
+| --- | --- | --- | --- |
+| CO01 #30 | Main: Course/Chapter/Lesson/material/enrollment/progress models and scalar mappers present | Preserved; settings deep immutability and scalar mappings retained | CourseMapper/CourseContentMapper and Course repository tests; no scaffold filling |
+| CO03 #41 | Main: catalogue/content/access/enrollment/progress repositories; PR adds CT33 queries | Completed CT33 support; added set-based private ancestry query | CourseRepository, Enrollment and AdaptiveLearningFlow PostgreSQL suites; JDBC mapping and canonical order |
+| CO04 #54 | Main: CT03 learner/owner/access checks complete; maps/Home lacked compatible integrity assertion | Existing checks preserved; new assertion only after admitted Course reads, no hidden data returned | Wrong role/owner, hidden/foreign/missing ancestry, snapshot and caller tests |
+| CO05 #55 | Main: published catalogue/detail, search/filter/paging implemented | Preserved, no confirmed missing production slice | Course service/repository unit tests and CourseRepository PostgreSQL regression |
+| CO06 #172 | Main: authoring/publication and Admin list/hide handoffs implemented; active PR #312 adds `requireCourseForAdministration` for Admin stage-3 admission | Existing Course behavior preserved; the additional companion remains in PR #312, not duplicated | CourseService and Enrollment/AdaptiveLearningFlow regressions; PR #312 integration required for that new IN20 companion |
+| CO07 #173 | Main: membership, list statuses and retained rejoin behavior complete; ADR012 §3.2 producer missing | Added immutable actorless `joinedLearnerIds(UUID)` MANDATORY statement-snapshot producer, using existing Course query | ACTIVE/COMPLETED/LEFT/missing and immutability tests; consumers remain only DeadlineReminderScheduler and CT27 NotificationEventListener |
+| CO08 #174 | Main: progress/manual completion/resume complete | Preserved exact integer formula, zero-Lesson rule, manual completion and active-vs-calculated-completion semantics | LessonProgressService and Enrollment PostgreSQL regression; Home page equivalence |
+| CO09 #175 | Main: protected material/file/video operations implemented | Preserved; no missing producer found and no storage implementation change | Full unit regression includes material services; storage runtime/whole-flow acceptance remains separate |
+| CO12 #176 | Main: CT26 actual-publication event implemented | Preserved one event per real transition, rollback silence and consumer-failure isolation | Existing Course unit and Enrollment PostgreSQL event tests |
+| CO14 #177 | Main: Course guard/settings handoff implemented | Preserved guard/root/compare-and-set behavior | Course unit and AdaptiveLearningFlow PostgreSQL regression; unfinished AD08 consumer does not make this producer incomplete |
+| CO15 #178 | Main: execution state, monotonic skips and learner read implemented; PR adds owner/Home reads | Participant preserved; CT33 owner/Home producer implementation and test evidence completed | 79 existing LessonProgressService tests plus Enrollment transaction/rollback tests and new CT33 tests; AD13 production chain and whole QA04 remain external |
+| CO16 #179 | Main: both metrics overloads and joined-learner aggregation implemented | Preserved owning-table set-based calculations and internal-only learner IDs | EnrollmentService and Enrollment PostgreSQL tests; Admin PlatformMetricsService/REST not implemented here |
+
+### Upstream policy and delegated decisions
+
+ADR011 §23 records the authority, alternatives, scope, caller sets and verification
+obligations for the new admitted bulk ancestry assertion and separate execution
+history producer. Neither changes the architecture, read audiences, lock order,
+schema or privilege matrix. Section 22 remains effective for guidance.
+
+No large outside Issue is implemented incidentally. The AD16 read handoff is a
+small producer slice (roughly 5–10% compared with AD13's subscriber, execution
+scope, decision/update/skip orchestration, atomic failure handling and integration
+tests); it does not deliver AD13. AD13's remaining orchestration is substantially
+above the 30% allowance and remains external. AD08 settings orchestration and Admin
+reporting orchestration likewise constitute separate substantial features, not
+small missing producers. AS16 evidence and Auth names already exist on main, so
+no new Assessment/Auth producer is needed. CO06's ten-line admission companion is
+already in active PR #312 (head inspected: `c0f6924b438d55665599ed23ea0d124d85c8e5eb`);
+it is not copied regardless of its small size. PR #299's QA04 work
+(`59a4e368b554ce36bcd975d027bfb7b7c664b44d`) is not imported.
+
+### Confirmed findings and remediation
+
+| ID / severity | Concrete cause and correction | Evidence / disposition |
+| --- | --- | --- |
+| AD16-A01 / P1 | Seven implemented controller paths were still default-denied; exact CT33 GET matching now admits authentication, then application validation/role/resource checks; security-level no-store added | All eight real HTTP operations, invalid-role/syntax and unrelated method/path denial; fixed |
+| AD16-A02 / P2 | Map/Home filtered mapped Lessons without proving Course ancestry, accepting foreign targets; added admitted assertion and one Course-owned bulk ancestry query | Hidden/published foreign targets fail, valid hidden same-Course mappings stay excluded, owner evidence path works; fixed |
+| AD16-A03 / P2 | Bulk `DISTINCT ON` hid ties at the newest guidance instant; changed to rank all newest rows and reject duplicate enrollment results | Bulk/single/owner HTTP tie tests and exact-time history tests; fixed |
+| AD16-A04 / P2 | Home called graph/prerequisites per Course; added set-based repository/JPA reads and one page-level composition | Two-Course SQL-count regression and unit no-fan-out assertions; fixed |
+| AD16-A05 / P2 | AD14 inputs lacked an all-type latest-history instant and an applicable execution-context current read; added distinct guarded execution handoff | Skip-later-than-guidance, missing-root and reporting-reuse refusal; fixed; AD13 orchestration remains external |
+| AD16-A06 / P2 | Map could render duplicate/cyclic persisted graph/mappings without the guidance integrity check | Reuse validated decision context for map integrity and reject duplicate mappings; discriminating unit cases; fixed |
+| CO-A01 / P2 | Effective CT22.active-learners producer absent | Added bounded immutable MANDATORY producer and PostgreSQL status/missing tests; fixed |
+| TEST-A01 / P3 | Two caller-allowlist tests compared native Windows paths with slash-based literals | Normalize separators only; exact caller restrictions remain enforced, with explicitly delegated execution-read extension; fixed; native Windows execution not claimed |
+
+### Post-implementation author audit coverage
+
+A fresh source/diff/consumer-chain audit checked the final implementation against
+effective ADR011/012/005/016, actual OpenAPI and both live primary Issues. This
+is author-side remediation, not independent review.
+
+| Audit dimension | Final evidence and conclusion |
+| --- | --- |
+| Requirements / production reachability | Checkpoint and eight-operation matrix above; remaining Course Admin companion explicitly assigned to active PR #312 |
+| Domain / population / admission | ACTIVE/COMPLETED owner scope; ACTIVE published Home population; LEFT/absent/foreign refusals; exact progress arithmetic and names boundary |
+| Module ownership | Adaptive consumes Course/Auth/Assessment application methods only; ancestry stays in Course and mastery/history in Adaptive |
+| Snapshot / transaction / read-only | Actual RR guards, Course-root execution guard, concurrent commit snapshot regression, no assigned write xid and restricted-role reads |
+| Evidence / graph / mappings | AS16-backed score/time without mastery recomputation; all four states; DAG/mapping validation, valid hidden targets excluded and foreign targets fail |
+| History / visibility / paging | Shared validity predicate; no fallback; current tie failure; all-type append-only pages with exact microseconds; Home/progress page equivalence |
+| Bulk / reporting | One query per page-level Adaptive dataset; CT13 explicit/implicit Unknown, exact name/UUID order and zero-population cases |
+| CO15 / privileges / regressions | Existing participant lock order unchanged; manual completion, monotonic skip, commit/rollback and restricted-column reads checked by focused suites |
+| Test oracle / docs / preservation | Fault controls below; portable syntax-aware allowlists; DTO/types/OpenAPI synchronized; latest-main ancestry and contributor history preserved |
+
+### Executed verification
+
+All affected production and test sources compiled (244 production files, 68 test
+files). Exact commands from `backend/`:
+
+```sh
+./mvnw -B -Dit.test='AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,AdaptivePersistenceIntegrationTest,AssessmentPersistenceIntegrationTest,CourseRepositoryIntegrationTest' verify
+# PASS: 1,306 unit; 403 PostgreSQL integration; 0 failures, 0 errors, 0 skips.
+
+./mvnw -B -Dtest='MasteryQueryServiceTest,PlacementDiagnosticServiceTest,EnrollmentServiceTest,LessonProgressServiceTest' -Dit.test='AdaptiveLearningFlowIntegrationTest#ad16*,AuthorizationIntegrationTest' verify
+# PASS after the final caller-test additions and negative-control restoration:
+# 136 unit; 61 integration (22 AD16 + 39 Authorization); 0 failures/errors/skips.
+```
+
+The first run includes 153 AdaptiveLearningFlow, 24 AdaptivePersistence, 11
+CourseRepository, 100 AssessmentPersistence and 115 Enrollment PostgreSQL cases.
+The later targeted run recompiles every affected source and verifies the final
+new ancestry-precondition test, skip-only history case and stricter caller scans.
+Its overlapping AD16/unit cases are repeat verification, not additional unique
+coverage. The final production code is identical between these passing runs.
+
+From `frontend/`: `npm run typecheck` passed, using the existing matching local
+node_modules through a temporary symlink that was removed. No package/lockfile
+changed. OpenAPI JSON parses; all component schemas are unchanged as parsed
+objects relative to main; exactly seven CT33 operation metadata entries change, while
+already-implemented guidance remains implemented. `git diff --check` passed.
+
+**Discriminating control:** temporarily restore the defective bulk `DISTINCT ON`
+query, then execute:
+
+```sh
+./mvnw -B -Dtest=MasteryQueryServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest#ad16BulkAndSingleGuidanceRejectTheSameNewestTieAndHistoryRetainsEveryRow verify
+```
+
+The 10 unit tests passed and the single selected PostgreSQL test failed as
+expected: required integrity status 500, actual 200. A `finally` restoration
+returned corrected source byte-for-byte; the subsequent 136/61 run above passed.
+No control mutation is committed. No test assertion was weakened to obtain green.
+
+**Earlier unsuccessful iterations:** an initial sandbox command
+`./mvnw -B -Dtest='*Course*Test,*Enrollment*Test,*LessonProgress*Test,*PlacementDiagnostic*Test,*AdaptiveDecision*Test,*PracticeDifficulty*Test,*AttemptServiceTest' test`
+was aborted (exit 130). Its overly broad explicit Surefire selector unexpectedly
+selected integration tests despite normal excludes; Docker was inaccessible in the
+sandbox and Mockito attachment was restricted. No completed total is claimed for
+that run. Later commands use exact selections and the needed local execution
+permissions. The first exact focused unit run
+`./mvnw -B -Dtest='MasteryQueryServiceTest,CourseServiceTest,EnrollmentServiceTest,LessonProgressServiceTest,PlacementDiagnosticServiceTest,AdaptiveDecisionEngineTest,PracticeDifficultySelectorTest,AttemptServiceTest,CourseContentRepositoryImplTest,CourseRepositoryImplTest,MasteryUpdateServiceTest' test`
+ran 385 tests, with one new-fixture failure (Set-vs-List Mockito argument mismatch);
+that fixture was corrected. The first focused PostgreSQL command
+`./mvnw -B -Dtest=MasteryQueryServiceTest -Dit.test='AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,AdaptivePersistenceIntegrationTest' verify`
+passed 10 unit and ran 289 integration tests with one error: the synthetic
+restricted role omitted the existing learning_materials SELECT(id, lesson_id,
+publication_status) grant used by Course admission. The fixture now includes that
+column grant; no runtime privileges changed. Both iterations are superseded by
+the passing runs above, not presented as passes.
+
+The two Windows caller tests are identical between initial PR and main: original
+CourseServiceTest blob `9e437f9f2347994f80b96c4cb5cf3b523490e9cd`,
+PlacementDiagnosticServiceTest blob `2a4e3be9e7de36e7b79a0c3d4008d9f6a0435135`.
+Their native-path/slash comparison is therefore pre-existing, not an AD16
+regression. Normalization preserves exact caller restrictions; native Windows
+execution remains NOT_RUN. No hosted CI was queried for acceptance, dispatched,
+rerun or waited upon. Browser/E2E and release/deployment tests were intentionally
+omitted because no rendered UI, lifecycle, release or deployment behavior changed;
+frontend typechecking and real protected HTTP/PostgreSQL tests cover this delta.
+
+After final consumer-chain/source/diff audit and corrected verification, no
+further confirmed, feasible actionable defect remains in the authorized PR #313
+implementation. This statement excludes the explicit active-PR and substantial
+external implementation dependencies listed above and below.
+
+### Remaining gates
+
+AD16 and CO15 local code/test implementation are distinct from live production
+quiz-driven updates: AD13 has not delivered its complete orchestration, and QA04
+whole-flow acceptance is not established. AD08, notification consumers, Admin
+reporting orchestration and frontend screens remain their own substantial Issues.
+CO06's added IN20 admission companion is in PR #312. No temporary production stub
+is used to conceal these dependencies. Independent eligible review, applicable
+CODEOWNER approvals, required CI and up-to-date protected integration remain gates.
+No merge, Issue closure, release, production access, grant application or deployment
+was performed; hosted CI was not dispatched, rerun or waited upon.
+
 ## SD04 completion and author self-audit — 28 November 2026
 
 **Authority and boundary.** The Project Leader's explicit PR #311 completion

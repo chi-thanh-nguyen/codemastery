@@ -18,7 +18,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+import com.codemastery.common.api.PageResponse;
+import com.codemastery.modules.adaptive.api.dto.RecommendationResponse.MyRecommendation;
+import com.codemastery.modules.adaptive.application.mastery.MasteryQueryService;
 
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -38,9 +43,11 @@ public class RecommendationController {
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private final RecommendationService recommendations;
+    private final MasteryQueryService masteryQuery;
 
-    public RecommendationController(RecommendationService recommendations) {
-        this.recommendations = recommendations;
+    public RecommendationController(RecommendationService recommendations, MasteryQueryService masteryQuery) {
+        this.recommendations = Objects.requireNonNull(recommendations, "recommendations");
+        this.masteryQuery = Objects.requireNonNull(masteryQuery, "masteryQuery");
     }
 
     @GetMapping("/api/courses/{courseId}/lessons/{lessonId}/practice-recommendation")
@@ -62,6 +69,44 @@ public class RecommendationController {
         return UUID.fromString(value);
     }
 
+    @GetMapping("/api/me/recommendations")
+    public ResponseEntity<PageResponse<MyRecommendation>> myRecommendations(
+            @RequestParam MultiValueMap<String, String> params) {
+        for (String key : params.keySet()) {
+            if (!"page".equals(key) && !"size".equals(key)) {
+                throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+        }
+        int page = parsePageParam(params, "page", PageResponse.DEFAULT_PAGE);
+        int size = parsePageParam(params, "size", PageResponse.DEFAULT_SIZE);
+        PageResponse.validateRequest(page, size);
+
+        var result = masteryQuery.listMyRecommendations(page, size);
+        List<MyRecommendation> content = result.content().stream().map(MyRecommendation::from).toList();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new PageResponse<>(content, result.page(), result.size(), result.totalElements(), result.totalPages()));
+    }
+
+    private static int parsePageParam(MultiValueMap<String, String> params, String name, int defaultValue) {
+        List<String> values = params.get(name);
+        if (values == null || values.isEmpty()) {
+            return defaultValue;
+        }
+        if (values.size() != 1) {
+            throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+        }
+        String raw = values.getFirst();
+        if (raw == null || !raw.matches("0|[1-9][0-9]*")) {
+            throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ex) {
+            throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+        }
+    }
+
     /** OpenAPI requires {@code Cache-Control: no-store} on this operation's MVC error responses too. */
     @ControllerAdvice
     public static class PracticeRecommendationCacheAdvice implements ResponseBodyAdvice<Object> {
@@ -77,7 +122,8 @@ public class RecommendationController {
         public Object beforeBodyWrite(Object body, MethodParameter returnType, MediaType contentType,
                 Class<? extends HttpMessageConverter<?>> converterType, ServerHttpRequest request,
                 ServerHttpResponse response) {
-            if (PATH.matcher(request.getURI().getPath()).matches()) {
+            String path = request.getURI().getPath();
+            if (PATH.matcher(path).matches() || "/api/me/recommendations".equals(path)) {
                 response.getHeaders().setCacheControl("no-store");
             }
             return body;
