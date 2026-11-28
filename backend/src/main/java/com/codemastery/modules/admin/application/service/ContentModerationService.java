@@ -14,6 +14,7 @@ import com.codemastery.modules.course.application.service.CourseManagementServic
 import com.codemastery.modules.interaction.application.service.ContentReportService;
 import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationDecision;
 import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationReport;
+import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationTarget;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -47,9 +47,6 @@ public class ContentModerationService {
 
     private static final String OPEN = "open";
     private static final Set<String> STATUSES = Set.of(OPEN, "resolved", "dismissed");
-    /** The decision lookup visits the open reports first, where a decidable report is. */
-    private static final List<String> LOOKUP_ORDER = List.of(OPEN, "resolved", "dismissed");
-    private static final int LOOKUP_PAGE_SIZE = 100;
     /** userSummaries accepts at most 100 IDs per call (ADR012 section 3.4). */
     private static final int NAME_CHUNK = 100;
 
@@ -117,9 +114,8 @@ public class ContentModerationService {
      * (Course root first) and dismissing run through the owning modules' public methods, which join this
      * transaction; one audit row per resolved report is inserted last. Any failure rolls back everything.
      *
-     * <p>A report is found through the approved queue read, because the approved Interaction methods expose no read
-     * by report ID. A Lesson that is already hidden is not a Course change, but the reports are still resolved and
-     * audited.
+     * <p>The exact Interaction-owned lookup takes no locks. Mutations revalidate lifecycle under
+     * content/root-first locks. Already-hidden content can still have open reports to resolve and audit.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ModerationOutcome decide(UUID reportId, Supplier<String> decisionSource) {
@@ -127,13 +123,12 @@ public class ContentModerationService {
         Objects.requireNonNull(decisionSource, "decisionSource");
         requireAdministrator();
 
-        ModerationReport report = locate(reportId).orElseThrow(ContentModerationService::unavailable);
+        ModerationTarget report = reports.findReportForModeration(reportId)
+                .orElseThrow(ContentModerationService::unavailable);
+        validateTarget(reportId, report);
         String decision = decisionSource.get();
         if (!"hide".equals(decision) && !"dismiss".equals(decision)) {
             throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid request body");
-        }
-        if (!OPEN.equals(report.status())) {
-            throw new BusinessRuleException(HttpStatus.CONFLICT, "Report is terminal");
         }
 
         ModerationDecision result;
@@ -145,10 +140,17 @@ public class ContentModerationService {
             result = reports.hidePostForReport(reportId);
             action = AuditAction.REPORT_POST_HIDDEN;
         } else {
-            courses.hideLessonAsAdministrator(report.lessonId());
+            LessonContext context = catalogue.readLessonContext(report.lessonId())
+                    .orElseThrow(() -> new IllegalStateException("Report Lesson context unavailable"));
+            validateContext(report.lessonId(), context);
+            var hidden = courses.hideLessonAsAdministrator(report.lessonId());
+            if (hidden == null || !context.courseId().equals(hidden.courseId())
+                    || !report.lessonId().equals(hidden.lessonId()) || !"hidden".equals(hidden.publicationStatus()))
+                throw new IllegalStateException("Inconsistent Lesson hide result");
             result = reports.resolveLessonReports(reportId, report.lessonId());
             action = AuditAction.REPORT_LESSON_HIDDEN;
         }
+        validateDecision(reportId, decision, result);
         for (UUID resolved : result.resolvedReportIds()) {
             audit.record(action, resolved);
         }
@@ -156,30 +158,42 @@ public class ContentModerationService {
                 result.resolvedAt());
     }
 
-    /** Pages through the queue, open reports first, until the report is found. */
-    private Optional<ModerationReport> locate(UUID reportId) {
-        for (String status : LOOKUP_ORDER) {
-            int page = 0;
-            while (true) {
-                PageResponse<ModerationReport> rows = reports.listReportsForModeration(status, page, LOOKUP_PAGE_SIZE);
-                for (ModerationReport row : rows.content()) {
-                    if (reportId.equals(row.reportId())) {
-                        return Optional.of(row);
-                    }
-                }
-                if ((long) (page + 1) * LOOKUP_PAGE_SIZE >= rows.totalElements()) {
-                    break;
-                }
-                page++;
-            }
-        }
-        return Optional.empty();
+    private static void validateTarget(UUID requested, ModerationTarget target) {
+        if (requested == null || !requested.equals(target.reportId()) || target.status() == null
+                || !STATUSES.contains(target.status()) || target.lessonId() == null
+                || !("discussion_post".equals(target.targetType()) && target.postId() != null
+                    || "lesson".equals(target.targetType()) && target.postId() == null))
+            throw new IllegalStateException("Inconsistent moderation target");
+    }
+
+    private static void validateContext(UUID lessonId, LessonContext context) {
+        if (!lessonId.equals(context.lessonId()) || context.courseId() == null
+                || context.courseTitle() == null || context.lessonTitle() == null
+                || !("hidden".equals(context.lessonPublicationStatus()) || "published".equals(context.lessonPublicationStatus()))
+                || !("hidden".equals(context.coursePublicationStatus()) || "published".equals(context.coursePublicationStatus())))
+            throw new IllegalStateException("Inconsistent Lesson context");
+    }
+
+    private static void validateDecision(UUID reportId, String decision, ModerationDecision result) {
+        if (result == null || !decision.equals(result.decision())
+                || !("dismiss".equals(decision) ? "dismissed" : "resolved").equals(result.status())
+                || result.resolvedAt() == null || result.resolvedAt().getNano() % 1000 != 0
+                || result.resolvedReportIds() == null || !result.resolvedReportIds().contains(reportId)
+                || result.resolvedReportIds().stream().anyMatch(Objects::isNull)
+                || new HashSet<>(result.resolvedReportIds()).size() != result.resolvedReportIds().size()
+                || "dismiss".equals(decision) && result.resolvedReportIds().size() != 1)
+            throw new IllegalStateException("Inconsistent moderation decision");
     }
 
     private List<ModerationReportItem> enrich(List<ModerationReport> rows) {
         Set<UUID> userIds = new HashSet<>();
         Set<UUID> lessonIds = new LinkedHashSet<>();
         for (ModerationReport row : rows) {
+            validateTarget(row.reportId(), new ModerationTarget(row.reportId(), row.status(), row.targetType(), row.postId(), row.lessonId()));
+            if (row.reporterId() == null || "discussion_post".equals(row.targetType())
+                    && (row.postAuthorId() == null || row.postContent() == null)
+                    || "lesson".equals(row.targetType()) && (row.postContent() != null || row.postAuthorId() != null))
+                throw new IllegalStateException("Inconsistent moderation report");
             userIds.add(row.reporterId());
             if (row.postAuthorId() != null) {
                 userIds.add(row.postAuthorId());
@@ -189,7 +203,10 @@ public class ContentModerationService {
         Map<UUID, UserSummary> names = userNames(userIds);
         Map<UUID, LessonContext> contexts = new HashMap<>();
         for (UUID lessonId : lessonIds) {
-            catalogue.readLessonContext(lessonId).ifPresent(context -> contexts.put(lessonId, context));
+            catalogue.readLessonContext(lessonId).ifPresent(context -> {
+                validateContext(lessonId, context);
+                contexts.put(lessonId, context);
+            });
         }
         return rows.stream().map(row -> item(row, names, contexts.get(row.lessonId()))).toList();
     }
@@ -199,7 +216,12 @@ public class ContentModerationService {
         List<UUID> ids = new ArrayList<>(userIds);
         for (int from = 0; from < ids.size(); from += NAME_CHUNK) {
             Set<UUID> chunk = new LinkedHashSet<>(ids.subList(from, Math.min(from + NAME_CHUNK, ids.size())));
-            names.putAll(identities.userSummaries(chunk));
+            Map<UUID, UserSummary> summaries = identities.userSummaries(chunk);
+            if (summaries == null || !chunk.containsAll(summaries.keySet())
+                    || summaries.entrySet().stream().anyMatch(entry -> entry.getValue() == null
+                        || !entry.getKey().equals(entry.getValue().userId())))
+                throw new IllegalStateException("Inconsistent user summaries");
+            names.putAll(summaries);
         }
         return names;
     }

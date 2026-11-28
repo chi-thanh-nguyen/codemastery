@@ -246,4 +246,66 @@ class ContentReportServiceTest {
         assertThrows(NullPointerException.class, () -> service.reportPost(LESSON, null, reason("x")));
         verifyNoInteractions(courseAccess, posts, reports, identities);
     }
+    @Test void exactModerationLookupAdmitsAdministratorAndReadsOnlyTheSelectedIdentity() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID(), postId = UUID.randomUUID();
+        when(reports.findById(id)).thenReturn(Optional.of(new ContentReport(id, REPORTER, postId, null,
+                "reason", ContentReport.Status.DISMISSED, NOW, NOW)));
+        when(posts.findById(postId)).thenReturn(Optional.of(post(postId, LESSON, null, true)));
+        var result = service.findReportForModeration(id).orElseThrow();
+        assertEquals(new ContentReportService.ModerationTarget(id, "dismissed", "discussion_post", postId, LESSON), result);
+        org.mockito.Mockito.verifyNoMoreInteractions(reports, posts);
+        verifyNoInteractions(courseAccess);
+    }
+
+    @Test void exactLookupOfMissingReportIsEmptyAndDoesNotScanOrLock() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID();
+        org.junit.jupiter.api.Assertions.assertTrue(service.findReportForModeration(id).isEmpty());
+        verify(reports).findById(id);
+        org.mockito.Mockito.verifyNoMoreInteractions(reports);
+        verifyNoInteractions(posts, courseAccess);
+    }
+
+    @Test void exactLookupRejectsOtherRolesBeforePersistence() {
+        reporterIs(IdentityRole.LEARNER);
+        assertThrows(AccessDeniedException.class, () -> service.findReportForModeration(UUID.randomUUID()));
+        verifyNoInteractions(reports, posts, courseAccess);
+    }
+
+    @Test void exactLookupFailsClosedOnInconsistentExclusiveTargetsOrMissingPosts() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID(), postId = UUID.randomUUID();
+        for (ContentReport report : List.of(
+                new ContentReport(id, REPORTER, null, null, "reason", ContentReport.Status.OPEN, NOW, null),
+                new ContentReport(id, REPORTER, postId, LESSON, "reason", ContentReport.Status.OPEN, NOW, null),
+                new ContentReport(id, REPORTER, postId, null, "reason", ContentReport.Status.OPEN, NOW, null))) {
+            when(reports.findById(id)).thenReturn(Optional.of(report));
+            assertThrows(IllegalStateException.class, () -> service.findReportForModeration(id));
+        }
+    }
+    @Test void exactLookupHasOnlyItsNormativelyAllowlistedProductionConsumer() throws Exception {
+        var root = java.nio.file.Path.of("src/main/java").toAbsolutePath();
+        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        var callers = new java.util.HashSet<String>();
+        try (var paths = java.nio.file.Files.walk(root); var files = compiler.getStandardFileManager(null, null, null)) {
+            var candidates = paths.filter(path -> path.toString().endsWith(".java")).filter(path -> {
+                try { return java.nio.file.Files.readString(path).contains("findReportForModeration"); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            }).toList();
+            var task = (com.sun.source.util.JavacTask) compiler.getTask(null, files, null,
+                    List.of("-proc:none"), null, files.getJavaFileObjectsFromPaths(candidates));
+            for (var unit : task.parse()) new com.sun.source.util.TreeScanner<Void, Void>() {
+                @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree invocation, Void unused) {
+                    var selected = invocation.getMethodSelect();
+                    String method = selected instanceof com.sun.source.tree.MemberSelectTree member
+                            ? member.getIdentifier().toString() : selected.toString();
+                    if (method.equals("findReportForModeration")) callers.add(root.relativize(
+                            java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath()).toString().replace(java.io.File.separatorChar, '/'));
+                    return super.visitMethodInvocation(invocation, unused);
+                }
+            }.scan(unit, null);
+        }
+        assertEquals(java.util.Set.of("com/codemastery/modules/admin/application/service/ContentModerationService.java"), callers);
+    }
 }

@@ -16,6 +16,7 @@ import com.codemastery.modules.course.application.service.CourseManagementServic
 import com.codemastery.modules.interaction.application.service.ContentReportService;
 import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationDecision;
 import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationReport;
+import com.codemastery.modules.interaction.application.service.ContentReportService.ModerationTarget;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -99,8 +100,14 @@ class ContentModerationServiceTest {
         return new PageResponse<>(List.of(rows), number, 100, total);
     }
 
-    private void queueHolds(String status, ModerationReport... rows) {
-        when(reports.listReportsForModeration(status, 0, 100)).thenReturn(page(0, rows.length, rows));
+    private void target(ModerationReport row) {
+        when(reports.findReportForModeration(row.reportId())).thenReturn(Optional.of(
+                new ModerationTarget(row.reportId(), row.status(), row.targetType(), row.postId(), row.lessonId())));
+    }
+
+    private void lessonContext() {
+        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.of(
+                new LessonContext(COURSE, "Python", "published", LESSON, "Loops", "published")));
     }
 
     // ------------------------------------------------------------------------------- decide: access and order
@@ -116,9 +123,6 @@ class ContentModerationServiceTest {
     @Test
     void aMissingReportIsNotFoundBeforeTheBodyIsRead() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        for (String status : List.of("open", "resolved", "dismissed")) {
-            queueHolds(status);
-        }
         AtomicBoolean bodyRead = new AtomicBoolean(false);
 
         assertThrows(ResourceNotFoundException.class, () -> service.decide(REPORT, () -> {
@@ -132,7 +136,7 @@ class ContentModerationServiceTest {
     @Test
     void anUnknownDecisionIsRejectedAfterTheLookupAndBeforeAnyChange() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", postReport(REPORT, "open"));
+        target(postReport(REPORT, "open"));
 
         assertThrows(BusinessRuleException.class, () -> service.decide(REPORT, () -> "purge"));
         verify(reports, never()).hidePostForReport(any());
@@ -143,25 +147,22 @@ class ContentModerationServiceTest {
     @Test
     void aTerminalReportIsAConflictAndNothingIsChangedOrAudited() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open");
-        queueHolds("resolved", postReport(REPORT, "resolved"));
+        target(postReport(REPORT, "resolved"));
+        when(reports.hidePostForReport(REPORT)).thenThrow(new BusinessRuleException(org.springframework.http.HttpStatus.CONFLICT, "Report is terminal"));
 
         assertThrows(BusinessRuleException.class, () -> service.decide(REPORT, () -> "hide"));
-        verify(reports, never()).hidePostForReport(any());
+        verify(reports).hidePostForReport(REPORT);
         verifyNoInteractions(courses, audit);
     }
 
     @Test
-    void theLookupContinuesOnTheNextPageWhenTheQueueIsLongerThanOnePage() {
+    void decisionUsesOneExactLookupAndNeverPagesTheQueue() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        when(reports.listReportsForModeration("open", 0, 100))
-                .thenReturn(page(0, 101, postReport(OTHER_REPORT, "open")));
-        when(reports.listReportsForModeration("open", 1, 100))
-                .thenReturn(page(1, 101, postReport(REPORT, "open")));
+        target(postReport(REPORT, "open"));
         when(reports.dismissReport(REPORT)).thenReturn(new ModerationDecision("dismiss", List.of(REPORT), "dismissed", DECIDED));
-
         service.decide(REPORT, () -> "dismiss");
-
+        verify(reports).findReportForModeration(REPORT);
+        verify(reports, never()).listReportsForModeration(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
         verify(audit).record(AuditAction.REPORT_DISMISSED, REPORT);
     }
 
@@ -170,7 +171,7 @@ class ContentModerationServiceTest {
     @Test
     void hidingAPostResolvesThroughInteractionThenAuditsEveryResolvedReport() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", postReport(REPORT, "open"));
+        target(postReport(REPORT, "open"));
         when(reports.hidePostForReport(REPORT))
                 .thenReturn(new ModerationDecision("hide", List.of(REPORT, OTHER_REPORT), "resolved", DECIDED));
 
@@ -181,7 +182,7 @@ class ContentModerationServiceTest {
         assertEquals("resolved", outcome.status());
         assertEquals(DECIDED, outcome.resolvedAt());
         InOrder order = inOrder(reports, audit);
-        order.verify(reports).listReportsForModeration("open", 0, 100);
+        order.verify(reports).findReportForModeration(REPORT);
         order.verify(reports).hidePostForReport(REPORT);
         order.verify(audit).record(AuditAction.REPORT_POST_HIDDEN, REPORT);
         order.verify(audit).record(AuditAction.REPORT_POST_HIDDEN, OTHER_REPORT);
@@ -192,7 +193,9 @@ class ContentModerationServiceTest {
     @Test
     void hidingALessonHidesItUnderTheCourseRootFirstThenResolvesThenAudits() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", lessonReport(REPORT, "open"));
+        target(lessonReport(REPORT, "open"));
+        lessonContext();
+        when(courses.hideLessonAsAdministrator(LESSON)).thenReturn(new CourseManagementService.LessonChange(COURSE, LESSON, "hidden", true));
         when(reports.resolveLessonReports(REPORT, LESSON))
                 .thenReturn(new ModerationDecision("hide", List.of(REPORT, OTHER_REPORT), "resolved", DECIDED));
 
@@ -209,7 +212,7 @@ class ContentModerationServiceTest {
     @Test
     void dismissingClosesOnlyTheSelectedReportAndTouchesNoContent() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", lessonReport(REPORT, "open"));
+        target(lessonReport(REPORT, "open"));
         when(reports.dismissReport(REPORT)).thenReturn(new ModerationDecision("dismiss", List.of(REPORT), "dismissed", DECIDED));
 
         ModerationOutcome outcome = service.decide(REPORT, () -> "dismiss");
@@ -226,7 +229,7 @@ class ContentModerationServiceTest {
     @Test
     void anAuditFailurePropagatesSoTheCallersTransactionRollsBack() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", postReport(REPORT, "open"));
+        target(postReport(REPORT, "open"));
         when(reports.hidePostForReport(REPORT)).thenReturn(new ModerationDecision("hide", List.of(REPORT), "resolved", DECIDED));
         doThrow(new IllegalStateException("audit insert failed")).when(audit).record(AuditAction.REPORT_POST_HIDDEN, REPORT);
 
@@ -236,7 +239,8 @@ class ContentModerationServiceTest {
     @Test
     void aFailureOfTheCourseHideStopsBeforeInteractionResolvesOrAnyAuditRow() {
         signedInAs(IdentityRole.ADMINISTRATOR);
-        queueHolds("open", lessonReport(REPORT, "open"));
+        target(lessonReport(REPORT, "open"));
+        lessonContext();
         doThrow(new ResourceNotFoundException("missing")).when(courses).hideLessonAsAdministrator(LESSON);
 
         assertThrows(ResourceNotFoundException.class, () -> service.decide(REPORT, () -> "hide"));
@@ -320,5 +324,51 @@ class ContentModerationServiceTest {
         assertNull(row.courseId());
         assertNull(row.courseTitle());
         assertEquals(LESSON, row.lessonId());
+    }
+    @Test void queueChunksPageLocalUsersAtOneHundredAndKeepsVerbatimContent() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        var rows = new java.util.ArrayList<ModerationReport>();
+        for (int i = 0; i < 100; i++) rows.add(new ModerationReport(UUID.randomUUID(), "open", " reason ", CREATED,
+                null, UUID.randomUUID(), "discussion_post", UUID.randomUUID(), " <b>text</b>\n ", UUID.randomUUID(), true, LESSON));
+        when(reports.listReportsForModeration("open", 0, 100)).thenReturn(new PageResponse<>(rows, 0, 100, 100));
+        var requested = new java.util.HashSet<UUID>();
+        when(identities.userSummaries(any())).thenAnswer(call -> {
+            Set<UUID> ids = call.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertTrue(ids.size() <= 100);
+            org.junit.jupiter.api.Assertions.assertTrue(java.util.Collections.disjoint(ids, requested));
+            requested.addAll(ids); return Map.of();
+        });
+        var result = service.list(null, 0, 100);
+        assertEquals(200, requested.size());
+        assertEquals(" <b>text</b>\n ", result.content().getFirst().postContent());
+        verify(identities, org.mockito.Mockito.times(2)).userSummaries(any());
+    }
+
+    @Test void inconsistentTargetsAndForeignProviderContextFailBeforeMutation() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        when(reports.findReportForModeration(REPORT)).thenReturn(Optional.of(
+                new ModerationTarget(REPORT, "open", "arbitrary", null, LESSON)));
+        assertThrows(IllegalStateException.class, () -> service.decide(REPORT, () -> "hide"));
+        verifyNoInteractions(courses, audit, catalogue);
+        target(lessonReport(REPORT, "open"));
+        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.of(
+                new LessonContext(COURSE, "Course", "published", UUID.randomUUID(), "Wrong", "published")));
+        assertThrows(IllegalStateException.class, () -> service.decide(REPORT, () -> "hide"));
+        verifyNoInteractions(courses, audit);
+    }
+
+    @Test void missingLessonContextFailsSafelyButDismissDoesNotNeedCourse() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        target(lessonReport(REPORT, "open"));
+        assertThrows(IllegalStateException.class, () -> service.decide(REPORT, () -> "hide"));
+        verifyNoInteractions(courses, audit);
+    }
+
+    @Test void inconsistentMutationResultCannotProduceIncorrectAudit() {
+        signedInAs(IdentityRole.ADMINISTRATOR);
+        target(postReport(REPORT, "open"));
+        when(reports.dismissReport(REPORT)).thenReturn(new ModerationDecision("dismiss", List.of(OTHER_REPORT), "dismissed", DECIDED));
+        assertThrows(IllegalStateException.class, () -> service.decide(REPORT, () -> "dismiss"));
+        verifyNoInteractions(audit);
     }
 }
