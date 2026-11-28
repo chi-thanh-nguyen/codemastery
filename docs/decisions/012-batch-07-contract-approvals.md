@@ -1280,3 +1280,31 @@ admission. Test-isolation/oracle findings and their self-verified fixes are reco
 in `docs/testing.md`; independent technical review of an incoming revision and
 self-verification of this review's fixes do not confer human/CODEOWNER acceptance,
 protected integration, whole QA06 acceptance or deployment authority.
+
+## 23. IN21 exact report lookup — 29 November 2026
+
+**`CT32-REPORT-LOOKUP-2026-11-29-r1` — DELEGATED_APPROVED.** The Project Leader's
+“CodeMastery — PR #316: Comprehensive IN21 Completion, Bounded Upstream Remediation,
+Contract Reconciliation and Final Self-Audit” §§3.2–3.3/5.1 explicitly delegates this
+bounded contract supplement to Codex. §11.1's four methods omit the exact report
+admission/dispatch read needed by §11.2. Paging mutable status partitions cannot
+reliably locate an ID at READ COMMITTED. Supplement §11.1, without changing its
+existing methods, with this Interaction-owned application binding:
+
+```java
+public Optional<ModerationTarget> findReportForModeration(UUID reportId);
+public record ModerationTarget(UUID reportId, String status, String targetType,
+        UUID postId, UUID lessonId) {}
+```
+
+Only Admin `ContentModerationService` consumes it after trusted active-Administrator
+admission, repeated by Interaction. Exact primary-key read; empty for a missing
+report; no row lock, write, queue scan or REST operation. REQUIRED joins the caller's
+transaction, otherwise read-only READ COMMITTED. `targetType` is exactly
+`discussion_post` (non-null `postId`, Lesson from the immutable post ancestry) or
+`lesson` (null `postId`, report's Lesson); inconsistent target/ancestry fails safely.
+No reason, reporter or persistence entity is exposed. Status is advisory: §11.2's
+locked mutation revalidates it. Course context/hide still uses §§3.1/10.2, with the
+Course root first; §7.2 atomicity, §12 precedence and §19.2 privileges are unchanged.
+This supplements the lookup omission only; no independent review, personal Leader
+approval, protected integration or runtime acceptance is asserted.

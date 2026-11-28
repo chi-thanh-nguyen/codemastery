@@ -2499,3 +2499,17 @@ snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
 `AuthorizationIntegrationTest`. No additional integration suite or directory is added.
 The existing Admin CODEOWNERS rule covers the one unit-test addition; protected review
 and independent acceptance remain separate. Immutable reference artifacts are unchanged.
+
+### IN21 test placement — 29 November 2026
+
+**`CT14-IN21-PLACEMENT-2026-11-29-r1` — DELEGATED_APPROVED.** The Project Leader's
+PR #316 completion instruction §§3.1/3.3/6 authorizes the necessary focused tests.
+Retain the original PR's two additions in existing Admin test directories:
+`modules/admin/application/service/ContentModerationServiceTest.java` for orchestration,
+projection and failure rules, and `modules/admin/AdminModerationRequestsTest.java` for
+strict CT32 request parsing. Paths are relative to `backend/src/test/java/com/codemastery/`.
+IN06 lookup tests extend its existing `ContentReportServiceTest`; real PostgreSQL,
+rollback, concurrency and runtime-role cases extend `InteractionAdminIntegrationTest`,
+and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
+No additional suite/directory, dependency or immutable original changes; existing
+CODEOWNERS apply. Author verification does not confer independent acceptance.

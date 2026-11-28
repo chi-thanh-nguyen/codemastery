@@ -3202,4 +3202,145 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** IN21 B7-O12 uses the real Security/MVC stack and persisted reports. */
+    @Nested
+    class ContentModerationEndpoints {
+        private static final String PATH="/api/admin/content-reports";
+        private static final String HIDE="{\"decision\":\"hide\"}";
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.admin.application.service.ContentModerationService moderation;
+        UUID admin,owner,course,chapter,lesson,report;
+        @BeforeEach void fixtures() {
+            admin=insertUser("admin","active");owner=insertUser("instructor","active");
+            course=UUID.randomUUID();chapter=UUID.randomUUID();lesson=UUID.randomUUID();report=UUID.randomUUID();
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES(?,?,'IN21 HTTP','Fixture','published',false)",course,owner);
+            jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES(?,?,'C',1)",chapter,course);
+            jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES(?,?,'L',1,'published')",lesson,chapter);
+            jdbc.update("INSERT INTO content_reports(id,reporter_id,lesson_id,reason,status,created_at) VALUES(?,?,?,' reason ','open',now())",report,owner,lesson);
+        }
+        @AfterEach void cleanup() {
+            cleanupSharedPostgresql(()->{
+                jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin);
+                jdbc.update("DELETE FROM content_reports WHERE lesson_id=?",lesson);
+                jdbc.update("DELETE FROM lessons WHERE id=?",lesson);
+                jdbc.update("DELETE FROM chapters WHERE id=?",chapter);
+                jdbc.update("DELETE FROM courses WHERE id=?",course);
+            });
+        }
+        String path(Object id) {return PATH+"/"+id+"/decision";}
+        String bearer(UUID id) {return "Bearer "+sessionToken(id);}
+
+        @Test void authenticationWinsOverEveryInvalidRequestIncludingLockedAndRevokedAccounts() throws Exception {
+            for(String auth:List.of("","Bearer invalid",bearer(insertUser("admin","locked")))) {
+                mvc.perform(get(PATH).param("size","0").header("Authorization",auth)).andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+                mvc.perform(put(path("bad")).header("Authorization",auth).contentType("text/plain").content("not JSON")).andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+            }
+            String auth=bearer(admin);jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=?",admin);
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+        }
+
+        @ParameterizedTest @ValueSource(strings={"learner","instructor"})
+        void roleFollowsSyntaxButPrecedesReportLookupAndBodyConsumption(String role) throws Exception {
+            String auth=bearer(insertUser(role,"active"));
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isForbidden()).andExpect(header().string("Cache-Control","no-store"));
+            for(UUID id:List.of(report,UUID.randomUUID()))
+                mvc.perform(put(path(id)).header("Authorization",auth).contentType("application/json").content("not JSON")).andExpect(status().isForbidden()).andExpect(header().string("Cache-Control","no-store"));
+            for(String id:List.of("bad","1-1-1-1-1"))
+                mvc.perform(put(path(id)).header("Authorization",auth).contentType("application/json").content(HIDE)).andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            mvc.perform(put(path(report)).queryParam("unexpected","1").header("Authorization",auth).contentType("application/json").content(HIDE)).andExpect(status().isBadRequest());
+        }
+
+        @ParameterizedTest @ValueSource(strings={"status=","status=OPEN","status=unknown","status=open&status=resolved","page=-1","page=1.1","page=2147483648","page=","size=0","size=101","size=1&size=2","sort=id"})
+        void queryErrorsWinOverRoleDenial(String query) throws Exception {
+            mvc.perform(get(PATH+"?"+query).header("Authorization",bearer(owner)))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"))
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        }
+
+        @Test void mediaIsRequiredEvenForEmptyRequestsAndFormFilterCannotReadBeforeAuthentication() throws Exception {
+            var transport=webAppContextSetup(context).addFilters(context.getBean("formContentFilter",jakarta.servlet.Filter.class),new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
+            transport.perform(put(path("bad")).contentType("application/x-www-form-urlencoded").content("bad=%Q"))
+                    .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+            for(String auth:List.of(bearer(owner),bearer(admin))) {
+                for(String type:List.of("text/plain","application/x-www-form-urlencoded","application/json; charset=invalid-charset","not a media type")) {
+                    for(String body:List.of("",HIDE))
+                        transport.perform(put(path(UUID.randomUUID())).header("Authorization",auth).header("Content-Type",type).content(body))
+                                .andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Cache-Control","no-store"));
+                }
+                transport.perform(put(path(report)).header("Authorization",auth)).andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Cache-Control","no-store"));
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings={"","invalid","{}","[]","null","{\"decision\":null}","{\"decision\":true}","{\"decision\":[\"hide\"]}",
+                "{\"decision\":\"Hide\"}","{\"decision\":\"hide\",\"extra\":1}","{\"decision\":\"hide\",\"decision\":\"dismiss\"}",
+                "{\"decision\":\"hide\"} {}","{\"decision\":\"hide\"} trailing"})
+        void bodyIsStrictAndMissingResourcePrecedesIt(String body) throws Exception {
+            String auth=bearer(admin);
+            mvc.perform(put(path(UUID.randomUUID())).header("Authorization",auth).contentType("application/json").content(body))
+                    .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control","no-store"));
+            mvc.perform(put(path(report)).header("Authorization",auth).contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+        @Test void invalidUtf8IsDeferredUntilAfterRoleAndReportAdmission() throws Exception {
+            byte[] body={(byte)0xc3,(byte)0x28};String auth=bearer(admin);
+            mvc.perform(put(path(report)).header("Authorization",bearer(owner)).contentType("application/json").content(body)).andExpect(status().isForbidden());
+            mvc.perform(put(path(UUID.randomUUID())).header("Authorization",auth).contentType("application/json").content(body)).andExpect(status().isNotFound());
+            mvc.perform(put(path(report)).header("Authorization",auth).contentType("application/json").content(body)).andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+        }
+
+        @Test void escapedJsonEncodedPathsNullableFieldsAndDecisionShapesMatchOpenApi() throws Exception {
+            String auth=bearer(admin);
+            String response=mvc.perform(get(java.net.URI.create(PATH+"?%70age=0&size=1")).header("Authorization",auth))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                    .andExpect(jsonPath("$.totalElements").value(1)).andReturn().getResponse().getContentAsString();
+            var page=JSON.readTree(response);assertEquals(Set.of("content","page","size","totalElements","totalPages"),Set.copyOf(page.propertyNames()));
+            var row=page.get("content").get(0);
+            assertEquals(Set.of("reportId","status","reason","createdAt","resolvedAt","reporterId","reporterDisplayName","targetType","postId","postContent","postAuthorId","postAuthorDisplayName","postHidden","lessonId","lessonTitle","lessonPublicationStatus","courseId","courseTitle"),Set.copyOf(row.propertyNames()));
+            for(String name:List.of("resolvedAt","postId","postContent","postAuthorId","postAuthorDisplayName","postHidden"))assertTrue(row.get(name).isNull(),name);
+            String encoded=report.toString().toUpperCase().replace("-","%2D");
+            response=mvc.perform(put(java.net.URI.create(path(encoded))).header("Authorization",auth).contentType("application/json; charset=UTF-8").content("{\"deci\\u0073ion\":\"hi\\u0064e\"}"))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.status").value("resolved"))
+                    .andExpect(jsonPath("$.resolvedReportIds[0]").value(report.toString())).andReturn().getResponse().getContentAsString();
+            assertEquals(Set.of("decision","resolvedReportIds","status","resolvedAt"),Set.copyOf(JSON.readTree(response).propertyNames()));
+            assertTrue(JSON.readTree(response).get("resolvedAt").isString());
+            Instant.parse(JSON.readTree(response).get("resolvedAt").asString());
+            mvc.perform(put(path(report)).header("Authorization",auth).contentType("application/json").content("not JSON")).andExpect(status().isBadRequest());
+            mvc.perform(put(path(report)).header("Authorization",auth).contentType("application/json").content(HIDE)).andExpect(status().isConflict()).andExpect(header().string("Cache-Control","no-store"));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+            mvc.perform(get(PATH).param("status","resolved").header("Authorization",auth)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        }
+
+        @Test void rawBodiesAreNeverConsumedForEarlierFailingStages() throws Exception {
+            var reads=new java.util.concurrent.atomic.AtomicInteger();
+            jakarta.servlet.Filter observer=(request,response,chain)->chain.doFilter(new jakarta.servlet.http.HttpServletRequestWrapper((jakarta.servlet.http.HttpServletRequest)request) {
+                @Override public jakarta.servlet.ServletInputStream getInputStream() throws java.io.IOException {reads.incrementAndGet();return super.getInputStream();}
+            },response);
+            var transport=webAppContextSetup(context).addFilters(observer,context.getBean("formContentFilter",jakarta.servlet.Filter.class),new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
+            transport.perform(put(path(report)).contentType("application/json").content("invalid")).andExpect(status().isUnauthorized());
+            transport.perform(put(path(report)).header("Authorization",bearer(owner)).contentType("application/json").content("invalid")).andExpect(status().isForbidden());
+            transport.perform(put(path("bad")).header("Authorization",bearer(admin)).contentType("application/json").content("invalid")).andExpect(status().isBadRequest());
+            transport.perform(put(path(UUID.randomUUID())).header("Authorization",bearer(admin)).contentType("application/json").content("invalid")).andExpect(status().isNotFound());
+            assertEquals(0,reads.get());
+        }
+
+        @Test void unexpectedAndRepeatedDecisionQueriesAndUnsupportedMethodsStayDenied() throws Exception {
+            String auth=bearer(admin);
+            for(String query:List.of("unexpected=1","page=0","x=1&x=2","%70age=0"))
+                mvc.perform(put(java.net.URI.create(path(report)+"?"+query)).header("Authorization",auth).contentType("application/json").content(HIDE))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            for(var req:List.of(post(PATH),request(HttpMethod.HEAD,PATH),put(PATH),get(path(report)),post(path(report)),request(HttpMethod.DELETE,path(report)),put(path(report)+"/extra"),get("/api/admin/users")))
+                mvc.perform(req.header("Authorization",auth)).andExpect(status().isForbidden());
+        }
+
+        @Test void safeProviderFailureIs500AndNoStore() throws Exception {
+            org.mockito.Mockito.doThrow(new IllegalStateException("synthetic SQL password=must-not-leak")).when(moderation).decide(org.mockito.ArgumentMatchers.eq(report),org.mockito.ArgumentMatchers.any());
+            String body=mvc.perform(put(path(report)).header("Authorization",bearer(admin)).contentType("application/json").content(HIDE))
+                    .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).andReturn().getResponse().getContentAsString();
+            assertEquals("An unexpected error occurred.",JSON.readTree(body).get("detail").asString());assertFalse(body.contains("password"));assertFalse(body.contains("SQL"));
+        }
+    }
+
 }

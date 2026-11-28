@@ -85,6 +85,10 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/courses"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/courses/{courseId}/publication"));
 
+    private static final RequestMatcher MODERATION_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/content-reports"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/content-reports/{reportId}/decision"));
+
     private static final RequestMatcher CT33_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/mastery-map"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-guidance"),
@@ -148,7 +152,8 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(corsSettings)))
                 .headers(headers -> headers.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
                         new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS,
-                                ADMIN_COURSE_OPERATIONS, ADAPTIVE_SETTINGS_OPERATIONS, CT33_OPERATIONS),
+                                ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
+                                ADAPTIVE_SETTINGS_OPERATIONS, CT33_OPERATIONS),
                         (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(restSecurityErrorHandler)
@@ -176,6 +181,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/admin/audit-logs").authenticated()
                         // ADR012 §12: authentication before input validation; Admin owns stage-3 role checks.
                         .requestMatchers(ADMIN_COURSE_OPERATIONS).authenticated()
+                        .requestMatchers(MODERATION_OPERATIONS).authenticated()
                         // CT21.authoring (ADR006 §5): self Instructor; the Learner Lesson read is self Learner.
                         // Material, file and learner-monitoring routes under the same prefix stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/instructor/courses", "/api/instructor/courses/{courseId}",
@@ -283,7 +289,7 @@ public class SecurityConfig {
         return new org.springframework.boot.servlet.filter.OrderedFormContentFilter() {
             @Override protected boolean shouldNotFilter(jakarta.servlet.http.HttpServletRequest request) {
                 return MATERIAL_OPERATIONS.matches(request) || ASSIGNMENT_OPERATIONS.matches(request)
-                        || ADMIN_COURSE_OPERATIONS.matches(request);
+                        || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
             }
         };
     }
