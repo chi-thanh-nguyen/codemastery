@@ -103,4 +103,76 @@ public final class AdminRequests {
             return new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
         }
     }
+
+    /**
+     * CT32.rest queue query parameters. Syntax only (known single-valued parameters, digits); the status value,
+     * paging bounds and the role are decided by the service.
+     */
+    public record ModerationReportSearch(String status, Integer page, Integer size) {
+
+        private static final java.util.Set<String> PARAMETERS = java.util.Set.of("status", "page", "size");
+
+        public static ModerationReportSearch parse(org.springframework.util.MultiValueMap<String, String> params) {
+            if (!PARAMETERS.containsAll(params.keySet())
+                    || params.values().stream().anyMatch(values -> values.size() != 1)) {
+                throw new com.codemastery.common.exception.BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            String status = params.getFirst("status");
+            if (status != null && status.isBlank()) {
+                throw new com.codemastery.common.exception.BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            return new ModerationReportSearch(status, number(params.getFirst("page")), number(params.getFirst("size")));
+        }
+
+        private static Integer number(String value) {
+            if (value == null) {
+                return null;
+            }
+            if (!value.matches("[0-9]+")) {
+                throw new com.codemastery.common.exception.BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            try {
+                return Integer.parseInt(value);
+            } catch (NumberFormatException exception) {
+                throw new com.codemastery.common.exception.BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+        }
+    }
+
+    /**
+     * CT32.rest body of {@code PUT /api/admin/content-reports/{reportId}/decision}: exactly one string property,
+     * {@code decision}. Any other shape (missing, extra or repeated properties, a non-string value, malformed JSON
+     * or an escape sequence) is 400. The body is read as text so the role decision (stage 3) and the report lookup
+     * can precede the body rules (stage 4).
+     */
+    public record ModerationDecisionWrite(String decision) {
+
+        private static final String WS = "[ \\t\\r\\n]*";
+        private static final java.util.regex.Pattern BODY = java.util.regex.Pattern.compile(
+                WS + "\\{" + WS + "\"decision\"" + WS + ":" + WS
+                        + "\"([^\"\\\\\\x00-\\x1F]*)\"" + WS + "\\}" + WS);
+
+        public static ModerationDecisionWrite parse(String json) {
+            if (json == null) {
+                throw invalid();
+            }
+            var matcher = BODY.matcher(json);
+            if (!matcher.matches()) {
+                throw invalid();
+            }
+            return new ModerationDecisionWrite(matcher.group(1));
+        }
+
+        /** Only {@code hide} and {@code dismiss} are accepted (ADR012 section 11.3); any other value is 400. */
+        public ModerationDecisionWrite requireKnown() {
+            if (!"hide".equals(decision) && !"dismiss".equals(decision)) {
+                throw invalid();
+            }
+            return this;
+        }
+
+        private static com.codemastery.common.exception.BusinessRuleException invalid() {
+            return new com.codemastery.common.exception.BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid request body");
+        }
+    }
 }
