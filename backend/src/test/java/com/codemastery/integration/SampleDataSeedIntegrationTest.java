@@ -1800,7 +1800,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                     assertEquals(expected, actual, "owner key matches independent answer for " + id);
                     allCorrect.add(new com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem(id, expected, actual));
                     allIncorrect.add(new com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem(id,
-                            expected.stream().map(value -> !value).toList(), actual));
+                            java.util.Collections.nCopies(expected.size(), false), actual));
                     submitted.add(Map.of("questionId", id, "selectedOptions", expected));
                 }
                 String attemptPath = path + "/quizzes/" + quiz + "/attempts";

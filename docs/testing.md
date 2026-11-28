@@ -14558,3 +14558,40 @@ Intermediate targeted verification (before the final selector/history test addit
 `testcase` elements match the Failsafe total. Separately executed Python checks:
 **63 passed**; all **120** independently encoded masks and all **484** SD04 UUIDv5
 row identities matched. These checks do not replace the final related-suite run.
+
+Final related-suite verification at **`3dcef258f270cadddb6b3b5cbd4bc33f83f4af25`**:
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest,AssessmentPersistenceIntegrationTest \
+  -Dfailsafe.runOrder=reversealphabetical
+```
+
+**723 passed, 0 failures/errors/skips; BUILD SUCCESS**, in one Failsafe JVM.
+Actual order: Assessment **100** → Seed **257** → FileStorage **116** → Enrollment
+**115** → CourseCatalogue **14** → Authorization **121**. Actual XML testcase
+elements and Failsafe completed totals agree; nested-suite headers alone are not
+used to count tests. Environment: macOS host, Temurin Java **25.0.4.1**, Maven
+Wrapper, Docker **29.8.1**, actual PostgreSQL **17.11** (Flyway metadata), migrations
+V001–V009 and the existing digest-pinned MinIO/mc; local Python **3.9.6**.
+
+The six suites were selected for the actual Assessment, credential/authentication,
+Course/Enrollment and protected PDF/storage handoffs and to check isolation after
+the additional private consumer/worker use. Shared integration infrastructure,
+teardown and the isolation-loss ledger remain unchanged. No full unrelated backend,
+frontend build, browser/E2E, release/deployment suite or hosted CI was run or awaited.
+
+**Final audit refinement, SD04-ORACLE-01 (test quality).** The original all-incorrect
+AS04 probe inverted each key, producing multiple selected options for four-option
+single-choice questions. Such selections are outside the valid Attempt domain.
+Use all-false (valid unanswered) masks instead; every valid key has at least one
+true element, so these are independently incorrect. The 0%/50% expectations remain.
+This changes no product/seed behavior. Remove one trailing blank line from `04`;
+all executable SQL remains identical to the 723-case revision. Reverify the refined
+actual-consumer test, which re-executes all five delivered SQL files, below.
+
+AD13 #169 would require the missing listener plus its mastery, atomic progress and
+recommendation orchestration: all four of its core capabilities, far beyond a
+substantiated <20% slice. It is excluded and is not required to load/read/grade this
+owned dataset. AD08 #166's validation/settings/REST implementation and AD16,
+QA05/QA13 acceptance remain separate; no upstream production addition is made.
