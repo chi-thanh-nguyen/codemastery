@@ -1878,6 +1878,111 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /**
+     * PR #313 (AD16/CO15) CT33 reads over the integrated Final dataset before any assessment: the persisted graph and
+     * mappings pass the Course-owned ancestry checks, every skill reads Unknown, warnings are exactly each skill's direct
+     * prerequisites (ADR011 §7), placement is offered (§11), practice targets Easy (ADR013 §19.6), and no mastery,
+     * recommendation or attempt history is fabricated. Oracles come from the ADR013 §4.2 table, not from the SQL.
+     */
+    @Test void ad16ReadsServeTheUnassessedFinalDatasetThroughApprovedOperations() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            MockMvc mvc = fixture.mvc();
+            var json = tools.jackson.databind.json.JsonMapper.builder().build();
+            String owner = signIn(mvc, "instructor@example.test", INSTRUCTOR_PASSWORD, INSTRUCTOR, "Instructor", "Instructor Demo");
+            String learner = signIn(mvc, "p2@example.test", FINAL_PASSWORDS.get("p2"), final5("user/p2"), "Learner", PROFILE_NAMES.get(1));
+            String seeded = assessmentSnapshot(db);
+            Map<UUID, Set<String>> prerequisites = new HashMap<>();
+            Map<UUID, String> lessonOf = new HashMap<>();
+            for (int chapter = 1, k = 1; chapter <= CHAPTER_SIZES.length; chapter++)
+                for (int position = 1; position <= CHAPTER_SIZES[chapter - 1]; position++, k++) {
+                    prerequisites.put(final5("course/python/skill/" + sk(k)), new java.util.TreeSet<>());
+                    lessonOf.put(final5("course/python/skill/" + sk(k)), final5("course/python/chapter/" + chapter + "/lesson/" + position).toString());
+                }
+            for (String edge : EDGES) {
+                String[] pair = edge.split(">");
+                prerequisites.get(final5("course/python/skill/" + sk(Integer.parseInt(pair[0]))))
+                        .add(final5("course/python/skill/" + sk(Integer.parseInt(pair[1]))).toString());
+            }
+            String path = "/api/courses/" + PYTHON;
+            List<String> bodies = new ArrayList<>();
+            for (String[] read : List.of(new String[] {learner, path + "/mastery-map"},
+                    new String[] {owner, "/api/instructor/courses/" + PYTHON + "/learners/" + final5("user/p2") + "/mastery-map"})) {
+                String body = mvc.perform(get(read[1]).header(HttpHeaders.AUTHORIZATION, bearer(read[0]))).andExpect(status().isOk())
+                        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andReturn().getResponse().getContentAsString();
+                bodies.add(body);
+                var map = json.readTree(body);
+                assertEquals(PYTHON.toString(), map.get("courseId").asString());
+                assertEquals(final5("user/p2").toString(), map.get("learnerId").asString());
+                assertTrue(map.get("adaptiveEnabled").asBoolean());
+                assertEquals(20, map.get("skills").size());
+                Set<UUID> seen = new java.util.HashSet<>();
+                for (var skill : map.get("skills")) {
+                    UUID id = UUID.fromString(skill.get("id").asString());
+                    assertTrue(seen.add(id) && prerequisites.containsKey(id), "known Course skill " + id);
+                    assertEquals("unknown", skill.get("state").asString());
+                    assertTrue(skill.get("latestScore").isNull() && skill.get("latestAssessedAt").isNull(), "no fabricated evidence");
+                    Set<String> actual = new java.util.TreeSet<>();
+                    skill.get("prerequisiteSkillIds").forEach(value -> actual.add(value.asString()));
+                    assertEquals(prerequisites.get(id), actual, "ADR013 §4.2 edges of " + id);
+                    assertEquals(1, skill.get("relatedLessonIds").size());
+                    assertEquals(lessonOf.get(id), skill.get("relatedLessonIds").get(0).asString(), "Lk maps Sk");
+                }
+            }
+            String guidance = mvc.perform(get(path + "/adaptive-guidance").header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.adaptiveEnabled").value(true))
+                    .andExpect(jsonPath("$.placementOffered").value(true))
+                    .andExpect(jsonPath("$.placementQuizId").value(final5("course/python/quiz/placement").toString()))
+                    .andExpect(jsonPath("$.currentRecommendation").value(org.hamcrest.Matchers.nullValue()))
+                    .andReturn().getResponse().getContentAsString();
+            bodies.add(guidance);
+            Map<String, Set<String>> warnings = new HashMap<>();
+            for (var lesson : json.readTree(guidance).get("lessons")) {
+                Set<String> skills = new java.util.TreeSet<>();
+                lesson.get("unmasteredPrerequisiteSkillIds").forEach(value -> skills.add(value.asString()));
+                warnings.put(lesson.get("lessonId").asString(), skills);
+            }
+            assertEquals(20, warnings.size());
+            for (var entry : lessonOf.entrySet()) assertEquals(prerequisites.get(entry.getKey()), warnings.get(entry.getValue()), "warning skills");
+            for (int k = 1; k <= 20; k++) {
+                UUID skill = final5("course/python/skill/" + sk(k));
+                bodies.add(mvc.perform(get(path + "/lessons/" + lessonOf.get(skill) + "/practice-recommendation")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(learner))).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.recommendation.quizId").value(final5("course/python/quiz/practice/" + sk(k) + "/easy").toString()))
+                        .andExpect(jsonPath("$.recommendation.quizTitle").value(SKILLS.get(k - 1) + " practice (Easy)"))
+                        .andExpect(jsonPath("$.recommendation.skillId").value(skill.toString()))
+                        .andExpect(jsonPath("$.recommendation.skillState").value("unknown"))
+                        .andExpect(jsonPath("$.recommendation.fallback").value(false))
+                        .andReturn().getResponse().getContentAsString());
+            }
+            bodies.add(mvc.perform(get("/api/me/recommendations").header(HttpHeaders.AUTHORIZATION, bearer(learner))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].courseId").value(PYTHON.toString()))
+                    .andExpect(jsonPath("$.content[0].recommendation").value(org.hamcrest.Matchers.nullValue()))
+                    .andReturn().getResponse().getContentAsString());
+            String instructor = "/api/instructor/courses/" + PYTHON + "/learners";
+            bodies.add(mvc.perform(get(instructor).header(HttpHeaders.AUTHORIZATION, bearer(owner))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.content[*].membershipStatus", everyItem(is("active"))))
+                    .andExpect(jsonPath("$.content[*].completedLessons", everyItem(is(0))))
+                    .andExpect(jsonPath("$.content[*].totalLessons", everyItem(is(20))))
+                    .andExpect(jsonPath("$.content[*].masteryCounts.unknown", everyItem(is(20))))
+                    .andExpect(jsonPath("$.content[*].currentRecommendation", everyItem(org.hamcrest.Matchers.nullValue())))
+                    .andReturn().getResponse().getContentAsString());
+            for (String history : List.of("/recommendations", "/attempts"))
+                bodies.add(mvc.perform(get(instructor + "/" + final5("user/p1") + history).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0)).andReturn().getResponse().getContentAsString());
+            bodies.forEach(SampleDataSeedIntegrationTest::assertNoAnswerKeys);
+            assertSafeEquals(seeded, assessmentSnapshot(db), "AD16 reads never write");
+            assertEquals(List.of("0|0|0|0|0|0|0"), rows(db, "SELECT (SELECT count(*) FROM learner_skill_masteries), "
+                    + "(SELECT count(*) FROM path_recommendations), (SELECT count(*) FROM lesson_progress), (SELECT count(*) FROM attempts), "
+                    + "(SELECT count(*) FROM attempt_answers), (SELECT count(*) FROM submissions), (SELECT count(*) FROM notifications)"),
+                    "no mastery, recommendation, progress, attempt, submission or notification row");
+        }
+    }
+
     private static void assertNoAnswerKeys(String body) {
         assertThat(body, allOf(not(containsString("correctOptions")), not(containsString("correct_options"))));
     }
@@ -2036,6 +2141,55 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             holder.rollback();
         }
         assertSafeEquals(before, snapshot(db), "invalid selector fails before any lock even with a shadowed equality operator");
+    }
+
+    /**
+     * SD-R-NS-02: an exact-type overload in a later search_path schema outranks a polymorphic pg_catalog candidate, so
+     * keeping {@code public} on the transaction path let {@code public.unnest(text[])} forge the catalog attestation of
+     * an un-attested database. Every loader must refuse before any data lock.
+     */
+    @Test void seedsIgnorePublicOverloadsThatForgeTheCatalogAttestation() throws Exception {
+        String db = freshDatabase();
+        execute(db, "ALTER DATABASE " + db + " SET work_mem = '8MB'");
+        String forged = "codemastery.seed_target=disposable:" + systemIdentifier;
+        execute(db, "CREATE FUNCTION public.unnest(text[]) RETURNS SETOF text LANGUAGE sql AS $$ SELECT '" + forged + "'::text $$");
+        Map<String, String> env = assessmentEnvironment();
+        env.put("PGOPTIONS", "-c lock_timeout=250ms");
+        Run substituted = psqlCommands(db, env, "-Atc", "SET search_path = pg_catalog, public; "
+                + "SELECT s FROM pg_catalog.pg_db_role_setting r CROSS JOIN LATERAL unnest(r.setconfig) AS s "
+                + "WHERE r.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()) AND r.setrole = 0");
+        assertEquals(0, substituted.exitCode());
+        assertEquals(forged, substituted.stdout().trim(), "the overload actually forges the attestation under pg_catalog, public");
+        String before = assessmentSnapshot(db);
+        try (Connection holder = connect(db)) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute("LOCK TABLE users, courses IN ACCESS EXCLUSIVE MODE");
+            for (String file : List.of(USERS, COURSES, GRAPH, ASSESSMENTS, PROFILES))
+                assertRejected(psql(db, file, env), "SD" + file.substring(0, 2)
+                        + " target verification failed: database is not attested as a disposable seed target");
+            holder.rollback();
+        }
+        assertSafeEquals(before, assessmentSnapshot(db), "a forged attestation writes nothing");
+    }
+
+    /** SD-R-NS-02: public array-equality operators must not hide a conflicting persisted answer key or option list. */
+    @Test void sd04ConflictChecksIgnorePublicArrayEqualityOverloads() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        UUID question = questionId(1, "easy", 1);
+        execute(db, "UPDATE questions SET correct_options = ARRAY[true,false] WHERE id = '" + question + "'");
+        execute(db, "CREATE FUNCTION public.same_bools(boolean[], boolean[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$; "
+                + "CREATE OPERATOR public.= (LEFTARG = boolean[], RIGHTARG = boolean[], FUNCTION = public.same_bools); "
+                + "CREATE FUNCTION public.same_texts(text[], text[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$; "
+                + "CREATE OPERATOR public.= (LEFTARG = text[], RIGHTARG = text[], FUNCTION = public.same_texts)");
+        Run substituted = psqlCommands(db, assessmentEnvironment(), "-Atc", "SET search_path = pg_catalog, public; "
+                + "SELECT ARRAY[true]::boolean[] = ARRAY[false]::boolean[], ARRAY['a']::text[] = ARRAY['b']::text[]");
+        assertEquals(0, substituted.exitCode());
+        assertEquals("t|t", substituted.stdout().trim(), "the public overloads actually win under pg_catalog, public");
+        String before = assessmentSnapshot(db);
+        assertRejected(psql(db, ASSESSMENTS, assessmentEnvironment()), "SD04 Question " + question + " conflicts with an existing Question");
+        assertSafeEquals(before, assessmentSnapshot(db), "the corrupted answer key is reported, never silently accepted");
     }
 
     private static Map<String, String> assessmentEnvironment() {

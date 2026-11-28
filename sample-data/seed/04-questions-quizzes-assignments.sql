@@ -56,7 +56,9 @@
 -- a loader waiting on the lock must see rows another loader has committed.
 BEGIN ISOLATION LEVEL READ COMMITTED;
 -- Inherited search_path must not substitute identity/attestation or safety functions.
-SET LOCAL search_path = pg_catalog, public;
+-- public is excluded: its exact-type overloads would outrank polymorphic pg_catalog
+-- functions/operators (unnest, array equality). Application tables are schema-qualified.
+SET LOCAL search_path = pg_catalog, pg_temp;
 -- Keep literal backslashes and the exact attestation-key match independent of PGOPTIONS.
 SET LOCAL standard_conforming_strings = on;
 
@@ -390,7 +392,7 @@ for n in range(4):
     -- course/python/skill/S12/question/hard/1
     ('a319563c-3f22-567a-8777-f5ec21389064', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'What does list(enumerate([''a'', ''b''])) produce?', 'single_choice', 'hard', ARRAY['[''a'', ''b'']', '[(''a'', 0), (''b'', 1)]', '[1, 2]', '[(0, ''a''), (1, ''b'')]'], ARRAY[false, false, false, true]),
     -- course/python/skill/S12/question/hard/2
-    ('d0e801ff-da73-5cea-aff2-d1e680653265', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'Why should you avoid removing items directly from a list while iterating over that same list with for?', 'multiple_choice', 'hard', ARRAY['Python always raises SyntaxError if remove() appears inside a loop.', 'Building a new filtered list avoids index-shift bugs.', 'Removing shifts later elements left so items can be skipped.', 'Iterating over a slice copy xs[:] or filtering into a new list is safer.'], ARRAY[false, true, true, true]),
+    ('d0e801ff-da73-5cea-aff2-d1e680653265', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'Which statements about removing items from a list while iterating over that same list with for are true?', 'multiple_choice', 'hard', ARRAY['Python always raises SyntaxError if remove() appears inside a loop.', 'Building a new filtered list avoids index-shift bugs.', 'Removing shifts later elements left so items can be skipped.', 'Iterating over a slice copy xs[:] or filtering into a new list is safer.'], ARRAY[false, true, true, true]),
     -- course/python/skill/S13/question/easy/1
     ('b21c2f55-0227-5a64-b890-c77a7904f7a3', '18869e1c-168a-585d-a1b1-9c97c12383d1', 'What does len({1, 1, 2}) return?', 'single_choice', 'easy', ARRAY['1', '2', 'Raises TypeError', '3'], ARRAY[false, true, false, false]),
     -- course/python/skill/S13/question/easy/2
@@ -429,7 +431,7 @@ def greet():
     -- course/python/skill/S15/question/medium/2
     ('adcb795b-722f-5a06-9eb6-5611455f69cd', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'Which statements describe Python functions defined with def?', 'multiple_choice', 'medium', ARRAY['Calling a function once executes its body once.', 'The body of a function is indented under the def header.', 'A function must be defined before code that calls it runs.', 'A function header ends without a colon.'], ARRAY[true, true, true, false]),
     -- course/python/skill/S15/question/hard/1
-    ('44a7142f-cd4c-53e9-a531-e59682617a7c', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'Why are functions useful in Python programs?', 'multiple_choice', 'hard', ARRAY['Each call runs the body with current state or inputs.', 'Every function must contain at least one while loop.', 'They let you name and reuse a block of logic without duplicating code.', 'They make programs easier to organize and modify in one place.'], ARRAY[true, false, true, true]),
+    ('44a7142f-cd4c-53e9-a531-e59682617a7c', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'Which statements about calling and reusing Python functions are true?', 'multiple_choice', 'hard', ARRAY['Each call runs the body with current state or inputs.', 'Every function must contain at least one while loop.', 'They let you name and reuse a block of logic without duplicating code.', 'They make programs easier to organize and modify in one place.'], ARRAY[true, false, true, true]),
     -- course/python/skill/S15/question/hard/2
     ('0dda663b-80d1-5ecb-ad75-22b7e0322a9a', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'In a fresh Python 3 session, what happens when this program runs?
 
@@ -501,7 +503,7 @@ def make_total():
 res = make_total()
 ```', 'multiple_choice', 'medium', ARRAY['res refers to 10.', 'Accessing total outside make_total raises NameError.', 'total remains alive globally.', 'Passing inputs via parameters avoids hidden global state.'], ARRAY[true, true, false, true]),
     -- course/python/skill/S17/question/hard/1
-    ('4c675368-45f3-54a2-bfd6-fae3c5c32ee5', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'Which practices accurately reflect Python variable scoping?', 'multiple_choice', 'hard', ARRAY['A caller cannot directly access a function local name; an object returned by the function can remain accessible.', 'Variables created in one function are automatically readable in every other function.', 'Two different functions can each have their own independent local variable named total.', 'Parameters and return values make data flow explicit.'], ARRAY[true, false, true, true]),
+    ('4c675368-45f3-54a2-bfd6-fae3c5c32ee5', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'Which statements accurately reflect Python variable scoping?', 'multiple_choice', 'hard', ARRAY['A caller cannot directly access a function local name; an object returned by the function can remain accessible.', 'Variables created in one function are automatically readable in every other function.', 'Two different functions can each have their own independent local variable named total.', 'Parameters and return values make data flow explicit.'], ARRAY[true, false, true, true]),
     -- course/python/skill/S17/question/hard/2
     ('a4998e48-456d-5262-a633-c15866e45409', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'What happens when f() is called?
 
@@ -546,7 +548,7 @@ except ZeroDivisionError:
     -- course/python/skill/S19/question/hard/1
     ('3ff08f45-f438-5fdc-88fa-b08f8a759b38', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'If an exception occurs on line 1 of a 3-line try block and is caught by except, what happens to lines 2 and 3 of try?', 'single_choice', 'hard', ARRAY['They run after except finishes.', 'Python retries line 1 automatically.', 'They still run before except.', 'They are skipped and control jumps directly to the matching except block.'], ARRAY[false, false, false, true]),
     -- course/python/skill/S19/question/hard/2
-    ('7a76dc09-0fb5-59c9-80a2-ee2c9254d661', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'Which statements describe good exception-handling behavior in Python?', 'multiple_choice', 'hard', ARRAY['An empty try block with no except or finally is valid syntax.', 'Different except blocks can handle ValueError and ZeroDivisionError separately.', 'At most one matching except block executes for a single raised exception.', 'Only lines inside try are protected by its except clauses.'], ARRAY[false, true, true, true]),
+    ('7a76dc09-0fb5-59c9-80a2-ee2c9254d661', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'Which statements about Python exception handling are true?', 'multiple_choice', 'hard', ARRAY['An empty try block with no except or finally is valid syntax.', 'Different except blocks can handle ValueError and ZeroDivisionError separately.', 'At most one matching except block executes for a single raised exception.', 'Only lines inside try are protected by its except clauses.'], ARRAY[false, true, true, true]),
     -- course/python/skill/S20/question/easy/1
     ('92a86f58-47b3-5372-99c7-ad17efd59262', '09b1a1bd-bef5-594c-afdf-ca43f0a01ab8', 'Using with open(...) as f: closes the file automatically when the with block exits.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S20/question/easy/2
