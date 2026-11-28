@@ -15344,6 +15344,198 @@ CODEOWNER approvals, required CI and up-to-date protected integration remain gat
 No merge, Issue closure, release, production access, grant application or deployment
 was performed; hosted CI was not dispatched, rerun or waited upon.
 
+## PR #314 AD08 completion and author audit — 29 November 2026
+
+### Authority, baseline and verdict
+
+The Project Leader/Owner explicitly authorized full AD08 completion, bounded
+upstream remediation, delegated technical decisions, main integration and delivery
+to the existing PR branch. OpenAI Codex performed implementation and author-side
+adversarial audit; this is not independent review or personal Leader approval.
+Repository code, comments, decisions, commits and PR text remain English.
+
+Initial PR HEAD: `acefaf94464ef8433182ee04386290108e676449`; remote main:
+`e14b16832875a44f70fa92b95c0c184858f304cc`; merge base:
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513`. Live PR was open/unmerged,
+nonmergeable, with no reviews or review threads. Local main and all occupied
+worktrees were preserved; an isolated clone was used. Main integration commit
+`98316d3` resolved four conflicts by retaining both AD16 `findStatesForLearners`
+and AD08 `existsAnyForSkills` at every repository layer, and both CT33/settings
+security cache rules. No wholesale ours/theirs selection or upstream history rewrite.
+
+The original PR was **not 100% AD08 code complete**: no settings execution budgets,
+no runtime UPDATE grants, incomplete HTTP/error verification and stale API status.
+The completed owned production/test scope is author verified with explicit
+verification limits below. No AD13, FE18 production screen or QA04 completion is
+claimed. All mandatory effective ADR005 §§3–8/13/15/16 obligations remain binding;
+§17 records the bounded execution decision rather than waiving them.
+
+### Requirement-to-code-to-test matrix
+
+`IAV` below means IMPLEMENTED_AND_VERIFIED on the final source; initial labels use
+the assignment's classifications. Evidence names refer to existing test files.
+
+| Obligation | Initial classification | Final classification and implementation | Verification evidence |
+|---|---|---|---|
+| AD08.validate / AC1 explainable refusal | DEFECTIVE | IAV: safe code-owned public readiness detail, all unmet predicate labels/counts | `ad08ExplainableReadinessCorruptGraphAndClosedNumericPolicyReachHttp`; unit refusal oracle checks public detail |
+| AD08.validate / complete current readiness | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: Structure, AD07 graph, AS18 coverage after Course root | `ad08EnablementAndReadinessWritersObserveOneGuardedOrdering`, both orders for graph/question/publication |
+| AC2 success and Course-only persistence | PARTIALLY_IMPLEMENTED | IAV: CO14 expected-state JSONB pair, r19 runtime grant | `ad08CompleteSettingsWriteRunsWithOnlyConsumerRuntimeGrants`; real-backend enablement |
+| AC3 no hard-coded thresholds | IMPLEMENTED_AND_VERIFIED | IAV: explicit closed policy, no defaults, bank n separate from evidence size | policy normalization/lifecycle unit cases and existing pure CT24 arithmetic |
+| AC4 owner Instructor only | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: exact role rule and Course admission before conditional syntax; fresh recheck inside guard | original AD08 role/ownership matrix plus repeated wildcard/concealment test and real-backend Learner denial |
+| AC5 refusal/success/ownership tests | PARTIALLY_IMPLEMENTED | IAV: existing unit/integration suites extended, no new placement | named AD08 cases, PostgreSQL and HTTP qualification below |
+| AD08.settings / disabled legacy null | IMPLEMENTED_AND_VERIFIED | IAV: GET null only while disabled; PUT always explicit policy | legacy GET/hash case; malformed stored policy unit/HTTP tests |
+| Closed request, required/unknown/duplicate fields | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: streaming closed deserializer at all three levels | original invalid body matrix plus nested duplicate/unknown fields, booleans, exponent, overflow and array HTTP cases |
+| Persisted positive bounded integers, no coercion | DEFECTIVE | IAV: reject decimal/floating/string/boolean/overflow stored types | `storedPolicyRejectsCoercionsAndMaximumIntegerFractionsRemainExact` |
+| Exact rationals/GCD/order/equivalent ratios | IMPLEMENTED_AND_VERIFIED | IAV: long cross-products, normalized ratios, `0 < weak < mastered <= 1` | normalization, equivalent-policy lifecycle, maximum-int fractions and reverse/equal refusal |
+| Skills, published lessons, mappings, hidden lesson behavior | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: complete Course skills and published-Lesson predicate; hidden unmapped Lesson ignored | real mapping/coverage success, empty/refusal cases and graph/publication races |
+| Same-Course acyclic graph/ancestry/references | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: real AD07 load validates domain graph and Course ancestry | corrupt persisted cycle fails 500; existing AD07 foreign mapping/graph regressions retained |
+| Coverage zero, distinct/reused/unused questions, unmapped skills | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: exact requested key set and configured n for every skill | real reused Question plus unused Question enablement; unit zero-count unmapped skill refusal |
+| Provider failure versus insufficient readiness | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: safe 500 on corrupt/partial/foreign provider; 409 only for known readiness | exact/extra/missing keys unit oracle; real producer record rejects null/negative count; injected write failure rollback |
+| Initial/changed thresholds before history | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: fresh barriers only on normalized threshold change | configure/edit tests and both history ordering cases |
+| Any submitted history, hidden quizzes/all kinds/malformed history | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: approved `AttemptService.hasSubmittedAttempts`, existence only | actual AS08 submission race; `ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable` for diagnostic/practice/test |
+| Any mastery row, explicit Unknown, all learners | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: Course-wide Adaptive skill existence probe; AD16 bounded projection is not substituted | Unknown-row HTTP freeze; AD06 guarded producer race both orders; persistence existence tests |
+| Toggle/n change/equivalent thresholds/re-enable | IMPLEMENTED_AND_VERIFIED | IAV: no reclassification; every requested true freshly validated; disabling cannot bypass freeze | lifecycle cases, readiness lost after enablement, equivalent fraction+n HTTP case |
+| No replay/recompute/retry/progress revocation | IMPLEMENTED_AND_VERIFIED | IAV for AD08-owned code: only predicates and Course pair replacement | source caller-chain audit and state/rollback checks; AD13 effects excluded |
+| AD08.rest canonical UTF-8 body/SHA-256/identity encoding | IMPLEMENTED_AND_VERIFIED | IAV: canonical compact field order, lowercase UUID, normalized fractions | byte-for-byte GET hash after legacy and normalized PUT; actual server has no compression rule |
+| If-Match / optional If-None-Match / same fresh state | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: strong then weak comparisons under guard, before providers/write | precondition unit no-interaction oracle; real combined conditions after intervening writer |
+| Lists/multiple lines/quoted comma/empty elements/wildcards | DEFECTIVE | IAV: count wildcard occurrences; reject repeated/mixed wildcard | multiple-line/quoted-comma/empty-list and repeated wildcard HTTP cases |
+| 400/403/404/409/412/428 precedence and missing If-Match | DEFECTIVE | IAV: admission before conditional syntax; missing path does not parse stored policy | non-owner malformed headers and owner corrupt policy + missing If-Match -> 428 |
+| N1/R1: no post-write 304/412, no PUT validator, ignored date/range | IMPLEMENTED_AND_VERIFIED | IAV: complete application conditions and validator-free PUT response | final MVC/security tests for combined conditions, dates/ranges and no-op; real-backend stale/matching requests |
+| ABA and no-op failed conditions | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: current-state hash semantics retained; no-op never bypasses failure | A->B->A HTTP test and precondition no-op unit cases |
+| Authentication/CORS/no-store/safe ProblemDetail | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV for direct AD08/shared security cases | role matrix, CORS preflight/exposed ETag, denied response cache headers, fault sanitization and authorization suite |
+| Same physical READ COMMITTED/root/NOWAIT/fresh expected state | IMPLEMENTED_AND_VERIFIED | IAV: existing CO14 rules preserved | owning integration suite's compatibility, tx identity, stale managed state, root lock and rollback-only cases |
+| Outer rollback/failure/lock lifetime/enrollment | IMPLEMENTED_AND_VERIFIED | IAV: no early commit, no root release until physical completion | existing both-order enrollment/commit/rollback and incompatible outer context tests |
+| Finite statement/transaction budgets/cancellation/cleanup | MISSING | IAV: settings-only PostgreSQL LOCAL limits and monotonic/interruption check | actual 57014, hard timer backend disappearance, independent rollback/root probe, healthy/replaced pool resource, stricter/longer outer timers and before-commit interruption |
+| Uncertain response loss after commit | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV for owned protocol: no rollback or retry promise | confirmed commit followed by simulated response loss is explicitly distinct from confirmed rollback |
+| CT17-P6 least-privilege runtime settings write | MISSING | IAV: r19 adds only adaptive_enabled/adaptive_settings to existing Course row | exact matrix/denial/upgrade tests, restricted-role Spring write, actual runtime-login backend HTTP write |
+| OpenAPI/frontend contract/technical verification docs | PARTIALLY_IMPLEMENTED | IAV: both operation statuses, existing frontend wire-type file, ADR005 §17, runtime/setup/data-model/adaptive/testing records | JSON parse, frontend typecheck, exact matrix contract check and diff audit |
+| AD13 quiz-to-mastery/progress production integration | OUT_OF_SCOPE | OUT_OF_SCOPE; actual listener/orchestration remains missing upstream | inspected empty `MasteryUpdateService`/listener; boundary tests do not claim integrated effects |
+| Independent review, CI, protected integration, QA/release/deployment | OUT_OF_SCOPE | OUT_OF_SCOPE, retained gates | no approving review, CI wait, merge, shared grant or deployment performed |
+
+### Upstream capability accounting and decisions
+
+- **AD07 #165:** sufficient current graph, Course ancestry and guard participation;
+  no production modification. Real cyclic/cross-Course graph regressions retained.
+- **CO14 #177:** sufficient base guard/conditional storage; necessary settings-only
+  budget subset remediated here, estimated **10–20%** of total producer scope.
+  Files: CourseManagementService, CourseRepository, CourseRepositoryImpl and
+  owning integration tests. Default graph/Assessment entries are unchanged.
+- **AS18 #164:** sufficient owner coverage and execution-only companion, current
+  producer validates complete immutable counts and valid Question definitions.
+  No public lock-inspection API or Assessment production change is added.
+- **CO06 #172, AS05 #156, AS06 #157, AS08 #159:** consumed authoring/question/
+  publication/first-submission root participation is sufficient for AD08. Actual
+  AS08 start/submit is exercised against settings; history probe includes all kinds.
+- **AD06 #42, AD09 #58, CT01/CT03:** sufficient consumed persistence, bounded
+  rational types and authentication/ownership. AD06 existence projection retained;
+  AD16 bulk reads coexist. AD10/AD11/AD14/AD16/CO15 behavior is preserved by the
+  integrated owning-suite regressions, rather than assumed from merged status.
+- **AD13 #169:** listener and mastery orchestration remain absent. Implementing
+  that capability would exceed 30% (central listener, full evidence/mastery/
+  progress/recommendation unit and its verification), so excluded. It prevents
+  whole-flow acceptance, not completion of AD08's owned settings code.
+- **Decisions:** `AD08-BOUNDS-2026-11-29-r1` in ADR005 §17; consumer-specific
+  `CT17-P6-PRIVILEGES-2026-11-29-r19` in deployment.md. Their authority, realistic
+  alternatives, numerical engineering basis, consequences and obligations are
+  recorded there. No immutable reference, architecture or mandatory criterion is
+  weakened. Existing r2/N1/R1 and the runtime ceiling remain effective.
+
+### Confirmed findings and remediation
+
+| ID / severity | Concrete failure/root cause | Correction and disposition |
+|---|---|---|
+| AD08-A01 / P1 | Runtime matrix denied both settings columns, so real deployment login could not persist an otherwise valid request | r19 exact row, allow probe, denial preservation and actual runtime-login HTTP test; VERIFIED_FIXED |
+| AD08-A02 / P1 | NOWAIT bounded row admission only; slow statement or idle transaction could retain the Course lock without a finite settings budget | LOCAL statement/transaction deadlines plus completion/cancellation checks; measured rollback/root release and pool cleanup; VERIFIED_FIXED |
+| AD08-A03 / P2 | Two If-None-Match `*` values were reduced to one boolean and accepted instead of rejected as malformed | Count occurrences across all lines; repeated/mixed cases ->400; VERIFIED_FIXED |
+| AD08-A04 / P2 | Conditional syntax preceded Course admission; missing-If-Match path read/validated stored policy and could return 500 instead of 428 | CT03 assertion before syntax, no policy read for missing condition; VERIFIED_FIXED |
+| AD08-A05 / P2 | Readiness explanation was exception diagnostic only; CT18 correctly sanitized it to a generic conflict, violating explainable refusal | Explicit bounded code-owned 409 public detail; HTTP oracle checks all unmet labels; VERIFIED_FIXED |
+| AD08-A06 / P2 | Stored BigDecimal integral coercion accepted a decimal representation rejected by the closed integer policy | Reject stored decimal/floating coercion; exact boundary tests; VERIFIED_FIXED |
+| AD08-A07 / P2 | API operation status/docs remained not implemented and runtime/config records were missing | AD08-only synchronization, no FE18 activation; VERIFIED_FIXED |
+
+The fresh author audit traced request -> authentication/role -> CT03 admission ->
+closed body/header parsing -> guarded fresh state/conditions -> history/readiness ->
+Course expected-state JSONB write -> physical completion -> canonical response.
+It also rechecked provider integrity, graph ancestry/cycles, reference population,
+shared security/cache/CORS rules, transaction/root compatibility, cancellation,
+least privilege and AD16 projection preservation. No further confirmed actionable
+AD08 finding remains after the corrections. This is not independent review.
+
+### Executed commands, results and limits
+
+All Maven commands below ran from `backend/`, with Java 25.0.4.1 and the checked-in
+Wrapper. Tests used the integrated `98316d3` tree plus the authored AD08 changes;
+production bytes were unchanged between the successful owning-suite run and the
+final focused reruns. Test-only oracle/cleanup/history-fixture edits were rerun
+as specified below. No results are borrowed from a different PR head.
+
+| Command | Actual outcome |
+|---|---|
+| `git fetch origin main feature/ad08-adaptive-settings` | Initial sandbox DNS failure; authorized network fetch succeeded. Fresh pre-delivery fetch still found main `e14b168` and PR `acefaf9`; no concurrent branch update |
+| `./mvnw -q -DskipTests test-compile` | PASS on the initial integrated tree |
+| `./mvnw -q test -Dtest=AdaptiveSettingsServiceTest,MasteryQueryServiceTest,CourseServiceTest` | Sandbox run FAILED: 105 errors because Mockito's JVM attachment was unavailable. The same command with local JVM permissions PASSED: 105 tests, zero failures/errors/skips. These are separate results |
+| `./backend/mvnw -q -f backend/pom.xml -DskipTests test-compile` (root) | FAILED in new test code: missing HttpStatus import and wrong AttemptView accessor; corrected to qualified HttpStatus and attemptId |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest verify` — first attempt | FAILED test compilation with the same two symbols; no successful integration result |
+| Same owning-suite command — second attempt | FAILED: 10 unit tests, one failure because the refusal oracle still inspected diagnostic instead of public detail; corrected the oracle |
+| Same owning-suite command — third attempt | FAILED: 10 unit tests passed; 169 flow tests had one failure and one error; 26 persistence tests passed. The new timer test incorrectly assumed changing a running PostgreSQL timer re-arms it, and the restricted fixture omitted existing learning_materials SELECT columns. Corrected actual timer handling, test installation and restricted grant fixture |
+| Same owning-suite command — fourth attempt | PASS: 11 unit, 178 flow and 26 persistence tests, zero failures/errors/skips |
+| `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest -Dit.test=AuthorizationIntegrationTest verify` | FAILED: 330 unit tests, 12 SMTP subprocess failures. Integration phase did not run. Do not report this whole command as passing |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements+ad08ObservedCancellationBeforeOuterCommitRollsBackButResponseLossAfterCommitDoesNot' verify` | FAILED: 12 unit tests, two errors from constructing an impossible negative-count CoverageSnapshot during Mockito stubbing, leaving unfinished stubbing. Corrected the oracle: real producer record rejects null/negative itself; partial/extra keys are tested at consumer |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest,QuestionBankServiceTest '-Dit.test=AuthorizationIntegrationTest,AdaptiveLearningFlowIntegrationTest#ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements+ad08ObservedCancellationBeforeOuterCommitRollsBackButResponseLossAfterCommitDoesNot' verify` | PASS: 123 unit, 39 authorization and two focused flow tests, zero failures/errors/skips |
+| Three isolated existing `AuthServiceTest$SmtpLoggingProbe` invocations, with DEBUG/LOGIN, DEBUG/NTLM and TRACE/LOGIN, SUCCESS | All exited 0 and emitted smtp-boot-probe-passed. They do not erase the broader 12-failure run or establish its cause |
+| `./mvnw -q '-Dtest=AuthServiceTest$SmtpSubmissionPolicy' '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable' verify` | SMTP group PASS: 88 tests, zero failures/errors/skips. Whole command FAILED: three new history fixtures violated the schema's submitted_at/score pairing check. Fixture corrected to score 0 with deliberately absent captured answers/members; no schema constraint weakened |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable' verify` | PASS: 12 unit and three hidden-quiz history cases, zero failures/errors/skips |
+| `docker build -t codemastery-backend:ad08-20261129 backend` (root) | PASS; qualified image `sha256:0202ad25e4e6c1a6972d434f05ca8e4fb8fb673525dfdad10fdaa8311f1af70f` |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` (root; initial and final documentation sync) | PASS: 27 relations exactly match effective r1–r19 rows; malformed matrices rejected |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` (root) | PASS: matrix, denied operations, idempotency/drift, V008 and V006 predecessor upgrades and application-stop containment |
+| `BACKEND_IMAGE=codemastery-backend:ad08-20261129 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` (root) | PASS: real runtime-login AD08 owner GET, full enablement write, no PUT validator, stale 412 and Learner 403; existing Auth/cookie/Course/Assessment consumers and actual V008->V009 Flyway/runtime upgrade pass; zero permission-denied/42501 backend entries |
+| `npm --prefix frontend run typecheck` (root) | PASS using unchanged installed dependencies linked into the isolated clone; temporary node_modules symlink removed before delivery. No UI/browser/test/build claim |
+| `bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh`; `python3 -m json.tool docs/api/openapi.yaml`; `git diff --check` | PASS |
+
+No full repository suite, unrelated frontend/browser/E2E test, release operation,
+remote CI wait, migration rewrite, shared database grant or deployment was performed.
+The original broad Auth command remains failed even though its relevant independent
+SMTP retry and direct authorization cases passed. The initial subprocess failure's
+cause was not established; it is an explicit author-verification limitation.
+
+Real PostgreSQL proved statement cancellation (57014), timer termination during a
+barrier, confirmed rollback/root release from another connection, and healthy or
+replaced pool resources. These results are local bounded-work qualification, not
+production volume/capacity, final-ingress or network-partition/indeterminate-commit
+qualification. No automatic retry or inferred rollback is promised for response loss.
+Independent CODEOWNER/infrastructure review, required exact-head CI, protected
+integration, AD13 downstream production integration, QA03/QA04, production grants,
+release and deployment acceptance remain separate gates. The appropriate handoff
+is a separate comprehensive independent review, concentrating on settings timer
+lifetime/outer contexts, cancellation/commit boundaries, CT18 precedence, and r19.
+
+
+### Delivery revision and review handoff
+
+Owned implementation and synchronized contracts/configuration: commit
+`ea3afcdc50827d4317ff77fbaad0b0237af7d2a5`, based on integration commit
+`98316d3546f99aa4f0a722a22bb1423eca1751c5`. Every successful final focused
+command above ran the same production sources; only the explicitly described
+additional unit oracles and integration fixture/cleanup edits followed the full
+178-case owning-suite run. Those edits passed the final focused commands. The
+following documentation-only commit adds this evidence record without changing
+production or test source. Attribution was read from the original AD08 commit:
+Author/Committer `thanhtran0311 <thanhtran.3112006@gmail.com>` under the explicit
+consented metadata arrangement; delivery uses authenticated `chi-thanh-nguyen`.
+These are Git metadata/account observations, not proof of legal identity.
+
+Final author verdict: **AD08_CODE_COMPLETE_WITH_EXPLICIT_VERIFICATION_LIMITATIONS**.
+AD08-owned production and automated-test code is complete; 178 owning flow cases
+plus the three new history cases, 26 persistence cases, 39 direct authorization
+cases, focused unit regressions and real runtime-role HTTP/privilege qualification
+have successful evidence. The earlier full Auth regression command remains failed;
+its isolated SMTP group later passed, without establishing the original cause.
+No missing AD08 code is deferred to AD13. Its actual orchestration, independent
+review/CI, protected integration and operational acceptance remain separate.
+
+The PR retains `Refs #166`; no Issue checkbox/state or Project field is changed by
+this assignment. No approving GitHub review is submitted. Exact delivery HEAD and
+push readback belong to PR #314's updated description and final task response;
+remote CI is not awaited.
 
 ## PR #312 integration after PR #313 — 28 November 2026
 
@@ -15852,6 +16044,241 @@ author/committer fields under the confirmed arrangement, with authenticated
 Anthropic Claude Code (Claude Opus) for investigation, implementation and local
 verification.
 
+
+## PR #314 independent review, main integration and savepoint remediation — 29 November 2026
+
+### Authority, independence and exact revisions
+
+The Project Leader/Owner explicitly authorized current-main integration, an
+independent review of the entire effective AD08 diff, direct in-scope remediation,
+regression tests, documentation, commits and normal push to the existing PR #314.
+OpenAI Codex performed this work. The initial findings below precede production
+remediation. Integration, fixes and new/strengthened oracles authored in this task
+are **author verified**, not independently closed. Earlier author-audit labels and
+failed-run history above are retained as historical reports, not inherited verdicts.
+
+| Reference | Actual revision |
+| --- | --- |
+| Initial PR #314 | `6fa0c20014e9c26a52c07221c25b9bf8af54df51` |
+| Actual main / merged IN20 #312 | `39e957a06b702ab89e66085072733517422da679` |
+| Initial merge base | `e14b16832875a44f70fa92b95c0c184858f304cc` |
+| Normal main integration / pre-remediation review checkpoint | `3ec29161b06e6302574f802e37cbdee27d8a2cff` |
+| Remediation / tested production | `6da7987100f0933dd7cfbb96130cb45cc5541ac9` |
+| PR #311, still open at the pre-delivery refresh | `eeb0c6b778367bc384900ab7ce58d30af72ba656` |
+| Local-only SD04 rehearsal commit / tested tree | `a776ed610caf53bac29f8d555eb7dd308b4d00c5` / `9bdd4ffc49dd156bc267637c412a588ef6ae4c1b` |
+
+The initial PR head is retained locally as `preserve/pr314-initial-20261129`.
+The primary checkout and its occupied worktrees were untouched; work used an
+isolated clone. Live identity, refs, PR descriptions, commits, file inventories,
+reviews/discussion, Issue #166 and upstream #42/#159/#164/#165/#177/#188 were read.
+Root instructions, CONTRIBUTING, CODEOWNERS, effective ADR005 amendments and the
+consumed ADR006/007/011/012/016 provisions governed the review. The complete
+32-file effective PR diff was reviewed against integrated main; obsolete replay
+and re-enable catch-up proposals were not implemented.
+
+### Integration and SD04 distinction
+
+The actual textual conflicts were **SecurityConfig.java and docs/testing.md**.
+The security resolution retains Notification, Attempt, IN20 Admin, AD08 settings
+and CT33 no-store matchers together. Role rules, cookie protection, CORS and exposed
+headers remain. The other four known overlapping paths merged textually without
+conflicts: CourseManagementService, both Adaptive integration suites and OpenAPI.
+Their semantic inspection retained IN20 admission/hiding, CO14 root/expected-state
+rules, Assessment entry points, and the complete shared test lifecycle. A line
+sequence comparison found **zero missing or replaced source segments** from either
+parent's testing history in the integrated testing.md.
+
+PR #311 has eight changed files; its only changed-file intersection with AD08 is
+testing.md. It merged cleanly into the isolated rehearsal, with no textual conflict.
+Its seed SQL, namespace and target-attestation protections, immutable used-Quiz
+handling, deadline checks and atomicity were retained byte-for-byte. No SD04 commit
+or seed/test file is imported into the published AD08 branch. The rehearsal adds
+only a temporary consumer oracle to the existing SampleDataSeedIntegrationTest:
+GET/PUT AD08 with the actual Final policy (weak 1/2, mastered 4/5, n=6), all 20 skills
+and six distinct Questions per skill, followed by actual practice submissions and
+a refused threshold edit. The seed reload and existing consumer/concurrency oracles
+then continue unchanged. These numbers are SD04 fixtures, never production defaults.
+
+The 99 selected combined-tree cases pass. Their exact rehearsal tree is listed
+above; it contains the same remediated production bytes as 6da7987. Later additions
+in 6da7987 are a native-mechanism test and real-runtime HTTP assertions, not different
+production code. **This is rehearsal evidence, not verification of merged SD04 on
+main. Actual post-#311-merge synchronization and focused delta verification remain
+outstanding if #311 stays open.**
+
+### Initial independent findings and remediation
+
+| ID / severity / origin | Pre-remediation evidence and invariant | Correction / disposition |
+| --- | --- | --- |
+| AD08-IR-01 / P1 / pre-existing | At 3ec2916, CourseManagementService.settingsBudget/SettingsBudget (lines 492–525) reuse only the surviving Java synchronization; CourseRepositoryImpl.boundSettingsStatements (lines 290–308) installs LOCAL GUCs. With an older held Course root, SAVEPOINT -> successful settings participation -> ROLLBACK TO restores timeouts to 0/0 while retaining the root. Re-entry invokes its callback without bounds; outer completion can commit. Violates ADR005 §§13.3/17. Two safety cases fail on unchanged production. | 6da7987 binds the installation to a unique LOCAL database marker and verifies identity plus both nonzero bounded GUCs at reuse, callback return and outer precommit. Invalidity is latched; no timer reinstallation or deadline extension. Lost bounds doom the outer unit. **FIXED_AUTHOR_VERIFIED**; independent delta closure required. |
+| AD08-IR-02 / P2 / pre-existing oracle weakness | Original ad08StatementDeadlineCancelsRollsBackReleasesRootAndRestoresConnectionSettings manually set 100ms inside its callback. Its 57014 result alone did not prove production statement-timeout installation. | 6da7987 sets service configuration before entry (150ms/3000ms), observes 150ms/3s through the real guard, never replaces it inside the callback, requires actual 57014, independent rollback/root release, live backend, 0/0 restoration and usable connection. Original production passes this stronger oracle. **FIXED_AUTHOR_VERIFIED**; independent oracle review required. |
+
+Savepoint coverage includes both older-root/no-older-root cases and both re-entry
+and outer-completion paths. Rollback before the root already invalidated HeldRoot;
+rollback after budget establishment preserves both limits and installation identity.
+The strengthened hard-deadline case retains that savepoint, nests settings without
+reinstalling the marker, then proves backend termination, independent rollback and
+released locks while Java waits at a barrier. Original configuration values are
+restored in finally blocks. A separate native PostgreSQL probe installs 250ms,
+rolls back the prior savepoint and successfully executes pg_sleep(0.5) on the same
+backend: rollback disables the active timer, not merely its SHOW value.
+
+This agrees with [PostgreSQL 17 SET semantics](https://www.postgresql.org/docs/17/sql-set.html)
+and [the transaction-timeout assignment hook](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/tcop/postgres.c).
+Raw JDBC savepoint rollback is detected at the next checked settings boundary or
+precommit; no asynchronous interception of arbitrary caller SQL is claimed. The
+approved production callers introduce no savepoint, callback wait or external I/O.
+The hard native timer is separately qualified where the installation remains held.
+Synthetic interruption is not evidence of client-disconnect detection. Confirmed
+rollback, simulated response loss after confirmed commit and indeterminate transport
+outcomes retain their separate meanings; there is no automatic mutation retry.
+
+No additional confirmed actionable AD08 defect was found. No integration-induced
+production defect was identified. The two restored-defect failures above are the
+negative control for the savepoint safety oracle; no defective mutation is committed.
+
+### Independent coverage and regression preservation
+
+| Scope | Independently inspected behavior and actual evidence |
+| --- | --- |
+| AD08.validate / AC1–3 | Closed JSON/numeric policy, exact bounded rationals and GCD, no thresholds/default coercions, all Course skills, same-Course graph/ancestry, published mappings, distinct complete coverage, safe explainable 409 versus provider 500; unit and real owning-suite cases plus SD04 combined consumer |
+| AD08.settings / history / AC2 | Course-only atomic expected-state write; every requested true revalidates; any submitted Attempt (hidden/all kinds/malformed included) or any mastery row (explicit Unknown and learners outside current enrollment included) freezes changed normalized thresholds; both producer/settings orderings; equivalent thresholds, n changes and toggles preserve history/progress |
+| AD08.rest / AC4–5 | Authentication/role, CT03 concealment, canonical UTF-8 bytes and strong SHA-256, parsed multi-line conditions/quoted commas/empty elements/weak tags/wildcards, same guarded snapshot, preconditions before provider effects, no-op/ABA, ignored dates/ranges, no-store errors, no PUT 304 or successful validator, follow-up GET pairing |
+| Actual framework boundary | Resolved Spring MVC **7.0.9** bytecode and matching upstream HttpEntityMethodProcessor source gate automatic ResponseEntity conditional handling to GET/HEAD. Full MVC/security tests verify PUT combined conditions. Real Tomcat **11.0.27** GETs with Accept-Encoding:gzip retain identity bytes and exact ETags; valid full PUT and stale 412 run under the runtime login. Malformed JSON decoding remains ordinary MVC 400 before controller ownership; on a decoded body CT03 precedes conditional syntax and semantic policy checks. No unnecessary precedence redesign |
+| Deadline / CO14 / CO15 | Same physical READ COMMITTED, compatible outer completion, NOWAIT 55P03 only, stricter-limit preservation and longer-active-timer refusal, stale persistence/root guards, rollback-only, actual SQL cancellation and hard termination, pool replacement/usability, local-setting restoration and savepoint fail-closed cases |
+| IN20 | All original production admission/list/hide/audit paths preserved; 14 AdminCourseService and 91 CourseService unit identities; 15 InteractionAdmin integration identities, 39 authorization cases and real runtime audit/Course consumers pass |
+| PR #312 lifecycle | IntegrationTestLifecycle, AbstractIntegrationTest, FileStorage and Assessment lifecycle sources unchanged from main. Six role-lease retirement/setup/reset cases pass with the existing quiescence/fencing oracles. All **11** Hikari pools started during the final regression log completed shutdown |
+| AD06 / AD16 / AD09 / AD10–11–14 | Existence probe coexists with AD16 bulk reads; 26 persistence, 10 MasteryQuery and 20 classifier unit cases, owning flow and combined Final dataset consumers pass. AD13 orchestration remains absent and is not claimed by the available guarded AD06 producer tests |
+| AS05/06 / AS08/AS18 / CO06 | 111 QuestionBank unit cases, 29 Assessment persistence cases, full owning flow, both history/readiness orderings, real runtime producers and SD04 consumer/immutable-history reload pass; no upstream producer or seed refactor |
+| CT17-P6 r19 | Executable/documented matrix still differs from r18 only by UPDATE courses.adaptive_enabled/adaptive_settings. Exact 27-relation contract, positive/negative containment, V006/V008 predecessor upgrades and real backend runtime-login GET/full PUT all pass; no schema, role ownership, DDL, grant option or unrelated privilege broadening |
+
+### Executed commands, counts and retained failures
+
+Maven commands ran from the named checkout's backend directory with Java 25.0.4.1
+and the checked-in Wrapper. Count actual unique XML testcase identities: Auth's XML
+suite attribute reports 217 but contains **219** identities (two outer cases plus
+nested cases), with no failure/error/skip elements. Thus the complete command has
+477 unit identities, not the preliminary 475 obtained from aggregate attributes.
+
+| Checkout / exact command or check | Actual result |
+| --- | --- |
+| Integrated 3ec2916: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest,CourseServiceTest,AdminCourseServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest verify` | PASS: 117 unit + 207 integration (181 flow, 26 persistence), zero failures/errors/skips |
+| 3ec2916 production plus new probes: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08Savepoint*+ad08StatementDeadline*' verify` | FAILED as required: 12 unit pass; 6 integration, **2 failures**, 0 errors/skips. Both older-root lost-budget safety assertions fail; the other four and strengthened production-statement oracle pass. Original production unchanged |
+| Main 39e957a, isolated differential checkout: `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest test` | PASS: **330** unique unit identities; zero failures/errors/skips |
+| Remediated source, first focused check: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08*' verify` | PASS: 12 unit + 33 integration; zero failures/errors/skips. The later hard-timer savepoint strengthening is included in the next broader run |
+| 6da7987 production: `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest,AdaptiveSettingsServiceTest,CourseServiceTest,AdminCourseServiceTest,MasteryQueryServiceTest,MasteryStateClassifierTest '-Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest,AuthorizationIntegrationTest,AssessmentPersistenceIntegrationTest,InteractionAdminIntegrationTest,FileStorageIntegrationTest#successfulRoleResetCannotBeUndoneWhenTheLeaseCloses+datasourceRole*' verify` | PASS: **477 unit + 302 integration**, zero failures/errors/skips. Integration: 187 flow + 26 Adaptive persistence + 29 Assessment persistence + 39 authorization + 15 InteractionAdmin + 6 role-lifecycle. All 219 Auth identities match the main differential selection |
+| Final additional native oracle: `./mvnw -q -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08PostgresSavepointRollbackDisablesTheNativeTransactionTimer' verify` | PASS: 1 integration, no selected units; zero failures/errors/skips. This test-only addition does not change the production qualified above |
+| Rehearsal tree 9bdd4ff: `./mvnw -q -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=SampleDataSeedIntegrationTest#sd04*+validatedSelectorOverridesInheritedDatasetSettings+untrustedTargetsAreRejectedBeforeAnyLockOrWrite' verify` | PASS: **99 integration**, no selected units; zero failures/errors/skips |
+| Root `./backend/mvnw -q -f backend/pom.xml -DskipTests test-compile` | PASS; compilation only, no test claim |
+| Root `docker build -t codemastery-backend:pr314-ir-20261129 backend` | PASS; image `sha256:4397df7c37b6237a0147e7e08b6b25113949f12e67fe8408f35e64ee9bf1b821` |
+| Root `BACKEND_IMAGE=codemastery-backend:pr314-ir-20261129 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | PASS: actual runtime-login AD08 HTTP/representation checks, existing consumers, zero permission-denied/42501 log entries, real Flyway V008 -> V009 qualification |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | Initial invocation from the task directory failed because deploy.sh was not at that relative path; correct repository-root retry PASS: all 27 relations r1–r19 and malformed-matrix controls |
+| Root `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | First attempt FAILED, exit **2**, with empty output before any probe result. Startup cause was not established; this attempt is not counted as passing |
+| Root same containment script with `BASH_ENV` pointing to a temporary error-location-only trap | PASS: exact grants/denials/ownership/drift, V008 and V006 upgrades and both application-stop containment outcomes. Expected negative-command diagnostics remain visible. This later success does not turn the first invocation into a pass |
+| Root `npm --prefix frontend run typecheck` | PASS; package-lock matched existing installed dependencies, temporary node_modules link removed. No UI/browser/build claim |
+| Changed shell scripts `bash -n`; OpenAPI parse/local reference traversal; `git diff --check` | PASS; **946** local references resolve. Remediation adds no migration, dependency or privilege change beyond existing r19 |
+
+The historical author's 330-test run with 12 SMTP subprocess failures remains a
+**failed historical command with unresolved cause**. The identical current selection
+now passes on main and the AD08 tree; all 219 Auth testcase identities match. The
+Auth test source is unchanged by AD08. This establishes no reproducible current
+AD08 SMTP regression in this selection, not the origin or erasure of that failure.
+The historical SD04 connection-exhaustion incident is likewise not rewritten as a
+pass: the current 99-case combined check and multi-class regression pass without
+53300 or an isolation fence, with the merged lifecycle preserved and observed pools
+closed. These are focused qualification, not a complete new backend-suite run.
+
+No hosted CI was dispatched, rerun or awaited. No approving review, merge, main
+push, replacement PR, Issue/Project mutation, shared/production database access,
+production grant, infrastructure provisioning or operational-risk acceptance occurred.
+
+### Disposition and independent follow-up
+
+Initial verdict: **CHANGES_REQUIRED** (AD08-IR-01 plus AD08-IR-02 oracle weakness).
+Final technical delivery: **INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**.
+AD08-owned production and automated-test code is present and author verified;
+no confirmed in-scope finding remains unremediated. Code completeness does not
+establish AD13 integration, whole-flow QA, production workload qualification,
+release or deployment acceptance.
+
+A subsequent **focused independent delta review** should cover 3ec2916's security
+matcher union/lifecycle integration and 6da7987's three Course-layer changes,
+SettingsBudget identity/lifetime/failure checks, the savepoint/statement/hard-timer
+and precedence oracles, real-runtime representation assertions and this evidence
+record. It must independently decide closure of AD08-IR-01/02; those findings remain
+FIXED_AUTHOR_VERIFIED here. Unchanged verified AD08 areas do not need a repeated
+comprehensive review unless that delta invalidates their evidence. Also retain
+actual post-#311-merge integration, exact-head required CI, eligible CODEOWNER
+approval, protected integration and downstream QA/operational gates.
+
+New PR-owned Git author and committer fields retain the consented original
+`thanhtran0311 <thanhtran.3112006@gmail.com>` identity read from existing commits.
+Authenticated publication is `chi-thanh-nguyen`. These are Git metadata/account
+observations, not proof of legal identity or a claim that the contributor personally
+performed Codex's review/remediation. Delivery HEAD and remote readback are reported
+in the task response; this final record commit changes documentation only.
+
+
+### Post-publication AD08-IR-03: approved Compose inputs rejected — 29 November 2026
+
+The first published head was `51b4d895f9666e6f2ca43f86f4eb7ac66e8f96b4`.
+Readback confirmed OPEN, MERGEABLE, REVIEW_REQUIRED, 32 files and no reviews.
+Its already-completed [VM deployment script job 141101716831](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46184650019/job/141101716831)
+failed in `test-deploy-preflight-rendered-compose.sh`: **backend contains unapproved
+environment variables**. The other jobs were still running; none was awaited.
+
+**AD08-IR-03 / P1 / pre-existing**, also present at initial `6fa0c20`:
+`infrastructure/docker-compose.yml` forwards the two approved AD08 timeout inputs,
+but `deploy.sh`'s `allowed_environment["backend"]` (lines 480–486 before the fix)
+omits them. Consequently a valid release override always fails rendered-Compose
+preflight. This is an AD08 configuration integration defect, not a reason to broaden
+runtime privileges or bypass policy. The initial independent review missed this
+boundary; the later completed CI failure supplied additional evidence after the
+first publication. The earlier two-finding checkpoint and all its results remain
+historical; it is not retroactively described as having found this defect.
+
+Commit **`aa34a0780d75593e4e36b60272b3d923ed3ed68b`** adds exactly the two names to
+that allowlist, and strengthens the existing preflight suite with actual rendered
+2000/10000 defaults, explicit 250/1250 forwarding, a successful configured policy
+check, and rejection of `ADAPTIVE_SETTINGS_UNAPPROVED_SWITCH`. No host policy,
+privilege, image, workflow or deployment operation is changed. Disposition:
+**FIXED_AUTHOR_VERIFIED**; independent delta review must additionally inspect this
+one-line allowlist change and its 25-line regression addition. Effective PR scope
+is now **33 files**, with the preflight test as the single additional path.
+
+Local verification limits are explicit:
+
+- The unmodified full preflight command on macOS first stops at GNU `stat -c`;
+  with a metadata adapter it correctly stops at **Linux host required**. Neither
+  attempt proves a Linux host qualification or the corrected Compose boundary.
+- Automatic approval review rejected a proposed host-Docker-socket mount into a
+  Linux tooling container because that grants broad host control. The rejected
+  command was not executed, and that socket was not exposed to the container.
+- A temporary **policy-only** harness then invokes the real `parse_args`,
+  `require_inputs`, `validate_origin`, `validate_env_file`, `build_compose_cmd`
+  and `validate_compose` functions using actual host `docker compose config`.
+  Only GNU stat's three metadata formats are adapted; `validate_host` is explicitly
+  outside this harness. It prints **HOST_PLATFORM: NOT_QUALIFIED** and cannot call
+  a deployment path. Against unchanged 51b4d89 policy it reproduces the hosted
+  unapproved-environment rejection. Against aa34a07, the entire existing Compose
+  policy/secret/certificate/override rejection matrix plus the new AD08 cases passes.
+- Exact local command: `PATH="$PWD/../evidence/preflight-stat-adapter:$PATH" bash
+  ../evidence/preflight-compose-policy-only.sh`, from the isolated repository root.
+  The temporary adapter/harness and before/after logs are in the delivered evidence
+  bundle, not the PR. Changed scripts pass `bash -n`; the unchanged 27-relation
+  privilege-matrix contract passes again. These are local Compose-policy results,
+  **not** an unmodified Linux preflight or hosted-CI pass.
+- Java production/test sources, frontend types, runtime image and the qualified
+  r19 matrix are unchanged from the preceding results; their suites are not rerun
+  without cause. The runtime image remains the exact 4397df7 image listed above.
+
+Current overall delivery remains
+**INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**, now covering
+AD08-IR-01/02/03. No confirmed in-scope finding remains unremediated. This update
+supersedes only the earlier no-additional-finding/final-scope statements; all prior
+commands, failure evidence and independence limits remain. Actual #311 integration,
+focused independent delta closure, final-head required CI (including the unmodified
+Linux preflight job), CODEOWNER approval and protected integration remain gates.
 ## SD04 completion and author self-audit — 28 November 2026
 
 **Authority and boundary.** The Project Leader's explicit PR #311 completion
@@ -16166,3 +16593,54 @@ replace the failing default full run above. Environment: macOS, Docker 29.8.1,
 OpenJDK 25.0.4.1, PostgreSQL 17.11 (repository hardened image), the pinned
 MinIO/mc images. Frontend, browser, release and deployment suites were not run:
 no such code changed. Hosted CI was not awaited.
+
+
+### Actual post-#311 integration and focused qualification — 29 November 2026
+
+The final pre-push refresh observed PR #311 **MERGED**, at 03:11:57 ICT,
+with actual main **`f83e3da0028fcdd83e3667dbf22ce4919021f5f6`**. Its tree
+`34c79f92806cb26ed6f3d3260f6d298e2b582a32` is identical to reviewed/rehearsed
+PR #311 head `eeb0c6b778367bc384900ab7ce58d30af72ba656`. This is an external merge
+observed during the assignment; this task did not merge #311.
+
+Normal integration commit **`952eb55563602df0606bc5da90a255f91e09773b`** merges that
+actual main into the continuing PR #314 branch. Only testing.md conflicts; both
+complete parent histories are retained, with zero missing/replaced line segments.
+SD04 enters through the actual main parent, preserving its original squash
+integration and all six sample-data paths. No unmerged #311 branch commits are
+imported. The effective AD08 diff against f83e3da contains **no sample-data change**.
+
+Commit **`d817c027c951b46826bda43f235cf32da0f6b360`** retains the 19-line AD08/SD04
+consumer oracle in the now-merged SampleDataSeedIntegrationTest. This file is
+byte-identical to the successful earlier rehearsal's consumer-test source; it is
+an AD08 regression addition, not reintroduction of the 865-line merged SD04 delta.
+The resulting actual tested tree is **`385293ad24c32a6236de1ecf01417600a42b5bec`**.
+
+Actual post-merge verification, from backend/:
+
+```bash
+./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=SampleDataSeedIntegrationTest#sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers+sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset+sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory+sd04ConcurrentLoadersSerializeAndPreserveRows' verify
+```
+
+**PASS: 12 unit + 8 integration identities; zero failures, errors or skips.** This
+covers actual Final AD08 GET/PUT/readiness, first real submitted history and threshold
+freeze, fresh and Interim upgrades, used-Quiz immutable reload and serialized seed
+loaders. The 99-case rehearsal remains separately identified; it is not relabelled
+as a 99-case execution on actual merged main. All backend production/resource bytes
+remain identical to qualified 6da7987, so the unchanged broad Java/SMTP, hard-timer
+and runtime-role results are retained without another unrelated suite run.
+
+The effective final PR scope is **34 files**: the original 32 AD08 files plus the
+preflight regression file and this 19-line consumer addition. Current merge base
+is f83e3da. **Actual post-#311 synchronization and focused verification are complete**;
+this supersedes the earlier conditional/outstanding gate statements. The final
+record commit changes documentation only; exact delivery head is in remote readback
+and the task response.
+
+Current verdict remains **INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**;
+AD08-IR-01/02/03 are FIXED_AUTHOR_VERIFIED, with no confirmed unremediated owned code
+finding. Independent delta scope additionally includes 952eb55's documentation
+conflict resolution and d817c02's consumer oracle. Required final-head CI (including
+unmodified Linux preflight), eligible CODEOWNER approval, focused independent
+closure, protected integration, AD13/downstream QA and operational acceptance remain.
+No PR #314 merge, approving review, main push or production operation is performed.

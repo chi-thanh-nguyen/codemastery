@@ -1772,6 +1772,20 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             String owner = signIn(mvc, "instructor@example.test", INSTRUCTOR_PASSWORD, INSTRUCTOR, "Instructor", "Instructor Demo");
             String learner = signIn(mvc, "p1@example.test", FINAL_PASSWORDS.get("p1"), final5("user/p1"), "Learner", PROFILE_NAMES.getFirst());
             String path = "/api/courses/" + PYTHON;
+            // AD08 combined-tree oracle: the actual final bank/graph admits a same-policy true.
+            String settingsPath = path + "/adaptive-settings";
+            var settingsGet = mvc.perform(get(settingsPath).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String settingsTag = settingsGet.getHeader(HttpHeaders.ETAG);
+            assertNotNull(settingsTag);
+            String settingsBody = "{\"adaptiveEnabled\":true,\"policy\":{\"weak\":{\"numerator\":1,\"denominator\":2},"
+                    + "\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":6}}";
+            var settingsPut = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(settingsPath)
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)).header(HttpHeaders.IF_MATCH, settingsTag)
+                            .contentType(MediaType.APPLICATION_JSON).content(settingsBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.adaptiveEnabled").value(true)).andReturn().getResponse();
+            assertNull(settingsPut.getHeader(HttpHeaders.ETAG));
+            assertNull(settingsPut.getHeader(HttpHeaders.LAST_MODIFIED));
             String summaries = mvc.perform(get(path + "/quizzes").param("size", "100").header(HttpHeaders.AUTHORIZATION, bearer(learner)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(82)).andReturn().getResponse().getContentAsString();
             assertNoAnswerKeys(summaries);
@@ -1820,6 +1834,11 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             var mixed = new ArrayList<>(allCorrect.subList(0, 60));
             mixed.addAll(allIncorrect.subList(60, 120));
             assertEquals(new java.math.BigDecimal("50.00"), grading.grade(mixed).scorePercentage());
+            // Submitted SD04 practice history freezes a changed threshold, including a disabling request.
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(settingsPath)
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)).header(HttpHeaders.IF_MATCH, settingsTag)
+                            .contentType(MediaType.APPLICATION_JSON).content(settingsBody.replace("true", "false").replace("\"numerator\":1,\"denominator\":2", "\"numerator\":1,\"denominator\":3")))
+                    .andExpect(status().isConflict());
             String persisted = assessmentSnapshot(db);
             assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
             assertSafeEquals(persisted, assessmentSnapshot(db), "real captured and graded history is immutable on reload");

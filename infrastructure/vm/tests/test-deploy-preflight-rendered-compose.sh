@@ -89,6 +89,25 @@ if ! output="$(preflight 2>&1)" || [[ "$output" != *"PREFLIGHT OK"* ]]; then
   exit 1
 fi
 printf '%s\n' "$output" | grep 'HOST_PLATFORM'
+# AD08: accept only its approved timeout keys, and prove defaults and explicit inputs reach the backend.
+assert_settings_budgets() {
+  docker compose --project-name codemastery --env-file "$work/env/.env" \
+    -f infrastructure/docker-compose.yml -f "$work/release.yml" config --format json \
+    | python3 -c 'import json,sys; env=json.load(sys.stdin)["services"]["backend"]["environment"];
+assert env["ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS"] == sys.argv[1];
+assert env["ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS"] == sys.argv[2]' "$1" "$2"
+}
+assert_settings_budgets 2000 10000
+printf '%s\n' 'ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS=250' 'ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS=1250' >> "$work/env/.env"
+assert_settings_budgets 250 1250
+if ! output="$(preflight 2>&1)" || [[ "$output" != *"PREFLIGHT OK"* ]]; then
+  printf '%s\n' "$output" >&2
+  echo "AD08 explicit timeout inputs were rejected." >&2; exit 1
+fi
+printf '%s\n' '  accepted AD08 default and explicit timeout inputs'
+# Reset the synthetic env before the existing smoke-input rejection matrix.
+bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \
+  infrastructure/release/release.sh "$origin" "$work/env/.env"
 # Prove the actual generated inputs pass, then each omission/invalid value fails.
 # Start every negative case from a newly generated file, never a populated fixture.
 for key in APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE; do
@@ -125,6 +144,12 @@ reject() {
     exit 1
   fi
 }
+reject "service 'backend' contains unapproved environment variables" unknown-ad08-env <<'EOF'
+services:
+  backend:
+    environment:
+      ADAPTIVE_SETTINGS_UNAPPROVED_SWITCH: "true"
+EOF
 reject 'must run with exactly no-new-privileges' no-new-privileges-removed <<'EOF'
 services:
   backend:

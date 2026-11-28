@@ -1444,3 +1444,104 @@ result/scanning qualification is unavailable. This supersedes only the earlier
 reapprove sound technical decisions. An authorized administrator must restore the
 intended scanning and obtain the exact-head result. Eligible protected human review,
 all required checks and separate implementation authorization remain outstanding.
+
+## 17. AD08 bounded execution and explainable errors — 29 November 2026
+
+**DELEGATED_APPROVED; AD08-BOUNDS-2026-11-29-r1.** OpenAI Codex selected this
+bounded implementation decision under the Project Leader/Owner's explicit
+“PR #314 Full AD08 Implementation Completion, Bounded Upstream Remediation,
+Delegated Technical Decisions & Comprehensive Final Audit” instruction. That
+instruction authorizes AD08 completion, supporting Course/security/runtime changes,
+and the missing technical decisions necessary for them. This is delegated technical
+approval, not a personal Leader review, independent review, operational-risk
+acceptance, production provisioning, merge or deployment authorization.
+
+### Selection and technical basis
+
+Only `tryWithCourseConfigurationWrite` installs PostgreSQL 17 transaction-local
+`statement_timeout` and `transaction_timeout`, before Course admission/root SQL.
+The default authoring/graph and Assessment entries do not install settings limits.
+All providers keep the same physical READ COMMITTED unit and Course-root identity;
+joining a compatible outer unit retains the limits until its commit/rollback.
+The same transaction also registers a monotonic budget and checks interruption at
+entry, callback return and before outer commit. Nested settings entry reuses the
+first budget and never resets its clock. Invalid nonpositive budgets, or transaction
+budget <= statement budget, fail closed before callback effects.
+
+Select configurable **2,000 ms per statement and 10,000 ms per settings transaction**,
+via `ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS` and
+`ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS`. These are engineering failure bounds,
+not a measured production latency or capacity promise, and are unrelated to mastery
+thresholds. The use case has only local predicate/graph/coverage reads and one
+configuration replacement, with no learner loop, history replay or external I/O.
+Two seconds permits substantial headroom over the small local qualification's
+individual statements while bounding relation/query waits; the ten-second cap
+allows several statement windows for the complete multi-query unit while remaining
+below the existing twenty-second concurrency-test observation budget. Larger
+workloads can fail safely and require operator workload qualification before any
+adjustment; no automatic retry or acceptance waiver is introduced. Both host
+configuration and Compose forward the same documented inputs.
+
+PostgreSQL's existing nonzero statement timeout is preserved when shorter.
+An existing transaction timer <= the settings cap is left running. A longer existing
+nonzero transaction timer is an incompatible context and is rejected: PostgreSQL 17's
+`assign_transaction_timeout` does not re-arm an already active timer on a nonzero
+change. Resetting it could extend an earlier deadline; assuming a shorter GUC value
+shortens that timer is incorrect. A zero timer is enabled once for this unit.
+A statement timeout cancels the statement and the Spring unit rolls back. A hard
+transaction timeout terminates the session and PostgreSQL rolls back/releases locks
+even while Java is between statements; the dead connection must be discarded by
+the pool. Transaction-local settings revert on normal completion; unrelated later
+Course operations retain their previous settings. No global database timeout or
+new cancellation executor/library is introduced.
+
+Mechanism evidence: [PostgreSQL 17 client timeouts](https://www.postgresql.org/docs/17/runtime-config-client.html),
+[PostgreSQL 17 timer assignment](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/tcop/postgres.c),
+and [Spring programmatic transactions](https://docs.spring.io/spring-framework/reference/data-access/transaction/programmatic.html).
+NOWAIT alone cannot bound queries; Spring transaction timeout alone is insufficient
+for idle Java intervals and compatible outer transactions. A separate watchdog,
+connection-abort thread or global role timeout adds resource/lifecycle or unrelated
+operation effects; neither is selected. Cooperative interruption cannot prove that
+a client disconnect was observed. Cancellation noticed before commit aborts; after
+commit or uncertain commit/transport failure, require fresh authorized GET and
+explicit reconciliation. Do not promise rollback from an HTTP/connection error.
+
+### HTTP and supporting scope
+
+CT03 Course ownership is checked before conditional-header syntax without reading
+or validating configuration. Missing If-Match therefore requires no policy/history/
+readiness provider query and returns 428 even when the authorized owner's stored
+policy is malformed; an ordinary GET still fails closed on that policy. Repeated
+wildcards across or within If-None-Match lines are invalid, since multiple lines
+form one list and only a standalone wildcard is permitted. No condition semantics,
+ETag bytes, N1 validator prohibition or ABA behavior is superseded.
+
+`BusinessRuleException` gains a bounded 400/409 code-owned public-detail factory.
+AD08 readiness failures expose only fixed condition labels/counts and configured n;
+threshold freeze uses fixed safe text. Untrusted diagnostics, SQL, identifiers,
+names, answer keys and rejected input are never copied into ProblemDetail.
+This implements Issue #166's explainable refusal criterion without weakening CT18's
+sanitization. All other exception mappings retain their behavior.
+
+CO14 supporting extension is estimated at **10–20%** of that Issue's complete
+producer/guard/storage scope: only settings-specific deadline installation and
+completion checks, with tests. Its authentication, root identity, default lock,
+transaction compatibility, stale-state protection and compare-and-set are preserved.
+No AD07 or AS18 production extension is needed. AD06's existence projection remains
+Adaptive-owned. AD13's absent orchestration is a separate large capability, excluded
+by the assignment; tests at AD06's available guarded producer boundary do not claim
+AD13 execution or QA04 acceptance.
+
+### Verification obligations and retained gates
+
+Use the existing `AdaptiveSettingsServiceTest`, `AdaptiveLearningFlowIntegrationTest`
+and `AdaptivePersistenceIntegrationTest` locations. Verify real SQLSTATE 57014
+statement cancellation, hard transaction termination during a barrier, committed
+state from another connection, released locks, pool replacement/usability, no LOCAL
+setting leakage, interruption before outer commit versus response loss after commit,
+compatible/incompatible outer contexts, both history/settings orderings, both
+readiness/settings orderings, stale combined conditions, and runtime-role writes.
+CT17-P6 r19 is recorded in deployment.md and adds only the two exercised columns
+inside ADR012 §19.2's ceiling. See testing.md for actual command outcomes, including
+failed runs and remaining operational qualification. Independent review, required CI,
+protected integration, AD13/QA04 and release/deployment gates remain separate.

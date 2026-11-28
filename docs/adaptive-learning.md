@@ -715,3 +715,26 @@ and is not persisted. Quiz capture, evidence and mastery mathematics are unchang
 Accepted limitation (Leader, academic Final only): because the latest attempt decides
 with equal question weight, a few correct Easy answers can make a skill Mastered;
 this is disclosed and is not evidence of learning. No result is claimed.
+
+
+## AD08 settings and enablement implementation — 29 November 2026
+
+PR #314 implements Instructor GET/PUT settings through Course's approved CO14
+handoff, with CT03 ownership/concealment, canonical SHA-256 ETags and the effective
+ADR005 r2/N1/R1 conditions. Every requested true revalidates the complete graph,
+published-Lesson mappings and each Course skill's distinct-question coverage under
+the held Course root. Insufficient readiness returns a safe explainable 409;
+corrupt/unavailable providers fail closed. GET reports stored intent, not readiness.
+
+Only normalized weak/mastered threshold changes consult submitted-attempt and any
+stored-mastery existence barriers. Hidden quizzes, all learners/kinds, malformed
+submitted history and explicit Unknown rows freeze thresholds. Equivalent fractions,
+minimum-question changes and same-policy toggles do not reclassify or revoke progress.
+Every request still needs a valid explicit policy; no threshold defaults exist.
+
+ADR005 §17 records settings-only finite PostgreSQL budgets and cancellation semantics;
+CT17-P6 r19 supplies the two Course update columns. OpenAPI and frontend wire types
+are synchronized without FE18 screen activation. `docs/testing.md` records author
+verification. AD13 orchestration remains absent and separate; this implementation
+neither completes the quiz-to-mastery journey nor establishes independent QA04,
+production workload qualification, release or deployment acceptance.
