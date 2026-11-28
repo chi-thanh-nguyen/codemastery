@@ -14840,3 +14840,100 @@ within the authorized implementation scope. This is not an independent verdict.
 All six containers created by the full related-suite run were observed removed;
 the final consumer run's containers were separately checked after completion.
 No other running work, shared target or production environment was changed.
+
+## PR #311 main integration and independent review — 28 November 2026
+
+**Authority and independence boundary.** The Project Leader assigned this
+integration, comprehensive independent review and direct remediation of confirmed
+in-scope findings for PR #311. The review was performed with AI assistance
+(Claude Code, Anthropic). It independently reviewed the integrated revision
+`7324ac1`. Its own corrections (`40e34d9`, `5aade49`) are **reviewer-authored
+remediation with author-side verification only**: they have not been
+independently reviewed and need a separate focused delta review. This record is
+not CODEOWNER acceptance, QA05/QA13 acceptance, protected integration, release or
+deployment evidence, and it changes none of the earlier records above.
+
+### Main integration
+
+| Item | Value |
+| --- | --- |
+| Initial PR HEAD / main / merge base | `b3d99690` / `e14b1683` (PR #313 merged from `aeed2c24`) / `451eb96d` |
+| Conflicts | `docs/testing.md` only: both PRs appended to the same end-of-file region |
+| Resolution | Normal merge `7324ac1` with both complete sections: main's "AD16 and Course scope author verification" first, then the unchanged "SD04 completion and author self-audit". Main's file is a byte-exact prefix of the result |
+| Preservation | All seven earlier PR commits are ancestors; every file changed by PR #313 except `docs/testing.md` is byte-identical to `e14b168`; the diff against main still touches only the eight PR #311 files; `git diff --check` is clean. PR #312 was not imported |
+
+### Independent findings and remediation
+
+| ID / priority | Finding | Evidence | Remediation / disposition |
+| --- | --- | --- | --- |
+| SD-R-NS-02 / P1 | SD-F-NS-01 was closed only for exact-signature substitution. All five loaders set `search_path = pg_catalog, public`. PostgreSQL resolves an exact-type overload in a later schema before a polymorphic `pg_catalog` candidate, so `public` objects still changed safety and conflict semantics (CT15/ADR013 §4.1: attested target only; stop on any conflicting row) | Disposable PostgreSQL 17.11: with only `public.unnest(text[])` and an unrelated database setting, all five original files loaded the complete Final dataset into an **un-attested** database (6 users, 20 skills, 120 Questions, 3 Enrollments). A `public` `=(boolean[], boolean[])` let an SD04 reload accept a corrupted S01 easy/1 answer key with exit 0 | Transaction path `pg_catalog, pg_temp` in all five files; every application relation was already schema-qualified and no migration defines functions, types or operators. New tests `seedsIgnorePublicOverloadsThatForgeTheCatalogAttestation` and `sd04ConflictChecksIgnorePublicArrayEqualityOverloads` first prove that the overloads win under the old path. Both **failed on the original SQL** (SD01 passed the guard and reached the data lock; the conflict reload exited 0) and pass after the fix. REVIEWER_REMEDIATED_AUTHOR_VERIFIED |
+| SD04-CONTENT-03 / P3 | Four stems did not match every keyed-correct option, so a careful learner could answer "correctly" and be graded wrong (ADR013 §4.3 unambiguous keys): S12 hard/2 and S15 hard/1 asked "Why…" while recommendations or plain facts were keyed; S17 hard/1 asked for "practices" and S19 hard/2 for "good … behavior" while keying language facts | Independent reading of all 120 Questions against their options | Prompt-only rewording to "Which statements … are true?" forms. Options, masks, UUIDs and memberships are unchanged; the independent oracle and identity checks still pass. REVIEWER_REMEDIATED_AUTHOR_VERIFIED |
+| SD-R-IT-01 / P2, inherited | The default single-JVM backend integration run fails with PostgreSQL `too many clients` in `SampleDataSeedIntegrationTest`, followed by the suite's fail-closed isolation refusal in `InteractionReportIntakeIntegrationTest` | `./mvnw -B clean verify` at `40e34d9`: 1,307 unit tests passed; 1,014 integration cases, 6 failures, 121 errors. A connection sampler that reads PostgreSQL backend process titles (it opens no SQL session) showed about **90 of 100** connections held by earlier suites' cached Spring contexts (one idle Hikari pool each) **before** the seed suite starts. Pristine `main` `e14b168` fails the same way (seed 181 cases: 2 failures, 43 errors; follow-on suite 32 errors; peak 100/100) | Not introduced or worsened by PR #311. The fix belongs to the shared integration infrastructure outside the PR's file scope and affects every suite, so it was **not** changed here. Candidate follow-up: bound idle connections that cached test contexts retain. Reported as an explicit limitation |
+
+A first sampler variant, which ran `psql` inside the shared container, contaminated
+one diagnostic rerun: the harness correctly treated it as an unattributed psql
+process. That rerun (1,016 cases, 1 failure, 249 errors) is discarded as evidence,
+not hidden.
+
+### Previous findings, independently re-verified
+
+| ID | Disposition | Independent basis |
+| --- | --- | --- |
+| SD-F-NS-01 | VERIFIED_FIXED for the reported exact-signature substitution; residual overload path was SD-R-NS-02 (above) | Existing tests pass; independent probes |
+| SD04-HISTORY-01 | VERIFIED_FIXED | Disposable probes: submitted or active Attempt + missing membership refused and unchanged; identical used reload is a no-op; an unused partial Quiz completes; extra membership refused. A real-AttemptService race in both orders (below). Negative control: removing the Attempt predicate fails both the existing used-Quiz test and the application-first race |
+| SD04-TIME-01 | VERIFIED_FIXED | A held Course `FOR UPDATE` outlived a 2.5 s deadline: exit 3 and 0/0/0/0 assessment rows. Negative control: removing the final `clock_timestamp` check makes `sd04ExpiryDuringTheLastInsert…` exit 0 |
+| SD04-TIME-02 | VERIFIED_FIXED | Probes: 24:00, :60, space delimiter, missing offset, +16:00, year 0000, Feb 30, 7 fractional digits, `infinity`, past, quote injection and non-ASCII digits are refused before locks. +15:59, `z`, the 9999 upper bound and microseconds persist exactly; `TimeZone`/`DateStyle` inherited through `PGOPTIONS` do not change the instants |
+| SD04-CONTENT-01 / -02 | VERIFIED_FIXED | Independent answers for all 120 Questions match `SD04_ANSWERS`; 105 separate controlled Python 3 checks (Python 3.9.6, `python3 -I`) pass |
+| SD04-PLACEMENT-01 | VERIFIED_FIXED | A competing published diagnostic is refused; a hidden diagnostic and another Course's published diagnostic are preserved |
+| SD02-CONTENT-01 | VERIFIED_FIXED | All seven corrected Lesson statements are accurate Python semantics; identities are unchanged |
+| SD04-ORACLE-01 | VERIFIED_FIXED | All-false masks equal the valid initial/unanswered Attempt state, and every Question keys at least one true option, so the 0% and 50% grading probes use valid, always-incorrect inputs |
+
+All 484 UUIDv5 identities, 120 Questions (20 skills × 2/2/2), 82 published
+Quizzes, 280 contiguous memberships, the approved placement/mixed/uniform/final
+compositions, uniform titles, positive limits, Course/Lesson ancestry (L10 =
+chapter 3 lesson 3, L20 = chapter 6 lesson 3) and kind/answer-shape rules were
+re-derived by a separate parser from the approved logical keys, not from the test.
+
+### Added verification
+
+- `ad16ReadsServeTheUnassessedFinalDatasetThroughApprovedOperations`: PR #313's
+  CT33 reads over the loaded, still unassessed Final dataset. Learner and owner
+  Mastery Maps show twenty `unknown` skills with no evidence, ADR013 §4.2
+  prerequisites and Lk↔Sk mappings, so the persisted graph passes the
+  Course-owned ancestry checks. Guidance warnings are exactly each skill's direct
+  prerequisites (ADR011 §7), and placement is offered with `quiz/placement`.
+  Every Lesson's practice recommendation is `quiz/practice/Sk/easy` (ADR013
+  §19.6). The Home row has a null recommendation; the owner list shows three
+  active learners with 0/20 completed and 20 Unknown; history and attempts are
+  empty. No body exposes answer keys, and no mastery, recommendation, progress,
+  attempt, submission or notification row exists. Negative control: one deleted
+  S20→S19 edge fails it.
+- `sd04SerializesWithTheRealAttemptStartInBothOrders`: the real
+  `AttemptService.start` on a partial, unused Quiz, coordinated by observed
+  `pg_locks` waits rather than sleeps. **Seed-first:** the start queues at the
+  Course guard and then captures the completed six-question Quiz.
+  **Application-first:** the start captures the five persisted questions, and the
+  waiting seed then refuses to complete the used Quiz. No order deadlocks. The
+  production guard is READ COMMITTED and takes the Course row lock before any
+  Quiz/Attempt write, so SD04's Course → structure → skills → Assessment →
+  Attempts order cannot invert it. Negative control: downgrading SD04's Course
+  lock to `SHARE` fails the seed-first case.
+
+### Commands and results
+
+| Revision | Command (from `backend/`) | Result |
+| --- | --- | --- |
+| `7324ac1` + new tests | `-Dit.test=SampleDataSeedIntegrationTest#seedsIgnorePublicOverloads…+sd04ConflictChecksIgnorePublicArrayEquality…` | Negative control: **2 failures** (expected) on the original SQL |
+| `40e34d9` | `./mvnw -B clean verify` | Unit **1,307 passed**; integration **failed**: 1,014 run, 6 failures, 121 errors (SD-R-IT-01) |
+| `40e34d9` + race test | `./mvnw -B -Dtest=NoSuchUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true verify` | **Failed**: 1,017 run, 4 failures, 124 errors; same exhaustion; process-title sampler peak 100 |
+| `e14b168` (main) | same integration-only command | **Failed**: 935 run, 2 failures, 75 errors; peak 100 (attribution) |
+| `5aade49` | `… -Dit.test=SampleDataSeedIntegrationTest,AssessmentPersistenceIntegrationTest,AdaptivePersistenceIntegrationTest,AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest -Dfailsafe.runOrder=reversealphabetical verify` | **906 passed, 0 failures/errors/skips, BUILD SUCCESS**, one JVM. Order/counts: AssessmentPersistence 100 → AdaptivePersistence 24 → Seed 262 → FileStorage 116 → Enrollment 115 → CourseCatalogue 14 → Authorization 121 → AdaptiveLearningFlow 154. Peak 90 connections; every Testcontainers container of the run was reaped |
+| temporary defects | targeted Seed methods | Negative controls B, C, D, E and G all detected (C: S12 hard/2 mask flip fails the independent oracle). G's stuck worker made the harness withhold later results in that run, so D was rerun on its own |
+
+The seed suite now has 262 cases (257 + 5 added). Reverse-alphabetical order
+places the seed suite after two cached contexts and before five suites, which must
+then pass on the resources it releases. This partitioned evidence does not
+replace the failing default full run above. Environment: macOS, Docker 29.8.1,
+OpenJDK 25.0.4.1, PostgreSQL 17.11 (repository hardened image), the pinned
+MinIO/mc images. Frontend, browser, release and deployment suites were not run:
+no such code changed. Hosted CI was not awaited.
