@@ -14595,3 +14595,40 @@ recommendation orchestration: all four of its core capabilities, far beyond a
 substantiated <20% slice. It is excluded and is not required to load/read/grade this
 owned dataset. AD08 #166's validation/settings/REST implementation and AD16,
 QA05/QA13 acceptance remain separate; no upstream production addition is made.
+
+Final refinement verification at **`9b52fe2b5a05ba3b7033c6a45781e6da8209581b`**:
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers'
+```
+
+**1 passed, 0 failures/errors/skips; BUILD SUCCESS.** This re-executes all five
+final seed files and actual consumer reads/submissions/grading, including the
+refined valid 0%/50% probes. The only executable-source delta from the 723-case
+revision is that test mask; `04` differs only by removing an empty EOF line.
+README and every other seed/production blob are unchanged. The subsequent evidence
+commit changes only this documentation. Separate static rechecks again passed all
+120 independent keys, all 484 UUIDv5 identities and 63 Python semantic checks.
+`git diff --check origin/main` passes over the complete final PR diff.
+
+Negative-control commands (original seed blobs from PR `00020e4` and synchronized
+main `451eb96`, new tests in the isolated working tree):
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset+sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory+sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow+sd04ConflictsAndMissingPrerequisitesAreAtomic'
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04AndUpstreamGuardsIgnoreInheritedFunctionShadowing'
+```
+
+Post-implementation self-audit covered the complete diff against synchronized
+main: SD04 coverage, SD01–SD03 residual scope, every Question/option/key, exact
+compositions/identities/ancestry, transactions/concurrency/deadline races, persisted
+history, cross-module consumers, test-oracle quality, executable documentation,
+authority/upstream bounds and Git attribution/file scope. All confirmed actionable
+findings above, including SD04-ORACLE-01, are **FIXED_AUTHOR_VERIFIED**; none remains
+within the authorized implementation scope. This is not an independent verdict.
+All six containers created by the full related-suite run were observed removed;
+the final consumer run's containers were separately checked after completion.
+No other running work, shared target or production environment was changed.
