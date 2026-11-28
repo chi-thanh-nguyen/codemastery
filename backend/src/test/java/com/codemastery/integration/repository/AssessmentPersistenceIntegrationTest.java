@@ -1110,7 +1110,10 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     jdbc.update("DELETE FROM attempt_answers WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE q.course_id=?)", courseId);
                     jdbc.update("DELETE FROM attempts WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", courseId);
                     for (var run : workerRuns) {
-                        if (run.lifecycle != WorkerRunLifecycle.CLEANED) run.fixture.deleteOwnedRows();
+                        if (run.lifecycle != WorkerRunLifecycle.CLEANED) {
+                            run.fixtureCleanupStarted = true;
+                            run.fixture.deleteOwnedRows();
+                        }
                     }
                     jdbc.update("DELETE FROM quiz_questions WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", courseId);
                     jdbc.update("DELETE FROM quizzes WHERE course_id=?", courseId);
@@ -1128,6 +1131,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 all.addAll(failures);
                 throw isolationLost("Outer fixture cleanup failed and was rolled back", all);
             }
+            workerRuns.forEach(run -> run.lifecycle = WorkerRunLifecycle.CLEANED);
             if (!failures.isEmpty()) {
                 // Cleanup was safe and complete; a run the teardown had to close still failed visibly.
                 var failure = new IllegalStateException("AS18 worker run failed when closed by the outer teardown", failures.getFirst());
@@ -1577,6 +1581,8 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             var workers = new AttemptWorkers(1);
             Throwable simulated = null;
             List<java.sql.Connection> observerPeers = new ArrayList<>();
+            var managed = new CoverageWorkerRun(1);
+            int managedRows = managed.fixture.ownedRows();
             workers.blockCourseRoot();
             int pid = workers.blockerPid;
             execute(workers.blocker, "SELECT pg_advisory_lock(318, 92)");
@@ -1606,6 +1612,9 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                         + " completion=" + workers.transactions.getFirst().completion + " fixtureRows=" + primaryFixtureRows()
                         + " sharedLoss=" + (simulated != null && isolationLoss() == simulated));
                 assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows(), "physical session lock permitted fixture deletion");
+                assertEquals(managedRows, managed.fixture.ownedRows(), "managed fixture bypassed the global physical gate");
+                assertFalse(managed.fixtureCleanupStarted);
+                assertEquals(WorkerRunLifecycle.QUIESCENT, managed.lifecycle);
                 org.junit.jupiter.api.Assertions.assertNotNull(withheld);
                 org.junit.jupiter.api.Assertions.assertNotNull(simulated);
                 org.junit.jupiter.api.Assertions.assertSame(simulated, isolationLoss());
@@ -1638,6 +1647,8 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             assertTrue(workers.quiescent(new ArrayList<>()));
             deleteAttemptFixtures();
             assertEquals(0, primaryFixtureRows());
+            assertEquals(0, managed.fixture.ownedRows());
+            assertEquals(WorkerRunLifecycle.CLEANED, managed.lifecycle);
             assertWorkerResourcesReleased(workers);
         }
 
@@ -3031,7 +3042,9 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 workerRuns.add(this);
             }
 
-            @Override public synchronized void close() {
+            @Override public synchronized void close() { close(true); }
+
+            private synchronized void close(boolean cleanFixture) {
                 if (closed) {
                     if (cleanupFailure != null) throw cleanupFailure;
                     return;
@@ -3047,11 +3060,13 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     if (quiescent(failures)) {
                         completionsAtGate = workers.transactions.stream().map(outcome -> outcome.completion).toList();
                         lifecycle = WorkerRunLifecycle.QUIESCENT;
-                        fixtureCleanupStarted = true;
-                        try {
-                            fixture.close();
-                            lifecycle = WorkerRunLifecycle.CLEANED;
-                        } catch (Throwable failure) { failures.add(failure); }
+                        if (cleanFixture) {
+                            fixtureCleanupStarted = true;
+                            try {
+                                fixture.close();
+                                lifecycle = WorkerRunLifecycle.CLEANED;
+                            } catch (Throwable failure) { failures.add(failure); }
+                        }
                     } else {
                         lifecycle = WorkerRunLifecycle.WITHHELD;
                         failures.add(new IllegalStateException("AS18 fixture cleanup withheld: workers are not quiescent"));
@@ -3074,7 +3089,8 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
              */
             synchronized boolean settleForTeardown(List<Throwable> failures) {
                 if (lifecycle == WorkerRunLifecycle.OPEN) {
-                    try { close(); } catch (Throwable failure) { failures.add(failure); }
+                    // Outer-owned fixture deletion waits for every direct and managed owner to settle.
+                    try { close(false); } catch (Throwable failure) { failures.add(failure); }
                 }
                 if (lifecycle == WorkerRunLifecycle.QUIESCENT || lifecycle == WorkerRunLifecycle.CLEANED) return true;
                 List<Throwable> recheck = new ArrayList<>();
