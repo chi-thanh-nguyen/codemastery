@@ -432,6 +432,7 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeFixtures() {
+            requireSharedPostgresqlIsolation();
             for (UUID actor : actors) {
                 jdbc.update("DELETE FROM public.audit_logs WHERE actor_id = ?", actor);
                 jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", actor);

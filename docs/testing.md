@@ -14415,6 +14415,727 @@ fields; authenticated pusher is `chi-thanh-nguyen`. AI-assisted implementation,
 tests and this author audit are attributed to OpenAI Codex. Declared Git fields
 are not legal-identity or personal-implementation proof.
 
+## IN20 PR #312 author verification — 28 November 2026
+
+Authority: the Project Leader's “IN20 Full Implementation Completion, Bounded
+Upstream Remediation and Comprehensive Final Self-Audit” instruction. Starting PR
+HEAD `0843fff73b39d1fcf7a1548fe6a9294f393db7ce`; main and merge base
+`e76b375caf10603c0e121b1eb3ba028b001e4610`. The following commands ran locally on
+that HEAD plus the remediation recorded by PR #312. The final commit contains the
+same tested Java sources and tests; subsequent changes record evidence only.
+No hosted CI was queried, triggered manually, rerun or monitored.
+
+### Requirement, source and test matrix
+
+Initial states refer to source inspection of the starting PR, not its old description
+or Issue publication statuses. Final `complete` means author-verified implementation,
+not independent review, QA acceptance, integration into main or deployment.
+
+| Checkpoint | Initial | Final source | Executed evidence |
+| --- | --- | --- | --- |
+| IN20.courses: hidden/published, literal case-insensitive substring, status filter | Implemented; PostgreSQL unverified | `AdminCourseService.list` → `CourseManagementService.listCoursesForAdministration` → `CourseRepositoryImpl.findForAdministration` | `AdminCourses.listingUsesLiteralSubstringCOrderingPagingAndFormerInstructorNames` |
+| CT12 C-collation title/UUID order, paging/defaults/totals | Implemented; incomplete verification | Same public list chain; `AdminCourseSearch` | Same integration case (case and title ties, beyond-last-page totals); service/DTO tests |
+| One read-only REPEATABLE READ snapshot for Course and names | Implemented; unverified | `AdminCourseService.list`, joining Course/Auth reads | `courseRowsAndAuthNamesShareOneReadOnlyRepeatableReadSnapshot`: concurrent committed rename/title change between reads, old coherent projections retained |
+| Distinct page-only IDs, ≤100, one Auth summaries call | Implemented; incomplete verification | `instructorNames` → CT01 `userSummaries` | Service 100-ID and repeated-ID cases; Auth five-case user-summary suite; snapshot spy |
+| Nullable and former-Instructor names; no catalogue name lookup | Implemented; incomplete verification | `AdminCourseItem`, `AdminResponses.AdminCourse` | Unit missing-name case; PostgreSQL former-role list/hide; never-call catalogue lookup assertion |
+| Administrator only, no inheritance, Course public boundaries | Implemented at service, REST default-denied | Admin role admission and Course public seams only | Service denial tests, real denied/read cases, HTTP Learner/Instructor matrix; boundary source inspection |
+| IN20.audit: one READ COMMITTED unit, Course root first, fresh state | Implemented; unverified | `AdminCourseService.hideCourse` → Course `participateInRoot` | Observed PostgreSQL blocker barrier, committed authoring title read after wait; root participant tests |
+| CT21 no cascade, CT22 reconciliation, owner republish | Implemented; unverified | Existing Course hide/reconciliation and Instructor publication | `hideCommitsExactlyOneCanonicalAuditRowAndNoOpDoesNotAudit`, `ownerCanRepublishAndHideHasNoLessonCascade` |
+| Exactly one canonical course_hidden audit per change, none for no-op/read/denial/missing | Implemented; incomplete verification | `hideCourse` → `AuditLogService.record` | Real changed/no-op, read, denial/missing cases; actor/action/type/UUID/time and microsecond assertions |
+| Atomic rollback including reconciliation/audit and subsequent provider failure | Weak ghost-principal oracle | Same caller transaction, MANDATORY audit; no new transaction | Actual audit INSERT trigger raises P2001 only after Course hidden and Enrollment reconciled; independent committed reads prove rollback; summary failure after audit also rolls back |
+| Concurrent hide, authoring, coverage and progress serialization | Missing verification | Existing Course root protocol, unchanged | Simultaneous hides yield exactly one change/audit; bounded barriers observe hide waiting for guard, real authoring, graph/lesson mapping and progress writers |
+| IN20.rest: exact authenticated GET/PUT activation and default deny | Missing route bindings | `SecurityConfig.ADMIN_COURSE_OPERATIONS` | 34 HTTP cases through actual security; unrelated Admin methods/paths remain denied |
+| Authentication before transport validation | Pre-security form decoder not excluded | Same exact operations excluded from form decoding | Invalid/revoked/locked sessions; actual form filter before security with malformed form data |
+| Role/resource before body; missing+invalid body 404 | Defective 400 before missing 404 | `requireCourseForHiding` → Course-owned `requireCourseForAdministration` | Existing/missing × malformed/empty/invalid-value HTTP bodies; admission does not mutate |
+| Strict JSON, escapes, UUID, media/query validation | Regex rejected valid escapes; empty-media and shortened-UUID gaps | `AdminRequests` strict mapper, media/UUID parser; query prevalidation | DTO matrix; HTTP duplicate/unknown/null/coercion/trailing JSON, valid escapes, overflow/duplicates/invalid params, media/path matrix |
+| Safe ProblemDetail, exact response fields, no-store | Success only explicitly; HTTP unverified | Exact security header writer, shared errors, `AdminResponses` | 200/400/401/403/404/415/500 headers and safe 500 body; exact page/course/change field sets |
+| CT17 runtime-role sufficiency and containment | Grants already present; unverified | Existing executable matrix, unchanged | Real role copied from deploy.sh: list, admission, root lock, hide, reconciliation and audit work; audit UPDATE/DELETE/TRUNCATE, identity writes, DDL fail 42501; matrix-contract script passes |
+| Placement and contract/document synchronization | Three new test paths unresolved; implementation markers stale | ADR012 §22; CT14 IN20 placement; OpenAPI; existing frontend types | Two suites consolidated without loss; one justified service suite; JSON/schema-preservation check; focused TypeScript check |
+
+### Exact local validation
+
+From `backend/`:
+
+```bash
+./mvnw '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint' verify
+```
+
+Final run: **123 unit, 86 integration, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**
+(38.107 seconds). Unit counts: CourseServiceTest 85, Auth UserSummaries 5,
+AdminRequestsTest 11, AuditLogServiceTest 10, AdminCourseServiceTest 12.
+Integration counts: AdminCourseEndpoints 34, AuditLogReadEndpoint 30, shared
+InteractionAdmin suite 22 (13 IN20 cases plus 9 existing IN10/CO12 cases). Surefire/
+Failsafe nested-suite summary lines include enclosing tests; do not add the XML
+aggregate again. Explicit `$UserSummaries` selects the existing Auth nested suite.
+The shared AbstractIntegrationTest built the DP01-hardened PostgreSQL image, ran
+Flyway and used a disposable container, with scheduler disabled and synthetic data.
+
+Earlier focused run, before the three extra closure cases: **123 unit + 83 integration**,
+all successful. An earlier parser run executed 15 tests and failed one old assertion
+that incorrectly rejected a legitimate JSON escape; the assertion was corrected to
+accept valid JSON while retaining duplicate/unknown/type/trailing rejection. Test
+consolidation also exposed preparatory compilation errors (unclosed test class and
+an ambiguous boxed-number assertion); both were corrected before successful execution.
+The 17-case focused unit run also passed. These are distinct runs, not additive totals.
+
+The reported `CourseServiceTest.notificationContextHasOnlyTheApprovedProductionCallers`
+passed on macOS before and after the compatibility change. Inspection confirmed the
+Windows mismatch: platform-separated relative paths were compared with slash-only
+allowlist entries. Normalizing `File.separatorChar` to `/` preserves that exact
+allowlist. Windows execution was **not** performed.
+
+From the repository root:
+
+```bash
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+node /Users/nguyenchithanh/CodeProjects/codemastery/frontend/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler frontend/src/features/admin/course-management/types/adminCourseTypes.ts
+git diff --check
+```
+
+All passed. The TypeScript check uses the existing installed compiler and follows
+only the changed wire types and their shared API import; no frontend build ran.
+OpenAPI remains JSON-compatible YAML: parsing and comparison with the base verify
+unchanged schemas and only the two IN20 operation status/description updates.
+
+### Upstream disposition and remaining acceptance
+
+CO06 (#172) already provides list/hide, root enforcement and CT22 reconciliation.
+Its only required addition is one Course-owned read admission responsibility (ADR012
+§22), estimated about **5%** of CO06's aggregate implementation responsibilities:
+compare one plain existence read with Course/Chapter/Lesson authoring, ordered
+structure, publication, transactional reconciliation and fourteen REST operations.
+This is a functional/complexity estimate, not a line-count calculation, and below the
+30% delegation ceiling. IN10 (#184) recording and Auth CT01 providers need **0%**
+additional production capability. Security activation is directly authorized IN20
+integration. CT17's existing r17 matrix suffices: no redundant revision or wider grant.
+
+The AD08 #166 readiness/settings application service is still an empty scaffold on
+this main baseline; completing that consumer would be approximately 100% of AD08
+and is outside this bounded upstream authorization. AS18 #164 is already implemented
+on main in `QuestionBankService.readCoverage`/`readCoverageForExecution`; it needs no
+IN20 production change. Full readiness-consumer race acceptance remains with AD08
+and QA06, rather than requiring IN20 to implement the whole settings Issue. IN20's root participation is verified against the
+actual shared guard, actual graph mapping/authoring and progress writers; no claim
+of executing a missing readiness service is made. This leaves no missing IN20
+production-code checkpoint, and does not prove whole Batch 7 acceptance.
+
+Author-side self-audit remediated route activation, precedence, legitimate JSON
+escapes, transport/query/media/UUID handling, weak rollback/concurrency/runtime
+verification, placement and stale documentation. Cleanup fails closed if a bounded
+worker cannot stop. No migration, dependency, audit mutability, unrelated IN11/IN21
+behavior or Administrator publish/unhide operation is introduced. AI use: OpenAI
+Codex assisted this remediation and self-audit under the Leader's delegation, in
+addition to the original contributor's disclosed Claude-assisted drafting.
+Independent CODEOWNER review, protected integration/checks, QA06 acceptance,
+shared/production privilege application and deployment remain external gates.
+
+## IN20 PR #312 independent review and remediation — 28 November 2026
+
+**Incoming verdict: REQUEST_CHANGES. Final technical disposition:
+APPROVE_AFTER_GATES_WITH_EXPLICIT_VERIFICATION_LIMITATION.** This is a fresh
+independent technical review of the incoming author revision, followed by fixes
+and verification by the same Codex reviewer. The fixes are self-verified; this is
+not an independent human/CODEOWNER approval of those fixes.
+
+Authority: the Project Leader/Owner's “PR #312: Comprehensive Independent Review”
+instruction authorizes bounded corrections, targeted local tests, contributor
+metadata attribution, normal publication to the existing branch and PR-body
+synchronization. No merge, Issue closure, protection change, deployment, production
+infrastructure access or privilege grant is authorized by this review.
+
+### Baseline, scope and provenance
+
+Incoming/reviewed HEAD: `3e9141196621b495ad222a07309bc1023c5a54ee`.
+Refreshed main and merge base: `e76b375caf10603c0e121b1eb3ba028b001e4610`.
+The complete effective 16-file PR diff was examined, including all four existing
+commits, not just the author's remediation delta. Root instructions, CONTRIBUTING,
+CODEOWNERS, Issue #188, effective ADR012 §§3.4/7/10.2/10.3/12/15/19.2/19.3/21/22,
+CT01.identity, CT18.minimum, CT21/CT22, ADR005 §13.3, CT14 placement and executable
+CT17-P6 r17 were checked against their actual implementations and callers.
+Graphify's older graph was queried for orientation; current source, not graph edges,
+establishes the conclusions. No historical session archive was needed.
+
+The admission and test-placement refinements record the original Leader delegation,
+exact additive scope, alternatives and exclusions. This review independently
+reaffirms those same bounded decisions under the current explicit delegation:
+one non-mutating Course-owned admission read, one justified Admin service test
+location, and existing DTO/PostgreSQL/HTTP suite placements. No new upstream
+production capability is required. AD08's entire absent readiness/settings service
+would exceed the upstream cap and remains a separate consumer acceptance gate.
+The four original commits and attribution are preserved. The remediation commit
+retains verified Git author/committer fields `tihh647-ui <tihh647@gmail.com>` under
+the Leader-confirmed arrangement. Both GitHub connector and CLI authenticated as
+`chi-thanh-nguyen`; metadata establishes attribution, not legal identity or a human
+signature. The final commit SHA is available in this record's Git history and the
+PR's delivery record, avoiding a self-referential commit hash in its own contents.
+
+### Incoming findings and closure
+
+Locations below refer to incoming HEAD; production behavior was not changed merely
+to satisfy a test. Both findings concern test isolation or verification integrity.
+
+| ID | Severity / incoming evidence | Reproduction, impact and remediation |
+| --- | --- | --- |
+| IN20-IR-01 | P2; `InteractionAdminIntegrationTest` lines 638–644, 480–483 and runtime-role teardown; shared user teardown in both affected suites | Interrupting `awaitTermination` could escape before the isolation-loss fence while a worker remained active. Failed trigger/function/role cleanup likewise did not fence later classes; the first DROP failure skipped the second DROP. Worker termination now has one bounded deadline, continues through interruption, preserves the interrupt and fences an unproved outcome. `AbstractIntegrationTest.cleanupSharedPostgresql` attempts each required teardown step, preserves failures and fences subsequent shared-DB tests/cleanup. DDL creation is inside protected teardown scope. Two qualification cases exercise these failures; only their exact simulated losses are cleared after the simulated worker is joined. **FIXED_SELF_VERIFIED.** |
+| IN20-IR-02 | P2; `InteractionAdminIntegrationTest` lines 508–509 and 517–524; incomplete republish, coverage/runtime and admission assertions | The literal-search assertion discarded unexpected rows and could pass with wildcard search. The later-provider rollback case could pass on an earlier IllegalStateException without reaching audit insertion, and omitted Enrollment rollback. Exact rows/totals now reject wildcard broadening; the provider fault asserts all three uncommitted effects and their independent pre-commit invisibility, then checks complete rollback. Rehide after owner republish yields a second audit. Concurrency distinguishes mapping from actual Assessment question coverage, observes the exact blocking holder PID and Course FOR UPDATE SQL, and proves admission succeeds while the root is held. Runtime checks prove current role, non-superuser/nonownership, transaction-local reset and audit reads under r17; all containment refusals require 42501. AST tests enforce the sole approved admission method caller and retain exact CT40 allowlists. **FIXED_SELF_VERIFIED.** |
+
+Mutation qualification deliberately removed each fence, omitted audit insertion,
+and substituted unescaped SQL LIKE for literal search. All four selected cases
+failed (4 failures, 0 errors/skips; expected Maven exit 1); the wildcard mutant
+returned 3 rows instead of 1 and the missing-audit mutant failed the post-insert
+assertion. Every mutated source byte was restored before final verification. These
+are negative controls, not unexplained failures of the delivered implementation.
+
+### Requirement and previous-remediation dispositions
+
+| Requirement | Independent evidence / disposition |
+| --- | --- |
+| IN20.courses | Exact Admin/Course public seams; both statuses; SQL `strpos(lower(title),lower(?))`, C-title/UUID ordering, count/page in the same transaction; actual PostgreSQL literal/order/paging tests. Complete. |
+| Snapshot and identity | One read-only REPEATABLE READ transaction joins Course count/rows and one bounded distinct page-local Auth summary call. Concurrent committed Course/name rename retains the old coherent projection. Former-Instructor and absent-summary names are preserved/null; response fields expose no Auth credentials/email. Complete. |
+| IN20.rest / CT18 | Real Spring Security and MockMvc controller/converter/advice chains over PostgreSQL establish authentication, media/path/query, role/resource, body and provider precedence; malformed/empty charset/media, encoded UUID/query keys, duplicate decoded keys, unknown query, no-store, safe ProblemDetail, strict JSON/escapes and unrelated-method/path default deny. Disappearance after admission is rechecked by actual mutation. Complete. MockMvc is not a network/server qualification. |
+| IN20.audit / CT31 | Actual hide/no-op/read/denial, canonical actor/action/type/UUID and UTC microsecond time; changed→no-op→owner republish→changed audit cardinality; P2001 only after Course/Enrollment writes; independent rollback reads; post-audit provider fault; simultaneous hides. Complete. |
+| Course root / CT21 / CT22 | Actual root compatibility, root-first acquisition and fresh JDBC state inspected; no new transaction, stale managed-state overwrite or lock-order inversion introduced. Exact holder contention covers the existing guard, authoring, mapping, real AS18 coverage composition and progress. No child cascade; owning Instructor may republish. Complete for IN20; absent AD08 consumer execution is not claimed. |
+| CT17 | Existing 27-relation r17 matrix suffices for admission, listing, Course root/status UPDATE, Enrollment reconciliation, Auth reads and audit INSERT/SELECT. Effective restricted role/nonownership verified; audit UPDATE/DELETE, identity writes, TRUNCATE and DDL fail 42501. Matrix-contract regression passes. No matrix, migration or grant expansion. |
+| Shared regression / governance | Existing IN10 service/HTTP/repository behavior passes, including a separate audit repository suite after Interaction/Admin in the same JVM. OpenAPI schemas and frontend wire types are preserved. Admission and placement authority/exclusions remain explicit. No IN11/IN21, Admin screen, QA06 entirety or applied migration changes. |
+
+| Previous finding | Independent incoming disposition and final closure |
+| --- | --- |
+| IN20-R01 | Verified: exact authenticated GET/PUT activation, application role checks and unrelated default deny. |
+| IN20-R02 | Verified: plain read admission before body validation, no mutation/row lock, missing+invalid body 404, locked authoritative mutation rechecks existence. |
+| IN20-R03 | Verified: strict parser rejects duplicate/unknown/null/coerced/trailing shapes and accepts valid escaped property/value text. |
+| IN20-R04 | Verified for prior cases; additional malformed charset and encoded path/query combinations passed. |
+| IN20-R05 | Ordinary cases reproduced; incoming lifecycle/oracle closure was incomplete (IR-01/02). Corrected and qualified here. |
+| IN20-R06 | Verified: consolidated DTO/PostgreSQL cases, justified service placement, accurate markers and wire types. |
+| IN20-R07 | Verified original native-separator fix, unchanged exact CT40 caller set; strengthened native-path/CRLF scanner controls. Actual Windows execution unavailable. |
+
+### Repository-wide targeted path compatibility audit
+
+Searches covered `relativize`, native Path/string conversions and matching,
+`getSourceFile`, source allowlists/AST scans, Node path/URL conversions and relevant
+Java/TypeScript/JavaScript development utilities. All three Java `relativize`
+comparisons are already normalized: `CourseServiceTest` uses File.separatorChar;
+`AuthServiceTest` and `AttemptServiceTest` replace backslashes. Other Course,
+Assessment and Adaptive caller suites compare structured Path/URI objects or only
+separator-independent `.java` extensions. The learning import-boundary test uses
+`resolve` plus native `sep`; URL pathname matching has URL semantics.
+
+The POSIX E2E inventory helper's `split('/')` is coupled to the fcntl/Linux/macOS
+lifecycle and process-identity implementation; it is not a supported-Windows
+caller-allowlist defect. It was not modernized. No additional confirmed same-class
+separator defect was found, so no new XPLAT-IR defect is invented. Focused scanner
+controls use native nested filesystem paths and CRLF source, accept approved calls
+and references, and reject other files/methods for both CT40 reads and admission.
+The CT40 allowlist remains exactly its original six paths. macOS arm64 was tested;
+these controls are not proof of actual Windows execution or whole-repository OS
+compatibility certification.
+
+### Executed verification and limitations
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Docker Desktop
+29.8.1, disposable DP01-hardened PostgreSQL 17.11 with Flyway and disabled scheduler.
+Initial sandbox DNS and Docker-socket inspection were denied; authorized execution
+provided the required access. No production/shared infrastructure was contacted.
+
+From `backend/`:
+
+```bash
+# Incoming baseline: 123 unit + 86 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint' verify
+
+# Final complete targeted set: 131 unit + 106 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint,AuditLogRepositoryIntegrationTest' -Dfailsafe.runOrder=alphabetical verify
+
+# Temporary mutations only: all 4 selected cases FAIL as intended; sources then restored.
+./mvnw -B -o -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$AdminCourses#listingUsesLiteralSubstringCOrderingPagingAndFormerInstructorNames+aNameProviderFailureAfterAuditInsertAlsoRollsBackTheWholeHide+teardownFailureAttemptsRemainingStepsAndFencesLaterTests+interruptedShutdownStillFencesAnUnterminatedWorkerAndPreservesInterrupt' verify
+
+# Added encoded-URI/query case only: 1 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AuthorizationIntegrationTest$AdminCourseEndpoints#encodedUuidAndQueryNamesRetainStrictAdmissionAndDefaultDeny' verify
+```
+
+The 131 unit cases are CourseServiceTest 91, Auth UserSummaries 5, AdminRequestsTest
+11, AuditLogServiceTest 10 and AdminCourseServiceTest 14. The 106 integration cases
+are AdminCourseEndpoints 36, AuditLogReadEndpoint 30, shared Interaction/Admin 25
+(including the 9 enclosing existing tests), and AuditLogRepository 15. The one
+subsequently added HTTP case makes 107 distinct integration cases validated across
+the final two commands, not 107 cases in one Maven invocation. Nested aggregate
+XML counts are not added twice. Source-hash comparison establishes that only the
+one added HTTP test changed after the 131/106 run; no production source changed.
+An intermediate amendment run also passed 11 unit + 61 integration; counts from
+separate runs are not additive. Four intentional mutation failures are described
+above; no unintentional test failure or skip remains.
+
+From repository root, also passed:
+
+```bash
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+node /Users/nguyenchithanh/CodeProjects/codemastery/frontend/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler frontend/src/features/admin/course-management/types/adminCourseTypes.ts
+git diff --check
+```
+
+OpenAPI JSON parsing/comparison confirms unchanged components/schemas and only the
+two authorized IN20 path descriptions/markers differ from main. No full repository
+suite, frontend build, browser/E2E or release qualification ran. Hosted CI was not
+queried, polled, triggered, monitored or rerun. Reading current branch rules is not
+a CI query: the live rules still require an approving review/CODEOWNERS, resolved
+threads, strict up-to-date checks, CodeQL scanning and protected integration.
+
+Final focused review found no remaining actionable IN20 production or test finding.
+IN20.courses, IN20.audit and IN20.rest have 100% authorized code completion with the
+explicit Windows execution limitation. Another automated review is not technically
+required to close the identified findings. Independent eligible CODEOWNER/module-owner
+acceptance of the delivered delta, required protected checks/integration, AD08-specific
+consumer acceptance, whole QA06 acceptance and authorized deployment/runtime
+qualification remain separate. Issue #188 remains open (`Refs #188`). AI assistance:
+OpenAI Codex performed this independent incoming review, test remediation and
+self-verification; the original Claude-assisted drafting disclosure remains intact.
+
+## PR #312 backend resource lifecycle remediation — 28 November 2026
+
+Authority: the Project Leader's explicit “Backend Test Infrastructure Stability,
+PostgreSQL Resource Lifecycle Remediation and Comprehensive Similar-Defect Audit”
+task. Baseline: `5075c1a29dfdb6ccdf03f4144b93f3520269fbf9`; this is an incremental,
+author-verified test-infrastructure change on the existing IN20 branch. OpenAI
+Codex investigated, implemented and verified it under the confirmed attribution
+arrangement. It does not establish independent acceptance or approve deployment.
+
+### Established cause and complete audit findings
+
+Historical attempt 1 of runs
+[46138804059](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46138804059/attempts/1)
+and [46134804409](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46134804409/attempts/1)
+shows successful and explicitly closed pools as well as pools retained across
+classes. The failed catalogue context is a victim of accumulated resource use,
+not evidence of a catalogue business defect. Class-specific dynamic properties,
+Mockito/configuration imports and nested Auth configuration produce distinct
+Spring contexts. Retained pools include ordinary ten-connection pools and three
+Auth contexts configured for twenty each. Their combined capacity reaches the
+unchanged PostgreSQL limit of 100 before another context can initialize Flyway.
+Pool filling and test ordering explain why the same revision can pass or fail.
+The storage suite's existing two-connection/zero-idle override alone cannot solve
+this shared lifecycle problem.
+
+The unchanged baseline was independently executed locally. All 1,323 unit cases
+passed; Failsafe reported 833 executions with 96 errors and SQLSTATE `53300`.
+The ordinary integration inventory is 832: the extra baseline execution is an
+empty-name seed-suite `afterAll` failure after its context could not initialize.
+Connection sampling observed 94 client backends before connection admission
+failed; the sampling connection itself consumes one slot. This is observed
+saturation evidence, not a claim that 94 is the server's configured limit.
+
+| Finding | Confirmed trigger | Remediation and durable regression |
+| --- | --- | --- |
+| TINF-01: retained context pools exhaust one PostgreSQL server | Distinct cached contexts outlive their classes; a later Flyway connection is refused with `53300` | Inherited `AFTER_CLASS` context disposal in `AbstractIntegrationTest`; a separate real Spring `TestContextManager` fixture must close its Hikari pool and remove its backend PID while the shared container stays running |
+| TINF-02: cancellation does not establish worker completion; executor close can wait indefinitely | A worker ignores interruption; cancellation returns before termination, or default `ExecutorService.close()` waits without a deadline. Failed lifecycle methods outside the previous IN20 helper also lacked a shared isolation fence | Shared bounded close/join and interrupt preservation, applied across simple worker owners; the existing IN20 12-second budget is retained and the shared default follows existing 20-second fixture waits. An unproved outcome fences later tests, lifecycle cleanup, storage fixture deletion and seed-database teardown. Non-cooperative-worker and failed-lifecycle controls qualify the fence |
+| TINF-03: role setup leaks a lease | The storage test datasource borrows a physical connection, then `SET ROLE` fails before returning the proxy | Close the connection on setup failure, preserve the original exception and verify real Hikari active-connection accounting |
+| TINF-04: role reset can leak a lease or contaminate a later borrower | A transaction abort makes `RESET ROLE` fail. Closing/rolling back the lease alone leaves the session-level role that was set before that transaction | Always close and balance accounting; evict the unsafe Hikari connection. The regression uses a disposable non-superuser role, observes the failed backend PID, and requires a subsequent borrower to have the original identity on a different PID |
+| TINF-05: failed lock-fixture construction leaks a connection | Auth `HeldLock` obtains a connection but its constructor's SQL fails, so try-with-resources never acquires a closeable fixture | Close on construction failure with suppression of secondary close errors; a real division-by-zero constructor fault must leave no additional active lease |
+
+The ownership boundary is the shared Spring test foundation: contexts need their
+own configuration, fault decorators and datasource beans, and each closes those
+resources when its owning class finishes. The current serial top-level execution
+and one-level nested configurations can overlap two pools. The largest such
+combination is two twenty-connection Auth pools (40 pooled clients); seed and role
+bootstrap connections belong to other serial suites with smaller pools. The
+JVM-scoped database remains available to every class. Worker joining belongs in
+the shared harness, while AS08/AS18 retain their more specific transaction-outcome
+protocols.
+
+Five new regression methods cover these findings. Temporarily restoring the old
+scope, cancellation, wrapper and constructor paths made all five fail at their
+resource or lifecycle oracles. A further control retaining the close fix but
+omitting eviction reproduced a subsequent borrower with the disposable restricted
+role instead of `test`. These are six negative-control executions over five new
+methods, not six new tests. All temporary changes were restored. An initial
+focused run corrected the expected PostgreSQL missing-role SQLSTATE from `42704`
+to its actual `22023`; the connection-accounting assertion was retained.
+
+### Audit coverage and preservation
+
+The audit covered all backend test sources and test resources; every PostgreSQL
+container/datasource declaration; distinct and nested context configurations;
+Hikari overrides and decorators; raw JDBC holders and transactions; executor
+creation, barriers, cancellation, teardown and isolation fences; MinIO/network,
+HTTP server/client and SMTP fixture lifetimes; Surefire/Failsafe/JaCoCo and the
+Backend workflow. Database suites share the existing JVM-scoped, non-reusable
+Testcontainers PostgreSQL foundation. `SharedRestInfrastructureIntegrationTest`
+uses its own MVC context and no PostgreSQL pool; the empty mastery-transaction
+scaffold does not supply executable coverage.
+
+Affected test files are the shared base; Auth, Enrollment, catalogue, storage,
+Adaptive flow, Interaction/Admin, report-intake and seed suites; and Adaptive,
+Assessment and Notification persistence suites. The existing AS08/AS18 worker
+transaction-admission/completion protocols remain intact; only older simple
+Assessment worker owners use the shared join. Existing blocker-release paths are preserved; every tracked Adaptive holder is
+given rollback and close attempts before its worker join,
+and fixture deletion is withheld after an unproved outcome. The extension records
+failed `afterEach` lifecycle methods without clearing real isolation losses.
+Only simulated losses whose workers have actually stopped are cleared by controls.
+
+Production Java/resources, migrations, OpenAPI, wire types, contracts, deployment
+configuration, Maven configuration and CI workflow are byte-identical to the
+baseline. No retry, skipped backend case, assertion weakening, database reset,
+execution-order workaround, cache-size tuning or PostgreSQL/pool-limit increase
+is introduced. The container/profile, real PostgreSQL verification, test-managed
+rollback and explicit committed fixture ownership remain in force. Context
+closure owns pools and application resources; it does not replace row cleanup or
+stop the shared container.
+
+IN20-R01–R07 and IR-01/02 retain their existing security, admission, literal-search,
+root-lock, reconciliation, audit/rollback, runtime-privilege and AST oracles. The
+private IN20 shutdown helper delegates to the shared implementation with its
+original budget and qualification assertions. Auth still uses twenty connections
+and still executes the eleven-issuance-plus-lock-holder concurrency cases.
+
+### Final full verification and resource evidence
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Boot 4.1.1 /
+JUnit 6.0.3, Docker Desktop Engine 29.8.1 (Linux arm64), PostgreSQL 17.11 and
+Flyway V001–V009. Both final runs used byte-identical backend source/configuration
+snapshots in isolated checkouts. PostgreSQL `max_connections` remained 100.
+
+| Final complete run | Unit | Integration | Failures / errors / skips | Peak clients including observer | Runtime |
+| --- | ---: | ---: | --- | ---: | --- |
+| Exact failed historical CI class order | 1,323 | 837 | 0 / 0 / 0 | 21 | 9 min 34 s |
+| Alphabetical top-level and nested classes | 1,323 | 837 | 0 / 0 / 0 | 41 | 10:13 min |
+
+```bash
+# backend/: first compile the temporary replay harness shown below
+./mvnw -B -o -Djunit.jupiter.testclass.order.default=HistoricalOrder verify
+./mvnw -B -o -Dfailsafe.runOrder=alphabetical '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName' verify
+```
+
+The final historical sequence exactly matches the fifteen top-level classes in
+the failed CI log. Complete testcase identity multisets match between both final
+runs. All original 1,323 unit and 832 normal integration identities are present;
+only the five named resource regressions are added. Four old direct shutdown
+assertions are centralized in the stronger shared termination/fence implementation;
+no existing business/security assertion is removed. Complete JaCoCo reporting
+also completed in both `verify` executions.
+
+There were 489 and 593 PostgreSQL samples respectively, taken
+approximately every 0.5 seconds plus Docker/SQL command time. Each final sample
+had one client (the observer), zero test clients, zero idle transactions and zero
+lock waiters. This is sampled telemetry, not a claim to capture every transient
+connection peak; the audited context/pool ownership bound and direct PID/lease
+regressions supply the structural and runtime checks. At most two pools were live
+at once; all 23 successfully started pools in each final run logged shutdown
+before JVM exit.
+Both final sessions' containers, networks and temporary PostgreSQL image tags were
+reaped; all 28 observed containers from the seven investigative/verification runs
+were gone. Other local sessions were left untouched.
+
+
+The replay order is validation input only. It is not committed as the suite's
+default order. The local `HistoricalOrder` ClassOrderer orders the fifteen actual
+top-level suites exactly as failed attempt 1: FileStorage; repository Interaction,
+Adaptive, Course, AuditLog, Notification, Assessment; SampleDataSeed; AdaptiveFlow;
+InteractionAdmin; Enrollment; SharedRestInfrastructure; InteractionReportIntake;
+Authorization; CourseCatalogue. Its comparator preserves the engine's nested
+ordering. Alphabetical validation uses JUnit's built-in ClassName orderer.
+Neither command filters tests or bypasses integration execution. To reproduce the
+local replay harness on the documented macOS/POSIX environment (JUnit 6.0.3 is the
+current Boot-managed API), first run `./mvnw -B -o test-compile` from `backend/`,
+then save the following as `target/HistoricalOrder.java`:
+
+```java
+import org.junit.jupiter.api.ClassOrderer;
+import org.junit.jupiter.api.ClassOrdererContext;
+import java.util.List;
+import java.util.Comparator;
+
+/** Local replay of run 46138804059 attempt 1; not a default suite ordering. */
+public class HistoricalOrder implements ClassOrderer {
+    private static final List<String> ORDER = List.of(
+        "com.codemastery.integration.FileStorageIntegrationTest",
+        "com.codemastery.integration.repository.InteractionRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AdaptivePersistenceIntegrationTest",
+        "com.codemastery.integration.repository.CourseRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AuditLogRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.NotificationRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AssessmentPersistenceIntegrationTest",
+        "com.codemastery.integration.SampleDataSeedIntegrationTest",
+        "com.codemastery.integration.AdaptiveLearningFlowIntegrationTest",
+        "com.codemastery.integration.InteractionAdminIntegrationTest",
+        "com.codemastery.integration.EnrollmentIntegrationTest",
+        "com.codemastery.integration.SharedRestInfrastructureIntegrationTest",
+        "com.codemastery.integration.InteractionReportIntakeIntegrationTest",
+        "com.codemastery.integration.AuthorizationIntegrationTest",
+        "com.codemastery.integration.CourseCatalogueIntegrationTest"
+    );
+    @Override public void orderClasses(ClassOrdererContext context) {
+        context.getClassDescriptors().sort(Comparator.comparingInt(d -> {
+            int index = ORDER.indexOf(d.getTestClass().getName().split("\\$")[0]);
+            return index < 0 ? ORDER.size() : index;
+        }));
+    }
+}
+```
+
+```bash
+javac -cp "$HOME/.m2/repository/org/junit/jupiter/junit-jupiter-api/6.0.3/junit-jupiter-api-6.0.3.jar" -d target/test-classes target/HistoricalOrder.java
+```
+
+The harness stays under ignored build output and adds no dependency or default
+ordering configuration. Its JUnit API compile warnings concern optional annotation
+metadata; the full runs verify that the orderer loads and matches the recorded
+class sequence.
+
+Counts use actual XML `testcase` nodes and Failsafe's completed total. Some local
+nested-suite aggregate `tests` attributes undercount their child nodes; those
+attributes are not used to claim coverage. Repeated runs and nested aggregates
+are not added together as distinct cases.
+
+The unchanged runtime privilege contract check passed for all 27 relations through
+r18. The strict supplementary Maven Wrapper pin script completed 36 POSIX cases
+but could not qualify the PowerShell body because `pwsh` is unavailable; that
+strict invocation failed at the explicit availability gate. No wrapper source
+changed. Native Windows execution, hosted verification of the final HEAD,
+independent review, protected integration, QA06/AD08 acceptance and release/runtime
+qualification remain separate. Only the named historical CI logs were inspected;
+no hosted run was dispatched, rerun, awaited or monitored after delivery. No Issue,
+repository protection or deployment environment was changed.
+
+## PR #312 targeted lifecycle remediation — 28 November 2026
+
+This entry supersedes the preceding section's completion claims for the reviewed
+`c0f6924b438d55665599ed23ea0d124d85c8e5eb` delta. Independent review of that
+revision found TINF-01/03/05 fixed, TINF-02/04 partially fixed, and requested
+changes for TINF-IR-01/02/03. Historical successful runs do not qualify this
+remediation. The Project Leader expressly authorized investigation, bounded
+related fixes, test-only implementation, regressions, local disposable
+verification, documentation and publication to the existing branch.
+
+### Baseline and scope
+
+The refreshed PR head was `c0f6924b438d55665599ed23ea0d124d85c8e5eb`; its parent
+was `5075c1a29dfdb6ccdf03f4144b93f3520269fbf9`, and its merge base was
+`42efe235f90b6fc3c46853eb2a29d6f172e8c9a2`. The previously reviewed IN20 revision
+`108280969cd599e819d9fcad5173b89120e5e417` remains in its history. A separate,
+initially clean checkout preserved every occupied worktree. Live main had
+advanced to `451eb96` (SD01–SD03, PR #310). Its shared isolation-ledger improvement
+was inspected and reused within the directly affected lifecycle mechanism;
+its dataset and unrelated changes were not imported. Integration with that main
+revision remains a separate step, including the shared-base/seed-suite conflicts.
+
+Only backend test Java and this testing record change. Production Java/resources,
+migrations, API/wire contracts, sample datasets, runtime/deployment settings,
+Maven, CI and the original contexts' connection limits remain byte-identical to
+`c0f6924`. A one-connection pool exists solely inside the new session regression,
+so that reborrowing the contaminated physical session is deterministic. It is
+closed by its test, and does not tune an application pool.
+
+### Root causes, decisions and dispositions
+
+| Finding | Established mechanism and correction | Author-side disposition |
+| --- | --- | --- |
+| TINF-IR-01 / remaining TINF-04 | PostgreSQL's successful `RESET ROLE` participates in the still-open transaction. Hikari's subsequent rollback on close can undo the reset while retaining the role established before that transaction. A role-scoped lease with auto-commit disabled is evicted before the underlying close can recycle it, even if RESET succeeded. Reset failure retains eviction, exception propagation, unconditional close, balanced accounting and idempotence. Teardown issues no commit and does not reinterpret commit acknowledgements. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-02 / remaining TINF-02 | The old interceptor refused the entire AfterEach method, preventing its resource release. The interceptor now always invokes teardown and records actual failures. Owners release connections, rollback holders and settle workers before a separate fence checks whether fixture mutation is allowed. Shared cleanup helpers, AS18 fixture transactions and previously unguarded mutation-only teardowns check that fence. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-03 | Logging children resolved worker methods on the PostgreSQL-owning base class, causing JVM initialization of that base. Worker/cleanup/isolation coordination now belongs to database-independent `IntegrationTestLifecycle`; the database base inherits it, and both standalone logging children explicitly call that database-free owner. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-04 (new, related P2) | A single first-failure reference silently discarded a later independent isolation loss. Clearing the first simulated failure could therefore admit tests despite the second loss. An isolated two-loss probe reproduced this. The immutable identity ledger, based on the bounded main-side improvement in `451eb96`, retains independent losses and clears only a fully known simulation set with CAS. Refusals report the first cause and suppress later causes; a refusal reporting an existing fence is not registered as a new loss. | FIXED_AUTHOR_VERIFIED |
+
+TINF-01 retains class-owned Spring context/pool disposal and the JVM-owned,
+non-reused PostgreSQL container. TINF-03's failed-SET-ROLE lease return and
+TINF-05's failed Auth lock-constructor release remain intact. Their original
+real-resource regressions execute again. Previous independent closure of
+IN20-IR-01/02, R01–R07, TINF-01/03/05 is historical; this entry claims author-side
+preservation and remediation, not independent approval of this new revision.
+
+### Lifecycle audit and durable regression oracles
+
+The bounded audit followed the JDBC decorator's setup, commit fault, reset,
+eviction, physical return, logical close and accounting paths. It followed every
+AfterEach/AfterAll consumer of the shared foundation, Spring transaction/context
+disposal, explicit worker owners, AS08/AS18 admission/completion and settlement,
+IN20 trigger/function/role teardown, storage fixture owners, sample database
+cleanup and all standalone Java probes.
+
+Adaptive flow gives each holder both rollback and close attempts, then attempts
+bounded worker shutdown even if a holder failed. Aggregation retains the first
+release failure and suppresses secondary failures; local fault hooks are cleared
+in finally. Fixture deletion is separately fenced. Adaptive persistence releases
+workers before its mutation guard. AS18 can still settle registered runs; its
+bounded fixture transaction cannot mutate after any shared isolation loss.
+IN20's existing cleanup aggregation and 12-second shutdown budget remain intact.
+Auth, Enrollment, catalogue, report intake and audit repository mutation-only
+teardowns explicitly guard SQL; local security/thread state release precedes
+those guards. Storage row/object deletion and seed database teardown remain
+fenced, while client and Spring resource disposal remain possible.
+
+Nine integration testcase identities are added:
+
+- Four `successfulRoleResetCannotBeUndoneWhenTheLeaseCloses` cases cover pending,
+  committed, rolled-back and lost-commit-acknowledgement transactions. A real
+  dedicated Hikari pool and PostgreSQL non-superuser role check subsequent
+  identity, physical PID, transaction row outcome, lease accounting and repeated
+  close. Pending work must roll back; acknowledged and unacknowledged completed
+  commits must remain committed. The existing aborted-transaction regression
+  still requires RESET's `25P02`, physical eviction and balanced accounting.
+- Three `realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests`
+  cases run an actual JUnit Jupiter engine with body/BeforeEach/AfterEach/AfterAll
+  execution. They cover an existing isolation loss, a release failure and an
+  interrupted caller. Real JDBC holders and executors must close, the PostgreSQL
+  PID must disappear, cleanup mutation must not run, and the following test body
+  must not execute. The primary body error remains identifiable with teardown
+  errors suppressed. These deliberately failing inner fixtures are oracle inputs;
+  all outer suite cases must pass without skips.
+- `standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure` executes both
+  existing logging children. The existing child runner also records JVM
+  class-initialization traces and rejects PostgreSQL foundation, Docker client,
+  Hikari datasource or SpringApplication initialization. The normal logging,
+  allowlisted-error and cleanup behavior and original 60-second deadline remain.
+  Trace paths are quoted for JVM logging syntax and normalized for Windows paths.
+- `aSimulationCannotClearAnIndependentLaterIsolationLoss` verifies authoritative
+  first cause, refusal to clear an unknown second loss, secondary reporting and
+  cleanup of only its complete known simulation set.
+
+The controls use a separate disposable checkout, never the final sources.
+Restoring the old successful RESET path makes all four session cases fail on the
+restricted identity; restoring the old interceptor makes all three real-JUnit
+cases fail on missing release invocations (0/1 instead of 2); restoring the old
+logging owner makes the standalone test fail on actual database initialization;
+and the single-failure ledger fails the new retention test. These nine failures
+establish discrimination, not additional passing coverage. An earlier version of
+the session control failed with permission denied while reading the row count;
+the final oracle checks identity before that read. Both pieces of evidence are
+retained.
+
+The final direct logging comparison observed corrected concurrency/lifecycle
+children at 0.834/1.208 seconds with PASS and no database-base initialization.
+Their old-owner controls passed their logging assertions at 16.354/10.322 seconds
+but initialized the database base, and therefore violate the durable independence
+oracle. These are local observations, not performance limits or a reproduction
+of the reviewer's precise 55.4-second timing.
+
+### JDBC 08P01 investigation
+
+The retained independent alphabetical log failed at the first Hikari/Flyway
+connection, before any pool started: `08P01`, "An error occurred while setting up
+the SSL connection", from `ConnectionFactoryImpl.enableSSL`. Inspection of the
+actual cached pgJDBC 42.7.13 bytecode identifies the unexpected SSLRequest reply
+branch, distinct from authentication, migration SQL and PostgreSQL connection
+capacity errors. The [upstream driver implementation](https://raw.githubusercontent.com/pgjdbc/pgjdbc/REL42.7.13/pgjdbc/src/main/java/org/postgresql/core/v3/ConnectionFactoryImpl.java)
+confirms that protocol boundary.
+
+A synthetic loopback peer receiving SSLRequest and returning `X` reproduced that
+exact SQLSTATE/message before authentication. Against only this task's disposable
+PostgreSQL 17.11 endpoint, an independent raw SSLRequest received the normal `N`
+(78); JDBC connections with unchanged defaults, explicit prefer and explicit
+disable each succeeded, with server `ssl=off`. These are distinct diagnostic
+inputs, not retries of a failed verification run. Repository configuration was
+not changed to disable SSL or hide the failure.
+
+The old run retained neither the unexpected reply byte nor a server/transport
+trace identifying its source. That historical source remains unestablished; no
+repository-owned cause or environmental explanation is asserted without evidence.
+The final complete runs below test the unchanged JDBC/runtime configuration.
+The old failed review runs remain failed evidence, not superseded passing runs.
+
+### Final verification, inventory and resource evidence
+
+| Complete local run | Unit cases | Integration cases | Failures / errors / skips | Elapsed | Peak clients incl. observer |
+| --- | ---: | ---: | --- | --- | ---: |
+| Exact historical failed order | 1,323 | 846 | 0 / 0 / 0 | 404.886 s | 21 |
+| Alphabetical top-level and nested order | 1,323 | 846 | 0 / 0 / 0 | 497.356 s | 41 |
+
+Both commands run from backend, without filtering, retries, skips, relaxed
+assertions, altered concurrency or an increased resource budget. The temporary
+HistoricalOrder ClassOrderer is exactly the replay source in the preceding
+section, under ignored target output. It is not committed or made a default.
+
+```bash
+./mvnw -B -o -Djunit.jupiter.testclass.order.default=HistoricalOrder verify
+./mvnw -B -o -Dfailsafe.runOrder=alphabetical '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName' verify
+```
+
+Actual XML testcase identity multisets are identical across both final runs.
+Comparison with the retained independent inventory removes none of the 1,323 unit
+or 837 integration identities and adds exactly the nine cases above. Both runs
+complete JaCoCo reporting. The backend input fingerprints remain identical before,
+between and after the two runs; all final code changes are included in that snapshot.
+
+Historical/alphabetical sampling produced 450/535 observations. PostgreSQL
+max_connections remains 100; the observed client peaks are 21/41, including the
+observer. Both final samples have one client (the observer), zero test clients,
+zero idle transactions and zero lock waiters. Each run starts and closes all
+27 Hikari pools, with at most two simultaneously live. Four additional pools,
+compared with c0f6924, belong to the four dedicated session-regression cases.
+These are sampled peaks, not a claim to capture every transient connection.
+Direct physical-PID, lease, worker and JUnit oracles supplement the sampling.
+
+The final readback finds all 44 observed task-owned investigation/final-run
+containers and all 13 observed temporary PostgreSQL tags absent, plus both
+captured full-run MinIO networks absent. Testcontainers reaped those owned
+resources; other sessions were not stopped or removed.
+
+Exploratory failures are retained: the first new lifecycle harness executions
+needed the JUnit 6 output creator and parent/request stores; they were corrected
+before final verification. An initial compilation error in a Void-returning
+interceptor lambda was fixed; a process started against stale compiled classes
+was stopped and is not counted. A preliminary historical run was deliberately
+stopped before integration execution when TINF-IR-04 was confirmed. No complete
+failed run was repeatedly replayed to replace its evidence.
+
+The runtime privilege matrix contract passed for all 27 relations through r18;
+no grants were applied. Repository diff and backend input-fingerprint checks
+passed. Java 25.0.4.1, Maven Wrapper 3.9.16, Boot 4.1.1/JUnit 6.0.3 and local
+Docker Engine 29.8.1/Linux arm64 were used on macOS arm64. Native Windows and
+PowerShell were unavailable (`pwsh` absent); Windows path handling is inspected,
+not claimed as natively executed. No hosted CI is queried, dispatched, rerun,
+monitored or awaited after publication. Protected integration, current-main
+conflict resolution, independent review, QA and deployment remain separate.
+
+Verified code revision: 15eef2ab395796c5e71d1bc81250fc232cc160d2. The accompanying documentation-only
+commit does not alter the backend snapshot used by both complete runs; the PR
+publication record identifies the final delivered head. AI-assisted investigation,
+implementation and self-verification used OpenAI Codex under the Leader's
+explicit delegation. Git author/committer retain tihh647-ui under the confirmed
+attribution arrangement; authenticated publication uses chi-thanh-nguyen.
+
+
+## PR #312 main integration — 28 November 2026
+
+Under the Project Leader's explicit integration authorization, the incoming PR
+revision `90e1140d9d40dd9557d589f2516f92604c6a95c3` integrates main
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513` with a normal merge. The actual
+conflicts were `AbstractIntegrationTest.java` and
+`SampleDataSeedIntegrationTest.java`; this testing history merged automatically.
+Earlier records describing main integration as pending are historical.
+
+The shared database base retains PR #312's database-independent
+`IntegrationTestLifecycle` inheritance and class-scoped context/pool disposal.
+The identical upstream identity-ledger operations remain inherited from that
+single owner; no second ledger or admission method is introduced in the base.
+The expanded seed suite is byte-identical to main. Its scoped worker registry,
+external database-process accounting, safe diagnostic tokens, exact simulated-loss
+clearance, ownership/OID checks, staged storage settlement and outer resource
+cleanup replace the obsolete seed helper edits, preserving their bounded-worker
+and fail-closed objectives without losing the upstream qualification oracles.
+Java executor termination alone does not establish remote fixture completion.
+All five main-only files and all twenty-five PR-only files match their respective
+parents byte-for-byte. No production, build, runtime or privilege setting was
+changed by conflict resolution. Both parents' documentation histories remain.
+
+Integration self-verification, before publication:
+
+```bash
+# backend/
+./mvnw -B -o -DskipTests test-compile
+./mvnw -B -o -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=SampleDataSeedIntegrationTest,InteractionAdminIntegrationTest#realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests+aSimulationCannotClearAnIndependentLaterIsolationLoss' verify
+# repository root
+git diff --check
+```
+
+Both Maven commands passed. The focused run includes the complete expanded seed
+suite and the actual-JUnit release/fencing and independent-loss regressions.
+This is integration-author verification, not independent review or complete
+backend qualification. Comprehensive historical-order and different-order runs,
+focused remediation review and independent review of the integrated snapshot
+follow publication; the preceding revision's full-run totals do not qualify it.
+AI assistance: OpenAI Codex performed integration and local verification under
+the Project Leader's delegation. Git author/committer fields retain the explicitly
+authorized `tihh647-ui` attribution; authenticated publication uses
+`chi-thanh-nguyen`. These metadata identify attribution and authentication only.
+
 ## AD16 and Course scope author verification — 28 November 2026
 
 ### Authority, revisions and responsibility
@@ -14622,3 +15343,511 @@ is used to conceal these dependencies. Independent eligible review, applicable
 CODEOWNER approvals, required CI and up-to-date protected integration remain gates.
 No merge, Issue closure, release, production access, grant application or deployment
 was performed; hosted CI was not dispatched, rerun or waited upon.
+
+
+## PR #312 integration after PR #313 — 28 November 2026
+
+The Project Leader explicitly requested continuation after PR #313 advanced main
+during the preceding read-only review. Incoming PR HEAD is
+`6d94927da8eb6de7a8678ce87f3231bf053d93bf`; refreshed main is
+`e14b16832875a44f70fa92b95c0c184858f304cc`. This normal merge resolves the
+actual conflicts in `SecurityConfig.java`, `CourseServiceTest.java` and this file.
+Both previous documentation histories are retained verbatim.
+
+Security retains the exact IN20 Administrator Course matchers and all eight CT33
+GET matchers, authenticates both groups and applies no-store to both. Reversing
+only the existing IN20 additions reproduces the main SecurityConfig byte-for-byte.
+The caller-allowlist test retains method-level IN20 enforcement and native-path
+normalization via File.separatorChar, preserving both parents' Windows-path
+normalization objective. Native Windows/PowerShell execution remains unqualified.
+Removing the exact upstream AD16 test additions reproduces the preceding PR's
+Adaptive integration suite byte-for-byte, including its TINF teardown.
+All 35 main-only and 22 PR-only files match their respective parents. The seed
+suite, database-independent lifecycle/ledger and Assessment worker implementation
+are unchanged from incoming PR HEAD. OpenAPI contains no duplicate keys and all
+946 local references resolve, preserving IN20 and CT33 contract changes.
+
+Executed locally with disposable fixtures, from backend/:
+
+```bash
+./mvnw -B -o -DskipTests test-compile
+./mvnw -B -o '-Dit.test=AdaptiveLearningFlowIntegrationTest,AuthorizationIntegrationTest,InteractionAdminIntegrationTest' verify
+```
+
+Both commands passed. Actual XML testcase identities: 1,334 unit and 344 selected
+integration cases, all passed with zero failures/errors/skips. The three selected
+suites cover combined CT33/IN20 routing, authentication/syntax/role precedence,
+no-store/default-deny, Course admission, Adaptive reads and transactional Admin
+audit. All 12 started Hikari pools closed. All 343 recorded backend/sample-data/
+PostgreSQL-build input fingerprints remained unchanged after execution.
+`git diff --check` and staged diff checks pass. No assertions, concurrency,
+deadlines, retries, runtime limits, CI or privilege configuration were changed.
+
+This is focused integration-author verification, not a repeat of the two complete
+backend runs or independent review on the new merge. Those previous complete
+results remain bound to 6d94927. The confirmed P2 TINF-FD-01 direct-AS08
+settlement/fencing defect remains open; its implementation is byte-identical and
+is not silently remediated by this conflict-resolution task. Human/CODEOWNER
+acceptance, required CI/protected integration, QA and deployment remain separate.
+No hosted CI dispatch, query, rerun, monitoring or wait is performed.
+AI-assisted integration and verification: OpenAI Codex under Leader authorization.
+Author/committer attribution retains tihh647-ui under the confirmed arrangement;
+authenticated publication uses chi-thanh-nguyen. These are attribution/account
+records, not legal-identity proof.
+
+## PR #312 TINF-FD-01 direct AS08 settlement remediation — 28 November 2026
+
+This entry qualifies the earlier direct-AS08 exclusion in the AS18-IR-03 record.
+It is targeted author-side remediation under the Project Leader's supplied task,
+not independent closure, an approving review, protected integration or release.
+Starting PR HEAD was `dea95249f860103f560e16245d883cdcfdf933f3`; live main and merge
+base were `e14b16832875a44f70fa92b95c0c184858f304cc`. Main was an ancestor (0 behind,
+11 ahead), the PR was open/mergeable with protected gates blocked, and the source
+checkout was clean. Both the integrated PR #310 seed suite and PR #313 Adaptive /
+Course implementation are retained.
+
+Implementation revisions: `4d29bbdb3f59d9b2bb645d95e7a3086f053c6743`,
+`894519b4e4584acf8e3eb5e2887cd165fb4809a0` and final tested code
+`b3361f0f497a328abb7224ab937816c6e42282e6`. The subsequent
+publication commit updates this document only; its backend tree is identical.
+The PR Validation section records the exact final delivered HEAD. This record's
+full backend results bind to the implementation revision and the identical
+backend inputs of that documentation-only successor.
+
+### Cause and ownership design
+
+Direct `AttemptWorkers` constructors were invisible to the outer
+`deleteAttemptFixtures()` owner. A failed close retained `cleanupFailure` and set
+`closed`, but did not establish a shared isolation loss. Outer teardown settled
+only registered AS18 `CoverageWorkerRun` instances, then deleted primary fixtures.
+The isolated original-behavior control reproduced a live worker, one open physical
+transaction, **zero** primary fixture rows and no shared loss after the close
+budget. Its unchanged regression oracle failed at 13 expected rows versus zero.
+
+Every direct constructor now registers immediately after successful executor
+construction, before setup or submission. Invalid executor construction owns
+nothing; later SQL/setup failures still leave a registered owner. AS18 constructs
+its workers through the private managed path and registers only its existing run.
+Submission and close share the owner monitor, preventing a submission from escaping
+tracking across shutdown. Already closed owners are still physically rechecked.
+
+Outer teardown first attempts every direct close, then settles each managed run,
+then checks direct physical-session quiescence. Outer-owned managed settlement
+reaches QUIESCENT without deleting its fixture; the common atomic transaction
+deletes both kinds of fixtures only after the shared gate, then marks runs CLEANED.
+Explicit AS18 run close retains its existing cleanup behavior. This release order
+is necessary:
+a pool can hand an earlier worker PID to a later owner's blocker. Checking that
+PID before the later owner releases its lease would falsely report uncertainty.
+No short-circuit skips another owner's blocker release or worker settlement.
+
+A direct close records its retained failure identity immediately when termination,
+transaction completion or blocker closure is unresolved. Known COMMITTED or
+ROLLED_BACK outcomes keep their established admission rules: cancellation before
+admission requires rollback; admitted commit may finish despite Future cancellation.
+Known post-rollback/close or after-commit diagnostic failures remain visible without
+being classified as unresolved solely because they threw. Physical state is finally
+checked after all release opportunities. Neither `closed`, Future cancellation,
+shutdown initiation nor a close exception authorizes fixture mutation.
+
+The physical gate requires no tracked worker/blocker transaction, lock wait or
+relevant lock, as well as executor termination and qualified transaction callbacks.
+The observer's own transient transaction/relation locks are excluded, but its
+session advisory locks are counted. The candidate gate initially inherited a
+wholesale observer-PID exclusion; its omission was confirmed by borrowing all other
+pool leases: when the observer reused the lock
+owner's PID, excluding that PID wholesale hid a real retained session advisory
+lock. The isolated restored-exclusion control deleted all 13 fixture rows despite
+a terminated worker and confirmed COMMITTED callback; the corrected oracle keeps
+all 13 and refuses subsequent shared admission. Qualification releases this exact
+synthetic lock through its owning session, without terminating or resetting peers.
+A third restored-behavior control enabled
+AS18 fixture deletion before the common gate: all 10 managed fixture rows were
+deleted even though direct physical quiescence was unconfirmed. The corrected
+regression preserves both fixtures, then cleans them after qualified release.
+
+Existing FK-ordered atomic fixture deletion and its transaction/SQL budgets remain
+unchanged. An unresolved owner or existing shared fence withholds mutations.
+A later successful recheck cannot erase a genuine prior loss. The authoritative
+`IntegrationTestLifecycle` identity ledger is unchanged; direct losses retain the
+same object through repeat close and teardown. A refusal reports the existing
+state, preserves secondary release failures and is not registered as another loss.
+Independently unsettled managed runs are retained after the final direct physical
+check, including when the direct loss did not exist during managed settlement.
+Self-audit also exposed the candidate managed-loss registration ordering.
+A fourth restored-order control registered managed losses only before that check;
+its single-direct clearance incorrectly succeeded and the new oracle rejected it.
+No second ledger or independent reset is added.
+
+### Durable regressions and preservation
+
+Six new real PostgreSQL invocations in `AssessmentPersistenceIntegrationTest`:
+
+- `fd01DirectWorkerWithholdsOuterCleanupAndAdmissionUntilRealSettlement` has explicit
+  close, unclosed-owner and interrupted-outer variants. A real transaction ignores
+  interruption beyond the existing 10-second cleanup deadline. Each observes a live
+  worker, one active transaction, pending completion and all 13 primary fixture rows.
+  The unclosed/interrupted variants also own another direct worker/root blocker and
+  an AS18 run/advisory blocker; both peers release despite the first failure, and
+  AS18 has no duplicate direct registration. The primary assertion and suppressed
+  cleanup identity survive. Actual rollback/termination later occur, but admission
+  remains fenced until exact qualification clearance. An independent later identity
+  prevents single-simulation clearance. Only the two introduced identities qualify.
+- `fd01OuterTeardownOwnsUnclosedWorkersAndPartialSetupAndPreservesUnrelatedRows`
+  exercises failed executor construction, a real SQLSTATE 42703 during blocker
+  setup, an unclosed successful transaction, outer-owned release, repeated close /
+  teardown, rejection after close and preservation of an unrelated committed user.
+- `fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion`
+  distinguishes settled worker/transaction state from a retained session lock,
+  including deterministic reuse of the lock-owning connection by the observer and
+  preservation of the accompanying AS18 fixture before the global gate. Its two
+  invocations also combine physical-only direct detection with the established
+  AS18 unconfirmed-quiescence simulation: both exact failure identities remain
+  retained, and single-identity clearance cannot silently discard the managed loss.
+
+The full existing AS08/AS18 qualification assertions are preserved. Known synthetic
+rollback/close and completion exceptions, cancellation/admission races, AS18 bounded
+backend recovery, lifecycle states and withheld/atomic outer cleanup still execute.
+AS18's completion protocol (including its established recovery handling), physical
+checks and recovery budgets are unchanged. A byte comparison against the starting
+HEAD confirms the complete AS08 `inTransaction` body and the AS18 physical-gate /
+recovery bodies are identical. The shared identity-ledger implementation,
+JDBC role restoration/eviction, database-free logging owner, Spring class-owned pool
+disposal, Auth's concurrency level and all production sources are unchanged.
+
+The only implementation file changed is this existing Assessment integration test;
+this documentation is the only other delivered file. No API, migration, Maven,
+CI, runtime, deployment, privilege grant, dependency, deadline or concurrency setting
+changes. There are no retries, skips, assertion weakening or database resets.
+
+### Author-side verification and remaining gates
+
+From `backend/`, the final focused command and complete CI-equivalent backend
+command were:
+
+```bash
+./mvnw -B -o clean -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime' verify
+./mvnw -B -o clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit testcase identities | Integration testcase identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused AS08/AS18 qualification | not selected | 77 | 0 / 0 / 0 |
+| Final complete, unfiltered backend | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full command finished BUILD SUCCESS in 10 min 10 s (611.9 s including the
+resource-monitor wrapper), completed JaCoCo reporting, and retained all 343 tracked
+backend/sample-data/PostgreSQL-build input fingerprints from start to finish.
+Actual XML `testcase` identities are unique: 1,334 unit and 1,008 integration, with
+zero failure/error/skipped elements. This includes 181 seed cases, 77
+TimedAttemptRuntime cases (six new FD01 invocations), and the 29 pre-existing
+outer Assessment cases. All integrated PR #313 cases execute in this full run.
+
+XML suite-header counters undercount two unchanged suites: AuthServiceTest says
+217 but contains 219 testcase elements; AuthorizationIntegrationTest says 155 but
+contains 159. Summed headers therefore give 1,332 / 1,004, whereas distinct
+actual testcase elements and the Maven execution summary agree at 1,334 / 1,008.
+The inventory above uses actual identities and checks every status element; it
+neither silently drops those six cases nor changes Maven/CI configuration.
+
+All 38 started Hikari pools close, with an observed maximum of three simultaneously
+live pools. Across 216 PostgreSQL samples, the peak is 23 clients including the
+observer, against unchanged max_connections=100; intentional exceptional paths
+reach three idle transactions and two lock waiters. The last pre-exit sample still
+has 10 other clients and one idle transaction, so it is not cited as final
+quiescence. Subsequent shutdown logs and Docker readback establish disposal:
+all 36 observed task-owned containers and 15 unique PostgreSQL tags across the
+qualification/control runs are absent; the final run's recorded database volume
+and session-labelled containers/networks are absent. Existing unrelated resources
+are untouched. Sampling is not a claim to capture every transient peak.
+
+The 27-relation r18 effective privilege-matrix contract passes without grant or
+configuration changes. Existing role-restoration, identity-ledger/JUnit teardown,
+logging, pool-disposal, IN20 and seed ownership assertions execute in the full run.
+No pre-existing test annotation or expected assertion was removed. Production,
+Maven, CI, migrations, runtime and deployment blobs equal the integrated baseline.
+
+
+The first exploratory regression setup acquired the Course root before creating
+its AS18 FK fixture and failed with 55P03. Fixture construction now precedes the
+root blocker. The next qualification exposed premature PID checks while another
+owner legitimately held a reused lease; the release-before-physical-check ordering
+above corrected it. An initial full run on `4d29bbd` was deliberately interrupted
+when self-audit identified the need to defer managed outer fixture deletion. The
+following focused execution passed all 76 tests but failed JaCoCo report generation
+(`Unknown block type 4c`) against that interrupted run's partial execution data.
+A second preliminary full run on `894519b` was interrupted when self-audit found
+that late direct physical detection also had to retain an independently unsettled
+managed identity. The final complete `clean verify` starts with fresh reports and
+coverage data; neither interrupted run nor the report-generation failure is
+counted as complete success. Those failed exploratory runs remain failed evidence,
+not passing qualification. An initial late-loss control also exposed a qualification
+finally assertion masking its primary failed-clearance assertion; the final
+qualification preserves that primary failure and does not clear an empty ledger.
+All four deliberate restored-defect controls fail at their
+fixture-preservation or identity-clearance oracle (one failure each, zero errors/skips).
+
+TINF-FD-01 and the remaining direct-owner portions of TINF-02 / TINF-IR-02 are
+`FIXED_AUTHOR_VERIFIED`. Previously independently fixed TINF-01/03/04/05 and
+TINF-IR-01/03/04, IN20-R01–R07 and IN20-IR-01/02 are preserved; no independent
+closure of this new revision is asserted. Final independent micro-delta review
+should examine constructor ownership, two-stage release/quiescence, known versus
+unresolved completion, observer PID/session locks, repeated closure, mixed owners,
+identity-preserving reports and the four negative controls. Earlier review verdicts
+remain bound to their exact revisions.
+
+The historical JDBC 08P01 response origin remains unestablished; it did not recur
+in this qualification. Native Windows/PowerShell remain unqualified; this test-only
+delta creates no new native script surface. Attribution uses the contributor's
+previously verified `tihh647-ui <tihh647@gmail.com>` author/committer fields under
+the confirmed arrangement, with authenticated `chi-thanh-nguyen` publication.
+These fields establish declared Git attribution/account association, not legal
+identity or proof of personal manual implementation. Known development assistance
+in this task: OpenAI Codex for inspection, implementation and local verification.
+Graphify navigation was attempted but returned no matching nodes; it supplied no
+verification evidence. No hosted CI is dispatched,
+rerun, queried, monitored or awaited after publication. Independent review,
+protected integration, QA, operational/release acceptance and deployment remain
+separate; no merge, Issue closure, approval or protection change is performed.
+
+## PR #312 JDBC lease-retirement CI remediation — 29 November 2026
+
+This is targeted author-side remediation of the hosted CI Backend failure in
+[run 46165475835](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46165475835)
+(job 141041955673). It is not independent closure, an approving review,
+protected integration or release. The starting PR HEAD was
+`0221539274efc5be678240fe1dad3032ba72a0a1`, and live main and the merge base were
+`e14b16832875a44f70fa92b95c0c184858f304cc` (0 behind, 15 ahead). The PR was open
+and mergeable with protected gates blocked, and the source checkout was clean.
+The failed CI checkout `437f128b` has the reviewed HEAD's tree. The CI evidence is
+retained: Unit 1,334/0/0/0; Integration 1,008 with 0 failures, **2 errors** and
+0 skips. Both errors are in
+`FileStorageIntegrationTest.successfulRoleResetCannotBeUndoneWhenTheLeaseCloses`,
+invocations `[2]` committed and `[3]` rolled-back, with:
+
+```text
+java.lang.NullPointerException: Cannot invoke "java.sql.Connection.setAutoCommit(boolean)" because "connection" is null
+  at com.zaxxer.hikari.pool.PoolBase.resetConnectionState(PoolBase.java:223)
+  at com.zaxxer.hikari.pool.PoolEntry.resetConnectionState(PoolEntry.java:106)
+  at com.zaxxer.hikari.pool.ProxyConnection.close(ProxyConnection.java:255)
+  at FileStorageIntegrationTest$CommitFaultConfiguration...lambda$wrap$0(FileStorageIntegrationTest.java:1287)
+```
+
+The CI runner was Ubuntu 24.04 (image 20261122.23.1) with Temurin 25.0.5+2.
+`dependency:list` resolves HikariCP 7.0.2 and PostgreSQL JDBC 42.7.13. The CI line
+numbers match the HikariCP 7.0.2 sources (jar SHA-1 `c2b43c94…` matches its
+published checksum).
+
+### Confirmed root cause and classification
+
+The failure is a **repository-owned lease-lifecycle defect in the test-only
+`CommitFaultConfiguration` JDBC decorator**. It is exposed by a timing-dependent
+gap in HikariCP's handling of an evicted lease that is still owned. It is not
+caused by production code, pool configuration, PostgreSQL or the CI environment.
+It is also unrelated to the separately investigated 08P01 and connection-exhaustion
+mechanisms.
+
+When a role-switched lease closed with auto-commit disabled (the pending,
+committed, rolled-back and lost-acknowledgement cases), the decorator ran
+`RESET ROLE` through the Hikari proxy. That marks Hikari's commit state dirty. The
+decorator then called `HikariDataSource.evictConnection(proxy)` while it still
+owned the lease, and the try-with-resources then called `ProxyConnection.close()`.
+In HikariCP 7.0.2 an owner eviction runs
+`softEvictConnection(owner=true)` → `closeConnection`. That removes the bag entry,
+**sets `PoolEntry.connection` to `null`** (`PoolEntry.close()`) and hands the
+physical close to the asynchronous `connection-closer` executor. The proxy keeps
+its own physical `delegate`. `ProxyConnection.close()` then:
+
+1. calls `delegate.rollback()` because commit state is dirty;
+2. calls `poolEntry.resetConnectionState(...)` because the auto-commit dirty bit
+   differs from the pool default, and that resolves the entry's nulled
+   connection.
+
+Hikari catches only `SQLException` for evicted entries. The race therefore has two
+outcomes:
+
+- **Closer first:** the physical connection is already closed, so the rollback
+  throws 08003. Hikari swallows it because the entry is evicted, and the
+  test passes.
+- **Rollback first:** the rollback succeeds on the still-open physical connection,
+  and `PoolBase.resetConnectionState(null, …)` throws an unchecked
+  `NullPointerException`.
+
+The reported order of operations was the problem: an owner eviction followed by
+the owner's close. The same combination also ran in the reset-failure branch. In
+`datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting` it
+could only attach a hidden suppressed `NullPointerException` to the expected
+`25P02`, because that test asserted only the SQLSTATE.
+
+### Why it appeared on Ubuntu CI and not in earlier local runs
+
+The outcome depends only on whether the closer thread closes the physical session
+before the test thread's rollback round trip completes. Earlier macOS runs reach
+Testcontainers through Docker Desktop port forwarding, and the closer typically
+won. Hosted Ubuntu runs the containers natively, so the rollback could win. The
+mechanism was then established without relying on the platform:
+
+- **Pinned order, original decorator (macOS):** physical closes were held after the
+  role lease was borrowed, which forces the order seen in CI. All 4 parameterized
+  outcomes failed deterministically with the CI stack (`PoolBase:223`,
+  `ProxyConnection:255`).
+- **Unpinned original HEAD on Linux:** the HEAD tree was run unchanged in a
+  disposable Ubuntu 24.04.5 / Temurin 25.0.5 container, through
+  `host.docker.internal`. The race appeared without any harness: 1 of 10 focused
+  iterations failed invocation `[3]` with the identical stack, including
+  decorator line 1287. These are diagnostic repetitions, not retries; all
+  10 logs, including the failure, are retained.
+
+### Remediation design
+
+Only `FileStorageIntegrationTest` changes. The decorator's close now delegates to
+`CommitFaultConfiguration.closeLease`:
+
+- **No role:** a plain Hikari close, unchanged.
+- **Role session, durable reset:** `RESET ROLE` runs in auto-commit mode, so the
+  session is returned at its baseline identity. This is unchanged.
+- **Role session that cannot be qualified:** either `RESET ROLE` failed, or it
+  ran in a transaction that Hikari's close-time rollback would undo. That session
+  is **retired before close** by `retireBeforeClose`:
+  1. it marks the still-attached entry evicted through the public
+     `HikariPoolMXBean.softEvictConnections()`. This is HikariCP's only public
+     mark-on-return for an in-use entry; it also marks the pool's other in-use
+     entries and closes its idle ones;
+  2. it settles any open transaction **only by rollback**. Pending work is
+     discarded, completed or lost-acknowledgement commits are untouched, and
+     nothing commits;
+  3. Hikari's own close then performs its rollback/state reset against a
+     connection that is still attached. Its `recycle` sees the mark and removes
+     the entry instead of requiting it, so the session can never be handed to
+     another borrower.
+
+  `evictConnection` is never used on an owned lease.
+- **Fail-safe paths:** if the mark or the rollback fails, the physical connection
+  is closed directly before Hikari's close. That lets Hikari's own broken-
+  connection path remove the entry rather than recycle a live session. A lease
+  Hikari already declared broken is not rolled back again.
+- **Exceptions and isolation:** the reset failure stays primary, and secondary
+  cleanup failures are suppressed onto it. When retirement cannot be settled, the
+  failure identity goes to the existing shared `IntegrationTestLifecycle`
+  isolation ledger, as before. Logical close stays idempotent under the existing
+  `closed` CAS, and `BORROWED` accounting decrements exactly once in `finally`.
+
+Just swapping the order of calls is not enough. Settling first and then
+calling `evictConnection` before close still nulls the entry before Hikari's
+reset, and a control (below) fails deterministically with the same
+`NullPointerException`. Closing first and evicting afterwards would requite the
+role-contaminated session before eviction and race other borrowers.
+
+The adjacent audit covered both `getConnection` overloads (shared `wrap`), failed
+`SET ROLE` initialization (the lease is closed before accounting, unchanged),
+reset failure, transaction completion, repeated close, accounting and Hikari's
+broken-connection path. No other confirmed defect was found. A theoretical
+unchecked exception from `SET ROLE` statement creation remains outside the
+`SQLException` catch in `wrap`. It was not observed or reproduced, so it is
+recorded rather than changed.
+
+### Regression coverage
+
+- `successfulRoleResetCannotBeUndoneWhenTheLeaseCloses` (same 4 identities)
+  creates its pool over a PostgreSQL `DataSource`. That pool holds every
+  physical close from the role lease onward until the logical close has returned.
+  Every outcome therefore runs under the order that failed in CI, which turns the
+  previously timing-dependent case into a deterministic oracle. A new
+  pg_stat_activity check requires the retired backend to **still exist**, which
+  proves the hold was in effect, in state `idle`, which proves the transaction
+  was settled synchronously by the logical close and not by asynchronous physical
+  disposal. Existing oracles are unchanged: baseline identity and a different
+  PID for the next borrower, row counts 0/1/0/1, idempotent close, zero active
+  leases and balanced `BORROWED`.
+- `datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting`
+  now also requires the `25P02` reset failure to carry **zero suppressed
+  exceptions**, so a hidden secondary disposal failure can no longer pass.
+- `datasourceRoleSetupFailureReturnsThePhysicalConnection` runs unchanged.
+
+Restored-defect controls were run on isolated copies of the final test, each with
+one deliberately reintroduced defect. Each fails at its intended oracle:
+
+| Control | Result |
+| --- | --- |
+| Original evict-then-close decorator | 4/4 parameterized errors: CI `NullPointerException` stack |
+| Retirement without a mark | 5 failures: next borrower's `current_user` is the disposable role |
+| Settle, then `evictConnection`, then close (reordering only) | Deterministic `NullPointerException`; the reset-failure test finds it suppressed onto `25P02` (zero-suppressed oracle). Unsettled retirement records an isolation loss and later tests fail closed |
+| Evict and abandon the lease to asynchronous physical close | 4/4 failures: retired backend `idle in transaction` |
+
+The final file was restored byte-for-byte after the controls (`cmp`).
+
+### Verification
+
+From `backend/`:
+
+```bash
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=FileStorageIntegrationTest#successfulRoleResetCannotBeUndoneWhenTheLeaseCloses+datasourceRole*'
+./mvnw -B clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit identities | Integration identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused lifecycle, original decorator, pinned order (macOS) | not selected | 6 | 0 / **4** / 0 (reproduction) |
+| Focused lifecycle, final (macOS) | not selected | 6 | 0 / 0 / 0 |
+| Original HEAD, Linux container, 10 iterations | not selected | 6 each | iteration 3: 0 / **1** / 0; others 0 / 0 / 0 |
+| Final, Linux container, 10 iterations | not selected | 6 each | 0 / 0 / 0 every iteration |
+| Final, Linux container, complete `FileStorageIntegrationTest` | not selected | 123 | 0 / 0 / 0 |
+| Final complete, unfiltered `clean verify` (macOS) | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full run finished BUILD SUCCESS in 7 min 28 s, including JaCoCo reporting.
+Distinct XML `testcase` identities are 1,334 unit and 1,008 integration, with zero
+failure, error or skipped elements. The inventory is unchanged because the
+regressions strengthen existing identities. `FileStorageIntegrationTest` has
+123 cases.
+
+All 38 started Hikari pools logged shutdown completion. Across 110 samples taken
+from PostgreSQL process titles (no `psql` was run inside the shared container),
+the peak was 22 client backends and at most 3 idle transactions on intentional
+exceptional paths, against unchanged `max_connections=100`. The last pre-exit
+sample (11 clients) is not cited as quiescence. All 5 containers created during
+the run were absent on readback. The 27-relation r18 effective privilege-matrix
+contract and `git diff --check` pass.
+
+Interrupted or failed attempts are retained as evidence and not counted. A first
+pinned harness used a `DataSource` without login-timeout support, and held
+Hikari's startup probe close, adding 30 s per case. It was replaced before any
+result was used. A non-clean full run was interrupted on purpose in favour of
+`clean verify`. Two Linux setups failed before any test ran, because Ryuk
+was unreachable through Docker Desktop host networking and through the docker0
+gateway; `host.docker.internal` was then used.
+
+### Preservation and limitations
+
+Production sources, API, migrations, Maven, CI, runtime pool configuration,
+dependencies and deployment are unchanged. There are no retries, skips, sleeps,
+increased timeouts or weakened assertions; the hold's 30-second bound only
+prevents a leaked hold from hanging. TINF-01–05, TINF-IR-01–04, TINF-FD-01 and
+its AS08/AS18 settlement, the shared isolation-loss identity ledger, the
+database-independent logging worker, IN20-R01–R07 / IN20-IR-01/02, the PR #310
+seed lifecycle and the PR #313 Adaptive / Course implementation all execute
+unchanged in the full run.
+
+Limitations:
+
+- The Linux runs used arm64 Docker Desktop, not x86_64 hosted Ubuntu, and reached
+  PostgreSQL through Docker Desktop forwarding. They are causal evidence, not CI
+  qualification.
+- Retiring a session soft-evicts the other connections of the same pool. This is
+  conservative and only reached by role-switched failure paths in this suite.
+- No upstream HikariCP change or dependency upgrade is proposed.
+
+Hosted CI is not dispatched, rerun, queried or awaited after publication.
+Independent review should focus on `closeLease` / `retireBeforeClose`, the
+mark-before-close ordering, rollback-only settlement, the fail-safe physical
+discard, isolation-loss reporting, the pinned-order harness and the four controls.
+Attribution uses the previously verified `tihh647-ui <tihh647@gmail.com>`
+author/committer fields under the confirmed arrangement, with authenticated
+`chi-thanh-nguyen` publication. Known development assistance in this task:
+Anthropic Claude Code (Claude Opus) for investigation, implementation and local
+verification.
