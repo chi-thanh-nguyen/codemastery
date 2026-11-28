@@ -288,7 +288,7 @@ public class CourseRepositoryImpl implements CourseRepository {
     private static final String HELD_ROOT_SETTING = "codemastery.course_root";
 
     @Override
-    public void boundSettingsStatements(int statementMillis, int transactionMillis) {
+    public UUID boundSettingsStatements(int statementMillis, int transactionMillis) {
         // LOCAL limits survive until outer completion and revert on commit/rollback.
         // PostgreSQL 17 transaction_timeout releases locks even between Java statements.
         // PostgreSQL does not re-arm an already active transaction timer on a nonzero change.
@@ -298,12 +298,25 @@ public class CourseRepositoryImpl implements CourseRepository {
         if (existing == null || existing > transactionMillis) {
             throw new IllegalStateException("Existing transaction timer exceeds the settings budget");
         }
+        UUID installation = UUID.randomUUID();
         jdbc.queryForMap("""
                 SELECT set_config('statement_timeout', LEAST(?, COALESCE(NULLIF(
                     extract(epoch FROM current_setting('statement_timeout')::interval) * 1000, 0), ?))::bigint::text, true),
                   set_config('transaction_timeout', LEAST(?, COALESCE(NULLIF(
-                    extract(epoch FROM current_setting('transaction_timeout')::interval) * 1000, 0), ?))::bigint::text, true)
-                """, statementMillis, statementMillis, transactionMillis, transactionMillis);
+                    extract(epoch FROM current_setting('transaction_timeout')::interval) * 1000, 0), ?))::bigint::text, true),
+                  set_config('codemastery.settings_budget', ?, true)
+                """, statementMillis, statementMillis, transactionMillis, transactionMillis, installation.toString());
+        return installation;
+    }
+
+    @Override
+    public boolean settingsBoundsHeld(UUID installation, int statementMillis, int transactionMillis) {
+        Objects.requireNonNull(installation, "installation");
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT COALESCE(current_setting('codemastery.settings_budget', true) = ?, false)
+                  AND extract(epoch FROM current_setting('statement_timeout')::interval) * 1000 BETWEEN 1 AND ?
+                  AND extract(epoch FROM current_setting('transaction_timeout')::interval) * 1000 BETWEEN 1 AND ?
+                """, Boolean.class, installation.toString(), statementMillis, transactionMillis));
     }
 
     @Override

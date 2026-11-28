@@ -3394,6 +3394,25 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals("no-store", weakOnly.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
     }
 
+    @Test void ad08MalformedBodyAndConditionalSyntaxKeepTheirActualAdmissionPrecedence() throws Exception {
+        String published = "/api/courses/" + COURSE + "/adaptive-settings";
+        String hidden = "/api/courses/" + HIDDEN + "/adaptive-settings";
+        String owner = bearer(OWNER), other = bearer(OTHER);
+        // Security authenticates/role-checks before MVC; ordinary JSON decoding precedes the controller.
+        for (String bad : List.of("{", "{}", settingsBody(false,1,2,3,4,1) + " {}")) {
+            assertProblem(putSettings(published, null, bad, null, "unquoted"), 401, null);
+            assertProblem(putSettings(published, bearer(LEARNER), bad, null, "unquoted"), 403, null);
+            assertProblem(putSettings(published, other, bad, null, "unquoted"), 400, null);
+            assertProblem(putSettings(hidden, other, bad, null, "unquoted"), 400, null);
+            assertProblem(putSettings(published, owner, bad, null, "unquoted"), 400, null);
+        }
+        // With a decoded request, ownership/concealment still precedes conditional syntax and semantic policy.
+        String invalidPolicy = settingsBody(false, 3, 4, 1, 2, 1);
+        assertProblem(putSettings(published, other, invalidPolicy, null, "unquoted"), 403, null);
+        assertProblem(putSettings(hidden, other, invalidPolicy, null, "unquoted"), 404, null);
+        assertProblem(putSettings(published, owner, invalidPolicy, null, "unquoted"), 400, null);
+    }
+
     @Test void ad08CanonicalizesPutOmitsPutValidatorsAndPairsFollowUpGetEtag() throws Exception {
         String path = "/api/courses/" + COURSE + "/adaptive-settings";
         String owner = bearer(OWNER);
@@ -3692,23 +3711,99 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                         new com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput(question, List.of(true, false)))));
     }
 
+    @Test void ad08PostgresSavepointRollbackDisablesTheNativeTransactionTimer() {
+        // Mechanism probe only: Spring's settings synchronization is exercised separately below.
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).executeWithoutResult(status -> {
+            int pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            jdbc.execute("SAVEPOINT before_native_timer");
+            jdbc.execute("SET LOCAL transaction_timeout='250ms'");
+            assertEquals("250ms", jdbc.queryForObject("SELECT current_setting('transaction_timeout')", String.class));
+            jdbc.execute("ROLLBACK TO SAVEPOINT before_native_timer");
+            assertEquals("0/0", settingsTimeouts());
+            // A SQL wait longer than the former timer proves it was disabled, rather than merely hidden by SHOW.
+            jdbc.execute("SELECT pg_sleep(0.5)");
+            assertEquals(pid, jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+            status.setRollbackOnly();
+        });
+        assertEquals("0/0", settingsTimeouts());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void ad08SavepointBeforeBudgetCannotReuseOrCommitAnUnboundedSettingsUnit(
+            boolean rootBeforeSavepoint, boolean reenter) {
+        AtomicInteger calls = new AtomicInteger();
+        assertCommitRefused(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                    if (rootBeforeSavepoint) service.withCourseConfigurationWrite(COURSE, () -> null);
+                    jdbc.execute("SAVEPOINT before_settings_budget");
+                    service.tryWithCourseConfigurationWrite(COURSE, () -> null);
+                    assertEquals("2s/10s", settingsTimeouts());
+                    jdbc.execute("ROLLBACK TO SAVEPOINT before_settings_budget");
+                    assertEquals("0/0", settingsTimeouts());
+                    assertEquals(rootBeforeSavepoint, rootLockedElsewhere(COURSE));
+                    if (reenter) assertThrows(IllegalStateException.class,
+                            () -> service.tryWithCourseConfigurationWrite(COURSE, calls::incrementAndGet));
+                    jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", SECOND);
+                    return null;
+                })));
+        assertEquals(0, calls.get());
+        assertEquals("Beta", titleElsewhere(SECOND));
+        assertFalse(rootLockedElsewhere(COURSE));
+    }
+
+    @Test void ad08SavepointAfterBudgetPreservesLimitsAndNestedEntry() {
+        as(OWNER, Role.INSTRUCTOR, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+            service.tryWithCourseConfigurationWrite(COURSE, () -> null);
+            jdbc.execute("SAVEPOINT after_settings_budget");
+            jdbc.update("UPDATE public.courses SET title='Savepoint only' WHERE id=?", COURSE);
+            jdbc.execute("ROLLBACK TO SAVEPOINT after_settings_budget");
+            assertEquals("2s/10s", settingsTimeouts());
+            service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                assertEquals("2s/10s", settingsTimeouts());
+                jdbc.update("UPDATE public.courses SET title='Budget retained' WHERE id=?", COURSE);
+                return null;
+            });
+            return null;
+        }));
+        assertEquals("Budget retained", titleElsewhere(COURSE));
+        assertFalse(rootLockedElsewhere(COURSE));
+        assertEquals("0/0", settingsTimeouts());
+    }
+
+    private String settingsTimeouts() {
+        return jdbc.queryForObject("SELECT current_setting('statement_timeout') || '/' || current_setting('transaction_timeout')", String.class);
+    }
+
     @Test void ad08StatementDeadlineCancelsRollsBackReleasesRootAndRestoresConnectionSettings() {
         AtomicReference<Integer> pid = new AtomicReference<>();
-        RuntimeException failure = assertThrows(RuntimeException.class, () -> as(OWNER, Role.INSTRUCTOR,
-                () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
-                    pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                    jdbc.execute("SET LOCAL statement_timeout = '100ms'");
-                    jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", COURSE);
-                    jdbc.execute("SELECT pg_sleep(10)"); return null;
-                })));
-        assertEquals("57014", sqlState(failure));
-        assertEquals("Alpha", titleElsewhere(COURSE));
-        assertFalse(rootLockedElsewhere(COURSE));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, pid.get()));
-        assertEquals("0/0", jdbc.queryForObject("SELECT current_setting('statement_timeout') || '/' || current_setting('transaction_timeout')", String.class));
+        Object oldStatement = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsStatementMillis");
+        Object oldTransaction = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsTransactionMillis");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", 150);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", 3000);
+        try {
+            RuntimeException failure = assertThrows(RuntimeException.class, () -> as(OWNER, Role.INSTRUCTOR,
+                    () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                        pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        assertEquals("150ms/3s", settingsTimeouts());
+                        jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", COURSE);
+                        jdbc.execute("SELECT pg_sleep(10)"); return null;
+                    })));
+            assertEquals("57014", sqlState(failure));
+            assertEquals("Alpha", titleElsewhere(COURSE));
+            assertFalse(rootLockedElsewhere(COURSE));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, pid.get()));
+            assertEquals("0/0", settingsTimeouts());
+            assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", oldStatement);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", oldTransaction);
+        }
     }
 
     @Test void ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements() throws Exception {
+        Object oldStatement = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsStatementMillis");
+        Object oldTransaction = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsTransactionMillis");
         org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", 100);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", 500);
         CountDownLatch entered = new CountDownLatch(1), finish = new CountDownLatch(1);
@@ -3716,6 +3811,15 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         Future<?> request = workers.submit(() -> as(OWNER, Role.INSTRUCTOR,
                 () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
                     pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    String installation = jdbc.queryForObject("SELECT current_setting('codemastery.settings_budget')", String.class);
+                    jdbc.execute("SAVEPOINT after_budget");
+                    jdbc.update("UPDATE public.courses SET title='Savepoint only' WHERE id=?", COURSE);
+                    jdbc.execute("ROLLBACK TO SAVEPOINT after_budget");
+                    service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                        assertEquals(installation, jdbc.queryForObject("SELECT current_setting('codemastery.settings_budget')", String.class));
+                        assertEquals("100ms/500ms", settingsTimeouts());
+                        return null;
+                    });
                     jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", COURSE);
                     entered.countDown(); await(finish); return null;
                 })));
@@ -3732,8 +3836,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             finish.countDown();
             try { assertNotNull(failureOf(request)); }
             finally {
-                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", 2000);
-                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", 10000);
+                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", oldStatement);
+                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", oldTransaction);
             }
         }
         assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));

@@ -499,23 +499,41 @@ public class CourseManagementService {
         if (settingsStatementMillis <= 0 || settingsTransactionMillis <= settingsStatementMillis) {
             throw new IllegalStateException("Settings require finite statement and larger transaction budgets");
         }
-        SettingsBudget budget = new SettingsBudget(settingsTransactionMillis);
-        budget.check();
-        courses.boundSettingsStatements(settingsStatementMillis, settingsTransactionMillis);
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("Settings transaction cancelled or deadline exceeded");
+        }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(settingsTransactionMillis);
+        UUID installation = courses.boundSettingsStatements(settingsStatementMillis, settingsTransactionMillis);
+        SettingsBudget budget = new SettingsBudget(installation, settingsStatementMillis, settingsTransactionMillis, deadline);
         TransactionSynchronizationManager.registerSynchronization(budget);
+        budget.check();
         return budget;
     }
 
-    private static final class SettingsBudget implements TransactionSynchronization {
+    private final class SettingsBudget implements TransactionSynchronization {
+        private final UUID installation;
+        private final int statementMillis;
+        private final int transactionMillis;
         private final long deadline;
+        private boolean invalid;
 
-        private SettingsBudget(int millis) {
-            deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
+        private SettingsBudget(UUID installation, int statementMillis, int transactionMillis, long deadline) {
+            this.installation = installation;
+            this.statementMillis = statementMillis;
+            this.transactionMillis = transactionMillis;
+            this.deadline = deadline;
         }
 
         private void check() {
-            if (Thread.currentThread().isInterrupted() || System.nanoTime() - deadline >= 0) {
+            if (invalid || Thread.currentThread().isInterrupted() || System.nanoTime() - deadline >= 0) {
+                invalid = true;
                 throw new IllegalStateException("Settings transaction cancelled or deadline exceeded");
+            }
+            // The Spring synchronization survives raw JDBC savepoint rollback; LOCAL settings do not.
+            // Never reinstall a lost timer: that could silently extend the original physical deadline.
+            if (!courses.settingsBoundsHeld(installation, statementMillis, transactionMillis)) {
+                invalid = true;
+                throw new IllegalStateException("Settings database execution bounds were lost");
             }
         }
 

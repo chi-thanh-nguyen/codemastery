@@ -322,10 +322,35 @@ psql_admin >/dev/null <<<"UPDATE public.lessons SET publication_status='publishe
 call GET "$settings" "$token_i"; check "AD08 owner GET" "$STATUS" 200
 etag="$(tr -d '\r' < "$work/headers" | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')"
 check "AD08 paired validator is present" "${etag:+present}" present
+# Exercise actual Tomcat bytes with a compression-capable client, rather than DTO order alone.
+STATUS="$(curl -s -o "$work/body" -D "$work/headers" -w '%{http_code}' "$api$settings" \
+  -H "Authorization: Bearer $token_i" -H 'Accept: application/json' -H 'Accept-Encoding: gzip')"
+check "AD08 compression-capable GET" "$STATUS" 200
+check_settings_representation() {
+  check "AD08 identity encoding" "$(tr -d '\r' < "$work/headers" | sed -n 's/^[Cc]ontent-[Ee]ncoding: //p')" ""
+  python3 - "$work/body" "$work/headers" <<'AD08_WIRE_PY'
+import hashlib, json, pathlib, sys
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+body = json.loads(raw)
+assert list(body) == ["courseId", "adaptiveEnabled", "policy"]
+if body["policy"] is not None:
+    assert list(body["policy"]) == ["weak", "mastered", "minimumQuestionsPerSkill"]
+    for ratio in ("weak", "mastered"):
+        assert list(body["policy"][ratio]) == ["numerator", "denominator"]
+assert raw == json.dumps(body, separators=(",", ":")).encode("utf-8")
+headers = pathlib.Path(sys.argv[2]).read_text().splitlines()
+tags = [line.split(":", 1)[1].strip() for line in headers if line.lower().startswith("etag:")]
+assert tags == ['"sha256-' + hashlib.sha256(raw).hexdigest() + '"']
+print("  ok: AD08 canonical bytes and exact strong SHA-256 validator")
+AD08_WIRE_PY
+}
+check_settings_representation
 call PUT "$settings" "$token_i" "$settings_body" "$etag"
 check "AD08 full enablement writes both Course fields" "$STATUS/$(field adaptiveEnabled)" "200/True"
 check "AD08 transforming PUT emits no validator" "$(tr -d '\r' < "$work/headers" | grep -ciE '^(ETag|Last-Modified):' || true)" 0
 check "AD08 committed intent" "$(psql_admin <<<"SELECT adaptive_enabled FROM public.courses WHERE id='20000000-0000-0000-0000-0000000000c3';")" t
+call GET "$settings" "$token_i"; check "AD08 follow-up GET" "$STATUS" 200
+check_settings_representation
 call PUT "$settings" "$token_i" "$settings_body" "$etag"; check "AD08 stale If-Match fails" "$STATUS" 412
 call GET "$settings" "$token_a"; check "AD08 Learner denial" "$STATUS" 403
 # Restore only test fixtures for the pre-existing runtime qualification below.
