@@ -85,6 +85,16 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/courses"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/courses/{courseId}/publication"));
 
+    private static final RequestMatcher CT33_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/mastery-map"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-guidance"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/recommendations"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/attempts"));
+
     private static final RequestMatcher ATTEMPT_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/quizzes/{quizId}/attempts"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/courses/{courseId}/quizzes/{quizId}/attempts"),
@@ -133,7 +143,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(corsSettings)))
                 .headers(headers -> headers.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
-                        new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS, ADMIN_COURSE_OPERATIONS), (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
+                        new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS, ADMIN_COURSE_OPERATIONS, CT33_OPERATIONS), (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(restSecurityErrorHandler)
                         .accessDeniedHandler(restSecurityErrorHandler))
@@ -141,6 +151,8 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_OPERATIONS).permitAll()
                         // CT11.read: all active account roles, with authentication before MVC validation.
                         .requestMatchers(NOTIFICATION_OPERATIONS).authenticated()
+                        // CT33: authenticate, validate request syntax, then apply Course admission.
+                        .requestMatchers(CT33_OPERATIONS).authenticated()
                         // CT17 P4: nondetailed health for the private operator probe only. Ingress does not
                         // proxy /actuator; probe groups and other Actuator endpoints retain default-deny.
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
