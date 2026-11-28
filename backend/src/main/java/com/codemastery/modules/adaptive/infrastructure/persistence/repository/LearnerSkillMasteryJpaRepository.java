@@ -55,4 +55,13 @@ public interface LearnerSkillMasteryJpaRepository extends Repository<LearnerSkil
             + "WHERE user_id = :userId AND skill_id IN (:skillIds)",
             nativeQuery = true)
     List<Object[]> findStates(@Param("userId") UUID userId, @Param("skillIds") Collection<UUID> skillIds);
+
+    /**
+     * Returns whether any row in {@code learner_skill_masteries} references a skill in
+     * {@code skillIds}. Queries only {@code skill_id}, staying within CT17-P6 r8's
+     * {@code SELECT (user_id, skill_id, state)} grant.
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM public.learner_skill_masteries WHERE skill_id IN (:skillIds))",
+            nativeQuery = true)
+    boolean existsAnyForSkills(@Param("skillIds") Collection<UUID> skillIds);
 }

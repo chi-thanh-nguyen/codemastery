@@ -96,4 +96,18 @@ public class LearnerSkillMasteryRepositoryImpl implements LearnerSkillMasteryRep
         }
         return Map.copyOf(states);
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean existsAnyForSkills(Collection<UUID> skillIds) {
+        Objects.requireNonNull(skillIds, "skillIds");
+        if (skillIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("skillIds must not contain null");
+        }
+        Set<UUID> requested = Set.copyOf(skillIds);
+        if (requested.isEmpty()) {
+            return false;
+        }
+        return masteries.existsAnyForSkills(requested);
+    }
 }

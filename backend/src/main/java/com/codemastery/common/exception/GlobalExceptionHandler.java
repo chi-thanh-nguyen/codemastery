@@ -188,8 +188,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             case 405 -> "The HTTP method is not supported for this resource.";
             case 406 -> "The requested response format is not supported.";
             case 409 -> "The request conflicts with an existing resource.";
+            case 412 -> "The request preconditions are not satisfied. Fetch the current settings and review the request conditions before resubmitting.";
             case 413 -> "The request is too large.";
             case 415 -> "The request media type is not supported.";
+            case 428 -> "Fetch the current settings and supply If-Match.";
             default -> status >= 500 ? "An unexpected error occurred." : "The request could not be completed.";
         };
     }
