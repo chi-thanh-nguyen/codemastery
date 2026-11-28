@@ -496,11 +496,19 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         assertEquals("Isolated logging probe terminated without a valid result (exit 0)", incomplete.getMessage());
     }
 
+    @Test
+    void standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure() throws Exception {
+        runLoggingProbe(LoggingLifecycleProbe.class);
+        runLoggingProbe(LoggingConcurrencyProbe.class);
+    }
+
     private static void runLoggingProbe(Class<?> probe) throws Exception {
         Path result = Files.createTempFile("sh05-logging-probe-", ".result");
+        Path initialization = Files.createTempFile("sh05-logging-init-", ".log");
         Process child = null;
         try {
             child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xlog:class+init=info:file=\"" + initialization.toAbsolutePath().toString().replace('\\', '/') + "\"",
                     "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
                     probe.getName(), result.toString()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -510,6 +518,14 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             String reported = Files.readString(result);
             int exit = child.exitValue();
             if (exit == 0 && ProbePhase.PASS.name().equals(reported)) {
+                String initialized = Files.readString(initialization);
+                for (String infrastructure : List.of("com/codemastery/integration/AbstractIntegrationTest",
+                        "org/testcontainers/DockerClientFactory", "com/zaxxer/hikari/HikariDataSource",
+                        "org/springframework/boot/SpringApplication")) {
+                    assertFalse(initialized.lines().anyMatch(line -> line.contains("Initializing '")
+                                    && line.contains(infrastructure)),
+                            "Standalone logging must not initialize " + infrastructure);
+                }
                 return;
             }
             if (exit == 1) {
@@ -526,7 +542,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     child.destroyForcibly();
                     assertTrue(child.waitFor(5, TimeUnit.SECONDS), "Isolated logging child cleanup failed");
                 }
-            } finally { Files.deleteIfExists(result); }
+            } finally {
+                Files.deleteIfExists(result);
+                Files.deleteIfExists(initialization);
+            }
         }
     }
 
@@ -595,7 +614,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             var pauseDelete = new java.util.concurrent.atomic.AtomicBoolean();
             AtomicInteger requests = new AtomicInteger();
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            try (var workers = Executors.newVirtualThreadPerTaskExecutor();
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newVirtualThreadPerTaskExecutor());
                  PrintStream capture = new PrintStream(console, true, StandardCharsets.UTF_8)) {
                 System.setOut(capture);
                 System.setErr(capture);
@@ -849,7 +868,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             return super.nextSequenceNumber();
                         }
                     });
-                    try (var worker = Executors.newSingleThreadExecutor()) {
+                    try (var worker = IntegrationTestLifecycle.boundedWorkers(Executors.newSingleThreadExecutor())) {
                         try {
                             var event = worker.submit(() -> {
                                 loggingThread.set(Thread.currentThread());
@@ -938,7 +957,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             CountDownLatch active = new CountDownLatch(4);
             var tasks = new ArrayList<java.util.concurrent.Future<?>>();
             progress.phase = ProbePhase.WORKER_START;
-            try (var workers = Executors.newFixedThreadPool(4)) {
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newFixedThreadPool(4))) {
                 try {
                     for (int i = 0; i < 4; i++) {
                         int worker = i;
@@ -1005,7 +1024,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         CountDownLatch admitted = new CountDownLatch(1);
         AtomicInteger requests = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var workers = boundedWorkers(Executors.newVirtualThreadPerTaskExecutor())) {
             server.setExecutor(workers);
             server.createContext("/", exchange -> {
                 requests.incrementAndGet();
@@ -1096,6 +1115,147 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         return result.toString();
     }
 
+    @Test void datasourceRoleSetupFailureReturnsThePhysicalConnection() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        RUNTIME_ROLE.set("missing_role_" + UUID.randomUUID().toString().replace("-", ""));
+        try {
+            assertEquals("22023", assertThrows(java.sql.SQLException.class, source::getConnection).getSQLState());
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed SET ROLE must return its lease");
+            assertEquals(borrowed, BORROWED.get());
+        } finally { RUNTIME_ROLE.remove(); }
+    }
+
+    @Test void datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        String role = "sh05_reset_" + UUID.randomUUID().toString().replace("-", "");
+        materialJdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+        RUNTIME_ROLE.set(role);
+        java.sql.Connection connection = null;
+        try {
+            connection = source.getConnection();
+            int pid;
+            try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertTrue(row.next()); pid = row.getInt(1);
+            }
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                assertEquals("22012", assertThrows(java.sql.SQLException.class,
+                        () -> statement.execute("SELECT 1/0")).getSQLState());
+            }
+            var closing = connection;
+            var resetFailure = assertThrows(java.sql.SQLException.class, closing::close);
+            assertEquals("25P02", resetFailure.getSQLState());
+            assertEquals(0, resetFailure.getSuppressed().length, "Retiring the unreset session must settle without a secondary failure");
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed RESET ROLE must still close/rollback");
+            assertEquals(borrowed, BORROWED.get());
+            connection.close(); // Idempotent close does not decrement accounting a second time.
+            assertEquals(borrowed, BORROWED.get());
+            RUNTIME_ROLE.remove();
+            try (var clean = source.getConnection(); var statement = clean.createStatement();
+                 var rows = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                assertTrue(rows.next()); assertEquals(POSTGRES.getUsername(), rows.getString(1));
+                assertNotEquals(pid, rows.getInt(2), "A connection whose role could not reset must be evicted");
+            }
+        } finally {
+            RUNTIME_ROLE.remove();
+            if (connection != null) connection.close();
+            // Independent bootstrap cleanup also works in the intentionally contaminated-pool control.
+            try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                 var statement = admin.createStatement()) { statement.execute("DROP ROLE " + role); }
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"pending", "committed", "rolled-back", "lost-ack"})
+    void successfulRoleResetCannotBeUndoneWhenTheLeaseCloses(String outcome) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String role = "sh05_durable_" + suffix, table = "sh05_durable_" + suffix;
+        int borrowed = BORROWED.get();
+        // Hikari closes retired physical sessions on its asynchronous closer. Holding physical closes from the role
+        // lease onward until the logical close has returned pins the ordering under which hosted CI observed
+        // Hikari 7.0.2 resetting a detached entry; a correct lease lifecycle must not depend on the closer's timing.
+        var holdPhysicalClose = new java.util.concurrent.atomic.AtomicBoolean();
+        var physicalClose = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setDataSource(heldPhysicalCloses(holdPhysicalClose, physicalClose)); pool.setMaximumPoolSize(1); pool.setMinimumIdle(0);
+            var source = (javax.sql.DataSource) CommitFaultConfiguration.commitFaultDataSource()
+                    .postProcessAfterInitialization(pool, "roleRegressionPool");
+            try (var admin = pool.getConnection(); var statement = admin.createStatement()) {
+                statement.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+                statement.execute("CREATE TABLE " + table + " (id integer)");
+                statement.execute("GRANT INSERT ON " + table + " TO " + role);
+            }
+            try {
+                int pid;
+                holdPhysicalClose.set(true);
+                RUNTIME_ROLE.set(role);
+                try (var connection = source.getConnection()) {
+                    try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                        assertTrue(row.next()); pid = row.getInt(1);
+                    }
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.createStatement()) { statement.executeUpdate("INSERT INTO " + table + " VALUES (1)"); }
+                    if (outcome.equals("committed")) connection.commit();
+                    if (outcome.equals("rolled-back")) connection.rollback();
+                    if (outcome.equals("lost-ack")) {
+                        COMMIT_FAULT.set("after");
+                        assertEquals("08006", assertThrows(java.sql.SQLException.class, connection::commit).getSQLState());
+                    }
+                    connection.close();
+                    connection.close();
+                    assertEquals(borrowed, BORROWED.get(), "Closing is idempotent even after transaction completion");
+                } finally { RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); }
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement();
+                     var row = statement.executeQuery("SELECT state FROM pg_stat_activity WHERE pid = " + pid)) {
+                    assertTrue(row.next(), "The retired backend's physical close is still held after the logical close");
+                    assertEquals("idle", row.getString(1), "The logical close settles the transaction before physical disposal");
+                }
+                try (var clean = source.getConnection(); var statement = clean.createStatement();
+                     var row = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                    assertTrue(row.next()); assertEquals(POSTGRES.getUsername(), row.getString(1));
+                    assertNotEquals(pid, row.getInt(2), "An unfinished reset must never return this physical session");
+                    try (var count = statement.executeQuery("SELECT count(*) FROM " + table)) {
+                        assertTrue(count.next());
+                        assertEquals(outcome.equals("committed") || outcome.equals("lost-ack") ? 1 : 0, count.getInt(1),
+                                "Teardown must never commit pending work or undo a completed commit");
+                    }
+                }
+                assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
+                assertEquals(borrowed, BORROWED.get());
+            } finally {
+                physicalClose.countDown();
+                // Raw administrative identity keeps the negative control's cleanup independent of its stale pool role.
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement()) {
+                    statement.execute("DROP TABLE " + table); statement.execute("DROP ROLE " + role);
+                }
+            }
+        }
+    }
+
+    /** Physical connections whose close waits, once {@code hold} is set, for {@code release}; the bound only stops a leaked hold hanging. */
+    private static javax.sql.DataSource heldPhysicalCloses(java.util.concurrent.atomic.AtomicBoolean hold,
+                                                           java.util.concurrent.CountDownLatch release) {
+        var physical = new org.postgresql.ds.PGSimpleDataSource();
+        physical.setUrl(POSTGRES.getJdbcUrl()); physical.setUser(POSTGRES.getUsername()); physical.setPassword(POSTGRES.getPassword());
+        return new org.springframework.jdbc.datasource.DelegatingDataSource(physical) {
+            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var connection = super.getConnection();
+                return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(FileStorageIntegrationTest.class.getClassLoader(),
+                        new Class<?>[]{java.sql.Connection.class}, (proxy, method, args) -> {
+                            if (method.getName().equals("close") && hold.get()) release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                            try { return method.invoke(connection, args); }
+                            catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                        });
+            }
+        };
+    }
+
     // CO09 consumer qualification. Faults below decorate test beans only; real storage is retained.
     static final ThreadLocal<String> RUNTIME_ROLE = new ThreadLocal<>();
     static final java.util.Queue<com.codemastery.modules.assessment.application.event.AssignmentGradedEvent> COMMITTED_GRADES = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -1119,6 +1279,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             String role = RUNTIME_ROLE.get();
                             if (role != null) {
                                 try (var statement = connection.createStatement()) { statement.execute("SET ROLE " + role); }
+                                catch (java.sql.SQLException failure) {
+                                    try { connection.close(); } catch (java.sql.SQLException close) { failure.addSuppressed(close); }
+                                    throw failure;
+                                }
                             }
                             BORROWED.incrementAndGet(); var closed = new java.util.concurrent.atomic.AtomicBoolean();
                             return (java.sql.Connection)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -1132,10 +1296,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                                             return result;
                                         }
                                         if (method.getName().equals("close") && closed.compareAndSet(false,true)) {
-                                            try {
-                                                if (role != null) try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
-                                            } finally { BORROWED.decrementAndGet(); }
+                                            try { closeLease(source, connection, role); } finally { BORROWED.decrementAndGet(); }
+                                            return null;
                                         }
+                                        if (method.getName().equals("close")) return null;
                                         return method.invoke(connection,args);
                                     } catch(java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                                 });
@@ -1143,6 +1307,60 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     };
                 }
             };
+        }
+
+        /**
+         * Closes a lease whose session may carry SET ROLE. RESET ROLE is durable only in autocommit mode; inside a
+         * transaction Hikari's close-time rollback would undo it, so that session, like one whose reset failed, is
+         * retired instead of returned. No step commits: retirement settles the transaction by rollback only.
+         * <p>
+         * {@code HikariDataSource.evictConnection} is deliberately not used on this still-owned lease. In HikariCP 7.0.2
+         * it detaches the entry's physical connection at once and closes it on Hikari's asynchronous closer, so the
+         * following {@code ProxyConnection.close} either fails quietly (closer first) or rolls back and then
+         * dereferences the detached entry in {@code PoolBase.resetConnectionState} (rollback first): the
+         * NullPointerException observed in hosted CI. Retirement instead marks the entry before close, through
+         * {@code softEvictConnections}, HikariCP's only public mark-on-return for an in-use entry (it also marks the
+         * pool's other in-use entries and closes its idle ones). Hikari's own close then runs against the still
+         * attached session and removes the marked entry rather than requiting it.
+         */
+        static void closeLease(javax.sql.DataSource pool, java.sql.Connection lease, String role) throws java.sql.SQLException {
+            if (role == null) { lease.close(); return; }
+            Exception primary = null; boolean retire;
+            try {
+                try (var statement = lease.createStatement()) { statement.execute("RESET ROLE"); }
+                retire = !lease.getAutoCommit();
+            } catch (java.sql.SQLException | RuntimeException failure) { primary = failure; retire = true; }
+            Exception cleanup = retire ? retireBeforeClose(pool, lease) : null;
+            try { lease.close(); } // A marked entry is removed by Hikari's recycle; a lease never returns twice.
+            catch (java.sql.SQLException | RuntimeException failure) { cleanup = merge(cleanup, failure); }
+            if (primary == null && cleanup == null) return;
+            Exception thrown = primary == null ? cleanup : merge(primary, cleanup);
+            // Unsettled retirement may have left the role-switched session reusable: fail closed across classes.
+            if (retire && cleanup != null) recordIsolationLoss(thrown);
+            if (thrown instanceof java.sql.SQLException sql) throw sql;
+            throw (RuntimeException) thrown;
+        }
+
+        private static Exception retireBeforeClose(javax.sql.DataSource pool, java.sql.Connection lease) {
+            Exception failure = null;
+            try { pool.unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean().softEvictConnections(); }
+            catch (java.sql.SQLException | RuntimeException mark) { failure = mark; }
+            try {
+                // A lease Hikari already declared broken was detached and closed by Hikari itself.
+                if (!lease.isClosed() && !lease.getAutoCommit()) lease.rollback();
+            } catch (java.sql.SQLException | RuntimeException rollback) { failure = merge(failure, rollback); }
+            if (failure != null) {
+                // Without both the mark and a settled transaction, Hikari's close must not meet a live session.
+                try { lease.unwrap(java.sql.Connection.class).close(); }
+                catch (java.sql.SQLException | RuntimeException discard) { failure.addSuppressed(discard); }
+            }
+            return failure;
+        }
+
+        private static Exception merge(Exception first, Exception next) {
+            if (first == null) return next;
+            if (next != null && next != first) first.addSuppressed(next);
+            return first;
         }
     }
     @Autowired org.springframework.test.context.event.ApplicationEvents recordedMaterialEvents;
@@ -1178,14 +1396,16 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         String download(UUID id) { return "/api/courses/"+course+"/lessons/"+lesson+"/materials/"+id+"/file"; }
         public void close() {
             COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
-            for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
-            materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
-            materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
-            materialJdbc.update("DELETE FROM lessons WHERE id=?",lesson);materialJdbc.update("DELETE FROM chapters WHERE id=?",chapter);
-            materialJdbc.update("DELETE FROM courses WHERE id=?",course);
-            materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
-            materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
-            materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
+            cleanupSharedPostgresql(() -> {
+                for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
+                materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
+                materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
+                materialJdbc.update("DELETE FROM lessons WHERE id=?",lesson);materialJdbc.update("DELETE FROM chapters WHERE id=?",chapter);
+                materialJdbc.update("DELETE FROM courses WHERE id=?",course);
+                materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
+                materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
+                materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
+            });
         }
     }
     static void signIn(UUID user,com.codemastery.modules.auth.domain.model.Role role) {
@@ -1620,7 +1840,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     });
                 }
             };
-            try(var workers=Executors.newFixedThreadPool(2)){
+            try(var workers=boundedWorkers(Executors.newFixedThreadPool(2))){
                 var streaming=workers.submit(()->{
                     signIn(f.owner,com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
                     try(var download=consumer(pausedStorage,snapshotRows).downloadMaterialFile(f.course,f.lesson,file.id())){
@@ -1662,10 +1882,12 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         java.time.Instant submittedAt() { return materialJdbc.queryForObject("SELECT submitted_at FROM submissions WHERE assignment_id=?", (rs, n) -> rs.getObject(1, java.time.OffsetDateTime.class).toInstant(), assignment); }
         public void close() {
             RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
-            for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
-            materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
-            materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);
-            base.close();
+            cleanupSharedPostgresql(() -> {
+                for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
+                materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
+                materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);
+                base.close();
+            });
         }
     }
     static com.codemastery.modules.assessment.application.service.SubmissionService.FilePart assignmentPdf(String name, byte[] bytes) {
@@ -1768,7 +1990,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09ConcurrentFirstSubmissionsAndStaleGradeAfterReplacement() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             CountDownLatch bothStored = new CountDownLatch(2);
             var observed = new ObservedStorage() {
                 @Override public void store(String key, InputStream in, long size, String media) {
@@ -1902,7 +2124,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09NotificationProducerDiscoveryAndSharedLockAdmission() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var deadline = f.now.plusSeconds(3600);
             // Discovery has an exclusive lower bound, inclusive upper bound and strict keyset cursor.
             assertTrue(assignmentService.findReminderCandidates(deadline, deadline.plusSeconds(1), null, 20).stream().noneMatch(c -> c.assignmentId().equals(f.assignment)));
@@ -1934,7 +2156,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
 
 
     @Test void as09DeadlineBoundaryCleanupAndGradingRace() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var deadline = f.now.plusSeconds(3600);
             // now = deadline - 1 microsecond succeeds; equality fails before storage.
             var observed = new ObservedStorage();
@@ -2070,7 +2292,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09PausedDownloadReleasesTheOnlyPoolConnection() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             f.learner(); submissionService.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("a.pdf", PDF_A));
             var source = ((org.springframework.jdbc.datasource.DelegatingDataSource)materialJdbc.getDataSource()).getTargetDataSource();
             var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
@@ -2107,7 +2329,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newSingleThreadExecutor()) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newSingleThreadExecutor())) {
             var tx = new org.springframework.transaction.support.TransactionTemplate(materialTransactions);
             tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
             tx.executeWithoutResult(status -> {

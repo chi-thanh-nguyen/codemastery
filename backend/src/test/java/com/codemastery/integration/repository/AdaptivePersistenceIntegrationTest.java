@@ -135,12 +135,13 @@ class AdaptivePersistenceIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private MasteryQueryService masteryQuery;
 
-    private final ExecutorService workers = Executors.newFixedThreadPool(3);
+    private final ExecutorService workers = boundedWorkers(Executors.newFixedThreadPool(3));
     private final List<CommittedFixture> committed = new ArrayList<>();
 
     @AfterEach
     void releaseWorkersAndCommittedRows() {
-        workers.shutdownNow();
+        shutdownWorkers(workers);
+        requireSharedPostgresqlIsolation();
         for (CommittedFixture f : committed.reversed()) {
             inCommittedTransaction(() -> {
                 jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id = ?", f.enrollmentId);
