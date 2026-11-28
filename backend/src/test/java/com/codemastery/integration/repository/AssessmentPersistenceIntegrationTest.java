@@ -1082,17 +1082,22 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
             List<Throwable> failures = new ArrayList<>();
             boolean quiescent = true;
+            List<CoverageWorkerRun> unsettledRuns = new ArrayList<>();
             // Do not short circuit: every owner must release its blocker and stop its workers.
             for (var workers : directWorkers) workers.closeForTeardown(failures);
             for (var run : workerRuns) {
                 boolean settled = run.settleForTeardown(failures);
                 quiescent &= settled;
-                // An independently unsettled managed owner must survive clearance of an earlier direct loss.
-                if (!settled && isolationLoss() != null && run.cleanupFailure != null) recordIsolationLoss(run.cleanupFailure);
+                if (!settled) unsettledRuns.add(run);
             }
             // Pooled backend PIDs can be reused by another owner. Check physical state only after
             // every owner has had its release opportunity, not while another owner holds that lease.
             for (var workers : directWorkers) quiescent &= workers.settleForTeardown(failures);
+            // A direct loss may first be discovered by the physical gate. Retain every independent
+            // unsettled managed owner even in that ordering; later clearance must not discard it.
+            if (isolationLoss() != null) {
+                for (var run : unsettledRuns) if (run.cleanupFailure != null) recordIsolationLoss(run.cleanupFailure);
+            }
             // Report an existing loss without registering a second identity for the same uncertainty.
             try { requireSharedPostgresqlIsolation(); }
             catch (IllegalStateException refusal) {
@@ -1576,8 +1581,9 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     "SELECT count(*) FROM pg_stat_activity WHERE pid=? AND pid<>pg_backend_pid() AND xact_start IS NOT NULL", pid));
         }
 
-        @Test
-        void fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion() throws Exception {
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+        void fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion(boolean managedUnconfirmed) throws Exception {
             var workers = new AttemptWorkers(1);
             Throwable simulated = null;
             List<java.sql.Connection> observerPeers = new ArrayList<>();
@@ -1605,6 +1611,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 }
                 org.junit.jupiter.api.Assertions.assertNotNull(observer); observer.close();
                 assertEquals(pid, independentCount("SELECT pg_backend_pid()"));
+                managed.forceUnconfirmedQuiescence = managedUnconfirmed;
                 Throwable withheld = null;
                 try { deleteAttemptFixtures(); } catch (Throwable failure) { withheld = failure; }
                 simulated = workers.cleanupFailure;
@@ -1614,14 +1621,19 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows(), "physical session lock permitted fixture deletion");
                 assertEquals(managedRows, managed.fixture.ownedRows(), "managed fixture bypassed the global physical gate");
                 assertFalse(managed.fixtureCleanupStarted);
-                assertEquals(WorkerRunLifecycle.QUIESCENT, managed.lifecycle);
+                assertEquals(managedUnconfirmed ? WorkerRunLifecycle.WITHHELD : WorkerRunLifecycle.QUIESCENT, managed.lifecycle);
                 org.junit.jupiter.api.Assertions.assertNotNull(withheld);
                 org.junit.jupiter.api.Assertions.assertNotNull(simulated);
                 org.junit.jupiter.api.Assertions.assertSame(simulated, isolationLoss());
                 org.junit.jupiter.api.Assertions.assertSame(simulated, withheld.getCause());
                 assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows());
                 org.junit.jupiter.api.Assertions.assertSame(simulated, assertThrows(IllegalStateException.class, workers::close));
-                assertThrows(IllegalStateException.class, AssessmentPersistenceIntegrationTest.this::requireSharedPostgresqlIsolation);
+                var refused = assertThrows(IllegalStateException.class,
+                        AssessmentPersistenceIntegrationTest.this::requireSharedPostgresqlIsolation);
+                if (managedUnconfirmed) {
+                    assertFalse(clearSimulatedIsolationLoss(simulated), "late direct detection discarded the independent managed loss");
+                    assertTrue(java.util.Arrays.stream(refused.getSuppressed()).anyMatch(loss -> loss == managed.cleanupFailure));
+                }
             } finally {
                 // Borrow and hold leases until the exact synthetic lock-owning session is found; do not
                 // terminate or reset another session. This also works when the observer reused that PID.
@@ -1642,7 +1654,13 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     }
                     assertTrue(unlocked, "synthetic session lock was not released by its owning session");
                 } finally { for (var lease : leases) lease.close(); }
-                if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
+                managed.forceUnconfirmedQuiescence = false;
+                assertTrue(managed.workers.executor.isTerminated());
+                if (simulated != null && isolationLoss() != null) {
+                    if (managedUnconfirmed && managed.cleanupFailure != null) {
+                        assertTrue(clearSimulatedIsolationLosses(simulated, Set.of(simulated, managed.cleanupFailure)));
+                    } else assertTrue(clearSimulatedIsolationLoss(simulated));
+                }
             }
             assertTrue(workers.quiescent(new ArrayList<>()));
             deleteAttemptFixtures();
