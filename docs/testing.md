@@ -16217,3 +16217,65 @@ Authenticated publication is `chi-thanh-nguyen`. These are Git metadata/account
 observations, not proof of legal identity or a claim that the contributor personally
 performed Codex's review/remediation. Delivery HEAD and remote readback are reported
 in the task response; this final record commit changes documentation only.
+
+
+### Post-publication AD08-IR-03: approved Compose inputs rejected — 29 November 2026
+
+The first published head was `51b4d895f9666e6f2ca43f86f4eb7ac66e8f96b4`.
+Readback confirmed OPEN, MERGEABLE, REVIEW_REQUIRED, 32 files and no reviews.
+Its already-completed [VM deployment script job 141101716831](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46184650019/job/141101716831)
+failed in `test-deploy-preflight-rendered-compose.sh`: **backend contains unapproved
+environment variables**. The other jobs were still running; none was awaited.
+
+**AD08-IR-03 / P1 / pre-existing**, also present at initial `6fa0c20`:
+`infrastructure/docker-compose.yml` forwards the two approved AD08 timeout inputs,
+but `deploy.sh`'s `allowed_environment["backend"]` (lines 480–486 before the fix)
+omits them. Consequently a valid release override always fails rendered-Compose
+preflight. This is an AD08 configuration integration defect, not a reason to broaden
+runtime privileges or bypass policy. The initial independent review missed this
+boundary; the later completed CI failure supplied additional evidence after the
+first publication. The earlier two-finding checkpoint and all its results remain
+historical; it is not retroactively described as having found this defect.
+
+Commit **`aa34a0780d75593e4e36b60272b3d923ed3ed68b`** adds exactly the two names to
+that allowlist, and strengthens the existing preflight suite with actual rendered
+2000/10000 defaults, explicit 250/1250 forwarding, a successful configured policy
+check, and rejection of `ADAPTIVE_SETTINGS_UNAPPROVED_SWITCH`. No host policy,
+privilege, image, workflow or deployment operation is changed. Disposition:
+**FIXED_AUTHOR_VERIFIED**; independent delta review must additionally inspect this
+one-line allowlist change and its 25-line regression addition. Effective PR scope
+is now **33 files**, with the preflight test as the single additional path.
+
+Local verification limits are explicit:
+
+- The unmodified full preflight command on macOS first stops at GNU `stat -c`;
+  with a metadata adapter it correctly stops at **Linux host required**. Neither
+  attempt proves a Linux host qualification or the corrected Compose boundary.
+- Automatic approval review rejected a proposed host-Docker-socket mount into a
+  Linux tooling container because that grants broad host control. The rejected
+  command was not executed, and that socket was not exposed to the container.
+- A temporary **policy-only** harness then invokes the real `parse_args`,
+  `require_inputs`, `validate_origin`, `validate_env_file`, `build_compose_cmd`
+  and `validate_compose` functions using actual host `docker compose config`.
+  Only GNU stat's three metadata formats are adapted; `validate_host` is explicitly
+  outside this harness. It prints **HOST_PLATFORM: NOT_QUALIFIED** and cannot call
+  a deployment path. Against unchanged 51b4d89 policy it reproduces the hosted
+  unapproved-environment rejection. Against aa34a07, the entire existing Compose
+  policy/secret/certificate/override rejection matrix plus the new AD08 cases passes.
+- Exact local command: `PATH="$PWD/../evidence/preflight-stat-adapter:$PATH" bash
+  ../evidence/preflight-compose-policy-only.sh`, from the isolated repository root.
+  The temporary adapter/harness and before/after logs are in the delivered evidence
+  bundle, not the PR. Changed scripts pass `bash -n`; the unchanged 27-relation
+  privilege-matrix contract passes again. These are local Compose-policy results,
+  **not** an unmodified Linux preflight or hosted-CI pass.
+- Java production/test sources, frontend types, runtime image and the qualified
+  r19 matrix are unchanged from the preceding results; their suites are not rerun
+  without cause. The runtime image remains the exact 4397df7 image listed above.
+
+Current overall delivery remains
+**INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**, now covering
+AD08-IR-01/02/03. No confirmed in-scope finding remains unremediated. This update
+supersedes only the earlier no-additional-finding/final-scope statements; all prior
+commands, failure evidence and independence limits remain. Actual #311 integration,
+focused independent delta closure, final-head required CI (including the unmodified
+Linux preflight job), CODEOWNER approval and protected integration remain gates.
