@@ -15,7 +15,7 @@ export interface SkillDetailPanelProps {
 
 const progressTone = { 'Not started': 'dashed', Completed: 'mint', Mastered: 'mint' } as const;
 
-/** Selected skill: state and meaning, latest score, prerequisites, related lessons (US-07). */
+/** Selected skill: state and meaning, latest score, prerequisites, related lessons (US-07 / DESIGN.md › S14). */
 export function SkillDetailPanel({ skill, skillsById, onOpenLesson, onSelectSkill, headingLevel = 'h2' }: SkillDetailPanelProps) {
     if (!skill) return <Box sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, p: 3 }}>
         <Typography component={headingLevel} variant="h4">Selected skill</Typography>
@@ -28,11 +28,16 @@ export function SkillDetailPanel({ skill, skillsById, onOpenLesson, onSelectSkil
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mt: .5 }}>
             <Typography component={headingLevel} variant="h3" id={`skill-${skill.id}-title`} sx={{ overflowWrap: 'anywhere' }}>{skill.name}</Typography>
             <MasteryStateChip state={skill.state} />
+            {skill.updated && <StatusPill size="tag" tone={skill.state === 'mastered' ? 'mint' : 'butter'}>Updated</StatusPill>}
         </Box>
         <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>{masteryMeta[skill.state].meaning}</Typography>
         {skill.description && <Typography sx={{ mt: 1.5 }}>{skill.description}</Typography>}
         <Box component="dl" sx={{ m: 0, mt: 2.5, display: 'grid', rowGap: 2.5, '& dt': { fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', mb: .75 }, '& dd': { m: 0 } }}>
-            <Box><dt>Latest score</dt><dd className="cm-tabular">{skill.latestScore === undefined || skill.latestScore === null ? 'No quiz result yet' : `${skill.latestScore}%`}</dd></Box>
+            <Box><dt>Latest score</dt><dd className="cm-tabular">
+                {skill.latestScore === undefined || skill.latestScore === null
+                    ? 'No quiz result yet'
+                    : `${skill.latestScore}%${skill.latestAssessedAtLabel ? ` · ${skill.latestAssessedAtLabel}` : ''}`}
+            </dd></Box>
             <Box><dt>Prerequisites</dt><dd>{prerequisites.length === 0 ? 'None — this skill starts a path.' : <SkillLinks skills={prerequisites} onSelect={onSelectSkill} />}</dd></Box>
             {dependents.length > 0 && <Box><dt>Builds toward</dt><dd><SkillLinks skills={dependents} onSelect={onSelectSkill} /></dd></Box>}
             <Box><dt>Related lessons</dt><dd>
@@ -41,7 +46,10 @@ export function SkillDetailPanel({ skill, skillsById, onOpenLesson, onSelectSkil
                         {skill.relatedLessons.map((lesson) => <Box component="li" key={lesson.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}>
                             {onOpenLesson ? <ButtonBase onClick={() => onOpenLesson(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
                                 : <Typography sx={{ fontWeight: 600 }}>{lesson.title}</Typography>}
-                            <StatusPill size="tag" tone={progressTone[lesson.progress]} icon={lesson.progress === 'Not started' ? 'dashed-circle' : lesson.progress === 'Mastered' ? 'skip' : 'check-circle'}>{lesson.progress}</StatusPill>
+                            <Box sx={{ display: 'flex', gap: .75, flexWrap: 'wrap' }}>
+                                {lesson.recommended && <StatusPill size="tag" tone="lilac" icon="route">Recommended</StatusPill>}
+                                <StatusPill size="tag" tone={progressTone[lesson.progress]} icon={lesson.progress === 'Not started' ? 'dashed-circle' : lesson.progress === 'Mastered' ? 'skip' : 'check-circle'}>{lesson.progress}</StatusPill>
+                            </Box>
                         </Box>)}
                     </Box>}
             </dd></Box>
