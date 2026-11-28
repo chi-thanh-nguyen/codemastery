@@ -1147,7 +1147,9 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                         () -> statement.execute("SELECT 1/0")).getSQLState());
             }
             var closing = connection;
-            assertEquals("25P02", assertThrows(java.sql.SQLException.class, closing::close).getSQLState());
+            var resetFailure = assertThrows(java.sql.SQLException.class, closing::close);
+            assertEquals("25P02", resetFailure.getSQLState());
+            assertEquals(0, resetFailure.getSuppressed().length, "Retiring the unreset session must settle without a secondary failure");
             assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed RESET ROLE must still close/rollback");
             assertEquals(borrowed, BORROWED.get());
             connection.close(); // Idempotent close does not decrement accounting a second time.
@@ -1173,9 +1175,13 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String role = "sh05_durable_" + suffix, table = "sh05_durable_" + suffix;
         int borrowed = BORROWED.get();
+        // Hikari closes retired physical sessions on its asynchronous closer. Holding physical closes from the role
+        // lease onward until the logical close has returned pins the ordering under which hosted CI observed
+        // Hikari 7.0.2 resetting a detached entry; a correct lease lifecycle must not depend on the closer's timing.
+        var holdPhysicalClose = new java.util.concurrent.atomic.AtomicBoolean();
+        var physicalClose = new java.util.concurrent.CountDownLatch(1);
         try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
-            pool.setJdbcUrl(POSTGRES.getJdbcUrl()); pool.setUsername(POSTGRES.getUsername());
-            pool.setPassword(POSTGRES.getPassword()); pool.setMaximumPoolSize(1); pool.setMinimumIdle(0);
+            pool.setDataSource(heldPhysicalCloses(holdPhysicalClose, physicalClose)); pool.setMaximumPoolSize(1); pool.setMinimumIdle(0);
             var source = (javax.sql.DataSource) CommitFaultConfiguration.commitFaultDataSource()
                     .postProcessAfterInitialization(pool, "roleRegressionPool");
             try (var admin = pool.getConnection(); var statement = admin.createStatement()) {
@@ -1185,6 +1191,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             }
             try {
                 int pid;
+                holdPhysicalClose.set(true);
                 RUNTIME_ROLE.set(role);
                 try (var connection = source.getConnection()) {
                     try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
@@ -1202,6 +1209,12 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     connection.close();
                     assertEquals(borrowed, BORROWED.get(), "Closing is idempotent even after transaction completion");
                 } finally { RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); }
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement();
+                     var row = statement.executeQuery("SELECT state FROM pg_stat_activity WHERE pid = " + pid)) {
+                    assertTrue(row.next(), "The retired backend's physical close is still held after the logical close");
+                    assertEquals("idle", row.getString(1), "The logical close settles the transaction before physical disposal");
+                }
                 try (var clean = source.getConnection(); var statement = clean.createStatement();
                      var row = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
                     assertTrue(row.next()); assertEquals(POSTGRES.getUsername(), row.getString(1));
@@ -1215,6 +1228,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
                 assertEquals(borrowed, BORROWED.get());
             } finally {
+                physicalClose.countDown();
                 // Raw administrative identity keeps the negative control's cleanup independent of its stale pool role.
                 try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
                      var statement = admin.createStatement()) {
@@ -1222,6 +1236,24 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 }
             }
         }
+    }
+
+    /** Physical connections whose close waits, once {@code hold} is set, for {@code release}; the bound only stops a leaked hold hanging. */
+    private static javax.sql.DataSource heldPhysicalCloses(java.util.concurrent.atomic.AtomicBoolean hold,
+                                                           java.util.concurrent.CountDownLatch release) {
+        var physical = new org.postgresql.ds.PGSimpleDataSource();
+        physical.setUrl(POSTGRES.getJdbcUrl()); physical.setUser(POSTGRES.getUsername()); physical.setPassword(POSTGRES.getPassword());
+        return new org.springframework.jdbc.datasource.DelegatingDataSource(physical) {
+            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var connection = super.getConnection();
+                return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(FileStorageIntegrationTest.class.getClassLoader(),
+                        new Class<?>[]{java.sql.Connection.class}, (proxy, method, args) -> {
+                            if (method.getName().equals("close") && hold.get()) release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                            try { return method.invoke(connection, args); }
+                            catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                        });
+            }
+        };
     }
 
     // CO09 consumer qualification. Faults below decorate test beans only; real storage is retained.
@@ -1264,27 +1296,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                                             return result;
                                         }
                                         if (method.getName().equals("close") && closed.compareAndSet(false,true)) {
-                                            try (connection) {
-                                                if (role != null) {
-                                                    try {
-                                                        try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
-                                                        // RESET inside an unfinished transaction is undone by Hikari's close rollback.
-                                                        // Discard this physical session before close can return it to another borrower.
-                                                        // No commit is permitted here, including after a lost commit acknowledgement.
-                                                        if (!connection.getAutoCommit()) {
-                                                            source.unwrap(com.zaxxer.hikari.HikariDataSource.class).evictConnection(connection);
-                                                        }
-                                                    }
-                                                    catch (java.sql.SQLException | RuntimeException failure) {
-                                                        // Returning a rolled-back lease is insufficient: SET ROLE preceded the transaction.
-                                                        try { source.unwrap(com.zaxxer.hikari.HikariDataSource.class).evictConnection(connection); }
-                                                        catch (java.sql.SQLException | RuntimeException eviction) {
-                                                            failure.addSuppressed(eviction); recordIsolationLoss(failure);
-                                                        }
-                                                        throw failure;
-                                                    }
-                                                }
-                                            } finally { BORROWED.decrementAndGet(); }
+                                            try { closeLease(source, connection, role); } finally { BORROWED.decrementAndGet(); }
                                             return null;
                                         }
                                         if (method.getName().equals("close")) return null;
@@ -1295,6 +1307,60 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     };
                 }
             };
+        }
+
+        /**
+         * Closes a lease whose session may carry SET ROLE. RESET ROLE is durable only in autocommit mode; inside a
+         * transaction Hikari's close-time rollback would undo it, so that session, like one whose reset failed, is
+         * retired instead of returned. No step commits: retirement settles the transaction by rollback only.
+         * <p>
+         * {@code HikariDataSource.evictConnection} is deliberately not used on this still-owned lease. In HikariCP 7.0.2
+         * it detaches the entry's physical connection at once and closes it on Hikari's asynchronous closer, so the
+         * following {@code ProxyConnection.close} either fails quietly (closer first) or rolls back and then
+         * dereferences the detached entry in {@code PoolBase.resetConnectionState} (rollback first): the
+         * NullPointerException observed in hosted CI. Retirement instead marks the entry before close, through
+         * {@code softEvictConnections}, HikariCP's only public mark-on-return for an in-use entry (it also marks the
+         * pool's other in-use entries and closes its idle ones). Hikari's own close then runs against the still
+         * attached session and removes the marked entry rather than requiting it.
+         */
+        static void closeLease(javax.sql.DataSource pool, java.sql.Connection lease, String role) throws java.sql.SQLException {
+            if (role == null) { lease.close(); return; }
+            Exception primary = null; boolean retire;
+            try {
+                try (var statement = lease.createStatement()) { statement.execute("RESET ROLE"); }
+                retire = !lease.getAutoCommit();
+            } catch (java.sql.SQLException | RuntimeException failure) { primary = failure; retire = true; }
+            Exception cleanup = retire ? retireBeforeClose(pool, lease) : null;
+            try { lease.close(); } // A marked entry is removed by Hikari's recycle; a lease never returns twice.
+            catch (java.sql.SQLException | RuntimeException failure) { cleanup = merge(cleanup, failure); }
+            if (primary == null && cleanup == null) return;
+            Exception thrown = primary == null ? cleanup : merge(primary, cleanup);
+            // Unsettled retirement may have left the role-switched session reusable: fail closed across classes.
+            if (retire && cleanup != null) recordIsolationLoss(thrown);
+            if (thrown instanceof java.sql.SQLException sql) throw sql;
+            throw (RuntimeException) thrown;
+        }
+
+        private static Exception retireBeforeClose(javax.sql.DataSource pool, java.sql.Connection lease) {
+            Exception failure = null;
+            try { pool.unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean().softEvictConnections(); }
+            catch (java.sql.SQLException | RuntimeException mark) { failure = mark; }
+            try {
+                // A lease Hikari already declared broken was detached and closed by Hikari itself.
+                if (!lease.isClosed() && !lease.getAutoCommit()) lease.rollback();
+            } catch (java.sql.SQLException | RuntimeException rollback) { failure = merge(failure, rollback); }
+            if (failure != null) {
+                // Without both the mark and a settled transaction, Hikari's close must not meet a live session.
+                try { lease.unwrap(java.sql.Connection.class).close(); }
+                catch (java.sql.SQLException | RuntimeException discard) { failure.addSuppressed(discard); }
+            }
+            return failure;
+        }
+
+        private static Exception merge(Exception first, Exception next) {
+            if (first == null) return next;
+            if (next != null && next != first) first.addSuppressed(next);
+            return first;
         }
     }
     @Autowired org.springframework.test.context.event.ApplicationEvents recordedMaterialEvents;
