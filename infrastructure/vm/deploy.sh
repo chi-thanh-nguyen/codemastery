@@ -1363,7 +1363,8 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-26-r15 AS08 timed-attempt rows and
 # CT17-P6-PRIVILEGES-2026-11-27-r16 AS09 submission row and
 # CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows and
-# CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads
+# CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads and
+# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes
 # (all within the ADR012 §19.2 ceiling):
 # the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
@@ -1373,7 +1374,7 @@ SQL
 # '+'), reviewed columns ('*' = Flyway-managed, not pinned); '-' means none.
 RUNTIME_PRIVILEGE_MATRIX='
 users                    SELECT,INSERT  UPDATE(password_hash)                    id,email,password_hash,display_name,role,account_status
-courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
+courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
 chapters                 SELECT,INSERT  UPDATE(title,position)                   id,course_id,title,position
 lessons                  SELECT,INSERT  UPDATE(title,content_markdown,position,publication_status) id,chapter_id,title,content_markdown,position,publication_status
 learning_materials       SELECT,INSERT  UPDATE(title,publication_status,text_content,external_video_url,object_key,original_filename)                                        id,lesson_id,title,material_type,publication_status,text_content,object_key,original_filename,external_video_url
@@ -1613,10 +1614,10 @@ verify_runtime_privileges() {  # present (before migration) | complete (after mi
     || fail "Could not verify runtime privileges against the approved matrix; ingress remains closed."
   if [[ -n "${violations}" ]]; then
     printf '%s\n' "${violations}" | head -n 25 | sed 's/^/  violation: /' >&2
-    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission and r17 Interaction rows); reconcile explicitly. Ingress remains closed."
+    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows); reconcile explicitly. Ingress remains closed."
   fi
   if [[ "${mode}" == "complete" ]]; then
-    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission and r17 Interaction rows) verified (every public relation reviewed)"
+    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows) verified (every public relation reviewed)"
   fi
   log "  ok: runtime privileges equal the approved matrix (${mode} schema)"
 }
@@ -1653,7 +1654,7 @@ SQL
   expect_denied  "runtime role extending refresh-session lifetime" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_sessions SET expires_at = expires_at, user_id = user_id WHERE false;'
   expect_denied  "runtime role rewriting refresh-token digests or expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_tokens SET token_digest = token_digest, expires_at = expires_at WHERE false;'
   expect_denied  "runtime role re-owning a Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET instructor_id = instructor_id WHERE false;'
-  expect_denied  "runtime role rewriting Course adaptive settings" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET adaptive_enabled = adaptive_enabled, adaptive_settings = adaptive_settings WHERE false;'
+  expect_allowed "runtime role writing Course adaptive settings" "${app}" "${app_pw}" <<<'UPDATE public.courses SET adaptive_enabled = adaptive_enabled, adaptive_settings = adaptive_settings WHERE false;'
   expect_denied  "runtime role deleting Course structure" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.lessons WHERE false;'
   expect_denied  "runtime role moving Chapters or Lessons" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lessons SET chapter_id = chapter_id WHERE false;'
   expect_denied  "runtime role deleting memberships" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.enrollments WHERE false;'

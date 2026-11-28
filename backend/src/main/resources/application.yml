@@ -120,6 +120,11 @@ codemastery:
 
 # ADR007 §3.2: explicit operator inputs, validated even when disabled; no production defaults.
 app:
+  adaptive:
+    settings:
+      # ADR005 §17: administrative work, no history replay or external I/O.
+      statement-timeout-ms: ${ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS:2000}
+      transaction-timeout-ms: ${ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS:10000}
   quiz:
     auto-submit:
       enabled: ${APP_QUIZ_AUTO_SUBMIT_ENABLED}

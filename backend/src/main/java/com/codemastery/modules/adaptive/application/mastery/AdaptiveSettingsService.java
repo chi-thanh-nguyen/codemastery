@@ -19,7 +19,6 @@ import com.codemastery.modules.course.application.service.CourseStructureService
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -138,8 +137,7 @@ public class AdaptiveSettingsService {
 
     private void requireNoHistoryBeforeThresholdChange(UUID courseId) {
         if (attempts.hasSubmittedAttempts(courseId)) {
-            throw new BusinessRuleException(
-                    HttpStatus.CONFLICT,
+            throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Submitted history freezes thresholds",
                     "Adaptive thresholds cannot be changed after attempts have been submitted.");
         }
         List<UUID> skillIds = skillGraph.readSkillIds(courseId);
@@ -148,8 +146,7 @@ public class AdaptiveSettingsService {
         }
         // Checks mastery existence under CT17-P6 r8 SELECT privilege (user_id, skill_id, state).
         if (!skillIds.isEmpty() && masteries.existsAnyForSkills(Set.copyOf(skillIds))) {
-            throw new BusinessRuleException(
-                    HttpStatus.CONFLICT,
+            throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Stored mastery freezes thresholds",
                     "Adaptive thresholds cannot be changed when mastery records already exist.");
         }
     }
@@ -229,8 +226,7 @@ public class AdaptiveSettingsService {
         }
 
         if (!unmet.isEmpty()) {
-            throw new BusinessRuleException(
-                    HttpStatus.CONFLICT,
+            throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Adaptive readiness is insufficient",
                     "Adaptive mode cannot be enabled: " + String.join("; ", unmet) + ".");
         }
     }
@@ -290,16 +286,6 @@ public class AdaptiveSettingsService {
                 throw new IllegalStateException("Stored policy integer is out of range");
             }
             return bi.intValueExact();
-        } else if (raw instanceof BigDecimal bd) {
-            try {
-                int exact = bd.intValueExact();
-                if (exact <= 0) {
-                    throw new IllegalStateException("Stored policy integer must be positive");
-                }
-                return exact;
-            } catch (ArithmeticException nonInteger) {
-                throw new IllegalStateException("Stored policy value must be an integer", nonInteger);
-            }
         } else {
             throw new IllegalStateException("Stored policy field must be an integer");
         }

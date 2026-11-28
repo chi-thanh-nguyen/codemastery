@@ -787,3 +787,15 @@ reports for that target in UUID order, and writes only `is_hidden` or
 handoff requires the Admin caller's read-write READ COMMITTED transaction; Admin
 retains Course-root hiding and audit orchestration. The exact tooling privileges
 are CT17-P6 r17 in `deployment.md`; no shared database grant is applied here.
+
+
+### AD08 implementation note — 29 November 2026
+
+PR #314 implements the existing V002 `adaptive_enabled`/JSONB `adaptive_settings`
+write through Course's guarded expected-state replacement. ADR005 §6.2's closed
+integer/rational policy and §§13/15/16 lifecycle and HTTP representation remain
+normative. No column, migration, policy ledger or stored revision is introduced.
+Request duplicate keys are rejected before JSONB canonicalization; malformed stored
+numeric types are never coerced into integers. Runtime UPDATE on only these two
+additional columns follows CT17-P6 r19; actual production grants remain a separate
+operation. Implementation does not establish AD13 or deployment acceptance.

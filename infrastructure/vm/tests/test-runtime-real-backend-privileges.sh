@@ -74,9 +74,10 @@ cleanup_backend() { docker rm -f "$backend" >/dev/null 2>&1 || true; }
 [[ "${KEEP_BACKEND:-no}" == yes ]] || trap cleanup_backend EXIT
 check() { [[ "$2" == "$3" ]] || { echo "CHECK FAILED: $1 (expected $3, got $2)" >&2; docker logs "$backend" 2>&1 | tail -20 >&2; exit 1; }; printf '  ok: %-64s %s\n' "$1" "$2"; }
 call() {  # method path token body -> sets STATUS and BODY
-  local args=(-s -o "$work/body" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
+  local args=(-s -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
   [[ -z "$3" ]] || args+=(-H "Authorization: Bearer $3")
   [[ -z "${4:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$4")
+  [[ -z "${5:-}" ]] || args+=(-H "If-Match: $5")
   STATUS="$(curl "${args[@]}")"; BODY="$(cat "$work/body")"
 }
 field() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); [d:=d[int(k)] if isinstance(d,list) else d[k] for k in sys.argv[2].split(".")]; print(d)' "$BODY" "$1"; }
@@ -312,6 +313,24 @@ DELETE FROM public.quiz_questions WHERE quiz_id='80000000-0000-0000-0000-0000000
 DELETE FROM public.quizzes WHERE id='80000000-0000-0000-0000-0000000000a1';
 DELETE FROM public.skills WHERE id='70000000-0000-0000-0000-0000000000f1';
 SQL
+
+echo "== AD08 adaptive settings under the r19 least-privilege runtime login"
+settings="$graph/adaptive-settings"
+settings_body='{"adaptiveEnabled":true,"policy":{"weak":{"numerator":1,"denominator":2},"mastered":{"numerator":3,"denominator":4},"minimumQuestionsPerSkill":1}}'
+call PUT "$graph/lessons/$graph_lesson/skills/$skill_q" "$token_i"; check "AD08 mapping fixture" "$STATUS" 204
+psql_admin >/dev/null <<<"UPDATE public.lessons SET publication_status='published' WHERE id='$graph_lesson';"
+call GET "$settings" "$token_i"; check "AD08 owner GET" "$STATUS" 200
+etag="$(tr -d '\r' < "$work/headers" | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')"
+check "AD08 paired validator is present" "${etag:+present}" present
+call PUT "$settings" "$token_i" "$settings_body" "$etag"
+check "AD08 full enablement writes both Course fields" "$STATUS/$(field adaptiveEnabled)" "200/True"
+check "AD08 transforming PUT emits no validator" "$(tr -d '\r' < "$work/headers" | grep -ciE '^(ETag|Last-Modified):' || true)" 0
+check "AD08 committed intent" "$(psql_admin <<<"SELECT adaptive_enabled FROM public.courses WHERE id='20000000-0000-0000-0000-0000000000c3';")" t
+call PUT "$settings" "$token_i" "$settings_body" "$etag"; check "AD08 stale If-Match fails" "$STATUS" 412
+call GET "$settings" "$token_a"; check "AD08 Learner denial" "$STATUS" 403
+# Restore only test fixtures for the pre-existing runtime qualification below.
+call DELETE "$graph/lessons/$graph_lesson/skills/$skill_q" "$token_i"; check "AD08 fixture unmap" "$STATUS" 204
+psql_admin >/dev/null <<<"UPDATE public.lessons SET publication_status='hidden' WHERE id='$graph_lesson'; UPDATE public.courses SET adaptive_enabled=false,adaptive_settings=null WHERE id='20000000-0000-0000-0000-0000000000c3';"
 
 echo "== AS06 quiz composition (r7: quizzes SELECT, INSERT, DELETE, UPDATE(definition); quiz_questions SELECT, INSERT, DELETE; attempts SELECT(id, quiz_id))"
 call POST "$graph/questions" "$token_i" "$(qbody "$skill_q" 'Second question')"; question_c="$(field id)"
@@ -639,7 +658,7 @@ api="http://127.0.0.1:${port}"
 trap 'docker rm -f "$backend" >/dev/null 2>&1 || true' EXIT
 check() { [[ "$2" == "$3" ]] || { echo "CHECK FAILED: $1 (expected $3, got $2)" >&2; docker logs "$backend" 2>&1 | tail -20 >&2; exit 1; }; printf '  ok: %-64s %s\n' "$1" "$2"; }
 call() {  # method path token body -> sets STATUS and BODY
-  local args=(-s -o "$work/body" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
+  local args=(-s -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" "$api$2" -H 'Accept: application/json')
   [[ -z "$3" ]] || args+=(-H "Authorization: Bearer $3")
   [[ -z "${4:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$4")
   STATUS="$(curl "${args[@]}")"; BODY="$(cat "$work/body")"

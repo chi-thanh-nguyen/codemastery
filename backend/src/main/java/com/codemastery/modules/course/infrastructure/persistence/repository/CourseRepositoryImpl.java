@@ -288,6 +288,25 @@ public class CourseRepositoryImpl implements CourseRepository {
     private static final String HELD_ROOT_SETTING = "codemastery.course_root";
 
     @Override
+    public void boundSettingsStatements(int statementMillis, int transactionMillis) {
+        // LOCAL limits survive until outer completion and revert on commit/rollback.
+        // PostgreSQL 17 transaction_timeout releases locks even between Java statements.
+        // PostgreSQL does not re-arm an already active transaction timer on a nonzero change.
+        // Refuse a longer existing limit; never reset/extend an unknown earlier deadline.
+        Long existing = jdbc.queryForObject("SELECT (extract(epoch FROM "
+                + "current_setting('transaction_timeout')::interval) * 1000)::bigint", Long.class);
+        if (existing == null || existing > transactionMillis) {
+            throw new IllegalStateException("Existing transaction timer exceeds the settings budget");
+        }
+        jdbc.queryForMap("""
+                SELECT set_config('statement_timeout', LEAST(?, COALESCE(NULLIF(
+                    extract(epoch FROM current_setting('statement_timeout')::interval) * 1000, 0), ?))::bigint::text, true),
+                  set_config('transaction_timeout', LEAST(?, COALESCE(NULLIF(
+                    extract(epoch FROM current_setting('transaction_timeout')::interval) * 1000, 0), ?))::bigint::text, true)
+                """, statementMillis, statementMillis, transactionMillis, transactionMillis);
+    }
+
+    @Override
     public TransactionFacts currentTransactionFacts() {
         return jdbc.queryForObject("SELECT current_setting('transaction_isolation') AS isolation, "
                         + "current_setting('transaction_read_only') = 'on' AS read_only, "

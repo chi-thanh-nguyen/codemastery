@@ -91,6 +91,9 @@ public interface CourseRepository {
             boolean expectedEnabled, Map<String, Object> expectedSettings,
             boolean adaptiveEnabled, Map<String, Object> adaptiveSettings);
 
+    /** Installs settings-only LOCAL PostgreSQL deadlines, preserving stricter existing limits. */
+    void boundSettingsStatements(int statementMillis, int transactionMillis);
+
     /** Facts about the caller's current database transaction, read in one statement. */
     TransactionFacts currentTransactionFacts();
 

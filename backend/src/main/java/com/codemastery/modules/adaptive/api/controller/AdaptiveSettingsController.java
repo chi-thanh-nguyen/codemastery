@@ -13,6 +13,7 @@ import com.codemastery.modules.adaptive.application.mastery.AdaptiveSettingsServ
 import com.codemastery.modules.adaptive.application.mastery.AdaptiveSettingsService.WritePreconditions;
 import com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold;
 import com.codemastery.modules.course.application.service.CourseManagementService.ConfigurationBusy;
+import com.codemastery.modules.course.application.service.CourseAccessService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.CacheControl;
@@ -56,9 +57,11 @@ public class AdaptiveSettingsController {
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private final AdaptiveSettingsService settings;
+    private final CourseAccessService access;
 
-    public AdaptiveSettingsController(AdaptiveSettingsService settings) {
+    public AdaptiveSettingsController(AdaptiveSettingsService settings, CourseAccessService access) {
         this.settings = settings;
+        this.access = access;
     }
 
     @GetMapping
@@ -81,6 +84,8 @@ public class AdaptiveSettingsController {
             HttpServletRequest request) {
         noQuery(params);
         UUID course = id(courseId);
+        // CT03 admission precedes conditional syntax without validating stored policy.
+        access.requireCourseOwnership(course);
         Policy policy = validateAndConvertPolicy(body);
 
         List<String> rawIfMatch = Collections.list(request.getHeaders(HttpHeaders.IF_MATCH));
@@ -88,8 +93,6 @@ public class AdaptiveSettingsController {
 
         Optional<IfNoneMatch> ifNoneMatch = parseIfNoneMatch(rawIfNoneMatch);
         if (rawIfMatch.isEmpty()) {
-            // Preserve CT03 ownership/concealment precedence (403/404) before emitting 428.
-            settings.read(course);
             throw new ErrorResponseException(HttpStatus.PRECONDITION_REQUIRED);
         }
         Set<String> ifMatchStrongTags = parseIfMatchStrongTags(rawIfMatch);
@@ -181,7 +184,7 @@ public class AdaptiveSettingsController {
 
     private static ParsedHeaderList parseEntityTagList(List<String> headerLines, boolean allowWildcard) {
         Set<ParsedEntityTag> tags = new LinkedHashSet<>();
-        boolean sawWildcard = false;
+        int wildcardCount = 0;
         boolean sawEmptyListElement = false;
         boolean sawNonEmptySegment = false;
 
@@ -215,7 +218,7 @@ public class AdaptiveSettingsController {
                 sawNonEmptySegment = true;
 
                 if (line.charAt(i) == '*') {
-                    sawWildcard = true;
+                    wildcardCount++;
                     i++;
                 } else {
                     boolean weak = false;
@@ -258,8 +261,8 @@ public class AdaptiveSettingsController {
             }
         }
 
-        if (sawWildcard) {
-            if (!allowWildcard || !tags.isEmpty() || sawEmptyListElement) {
+        if (wildcardCount > 0) {
+            if (wildcardCount != 1 || !allowWildcard || !tags.isEmpty() || sawEmptyListElement) {
                 throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid wildcard entity-tag header");
             }
             return new ParsedHeaderList(true, Set.of());

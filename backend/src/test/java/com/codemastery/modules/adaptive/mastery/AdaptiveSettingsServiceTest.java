@@ -212,8 +212,8 @@ class AdaptiveSettingsServiceTest {
                 () -> service.update(COURSE, new WritePreconditions(Set.of(tag), Optional.empty()), true, VALID_POLICY));
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
-        assertTrue(ex.getMessage().contains("published lesson"));
-        assertTrue(ex.getMessage().contains("question"));
+        assertTrue(ex.getPublicDetail().contains("published lesson"));
+        assertTrue(ex.getPublicDetail().contains("question"));
         verify(courseConfiguration, never()).writeAdaptiveConfiguration(any(), any(), anyBoolean(), any());
     }
 
@@ -353,6 +353,51 @@ class AdaptiveSettingsServiceTest {
                 false,
                 VALID_POLICY));
         verifyNoInteractions(attempts, masteries, courseStructure, skillGraph, questionBank);
+    }
+
+    @Test
+    void storedPolicyRejectsCoercionsAndMaximumIntegerFractionsRemainExact() {
+        for (Object invalid : List.of("1", true, 1.0d, new java.math.BigDecimal("1.0"),
+                new java.math.BigInteger("2147483648"), 0, -1)) {
+            when(courseConfiguration.readAdaptiveConfiguration(COURSE)).thenReturn(new AdaptiveConfiguration(COURSE,
+                    false, Map.of("weak", Map.of("numerator", invalid, "denominator", 2),
+                            "mastered", Map.of("numerator", 3, "denominator", 4), "minimumQuestionsPerSkill", 1)));
+            assertThrows(IllegalStateException.class, () -> service.read(COURSE));
+        }
+        int max = Integer.MAX_VALUE;
+        Policy extreme = new Policy(new RationalThreshold(max-2,max), new RationalThreshold(max-1,max), max);
+        assertEquals(max, extreme.minimumQuestionsPerSkill());
+        assertThrows(IllegalArgumentException.class, () -> new Policy(extreme.mastered(), extreme.weak(), 1));
+        assertThrows(IllegalArgumentException.class, () -> new Policy(extreme.weak(), extreme.weak(), 1));
+    }
+
+    @Test
+    void coverageRequiresExactlyAllSkillsAndNonnegativeCountsIncludingUnmappedSkills() {
+        when(courseConfiguration.readAdaptiveConfiguration(COURSE))
+                .thenReturn(new AdaptiveConfiguration(COURSE, false, toMap(VALID_POLICY)));
+        String tag = service.read(COURSE).etag();
+        when(courseStructure.readStructure(COURSE)).thenReturn(new StructureSnapshot(COURSE,
+                List.of(new LessonReference(LESSON_PUB, CHAPTER, 1, 1, true))));
+        when(skillGraph.readGraph(COURSE)).thenReturn(new GraphSnapshot(COURSE,
+                List.of(new SkillReference(SKILL_A,"A",null),new SkillReference(SKILL_B,"B",null)),
+                List.of(),List.of(new MappingReference(LESSON_PUB,SKILL_A))));
+        for (Map<UUID,Long> invalid : List.of(Map.<UUID,Long>of(), Map.of(SKILL_A,5L),
+                Map.of(SKILL_A,5L,SKILL_B,5L,OTHER_COURSE,5L))) {
+            CoverageSnapshot snapshot = new CoverageSnapshot(COURSE,invalid);
+            when(questionBank.readCoverage(COURSE,Set.of(SKILL_A,SKILL_B))).thenReturn(snapshot);
+            assertThrows(IllegalStateException.class, () -> service.update(COURSE,
+                    new WritePreconditions(Set.of(tag),Optional.empty()),true,VALID_POLICY));
+        }
+        // The real producer record itself rejects null/negative counts before consumption.
+        assertThrows(IllegalArgumentException.class, () -> new CoverageSnapshot(COURSE,Map.of(SKILL_A,-1L)));
+        assertThrows(NullPointerException.class, () -> new CoverageSnapshot(COURSE,java.util.Collections.singletonMap(SKILL_A,null)));
+        when(questionBank.readCoverage(COURSE,Set.of(SKILL_A,SKILL_B)))
+                .thenReturn(new CoverageSnapshot(COURSE,Map.of(SKILL_A,5L,SKILL_B,0L)));
+        BusinessRuleException insufficient=assertThrows(BusinessRuleException.class, () -> service.update(COURSE,
+                new WritePreconditions(Set.of(tag),Optional.empty()),true,VALID_POLICY));
+        assertEquals(HttpStatus.CONFLICT,insufficient.getStatus());
+        assertTrue(insufficient.getPublicDetail().contains("1 skill(s)"));
+        verify(courseConfiguration,never()).writeAdaptiveConfiguration(any(),any(),anyBoolean(),any());
     }
 
     private static Map<String, Object> toMap(Policy policy) {
