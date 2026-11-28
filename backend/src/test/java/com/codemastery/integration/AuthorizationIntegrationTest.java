@@ -834,6 +834,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeFixtures() {
+            requireSharedPostgresqlIsolation();
             for (UUID id : courses) {
                 jdbc.update("DELETE FROM public.questions WHERE skill_id IN (SELECT id FROM public.skills WHERE course_id = ?)", id);
                 jdbc.update("DELETE FROM public.skills WHERE course_id = ?", id);
@@ -1901,6 +1902,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeFixtures() {
+            requireSharedPostgresqlIsolation();
             // Memberships first: a quiz may reference a question of another fixture Course.
             for (UUID id : courses) {
                 jdbc.update("DELETE FROM public.quiz_questions WHERE quiz_id IN (SELECT id FROM public.quizzes WHERE course_id = ?)", id);
@@ -2350,6 +2352,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeNotices() {
+            requireSharedPostgresqlIsolation();
             for (UUID notice : notices) {
                 jdbc.update("DELETE FROM public.notifications WHERE id = ?", notice);
             }
@@ -2494,6 +2497,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeFixtures() {
+            requireSharedPostgresqlIsolation();
             for (UUID actor : actors) {
                 jdbc.update("DELETE FROM public.audit_logs WHERE actor_id = ?", actor);
             }
@@ -2621,6 +2625,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach
         void removeFixtures() {
+            requireSharedPostgresqlIsolation();
             for (UUID id : courses) {
                 jdbc.update("DELETE FROM public.submissions WHERE assignment_id IN "
                         + "(SELECT id FROM public.assignments WHERE course_id = ?)", id);

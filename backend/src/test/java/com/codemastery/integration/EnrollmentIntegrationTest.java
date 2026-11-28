@@ -119,6 +119,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("INSERT INTO public.lessons (id,chapter_id,title,position,publication_status) VALUES (?,?,'Visible lesson',1,'published'),(?,?,'Secret lesson',2,'hidden')", LESSON, CHAPTER, HIDDEN_LESSON, CHAPTER);
     }
     @AfterEach void cleanup() {
+        requireSharedPostgresqlIsolation();
         jdbc.update("DELETE FROM public.lesson_progress WHERE id=?", PROGRESS);
         jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE course_id IN (?,?,?))", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.enrollments WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);

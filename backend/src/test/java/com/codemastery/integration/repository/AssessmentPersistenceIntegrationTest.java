@@ -2604,6 +2604,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
          * AS18-IR-03: the outer {@code deleteAttemptFixtures} teardown uses the same bounds.
          */
         void fixtureTransaction(Runnable work) {
+            requireSharedPostgresqlIsolation();
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
                     "Fixture setup or cleanup must own and commit its physical transaction");
             TransactionTemplate tx = new TransactionTemplate(transactionManager);

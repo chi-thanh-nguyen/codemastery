@@ -165,9 +165,9 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 throw new AssertionError("late worker must fence deletion");
             }));
             var guard = new SharedCleanup();
-            assertThrows(IllegalStateException.class, () -> guard.interceptAfterEachMethod(() -> {
-                throw new AssertionError("unsafe lifecycle must not run");
-            }, null, null));
+            var released = new AtomicBoolean();
+            guard.interceptAfterEachMethod(() -> { released.set(true); return null; }, null, null);
+            assertTrue(released.get(), "Isolation loss must not block lifecycle resource release");
         } finally {
             Thread.interrupted(); release.countDown();
             worker.get(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -182,6 +182,143 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         } finally {
             assertTrue(clearSimulatedIsolationLoss(cleanupFailure));
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"preexisting", "release-failure", "interrupt"})
+    void realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests(String scenario,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path output) throws Exception {
+        var state = new LifecycleState(scenario);
+        LifecycleFixture.state = state;
+        try {
+            var engine = java.util.ServiceLoader.load(org.junit.platform.engine.TestEngine.class).stream()
+                    .map(java.util.ServiceLoader.Provider::get).filter(value -> value.getId().equals("junit-jupiter"))
+                    .findFirst().orElseThrow();
+            var parameters = new org.junit.platform.engine.ConfigurationParameters() {
+                public java.util.Optional<String> get(String key) { return java.util.Optional.empty(); }
+                public java.util.Optional<Boolean> getBoolean(String key) { return java.util.Optional.empty(); }
+                public java.util.Set<String> keySet() { return java.util.Set.of(); }
+            };
+            var request = new org.junit.platform.engine.EngineDiscoveryRequest() {
+                public <T extends org.junit.platform.engine.DiscoverySelector> List<T> getSelectorsByType(Class<T> type) {
+                    var selector = org.junit.platform.engine.discovery.DiscoverySelectors.selectClass(LifecycleFixture.class);
+                    return type.isInstance(selector) ? List.of(type.cast(selector)) : List.of();
+                }
+                public <T extends org.junit.platform.engine.DiscoveryFilter<?>> List<T> getFiltersByType(Class<T> type) { return List.of(); }
+                public org.junit.platform.engine.ConfigurationParameters getConfigurationParameters() { return parameters; }
+                public org.junit.platform.engine.OutputDirectoryCreator getOutputDirectoryCreator() {
+                    return new org.junit.platform.engine.OutputDirectoryCreator() {
+                        public java.nio.file.Path getRootDirectory() { return output; }
+                        public java.nio.file.Path createOutputDirectory(org.junit.platform.engine.TestDescriptor descriptor)
+                                throws java.io.IOException { return java.nio.file.Files.createTempDirectory(output, "junit-lifecycle-"); }
+                    };
+                }
+            };
+            var results = new ArrayList<org.junit.platform.engine.TestExecutionResult>();
+            var skipped = new AtomicBoolean();
+            var listener = new org.junit.platform.engine.EngineExecutionListener() {
+                @Override public void executionFinished(org.junit.platform.engine.TestDescriptor descriptor,
+                        org.junit.platform.engine.TestExecutionResult result) {
+                    if (descriptor.isTest()) results.add(result);
+                }
+                @Override public void executionSkipped(org.junit.platform.engine.TestDescriptor descriptor, String reason) { skipped.set(true); }
+            };
+            var descriptor = engine.discover(request, org.junit.platform.engine.UniqueId.forEngine(engine.getId()));
+            try (var sessionStore = new org.junit.platform.engine.support.store.NamespacedHierarchicalStore<org.junit.platform.engine.support.store.Namespace>(null);
+                 var store = sessionStore.newChild()) {
+                engine.execute(org.junit.platform.engine.ExecutionRequest.create(descriptor, listener, parameters,
+                        request.getOutputDirectoryCreator(), store, org.junit.platform.engine.CancellationToken.disabled()));
+            }
+            assertEquals(2, results.size()); assertFalse(skipped.get());
+            assertTrue(results.stream().allMatch(result -> result.getStatus() == org.junit.platform.engine.TestExecutionResult.Status.FAILED));
+            assertTrue(results.stream().anyMatch(result -> result.getThrowable().orElseThrow() == state.primary),
+                    "JUnit must retain the body failure with teardown failures suppressed");
+            assertEquals(1, state.bodies, "The next test must fail before its body can validate uncertain fixtures");
+            assertEquals(2, state.releases, "Both actual AfterEach invocations must attempt release");
+            assertEquals(0, state.mutations); assertTrue(state.afterAll);
+            assertTrue(state.connection.isClosed()); assertTrue(state.workers.isTerminated());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, state.pid));
+            assertSame(scenario.equals("release-failure") ? state.releaseFailure : state.loss, isolationLoss());
+            if (scenario.equals("release-failure")) assertTrue(List.of(state.releaseFailure.getSuppressed()).contains(state.secondary));
+            if (scenario.equals("interrupt")) assertTrue(state.interruptPreserved);
+        } finally {
+            // Clear only this simulated failure, after every real resource has been settled.
+            state.connection.close(); shutdownWorkers(state.workers); Thread.interrupted();
+            clearSimulatedIsolationLoss(scenario.equals("release-failure") ? state.releaseFailure : state.loss);
+            LifecycleFixture.state = null;
+        }
+    }
+
+    @Test void aSimulationCannotClearAnIndependentLaterIsolationLoss() {
+        var first = new IllegalStateException("simulated first isolation loss");
+        var later = new IllegalStateException("simulated independent later isolation loss");
+        try {
+            recordIsolationLoss(first); recordIsolationLoss(later);
+            assertSame(first, isolationLoss(), "The first cause must remain authoritative");
+            assertFalse(clearSimulatedIsolationLoss(first), "Clearing one simulation must not erase a later loss");
+            var refusal = assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            assertSame(first, refusal.getCause());
+            assertEquals(List.of(later), List.of(refusal.getSuppressed()), "Later independent losses must be reported");
+        } finally {
+            if (isolationLoss() != null) assertTrue(clearSimulatedIsolationLosses(first, java.util.Set.of(first, later)));
+        }
+    }
+
+    static final class LifecycleState {
+        final String scenario;
+        final java.sql.Connection connection;
+        final java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newSingleThreadExecutor();
+        final int pid;
+        final IllegalStateException primary = new IllegalStateException("simulated test body failure");
+        final IllegalStateException loss = new IllegalStateException("simulated prior isolation loss");
+        final IllegalStateException releaseFailure = new IllegalStateException("simulated rollback failure");
+        final IllegalStateException secondary = new IllegalStateException("simulated secondary release failure");
+        int bodies, releases, mutations;
+        boolean afterAll, interruptPreserved;
+        LifecycleState(String scenario) throws Exception {
+            this.scenario = scenario;
+            connection = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertTrue(row.next()); pid = row.getInt(1);
+            }
+            workers.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
+    /** Selected only by the inner JUnit engine; deliberately has no Spring/database superclass. */
+    @org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
+    static class LifecycleFixture extends IntegrationTestLifecycle {
+        static LifecycleState state;
+        @Test @org.junit.jupiter.api.Order(1) void loseIsolation() {
+            state.bodies++;
+            if (!state.scenario.equals("release-failure")) recordIsolationLoss(state.loss);
+            throw state.primary;
+        }
+        @Test @org.junit.jupiter.api.Order(2) void uncertainResultMustNotRun() { state.bodies++; }
+        @AfterEach void releaseThenFence() {
+            state.releases++;
+            if (state.scenario.equals("interrupt")) Thread.currentThread().interrupt();
+            try {
+                releaseResources(
+                        () -> {
+                            try {
+                                if (!state.connection.isClosed()) state.connection.rollback();
+                            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+                        },
+                        () -> {
+                            try { state.connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+                            if (state.scenario.equals("release-failure") && state.releases == 1) throw state.releaseFailure;
+                        },
+                        () -> shutdownWorkers(state.workers),
+                        () -> { if (state.scenario.equals("release-failure") && state.releases == 1) throw state.secondary; });
+                cleanupSharedPostgresql(() -> state.mutations++);
+            } finally {
+                state.interruptPreserved |= Thread.currentThread().isInterrupted();
+                Thread.interrupted();
+            }
+        }
+        @org.junit.jupiter.api.AfterAll static void releaseClassResources() { state.afterAll = true; }
     }
 
     @Test

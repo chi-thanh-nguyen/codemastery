@@ -496,11 +496,19 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         assertEquals("Isolated logging probe terminated without a valid result (exit 0)", incomplete.getMessage());
     }
 
+    @Test
+    void standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure() throws Exception {
+        runLoggingProbe(LoggingLifecycleProbe.class);
+        runLoggingProbe(LoggingConcurrencyProbe.class);
+    }
+
     private static void runLoggingProbe(Class<?> probe) throws Exception {
         Path result = Files.createTempFile("sh05-logging-probe-", ".result");
+        Path initialization = Files.createTempFile("sh05-logging-init-", ".log");
         Process child = null;
         try {
             child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xlog:class+init=info:file=\"" + initialization.toAbsolutePath().toString().replace('\\', '/') + "\"",
                     "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
                     probe.getName(), result.toString()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -510,6 +518,14 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             String reported = Files.readString(result);
             int exit = child.exitValue();
             if (exit == 0 && ProbePhase.PASS.name().equals(reported)) {
+                String initialized = Files.readString(initialization);
+                for (String infrastructure : List.of("com/codemastery/integration/AbstractIntegrationTest",
+                        "org/testcontainers/DockerClientFactory", "com/zaxxer/hikari/HikariDataSource",
+                        "org/springframework/boot/SpringApplication")) {
+                    assertFalse(initialized.lines().anyMatch(line -> line.contains("Initializing '")
+                                    && line.contains(infrastructure)),
+                            "Standalone logging must not initialize " + infrastructure);
+                }
                 return;
             }
             if (exit == 1) {
@@ -526,7 +542,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     child.destroyForcibly();
                     assertTrue(child.waitFor(5, TimeUnit.SECONDS), "Isolated logging child cleanup failed");
                 }
-            } finally { Files.deleteIfExists(result); }
+            } finally {
+                Files.deleteIfExists(result);
+                Files.deleteIfExists(initialization);
+            }
         }
     }
 
@@ -595,7 +614,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             var pauseDelete = new java.util.concurrent.atomic.AtomicBoolean();
             AtomicInteger requests = new AtomicInteger();
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            try (var workers = boundedWorkers(Executors.newVirtualThreadPerTaskExecutor());
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newVirtualThreadPerTaskExecutor());
                  PrintStream capture = new PrintStream(console, true, StandardCharsets.UTF_8)) {
                 System.setOut(capture);
                 System.setErr(capture);
@@ -849,7 +868,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             return super.nextSequenceNumber();
                         }
                     });
-                    try (var worker = boundedWorkers(Executors.newSingleThreadExecutor())) {
+                    try (var worker = IntegrationTestLifecycle.boundedWorkers(Executors.newSingleThreadExecutor())) {
                         try {
                             var event = worker.submit(() -> {
                                 loggingThread.set(Thread.currentThread());
@@ -938,7 +957,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             CountDownLatch active = new CountDownLatch(4);
             var tasks = new ArrayList<java.util.concurrent.Future<?>>();
             progress.phase = ProbePhase.WORKER_START;
-            try (var workers = boundedWorkers(Executors.newFixedThreadPool(4))) {
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newFixedThreadPool(4))) {
                 try {
                     for (int i = 0; i < 4; i++) {
                         int worker = i;
@@ -1148,6 +1167,63 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"pending", "committed", "rolled-back", "lost-ack"})
+    void successfulRoleResetCannotBeUndoneWhenTheLeaseCloses(String outcome) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String role = "sh05_durable_" + suffix, table = "sh05_durable_" + suffix;
+        int borrowed = BORROWED.get();
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setJdbcUrl(POSTGRES.getJdbcUrl()); pool.setUsername(POSTGRES.getUsername());
+            pool.setPassword(POSTGRES.getPassword()); pool.setMaximumPoolSize(1); pool.setMinimumIdle(0);
+            var source = (javax.sql.DataSource) CommitFaultConfiguration.commitFaultDataSource()
+                    .postProcessAfterInitialization(pool, "roleRegressionPool");
+            try (var admin = pool.getConnection(); var statement = admin.createStatement()) {
+                statement.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+                statement.execute("CREATE TABLE " + table + " (id integer)");
+                statement.execute("GRANT INSERT ON " + table + " TO " + role);
+            }
+            try {
+                int pid;
+                RUNTIME_ROLE.set(role);
+                try (var connection = source.getConnection()) {
+                    try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                        assertTrue(row.next()); pid = row.getInt(1);
+                    }
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.createStatement()) { statement.executeUpdate("INSERT INTO " + table + " VALUES (1)"); }
+                    if (outcome.equals("committed")) connection.commit();
+                    if (outcome.equals("rolled-back")) connection.rollback();
+                    if (outcome.equals("lost-ack")) {
+                        COMMIT_FAULT.set("after");
+                        assertEquals("08006", assertThrows(java.sql.SQLException.class, connection::commit).getSQLState());
+                    }
+                    connection.close();
+                    connection.close();
+                    assertEquals(borrowed, BORROWED.get(), "Closing is idempotent even after transaction completion");
+                } finally { RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); }
+                try (var clean = source.getConnection(); var statement = clean.createStatement();
+                     var row = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                    assertTrue(row.next()); assertEquals(POSTGRES.getUsername(), row.getString(1));
+                    assertNotEquals(pid, row.getInt(2), "An unfinished reset must never return this physical session");
+                    try (var count = statement.executeQuery("SELECT count(*) FROM " + table)) {
+                        assertTrue(count.next());
+                        assertEquals(outcome.equals("committed") || outcome.equals("lost-ack") ? 1 : 0, count.getInt(1),
+                                "Teardown must never commit pending work or undo a completed commit");
+                    }
+                }
+                assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
+                assertEquals(borrowed, BORROWED.get());
+            } finally {
+                // Raw administrative identity keeps the negative control's cleanup independent of its stale pool role.
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement()) {
+                    statement.execute("DROP TABLE " + table); statement.execute("DROP ROLE " + role);
+                }
+            }
+        }
+    }
+
     // CO09 consumer qualification. Faults below decorate test beans only; real storage is retained.
     static final ThreadLocal<String> RUNTIME_ROLE = new ThreadLocal<>();
     static final java.util.Queue<com.codemastery.modules.assessment.application.event.AssignmentGradedEvent> COMMITTED_GRADES = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -1190,8 +1266,16 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                                         if (method.getName().equals("close") && closed.compareAndSet(false,true)) {
                                             try (connection) {
                                                 if (role != null) {
-                                                    try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
-                                                    catch (java.sql.SQLException failure) {
+                                                    try {
+                                                        try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
+                                                        // RESET inside an unfinished transaction is undone by Hikari's close rollback.
+                                                        // Discard this physical session before close can return it to another borrower.
+                                                        // No commit is permitted here, including after a lost commit acknowledgement.
+                                                        if (!connection.getAutoCommit()) {
+                                                            source.unwrap(com.zaxxer.hikari.HikariDataSource.class).evictConnection(connection);
+                                                        }
+                                                    }
+                                                    catch (java.sql.SQLException | RuntimeException failure) {
                                                         // Returning a rolled-back lease is insufficient: SET ROLE preceded the transaction.
                                                         try { source.unwrap(com.zaxxer.hikari.HikariDataSource.class).evictConnection(connection); }
                                                         catch (java.sql.SQLException | RuntimeException eviction) {
@@ -1245,8 +1329,8 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         String path() { return "/api/instructor/courses/"+course+"/lessons/"+lesson+"/file-materials"; }
         String download(UUID id) { return "/api/courses/"+course+"/lessons/"+lesson+"/materials/"+id+"/file"; }
         public void close() {
+            COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
             cleanupSharedPostgresql(() -> {
-                COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
                 for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
                 materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
                 materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
@@ -1731,8 +1815,8 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         UUID submission() { return materialJdbc.queryForObject("SELECT id FROM submissions WHERE assignment_id=?", UUID.class, assignment); }
         java.time.Instant submittedAt() { return materialJdbc.queryForObject("SELECT submitted_at FROM submissions WHERE assignment_id=?", (rs, n) -> rs.getObject(1, java.time.OffsetDateTime.class).toInstant(), assignment); }
         public void close() {
+            RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
             cleanupSharedPostgresql(() -> {
-                RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
                 for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
                 materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
                 materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);

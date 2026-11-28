@@ -121,6 +121,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanup() {
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        requireSharedPostgresqlIsolation();
         jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?,?)", USERS.toArray());
         jdbc.update("DELETE FROM public.content_reports WHERE reporter_id IN (?,?,?,?,?)", USERS.toArray());
         jdbc.update("DELETE FROM public.discussion_posts WHERE author_id IN (?,?,?,?,?) AND parent_post_id IS NOT NULL", USERS.toArray());

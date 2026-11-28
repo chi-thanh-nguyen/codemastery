@@ -141,6 +141,7 @@ class AdaptivePersistenceIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void releaseWorkersAndCommittedRows() {
         shutdownWorkers(workers);
+        requireSharedPostgresqlIsolation();
         for (CommittedFixture f : committed.reversed()) {
             inCommittedTransaction(() -> {
                 jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id = ?", f.enrollmentId);

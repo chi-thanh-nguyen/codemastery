@@ -141,6 +141,11 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanup() {
+        STATEMENTS.remove();
+        BEFORE_SYLLABUS.remove();
+        BEFORE_CATALOGUE_COUNT.remove();
+        SecurityContextHolder.clearContext();
+        requireSharedPostgresqlIsolation();
         // Only this test's UUIDs; committed/threaded work is not covered by test rollback.
         jdbc.update("DELETE FROM public.enrollments WHERE id = ?", enrollment);
         jdbc.update("DELETE FROM public.learning_materials WHERE id IN (?,?,?)", material, hiddenMaterial, foreignMaterial);
@@ -150,10 +155,6 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT id FROM public.refresh_sessions WHERE user_id IN (?,?,?,?))", owner, otherOwner, learner, outsider);
         jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id IN (?,?,?,?)", owner, otherOwner, learner, outsider);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", owner, otherOwner, learner, outsider);
-        STATEMENTS.remove();
-        BEFORE_SYLLABUS.remove();
-        BEFORE_CATALOGUE_COUNT.remove();
-        SecurityContextHolder.clearContext();
     }
 
     /** ADR014: access JWTs are bound to an unrevoked refresh session of the same account. */
