@@ -997,4 +997,412 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** IN21 B7-O07/O09/O10: production orchestration with committed PostgreSQL state. */
+    @org.junit.jupiter.api.Nested
+    class ContentModeration {
+        @Autowired com.codemastery.modules.admin.application.service.ContentModerationService moderation;
+        @Autowired com.codemastery.modules.interaction.application.service.ContentReportService reports;
+        @Autowired com.codemastery.modules.interaction.application.service.DiscussionService discussions;
+        @Autowired com.codemastery.modules.course.application.service.LessonProgressService progress;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.auth.application.service.UserAccountService identities;
+        UUID owner, course, chapter, lesson, retainedLesson, enrollment, post, reply;
+        java.time.Instant auditEarliest;
+
+        @BeforeEach void moderationFixtures() {
+            owner = user("instructor", "IN21 owner");
+            course=UUID.randomUUID(); chapter=UUID.randomUUID(); lesson=UUID.randomUUID(); retainedLesson=UUID.randomUUID();
+            enrollment=UUID.randomUUID(); post=UUID.randomUUID(); reply=UUID.randomUUID();
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES(?,?,'IN21 Course','Fixture','published',false)",course,owner);
+            jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES(?,?,'Chapter',1)",chapter,course);
+            jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES(?,?,'Reported Lesson',1,'published'),(?,?,'Retained Lesson',2,'published')",lesson,chapter,retainedLesson,chapter);
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES(?,?,?,'active')",enrollment,fixtureTarget,course);
+            jdbc.update("INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES(?,?,?,true,false)",UUID.randomUUID(),enrollment,retainedLesson);
+            jdbc.update("INSERT INTO discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES(?,?,?,null,?,now(),false)",post,lesson,fixtureTarget,"  <b>plain</b>\n ");
+            jdbc.update("INSERT INTO discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES(?,?,?,?,?,now(),false)",reply,lesson,owner,post,"reply");
+            signIn(admin,Role.ADMIN);
+            auditEarliest = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        }
+
+        @AfterEach void removeModerationFixtures() {
+            SecurityContextHolder.clearContext();
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin);
+                jdbc.update("DELETE FROM notifications WHERE user_id IN (?,?)",owner,fixtureTarget);
+                jdbc.update("DELETE FROM content_reports WHERE reporter_id IN (?,?)",owner,fixtureTarget);
+                jdbc.update("DELETE FROM discussion_posts WHERE lesson_id=? AND parent_post_id IS NOT NULL",lesson);
+                jdbc.update("DELETE FROM discussion_posts WHERE lesson_id=?",lesson);
+                jdbc.update("DELETE FROM lesson_progress WHERE enrollment_id=?",enrollment);
+                jdbc.update("DELETE FROM enrollments WHERE id=?",enrollment);
+                jdbc.update("DELETE FROM lessons WHERE chapter_id=?",chapter);
+                jdbc.update("DELETE FROM chapters WHERE id=?",chapter);
+                jdbc.update("DELETE FROM courses WHERE id=?",course);
+            });
+        }
+
+        UUID report(boolean lessonTarget) {
+            UUID id=UUID.randomUUID();
+            jdbc.update("INSERT INTO content_reports(id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at) VALUES(?,?,?,?,?,'open','2026-11-20T00:00:00Z')",
+                    id,fixtureTarget,lessonTarget?null:post,lessonTarget?lesson:null," reason \n ");
+            return id;
+        }
+        String reportStatus(UUID id) { return independentRead("SELECT status FROM content_reports WHERE id=?",id).getFirst(); }
+        String lessonStatus() { return independentRead("SELECT publication_status FROM lessons WHERE id=?",lesson).getFirst(); }
+        String membership() { return independentRead("SELECT status FROM enrollments WHERE id=?",enrollment).getFirst(); }
+        boolean postHidden() { return Boolean.parseBoolean(independentRead("SELECT is_hidden::text FROM discussion_posts WHERE id=?",post).getFirst()); }
+        void conflict(Runnable action) {
+            var failure=assertThrows(com.codemastery.common.exception.BusinessRuleException.class,action::run);
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT,failure.getStatus());
+        }
+        void canonicalAudits(String action,List<UUID> ids) {
+            var expected=ids.stream().map(id->admin+"|"+action+"|content_report|"+id).sorted().toList();
+            assertEquals(expected,independentRead("SELECT actor_id||'|'||action||'|'||target_type||'|'||target_reference FROM audit_logs WHERE actor_id=?",admin).stream().sorted().toList());
+            // CT31 timestamps come from the application Clock, not the Docker guest's database clock.
+            var times=jdbc.query("SELECT occurred_at FROM audit_logs WHERE actor_id=?",
+                    (row,index)->row.getObject(1,java.time.OffsetDateTime.class).toInstant(),admin);
+            var latest=java.time.Instant.now();
+            for(var time:times) {
+                assertFalse(time.isBefore(auditEarliest),"audit precedes this operation: "+time);
+                assertFalse(time.isAfter(latest),"audit follows the completed operation: "+time);
+                assertEquals(0,time.getNano()%1000,"CT31 microsecond precision");
+            }
+        }
+
+        @Test void postHideResolvesAllOpenReportsAuditsEachAndConcealsTheQuestionAndReplies() {
+            UUID first=report(false), second=report(false), other=report(true);
+            var outcome=moderation.decide(first,()->"hide");
+            assertEquals(java.util.Set.of(first,second),java.util.Set.copyOf(outcome.resolvedReportIds()));
+            assertEquals("resolved",outcome.status()); assertTrue(postHidden());
+            for(UUID id:List.of(first,second)) {
+                assertEquals("resolved",reportStatus(id));
+                assertEquals(outcome.resolvedAt(),jdbc.queryForObject("SELECT resolved_at FROM content_reports WHERE id=?",java.time.OffsetDateTime.class,id).toInstant());
+            }
+            assertEquals("open",reportStatus(other)); assertEquals("published",lessonStatus());
+            canonicalAudits("report_post_hidden",List.of(first,second));
+            signIn(fixtureTarget,Role.LEARNER);
+            assertTrue(discussions.list(lesson,0,20).content().isEmpty());
+            assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM discussion_posts WHERE lesson_id=?",Integer.class,lesson));
+            signIn(admin,Role.ADMIN); conflict(()->moderation.decide(second,()->"hide"));
+            canonicalAudits("report_post_hidden",List.of(first,second));
+        }
+
+        @Test void lessonHideReconcilesCompletionAndOwnerCanRepublishWithoutReopeningReports() {
+            UUID first=report(true), second=report(true), other=report(false);
+            moderation.decide(first,()->"hide");
+            assertEquals("hidden",lessonStatus()); assertEquals("completed",membership());
+            assertEquals("open",reportStatus(other)); assertFalse(postHidden());
+            canonicalAudits("report_lesson_hidden",List.of(first,second));
+            signIn(fixtureTarget,Role.LEARNER);
+            assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,()->discussions.list(lesson,0,20));
+            signIn(owner,Role.INSTRUCTOR);
+            contentStructure.setCourseLessonPublication(course,lesson,com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+            assertEquals("published",lessonStatus()); assertEquals("active",membership());
+            assertEquals("resolved",reportStatus(first));
+            canonicalAudits("report_lesson_hidden",List.of(first,second));
+        }
+
+        @Test void dismissalChangesOnlyTheSelectedReportAndNeverTouchesContentOrCourse() {
+            UUID selected=report(true),other=report(true),postReport=report(false);
+            var result=moderation.decide(selected,()->"dismiss");
+            assertEquals(List.of(selected),result.resolvedReportIds()); assertEquals("dismissed",reportStatus(selected));
+            assertEquals("open",reportStatus(other)); assertEquals("open",reportStatus(postReport));
+            assertEquals("published",lessonStatus()); assertEquals("active",membership()); assertFalse(postHidden());
+            canonicalAudits("report_dismissed",List.of(selected));
+            conflict(()->moderation.decide(selected,()->"hide"));
+            conflict(()->moderation.decide(selected,()->"dismiss"));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+        void alreadyHiddenContentStillResolvesAndAuditsOpenReports(boolean lessonTarget) {
+            if(lessonTarget) jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?",lesson);
+            else jdbc.update("UPDATE discussion_posts SET is_hidden=true WHERE id=?",post);
+            UUID first=report(lessonTarget),second=report(lessonTarget);
+            moderation.decide(first,()->"hide");
+            assertEquals("resolved",reportStatus(second));
+            canonicalAudits(lessonTarget?"report_lesson_hidden":"report_post_hidden",List.of(first,second));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({"post,1","post,2","lesson,1","lesson,2","dismiss,1"})
+        void actualFirstOrLaterAuditInsertFailureRollsBackAllMutationsAndEarlierAudits(String target,int ordinal) {
+            boolean lessonTarget=target.equals("lesson");
+            UUID first=report(lessonTarget),second=report(lessonTarget);
+            String fault="in21_"+first.toString().replace("-","");
+            String content=lessonTarget?"(SELECT publication_status='hidden' FROM lessons WHERE id='"+lesson+"') AND (SELECT status='completed' FROM enrollments WHERE id='"+enrollment+"')"
+                    :target.equals("post")?"(SELECT is_hidden FROM discussion_posts WHERE id='"+post+"')":"(SELECT NOT is_hidden FROM discussion_posts WHERE id='"+post+"')";
+            String changed=target.equals("dismiss")?"(SELECT status='dismissed' FROM content_reports WHERE id='"+first+"')"
+                    :"(SELECT count(*)=2 FROM content_reports WHERE id IN ('"+first+"','"+second+"') AND status='resolved')";
+            try {
+                jdbc.execute("CREATE FUNCTION public."+fault+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.actor_id='"+admin+"' "
+                        +"AND (SELECT count(*) FROM audit_logs WHERE actor_id=NEW.actor_id)="+(ordinal-1)+" THEN IF "+content+" AND "+changed
+                        +" THEN RAISE EXCEPTION 'controlled IN21 audit fault' USING ERRCODE='P2101'; ELSE RAISE EXCEPTION 'missing prior writes' USING ERRCODE='P2102'; END IF; END IF; RETURN NEW; END $$");
+                jdbc.execute("CREATE TRIGGER "+fault+" BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION public."+fault+"()");
+                RuntimeException failure=assertThrows(RuntimeException.class,()->moderation.decide(first,()->target.equals("dismiss")?"dismiss":"hide"));
+                assertEquals("P2101",sqlState(failure));
+                assertFalse(postHidden()); assertEquals("published",lessonStatus()); assertEquals("active",membership());
+                assertEquals("open",reportStatus(first)); assertEquals("open",reportStatus(second)); assertEquals(0,committedAuditRows(admin));
+                assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM content_reports WHERE id IN (?,?) AND resolved_at IS NOT NULL",Integer.class,first,second));
+            } finally {
+                cleanupSharedPostgresql(()->jdbc.execute("DROP TRIGGER IF EXISTS "+fault+" ON audit_logs"),()->jdbc.execute("DROP FUNCTION IF EXISTS public."+fault+"()"));
+            }
+        }
+
+        @Test void queueFiltersBeforePagingOrdersTiesAndReturnsHiddenContextAndEmptyDistantPages() {
+            UUID first=report(false),second=report(true),third=report(false);
+            moderation.decide(third,()->"dismiss");
+            jdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?",course);
+            jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?",lesson);
+            var ids=List.of(first,second).stream().sorted(java.util.Comparator.comparing(UUID::toString)).toList();
+            for(int page=0;page<2;page++) {
+                var result=moderation.list(null,page,1); assertEquals(2,result.totalElements()); assertEquals(2,result.totalPages());
+                var row=result.content().getFirst(); assertEquals(ids.get(page),row.reportId());
+                assertEquals("Original name",row.reporterDisplayName()); assertEquals("IN21 Course",row.courseTitle());
+                assertEquals("hidden",row.lessonPublicationStatus()); assertEquals(" reason \n ",row.reason());
+                if(row.postId()!=null) assertEquals("  <b>plain</b>\n ",row.postContent());
+                else org.junit.jupiter.api.Assertions.assertNull(row.postHidden());
+            }
+            assertTrue(moderation.list("open",Integer.MAX_VALUE,100).content().isEmpty());
+            assertEquals(1,moderation.list("dismissed",0,20).totalElements()); assertEquals(0,moderation.list("resolved",0,20).totalPages());
+        }
+
+        @Test void queueSharesOneReadOnlyRepeatableReadSnapshotAcrossReportIdentityAndContextProviders() {
+            UUID selected=report(false);
+            org.mockito.Mockito.doAnswer(call->{
+                assertEquals("repeatable read",jdbc.queryForObject("SHOW transaction_isolation",String.class));
+                assertEquals("on",jdbc.queryForObject("SHOW transaction_read_only",String.class));
+                try(var c=dataSource.getConnection();var q=c.createStatement()) {
+                    c.setAutoCommit(false);
+                    q.executeUpdate("UPDATE content_reports SET status='dismissed',resolved_at=now() WHERE id='"+selected+"'");
+                    q.executeUpdate("UPDATE users SET display_name='New name' WHERE id='"+fixtureTarget+"'");
+                    q.executeUpdate("UPDATE courses SET title='New Course' WHERE id='"+course+"'");
+                    q.executeUpdate("UPDATE lessons SET title='New Lesson' WHERE id='"+lesson+"'"); c.commit();
+                }
+                return call.callRealMethod();
+            }).when(identities).userSummaries(org.mockito.ArgumentMatchers.any());
+            var row=moderation.list(null,0,20).content().getFirst();
+            assertEquals("open",row.status()); assertEquals("Original name",row.reporterDisplayName());
+            assertEquals("IN21 Course",row.courseTitle()); assertEquals("Reported Lesson",row.lessonTitle());
+            assertEquals("dismissed",reportStatus(selected));
+        }
+
+        private void await(java.util.concurrent.CountDownLatch barrier) {
+            try { assertTrue(barrier.await(8,java.util.concurrent.TimeUnit.SECONDS),"IN21 barrier"); }
+            catch(InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
+        }
+        private void blocked(int pid,java.util.concurrent.Future<?> worker) throws Exception {
+            long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while(System.nanoTime()<deadline&&!worker.isDone()) {
+                if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT cardinality(pg_blocking_pids(?))>0",Boolean.class,pid))) return;
+                java.util.concurrent.locks.LockSupport.parkNanos(java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(5));
+            }
+            throw new AssertionError("worker was not observed waiting on PostgreSQL lock: "+pid);
+        }
+        private <T> T observed(java.util.concurrent.BlockingQueue<Integer> pid,java.util.function.Supplier<T> work) {
+            signIn(admin,Role.ADMIN);
+            try { return writable().execute(tx->{jdbc.execute("SET LOCAL statement_timeout='8s'");
+                pid.add(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)); return work.get();}); }
+            finally { SecurityContextHolder.clearContext(); }
+        }
+        private int pid(java.util.concurrent.BlockingQueue<Integer> queue) throws Exception {
+            Integer pid=queue.poll(5,java.util.concurrent.TimeUnit.SECONDS); org.junit.jupiter.api.Assertions.assertNotNull(pid); return pid;
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({"post,hide","post,dismiss","lesson,hide","lesson,dismiss"})
+        void hideAndDismissBothOrdersRevalidateUnderLockWithoutDuplicateAudits(String target,String firstDecision) throws Exception {
+            UUID selected=report(target.equals("lesson")),other=report(target.equals("lesson"));
+            var held=new java.util.concurrent.CountDownLatch(1); var release=new java.util.concurrent.CountDownLatch(1);
+            var ids=new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
+            var pool=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
+            try {
+                var first=pool.submit(()->observed(new java.util.concurrent.ArrayBlockingQueue<>(1),()->{
+                    var result=moderation.decide(selected,()->firstDecision); held.countDown(); await(release); return result;
+                }));
+                await(held);
+                assertEquals("open",reportStatus(selected)); assertEquals(0,committedAuditRows(admin));
+                var second=pool.submit(()->observed(ids,()->moderation.decide(selected,()->firstDecision.equals("hide")?"dismiss":"hide")));
+                blocked(pid(ids),second); release.countDown(); first.get(10,java.util.concurrent.TimeUnit.SECONDS);
+                var failure=assertThrows(java.util.concurrent.ExecutionException.class,()->second.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(org.springframework.http.HttpStatus.CONFLICT,((com.codemastery.common.exception.BusinessRuleException)failure.getCause()).getStatus());
+                assertEquals(firstDecision.equals("hide")?"resolved":"dismissed",reportStatus(selected));
+                assertEquals(firstDecision.equals("hide")?"resolved":"open",reportStatus(other));
+                assertEquals(firstDecision.equals("hide")?2:1,committedAuditRows(admin));
+                assertEquals(target.equals("lesson")&&firstDecision.equals("hide")?"hidden":"published",lessonStatus());
+                assertEquals(target.equals("post")&&firstDecision.equals("hide"),postHidden());
+            } finally { release.countDown(); shutdownWorkers(pool); }
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+        void concurrentHidesThroughDifferentReportsSerializeOnTheContentOrCourseRoot(boolean lessonTarget) throws Exception {
+            UUID firstReport=report(lessonTarget),secondReport=report(lessonTarget);
+            var held=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var ids=new java.util.concurrent.ArrayBlockingQueue<Integer>(1);var pool=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
+            try {
+                var first=pool.submit(()->observed(new java.util.concurrent.ArrayBlockingQueue<>(1),()->{
+                    var result=moderation.decide(firstReport,()->"hide");held.countDown();await(release);return result;
+                }));await(held);
+                var second=pool.submit(()->observed(ids,()->moderation.decide(secondReport,()->"hide")));
+                blocked(pid(ids),second);release.countDown();first.get(10,java.util.concurrent.TimeUnit.SECONDS);
+                var failure=assertThrows(java.util.concurrent.ExecutionException.class,()->second.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(org.springframework.http.HttpStatus.CONFLICT,((com.codemastery.common.exception.BusinessRuleException)failure.getCause()).getStatus());
+                canonicalAudits(lessonTarget?"report_lesson_hidden":"report_post_hidden",List.of(firstReport,secondReport));
+            } finally {release.countDown();shutdownWorkers(pool);}
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings={"authoring","progress"})
+        void lessonModerationWaitsForExistingCourseWriterRootBeforeAnyReportLock(String writer) throws Exception {
+            UUID selected=report(true);
+            var held=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var ids=new java.util.concurrent.ArrayBlockingQueue<Integer>(1);var pool=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
+            try {
+                var holder=pool.submit(()->{
+                    signIn(writer.equals("progress")?fixtureTarget:owner,writer.equals("progress")?Role.LEARNER:Role.INSTRUCTOR);
+                    try {writable().executeWithoutResult(tx->{
+                        jdbc.execute("SET LOCAL statement_timeout='8s'");
+                        if(writer.equals("progress")) progress.complete(course,retainedLesson);
+                        else contentManagement.updateOwnedCourse(course,"Writer Course","Fixture",null);
+                        held.countDown();await(release);
+                    });}finally {SecurityContextHolder.clearContext();}
+                });await(held);
+                var hide=pool.submit(()->observed(ids,()->moderation.decide(selected,()->"hide")));
+                int waiting=pid(ids);blocked(waiting,hide);
+                String sql=jdbc.queryForObject("SELECT query FROM pg_stat_activity WHERE pid=?",String.class,waiting);
+                assertTrue(sql.contains("courses")&&sql.contains("FOR UPDATE"),sql);
+                release.countDown();holder.get(10,java.util.concurrent.TimeUnit.SECONDS);hide.get(10,java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals("hidden",lessonStatus());assertEquals("completed",membership());
+            } finally {release.countDown();shutdownWorkers(pool);}
+        }
+
+        @Test void exactLookupSurvivesConcurrentStatusPartitionMovesAndLockedMutationRejectsStaleLifecycle() {
+            UUID selected=report(false),other=report(false);
+            var failure=assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->moderation.decide(selected,()->{
+                try(var c=dataSource.getConnection();var q=c.createStatement()) {
+                    q.executeUpdate("UPDATE content_reports SET status='dismissed',resolved_at=now() WHERE id='"+selected+"'");
+                    q.executeUpdate("UPDATE content_reports SET status='resolved',resolved_at=now() WHERE id='"+other+"'");
+                }catch(SQLException error){throw new IllegalStateException(error);}
+                return "hide";
+            }));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT,failure.getStatus());assertFalse(postHidden());assertEquals(0,committedAuditRows(admin));
+            var target=reports.findReportForModeration(selected).orElseThrow();assertEquals("dismissed",target.status());assertEquals(post,target.postId());
+        }
+
+        @Test void actualExistingRuntimeMatrixPermitsEveryDecisionAndQueueWithoutPrivilegeExpansion() throws Exception {
+            UUID postReport=report(false),lessonReport=report(true),dismiss=report(true);
+            String role="in21_"+UUID.randomUUID().toString().replace("-","");
+            try {
+                jdbc.execute("CREATE ROLE "+role+" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");jdbc.execute("GRANT USAGE ON SCHEMA public TO "+role);
+                String deployment=java.nio.file.Files.readString(java.nio.file.Path.of("..","infrastructure","vm","deploy.sh"));
+                String matrix=deployment.split("RUNTIME_PRIVILEGE_MATRIX='\n",2)[1].split("\n'",2)[0];
+                for(String line:matrix.split("\n")) {
+                    String[] fields=line.trim().split("\\s+");
+                    if(!fields[1].equals("-"))jdbc.execute("GRANT "+fields[1]+" ON public."+fields[0]+" TO "+role);
+                    if(!fields[2].equals("-"))for(String columns:fields[2].split("\\+"))jdbc.execute("GRANT "+columns+" ON public."+fields[0]+" TO "+role);
+                }
+                var read=new TransactionTemplate(transactionManager);read.setReadOnly(true);read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+                read.executeWithoutResult(tx->{jdbc.execute("SET LOCAL ROLE "+role);assertEquals(role,jdbc.queryForObject("SELECT current_user",String.class));assertEquals(3,moderation.list(null,0,20).totalElements());});
+                for(var operation:List.of(java.util.Map.entry(dismiss,"dismiss"),java.util.Map.entry(postReport,"hide"),java.util.Map.entry(lessonReport,"hide"))) {
+                    writable().executeWithoutResult(tx->{jdbc.execute("SET LOCAL ROLE "+role);assertEquals(role,jdbc.queryForObject("SELECT current_user",String.class));
+                        assertFalse(jdbc.queryForObject("SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolinherit FROM pg_roles WHERE rolname=current_user",Boolean.class));
+                        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)",Integer.class));
+                        moderation.decide(operation.getKey(),()->operation.getValue());});
+                }
+                assertTrue(postHidden());assertEquals("hidden",lessonStatus());assertEquals("completed",membership());assertEquals(3,committedAuditRows(admin));
+                for(String sql:List.of("UPDATE content_reports SET reason=reason WHERE false","UPDATE discussion_posts SET content=content WHERE false",
+                        "UPDATE lessons SET chapter_id=chapter_id WHERE false","UPDATE enrollments SET user_id=user_id WHERE false",
+                        "UPDATE audit_logs SET action=action WHERE false","DELETE FROM audit_logs WHERE false","TRUNCATE content_reports","CREATE TABLE public.in21_forbidden(id integer)")) {
+                    var denied=assertThrows(RuntimeException.class,()->writable().executeWithoutResult(tx->{jdbc.execute("SET LOCAL ROLE "+role);jdbc.execute(sql);}));assertEquals("42501",sqlState(denied),sql);
+                }
+            }finally {cleanupSharedPostgresql(()->jdbc.execute("DROP OWNED BY "+role),()->jdbc.execute("DROP ROLE "+role));}
+        }
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings={"insert-first","admission-first"})
+        void intakeRaceResolvesTheLockedOpenSetAndAllowsALaterAdmittedReport(String order) throws Exception {
+            UUID selected=report(false);
+            var admitted=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var pool=boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor());
+            try {
+                var intake=pool.submit(()->{
+                    signIn(fixtureTarget,Role.LEARNER);
+                    try {return writable().execute(tx->{
+                        var created=reports.reportPost(lesson,post,()->{
+                            if(order.equals("admission-first")){admitted.countDown();await(release);}return "racing report";
+                        });
+                        if(order.equals("insert-first")){admitted.countDown();await(release);}return created.getId();
+                    });}finally{SecurityContextHolder.clearContext();}
+                });await(admitted);
+                if(order.equals("insert-first")) {
+                    release.countDown();UUID incoming=intake.get(10,java.util.concurrent.TimeUnit.SECONDS);
+                    moderation.decide(selected,()->"hide");assertEquals("resolved",reportStatus(incoming));
+                    canonicalAudits("report_post_hidden",List.of(selected,incoming));
+                }else{
+                    moderation.decide(selected,()->"hide");release.countDown();UUID incoming=intake.get(10,java.util.concurrent.TimeUnit.SECONDS);
+                    // CT30 admits at the visible-target read; CT32 resolves its locked set, not future rows.
+                    assertEquals("open",reportStatus(incoming));assertTrue(postHidden());
+                    moderation.decide(incoming,()->"hide");assertEquals("resolved",reportStatus(incoming));
+                    canonicalAudits("report_post_hidden",List.of(selected,incoming));
+                }
+            }finally{release.countDown();shutdownWorkers(pool);}
+        }
+
+        @Test void aDismissedSiblingDoesNotPreventHideThroughAnotherStillOpenReport() {
+            UUID dismissed=report(false),selected=report(false);
+            moderation.decide(dismissed,()->"dismiss");moderation.decide(selected,()->"hide");
+            assertEquals("dismissed",reportStatus(dismissed));assertEquals("resolved",reportStatus(selected));assertTrue(postHidden());
+            assertEquals(2,committedAuditRows(admin));
+        }
+
+        @Test void realHttpServerExecutesAllDecisionsUsingOnlyFreshRestrictedLoginCredentials() throws Exception {
+            UUID selectedPost=report(false),selectedLesson=report(true),selectedDismiss=report(true);
+            String role="in21_login_"+UUID.randomUUID().toString().replace("-","");
+            String password=ephemeralJwtSecret();
+            UUID session=UUID.randomUUID();
+            jdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at) VALUES(?,?,now(),now()+interval '1 hour')",session,admin);
+            try {
+                jdbc.execute("CREATE ROLE "+role+" LOGIN PASSWORD '"+password+"' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");
+                jdbc.execute("GRANT USAGE ON SCHEMA public TO "+role);
+                String deployment=java.nio.file.Files.readString(java.nio.file.Path.of("..","infrastructure","vm","deploy.sh"));
+                String matrix=deployment.split("RUNTIME_PRIVILEGE_MATRIX='\n",2)[1].split("\n'",2)[0];
+                for(String line:matrix.split("\n")) {
+                    String[] fields=line.trim().split("\\s+");
+                    if(!fields[1].equals("-"))jdbc.execute("GRANT "+fields[1]+" ON public."+fields[0]+" TO "+role);
+                    if(!fields[2].equals("-"))for(String columns:fields[2].split("\\+"))jdbc.execute("GRANT "+columns+" ON public."+fields[0]+" TO "+role);
+                }
+                try(var server=new org.springframework.boot.builder.SpringApplicationBuilder(com.codemastery.CodeMasteryApplication.class)
+                        .profiles("test").run("--server.address=127.0.0.1","--server.port=0","--spring.datasource.url="+POSTGRES.getJdbcUrl(),
+                                "--spring.datasource.username="+role,"--spring.datasource.password="+password,"--spring.datasource.hikari.maximum-pool-size=3",
+                                "--spring.flyway.enabled=false","--JWT_SECRET="+JWT_SECRET,"--logging.level.root=WARN")) {
+                    var source=server.getBean(DataSource.class);
+                    try(var connection=source.getConnection();var query=connection.createStatement();var row=query.executeQuery("SELECT current_user,session_user")) {
+                        assertTrue(row.next());assertEquals(role,row.getString(1));assertEquals(role,row.getString(2));
+                    }
+                    int port=((org.springframework.boot.web.server.context.WebServerApplicationContext)server).getWebServer().getPort();
+                    String root="http://127.0.0.1:"+port+"/api/admin/content-reports";
+                    var provider=server.getBean(com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider.class);
+                    String bearer="Bearer "+provider.createToken(admin,session);
+                    try(var client=java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()) {
+                        var unauth=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(root+"/bad/decision")).timeout(java.time.Duration.ofSeconds(10))
+                                .header("Content-Type","application/x-www-form-urlencoded").PUT(java.net.http.HttpRequest.BodyPublishers.ofString("bad=%Q")).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+                        assertEquals(401,unauth.statusCode());assertEquals("no-store",unauth.headers().firstValue("Cache-Control").orElseThrow());
+                        var response=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(root)).timeout(java.time.Duration.ofSeconds(10)).header("Authorization",bearer).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+                        assertEquals(200,response.statusCode(),response.body());assertEquals("no-store",response.headers().firstValue("Cache-Control").orElseThrow());
+                        for(var operation:List.of(java.util.Map.entry(selectedDismiss,"dismiss"),java.util.Map.entry(selectedPost,"hide"),java.util.Map.entry(selectedLesson,"hide"))) {
+                            var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create(root+"/"+operation.getKey()+"/decision")).timeout(java.time.Duration.ofSeconds(10))
+                                    .header("Authorization",bearer).header("Content-Type","application/json").PUT(java.net.http.HttpRequest.BodyPublishers.ofString("{\"decision\":\""+operation.getValue()+"\"}")).build();
+                            response=client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());assertEquals(200,response.statusCode(),response.body());
+                            assertEquals("no-store",response.headers().firstValue("Cache-Control").orElseThrow());
+                            response=client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());assertEquals(409,response.statusCode(),response.body());
+                        }
+                    }
+                    assertTrue(postHidden());assertEquals("hidden",lessonStatus());assertEquals("completed",membership());assertEquals(3,committedAuditRows(admin));
+                }
+            }finally{
+                cleanupSharedPostgresql(()->jdbc.update("DELETE FROM refresh_sessions WHERE id=?",session),
+                        ()->jdbc.execute("DROP OWNED BY "+role),()->jdbc.execute("DROP ROLE "+role));
+            }
+        }
+    }
+
 }

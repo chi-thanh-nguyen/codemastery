@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 
 public final class AdminRequests {
 
-    private static final JsonMapper COURSE_JSON = JsonMapper.builder()
+    private static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
@@ -184,7 +184,7 @@ public final class AdminRequests {
         public static CoursePublicationWrite parse(String json) {
             if (json != null) {
                 try {
-                    var body = COURSE_JSON.readTree(json);
+                    var body = JSON.readTree(json);
                     if (body != null && body.isObject() && body.size() == 1 && body.has("publicationStatus")
                             && body.get("publicationStatus").isString()) {
                         return new CoursePublicationWrite(body.get("publicationStatus").asString());
@@ -201,6 +201,90 @@ public final class AdminRequests {
             if (!"hidden".equals(publicationStatus)) {
                 throw invalid();
             }
+            return this;
+        }
+
+        private static BusinessRuleException invalid() {
+            return new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid request body");
+        }
+    }
+
+    /**
+     * CT32.rest queue query parameters. Syntax only (known single-valued parameters, digits); the status value,
+     * paging bounds and the role are decided by the service.
+     */
+    public record ModerationReportSearch(String status, Integer page, Integer size) {
+
+        private static final Set<String> PARAMETERS = Set.of("status", "page", "size");
+
+        public static ModerationReportSearch parse(MultiValueMap<String, String> params) {
+            if (!PARAMETERS.containsAll(params.keySet())
+                    || params.values().stream().anyMatch(values -> values.size() != 1)) {
+                throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            String status = params.getFirst("status");
+            if (status != null && status.isBlank()) {
+                throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            return new ModerationReportSearch(status, number(params.getFirst("page")), number(params.getFirst("size")));
+        }
+
+        private static Integer number(String value) {
+            if (value == null) {
+                return null;
+            }
+            if (!value.matches("[0-9]+")) {
+                throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+            try {
+                return Integer.parseInt(value);
+            } catch (NumberFormatException exception) {
+                throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+            }
+        }
+    }
+
+    /** Canonical report-ID grammar (stage 2), without Spring's permissive UUID conversion. */
+    public static UUID reportId(String value) {
+        if (value == null || !value.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
+            throw new BusinessRuleException("Invalid report ID");
+        return UUID.fromString(value);
+    }
+
+    /**
+     * CT32.rest strict UTF-8 JSON. Read only after role/report admission; parser constraints apply
+     * while streaming rather than after buffering the entire request. No payload-size policy is added.
+     */
+    public static ModerationDecisionWrite readModerationDecision(jakarta.servlet.http.HttpServletRequest request) {
+        try (var reader = new java.io.InputStreamReader(request.getInputStream(),
+                java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT))) {
+            return ModerationDecisionWrite.from(JSON.readTree(reader));
+        } catch (java.io.IOException | tools.jackson.core.JacksonException malformed) {
+            throw ModerationDecisionWrite.invalid();
+        }
+    }
+
+    /** Exactly one decision string; JSON escapes are interpreted before semantic validation. */
+    public record ModerationDecisionWrite(String decision) {
+        public static ModerationDecisionWrite parse(String json) {
+            if (json == null) throw invalid();
+            try {
+                return from(JSON.readTree(json));
+            } catch (tools.jackson.core.JacksonException malformed) {
+                throw invalid();
+            }
+        }
+
+        private static ModerationDecisionWrite from(tools.jackson.databind.JsonNode body) {
+            if (body == null || !body.isObject() || body.size() != 1
+                    || !body.has("decision") || !body.get("decision").isString()) throw invalid();
+            return new ModerationDecisionWrite(body.get("decision").asString());
+        }
+
+        public ModerationDecisionWrite requireKnown() {
+            if (!"hide".equals(decision) && !"dismiss".equals(decision)) throw invalid();
             return this;
         }
 
