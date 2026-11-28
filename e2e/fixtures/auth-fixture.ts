@@ -6,7 +6,7 @@
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Response } from '@playwright/test';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { acquireCatalogueLock, learningRequestAccess, OwnedCourses } from './catalogue-isolation.mjs';
+import { acquireCatalogueLock, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
 
 export interface Account { email: string; password: string; displayName: string }
 
@@ -177,9 +177,9 @@ export const test = base.extend<{ learner: Account; catalogue: CatalogueFixture 
             return totalElements;
         };
         const release = mode && target.fixture ? await acquireCatalogueLock(process.env.E2E_CATALOGUE_LOCK, mode) : async () => {};
-        try {
-            if (mode && target.fixture) expect(await measure('before')).toBe(fixture.publishedCount);
-            try {
+        await runWithCleanup(
+            async () => {
+                if (mode && target.fixture) expect(await measure('before')).toBe(fixture.publishedCount);
                 await use({
                     track(id, headers) {
                         if (!target.fixture || mode !== 'write') throw new Error('Course cleanup requires disposable catalogue writer ownership');
@@ -190,19 +190,21 @@ export const test = base.extend<{ learner: Account; catalogue: CatalogueFixture 
                         expect(await measure('published')).toBe(fixture.publishedCount + owned.size);
                     },
                 });
-            } finally {
+            },
+            async () => {
                 if (target.fixture && mode === 'write') {
                     const failures = await owned.cleanup(request, target.api);
                     try { expect(await measure('after cleanup')).toBe(fixture.publishedCount); }
                     catch { failures.push('Catalogue population was not restored to the deterministic fixture'); }
-                    await info.attach('catalogue-population', { body: JSON.stringify(populations), contentType: 'application/json' });
                     // Playwright retains the test's original error and adds fixture teardown errors.
                     if (failures.length) throw new Error(`Catalogue cleanup failed:\n${failures.join('\n')}`);
                 }
-            }
-        } finally {
-            await release();
-        }
+            },
+            async () => {
+                if (target.fixture && mode === 'write') await info.attach('catalogue-population', { body: JSON.stringify(populations), contentType: 'application/json' });
+            },
+            release,
+        );
     }, { auto: true, timeout: 300_000 }],
     learner: async ({ request }, use) => {
         const account = newAccount();

@@ -4,7 +4,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { acquireCatalogueLock, learningRequestAccess, OwnedCourses } from './catalogue-isolation.mjs';
+import { acquireCatalogueLock, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
+
+test('body, cleanup and reporting failures are retained, and lock release is still attempted', async () => {
+    const original = new Error('original test failure'), cleanup = new Error('cleanup failure'), report = new Error('reporting failure');
+    const order = [];
+    await assert.rejects(runWithCleanup(
+        async () => { order.push('body'); throw original; },
+        async () => { order.push('cleanup'); throw cleanup; },
+        async () => { order.push('report'); throw report; },
+        async () => { order.push('release'); },
+    ), error => {
+        assert.ok(error instanceof AggregateError);
+        assert.deepEqual(error.errors, [original, cleanup, report]);
+        return true;
+    });
+    assert.deepEqual(order, ['body', 'cleanup', 'report', 'release']);
+});
+
+test('a single failure is rethrown unchanged, including a failed lock release', async () => {
+    const original = new Error('original'), release = new Error('release');
+    await assert.rejects(runWithCleanup(async () => { throw original; }, async () => {}), error => error === original);
+    await assert.rejects(runWithCleanup(async () => {}, async () => { throw release; }), error => error === release);
+});
 
 const id = '12345678-1234-4234-8234-123456789abc';
 const other = '12345678-1234-4234-8234-123456789def';

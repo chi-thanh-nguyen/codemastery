@@ -1,6 +1,17 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
+/** Attempt every cleanup step, retaining the original failure and later failures. */
+export async function runWithCleanup(body, ...cleanup) {
+    const failures = [];
+    for (const step of [body, ...cleanup]) {
+        try { await step(); }
+        catch (error) { failures.push(error); }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, 'Catalogue scope failed; original and cleanup errors are retained');
+}
+
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const course = `/api/courses/${uuid}`;
 const lesson = `${course}/lessons/${uuid}`;
