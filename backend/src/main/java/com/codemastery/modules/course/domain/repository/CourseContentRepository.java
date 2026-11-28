@@ -51,6 +51,9 @@ public interface CourseContentRepository {
     /** CT40 notification context: actorless ancestry only, empty when the Lesson is absent. */
     Optional<UUID> findLessonCourseId(UUID lessonId);
 
+    /** CT33 integrity assertion: existing Lesson ancestry, regardless of publication. */
+    java.util.Map<UUID, UUID> findLessonCourseIds(java.util.Collection<UUID> lessonIds);
+
     // CO03.content writes.
 
     /**

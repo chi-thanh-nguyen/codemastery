@@ -288,13 +288,17 @@ class PlacementDiagnosticServiceTest {
                 "readPlacementOffer", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
                 "readAdaptiveGuidance", Set.of("modules/adaptive/api/controller/MasteryController.java"),
                 "requireLearnerMappedLessonsInCourse", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
-                "findCurrentGuidance", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"));
+                "findCurrentGuidance", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
+                "requireAdmittedMappedLessonsInCourses", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
+                "findExecutionCurrentGuidance", Set.of("modules/adaptive/application/recommendation/RecommendationService.java"),
+                "findLatestHistoryInstant", Set.of("modules/adaptive/application/recommendation/RecommendationService.java",
+                        "modules/adaptive/infrastructure/persistence/repository/PathRecommendationRepositoryImpl.java"));
         Map<String, Set<String>> actual = new HashMap<>();
         allowed.keySet().forEach(name -> actual.put(name, new java.util.TreeSet<>()));
         try (var files = java.nio.file.Files.walk(root)) {
             for (var file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
                 for (var call : calledMethods(java.nio.file.Files.readString(file))) {
-                    if (actual.containsKey(call)) actual.get(call).add(root.relativize(file).toString());
+                    if (actual.containsKey(call)) actual.get(call).add(root.relativize(file).toString().replace('\\', '/'));
                 }
             }
         }

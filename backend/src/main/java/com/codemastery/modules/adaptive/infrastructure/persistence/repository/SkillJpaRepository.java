@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface SkillJpaRepository extends Repository<SkillEntity, UUID> {
     List<SkillEntity> findByCourseId(UUID courseId);
 
+    List<SkillEntity> findByCourseIdIn(java.util.Collection<UUID> courseIds);
+
     Optional<SkillEntity> findByCourseIdAndId(UUID courseId, UUID id);
 
     SkillEntity save(SkillEntity entity);
