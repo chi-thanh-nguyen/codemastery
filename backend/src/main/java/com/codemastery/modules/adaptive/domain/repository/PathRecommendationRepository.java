@@ -1,6 +1,11 @@
 package com.codemastery.modules.adaptive.domain.repository;
 
 import com.codemastery.modules.adaptive.domain.model.PathRecommendation;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Adaptive-owned append-only recommendation history (table {@code path_recommendations}, V005;
@@ -26,4 +31,27 @@ public interface PathRecommendationRepository {
      * @throws NullPointerException if the recommendation or any of its fields is {@code null}
      */
     void append(PathRecommendation recommendation);
+
+    /**
+     * Reads the Enrollment's latest {@code continue} or {@code remedial} row (ADR011 §§7, 14, 15)
+     * in the caller's transaction and snapshot; empty when none exists.
+     */
+    Optional<PathRecommendation> findLatestGuidance(UUID enrollmentId);
+
+    /**
+     * Bulk-reads the latest {@code continue} or {@code remedial} row per Enrollment in one query
+     * (ADR011 §§14, 15). Enrollments without a guidance row are omitted. Empty input returns an
+     * empty map without SQL.
+     */
+    Map<UUID, PathRecommendation> findLatestGuidanceForEnrollments(Collection<UUID> enrollmentIds);
+
+    /** Total stored recommendation history rows (all types) for one Enrollment. */
+    long countHistory(UUID enrollmentId);
+
+    /**
+     * One page of full recommendation history (continue, skip, remedial) for one Enrollment,
+     * ordered by {@code recommended_at DESC}, {@code continue}/{@code remedial} before {@code skip},
+     * then target Lesson lowercase UUID ascending (ADR011 §9).
+     */
+    List<PathRecommendation> findHistoryPage(UUID enrollmentId, int page, int size);
 }

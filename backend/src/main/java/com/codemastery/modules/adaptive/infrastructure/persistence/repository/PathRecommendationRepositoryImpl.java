@@ -7,7 +7,19 @@ import com.codemastery.modules.adaptive.infrastructure.persistence.mapper.Recomm
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.codemastery.modules.adaptive.domain.model.RecommendationType;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.Objects;
 
 /**
@@ -63,5 +75,117 @@ public class PathRecommendationRepositoryImpl implements PathRecommendationRepos
                 row.getRecommendationType(), row.getReason(), row.getRecommendedAt()) != 1) {
             throw new IllegalStateException("Recommendation append did not insert exactly one row");
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<PathRecommendation> findLatestGuidance(UUID enrollmentId) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        List<Object[]> rows = recommendations.findLatestGuidance(enrollmentId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        if (rows.size() != 1) {
+            throw new IllegalStateException("Latest guidance query returned multiple rows");
+        }
+        PathRecommendation row = toDomain(rows.getFirst(), enrollmentId);
+        requireGuidanceType(row);
+        return Optional.of(row);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<UUID, PathRecommendation> findLatestGuidanceForEnrollments(Collection<UUID> enrollmentIds) {
+        Objects.requireNonNull(enrollmentIds, "enrollmentIds");
+        if (enrollmentIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("enrollmentIds must not contain null");
+        }
+        Set<UUID> requested = Set.copyOf(enrollmentIds);
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<UUID, PathRecommendation> result = new HashMap<>();
+        for (Object[] raw : recommendations.findLatestGuidanceForEnrollments(requested)) {
+            PathRecommendation row = toDomain(raw, null);
+            if (!requested.contains(row.enrollmentId())) {
+                throw new IllegalStateException("Stored recommendation row outside requested Enrollments");
+            }
+            requireGuidanceType(row);
+            if (result.putIfAbsent(row.enrollmentId(), row) != null) {
+                throw new IllegalStateException("Latest guidance query repeated an Enrollment");
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long countHistory(UUID enrollmentId) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        long total = recommendations.countHistory(enrollmentId);
+        if (total < 0) {
+            throw new IllegalStateException("Recommendation history count cannot be negative");
+        }
+        return total;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<PathRecommendation> findHistoryPage(UUID enrollmentId, int page, int size) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Invalid page request");
+        }
+        long offset = (long) page * size;
+        List<Object[]> rows = recommendations.findHistoryPage(enrollmentId, size, offset);
+        List<PathRecommendation> result = new ArrayList<>(rows.size());
+        for (Object[] raw : rows) {
+            result.add(toDomain(raw, enrollmentId));
+        }
+        return List.copyOf(result);
+    }
+
+    private PathRecommendation toDomain(Object[] row, UUID expectedEnrollmentId) {
+        if (row == null || row.length != 6
+                || !(row[0] instanceof UUID id)
+                || !(row[1] instanceof UUID enrollmentId)
+                || !(row[2] instanceof UUID lessonId)
+                || !(row[3] instanceof String typeCode)
+                || !(row[4] instanceof String reason)
+                || reason.isBlank()) {
+            throw new IllegalStateException("Stored recommendation row violates V005");
+        }
+        if (expectedEnrollmentId != null && !expectedEnrollmentId.equals(enrollmentId)) {
+            throw new IllegalStateException("Stored recommendation row belongs to another Enrollment");
+        }
+        RecommendationType type;
+        try {
+            type = mapper.toType(typeCode);
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalStateException("Stored recommendation row violates V005", invalid);
+        }
+        Instant recommendedAt = toInstant(row[5]);
+        return new PathRecommendation(id, enrollmentId, lessonId, type, reason, recommendedAt);
+    }
+
+    private static void requireGuidanceType(PathRecommendation row) {
+        if (row.recommendationType() != RecommendationType.CONTINUE
+                && row.recommendationType() != RecommendationType.REMEDIAL) {
+            throw new IllegalStateException("Guidance query returned a non-guidance recommendation");
+        }
+    }
+
+    private static Instant toInstant(Object value) {
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        if (value instanceof OffsetDateTime offsetDateTime) {
+            return offsetDateTime.toInstant();
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        throw new IllegalStateException("Stored recommendation row violates V005");
     }
 }

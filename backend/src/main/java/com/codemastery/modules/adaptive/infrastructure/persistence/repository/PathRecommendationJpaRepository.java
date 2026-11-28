@@ -8,6 +8,8 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * Spring Data access to {@code path_recommendations} for the AD06 append-only write path
@@ -39,4 +41,39 @@ public interface PathRecommendationJpaRepository extends Repository<PathRecommen
             @Param("recommendationType") String recommendationType,
             @Param("reason") String reason,
             @Param("recommendedAt") Instant recommendedAt);
+
+    @Query(value = "SELECT id, enrollment_id, lesson_id, recommendation_type, reason, recommended_at "
+            + "FROM public.path_recommendations "
+            + "WHERE enrollment_id = :enrollmentId "
+            + "AND recommendation_type IN ('continue', 'remedial') "
+            + "ORDER BY recommended_at DESC, lesson_id::text ASC, id::text ASC "
+            + "LIMIT 1",
+            nativeQuery = true)
+    List<Object[]> findLatestGuidance(@Param("enrollmentId") UUID enrollmentId);
+
+    @Query(value = "SELECT DISTINCT ON (enrollment_id) "
+            + "id, enrollment_id, lesson_id, recommendation_type, reason, recommended_at "
+            + "FROM public.path_recommendations "
+            + "WHERE enrollment_id IN (:enrollmentIds) "
+            + "AND recommendation_type IN ('continue', 'remedial') "
+            + "ORDER BY enrollment_id ASC, recommended_at DESC, lesson_id::text ASC, id::text ASC",
+            nativeQuery = true)
+    List<Object[]> findLatestGuidanceForEnrollments(@Param("enrollmentIds") Collection<UUID> enrollmentIds);
+
+    @Query(value = "SELECT count(*) FROM public.path_recommendations WHERE enrollment_id = :enrollmentId",
+            nativeQuery = true)
+    long countHistory(@Param("enrollmentId") UUID enrollmentId);
+
+    @Query(value = "SELECT id, enrollment_id, lesson_id, recommendation_type, reason, recommended_at "
+            + "FROM public.path_recommendations "
+            + "WHERE enrollment_id = :enrollmentId "
+            + "ORDER BY recommended_at DESC, "
+            + "CASE WHEN recommendation_type = 'skip' THEN 1 ELSE 0 END ASC, "
+            + "lesson_id::text ASC, id::text ASC "
+            + "LIMIT :limit OFFSET :offset",
+            nativeQuery = true)
+    List<Object[]> findHistoryPage(
+            @Param("enrollmentId") UUID enrollmentId,
+            @Param("limit") int limit,
+            @Param("offset") long offset);     
 }

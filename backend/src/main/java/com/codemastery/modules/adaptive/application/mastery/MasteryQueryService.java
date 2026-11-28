@@ -1,19 +1,51 @@
 package com.codemastery.modules.adaptive.application.mastery;
 
+import com.codemastery.common.api.PageResponse;
+import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine;
+import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine.DecisionContext;
+import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine.LessonInput;
+import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine.PrerequisiteInput;
+import com.codemastery.modules.adaptive.application.mastery.PlacementDiagnosticService.PlacementOffer;
+import com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder;
+import com.codemastery.modules.adaptive.domain.model.AdaptiveDecision;
+import com.codemastery.modules.adaptive.domain.model.AdaptiveDecision.Recommendation;
+import com.codemastery.modules.adaptive.domain.model.LessonSkill;
 import com.codemastery.modules.adaptive.domain.model.MasteryState;
+import com.codemastery.modules.adaptive.domain.model.PathRecommendation;
+import com.codemastery.modules.adaptive.domain.model.RecommendationType;
+import com.codemastery.modules.adaptive.domain.model.Skill;
+import com.codemastery.modules.adaptive.domain.model.SkillPrerequisite;
 import com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository;
+import com.codemastery.modules.adaptive.domain.repository.PathRecommendationRepository;
+import com.codemastery.modules.adaptive.domain.repository.SkillRepository;
+import com.codemastery.modules.assessment.application.service.AttemptService;
+import com.codemastery.modules.assessment.application.service.AttemptService.LatestSkillEvidence;
+import com.codemastery.modules.assessment.application.service.AttemptService.SkillEvidence;
+import com.codemastery.modules.auth.application.service.UserAccountService;
+import com.codemastery.modules.course.application.service.LessonProgressService;
+import com.codemastery.modules.course.application.service.LessonProgressService.LearnerCourseRef;
+import com.codemastery.modules.course.application.service.LessonProgressService.LearnerCourseState;
+import com.codemastery.modules.course.application.service.LessonProgressService.LessonState;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * AD16 learner mastery reads (ADR011 §§13, 15; ADR013 §19.4).
@@ -28,9 +60,29 @@ import java.util.UUID;
 public class MasteryQueryService {
 
     private final LearnerSkillMasteryRepository masteries;
+    private final PathRecommendationRepository recommendations;
+    private final SkillRepository skills;
+    private final LessonProgressService learnerStates;
+    private final AttemptService attempts;
+    private final PlacementDiagnosticService placementDiagnostics;
+    private final UserAccountService identities;
+    private final AdaptiveDecisionEngine decisionEngine = new AdaptiveDecisionEngine();
 
-    public MasteryQueryService(LearnerSkillMasteryRepository masteries) {
-        this.masteries = Objects.requireNonNull(masteries);
+    public MasteryQueryService(
+            LearnerSkillMasteryRepository masteries,
+            PathRecommendationRepository recommendations,
+            SkillRepository skills,
+            LessonProgressService learnerStates,
+            AttemptService attempts,
+            PlacementDiagnosticService placementDiagnostics,
+            UserAccountService identities) {
+        this.masteries = Objects.requireNonNull(masteries, "masteries");
+        this.recommendations = Objects.requireNonNull(recommendations, "recommendations");
+        this.skills = Objects.requireNonNull(skills, "skills");
+        this.learnerStates = Objects.requireNonNull(learnerStates, "learnerStates");
+        this.attempts = Objects.requireNonNull(attempts, "attempts");
+        this.placementDiagnostics = Objects.requireNonNull(placementDiagnostics, "placementDiagnostics");
+        this.identities = Objects.requireNonNull(identities, "identities");
     }
 
     /**
@@ -80,5 +132,555 @@ public class MasteryQueryService {
             states.put(skillId, stored.getOrDefault(skillId, MasteryState.UNKNOWN));
         }
         return Map.copyOf(states);
+    }
+
+    /**
+     * ADR011 §13 (CT33.map): self Learner Mastery Map in one read-only REPEATABLE READ snapshot.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MasteryMapView readMasteryMap(UUID courseId) {
+        requireId(courseId);
+        LearnerCourseState state = learnerStates.readLearnerState(courseId);
+        if (state == null || !courseId.equals(state.courseId()) || state.learnerId() == null) {
+            throw new IllegalStateException("Invalid CT33 learner state");
+        }
+        return composeMasteryMap(state, skillIds -> attempts.readMyLatestSkillEvidence(courseId, skillIds));
+    }
+
+    /**
+     * ADR011 §13 (CT33.map): owning Instructor Mastery Map of one joined learner in one read-only
+     * REPEATABLE READ snapshot.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MasteryMapView readOwnedMasteryMap(UUID courseId, UUID learnerId) {
+        requireId(courseId);
+        requireId(learnerId);
+        LearnerCourseState state = learnerStates.readOwnedLearnerState(courseId, learnerId);
+        if (state == null || !courseId.equals(state.courseId()) || !learnerId.equals(state.learnerId())) {
+            throw new IllegalStateException("Invalid CT33 owned learner state");
+        }
+        return composeMasteryMap(state, skillIds -> attempts.readOwnedLatestSkillEvidence(courseId, learnerId, skillIds));
+    }
+
+    /**
+     * ADR011 §§7, 11, 15 (CT33.rest): self Learner adaptive guidance (placement offer, visible
+     * current recommendation and per-Lesson prerequisite warnings) in one REPEATABLE READ snapshot.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdaptiveGuidanceView readAdaptiveGuidance(UUID courseId) {
+        requireId(courseId);
+        LearnerCourseState state = learnerStates.readLearnerState(courseId);
+        if (state == null || !courseId.equals(state.courseId())
+                || state.learnerId() == null || state.enrollmentId() == null) {
+            throw new IllegalStateException("Invalid CT33 learner state");
+        }
+        if (!state.adaptiveEnabled()) {
+            List<LessonGuidanceView> emptyWarnings = state.lessons().stream()
+                    .map(lesson -> new LessonGuidanceView(lesson.lessonId(), List.of()))
+                    .toList();
+            return new AdaptiveGuidanceView(courseId, false, false, null, null, emptyWarnings);
+        }
+
+        PlacementOffer offer = placementDiagnostics.readPlacementOffer(state);
+        if (offer == null) {
+            throw new IllegalStateException("Invalid placement offer result");
+        }
+
+        CourseGraphData graph = loadCourseGraph(courseId);
+        Map<UUID, MasteryState> states = graph.skillsById().isEmpty()
+                ? Map.of()
+                : loadStatesWithDefault(state.learnerId(), graph.skillsById().keySet());
+        DecisionContext context = buildDecisionContext(courseId, state.learnerId(), state.lessons(), graph, states);
+
+        List<LessonGuidanceView> lessonGuidance = state.lessons().stream()
+                .map(lesson -> new LessonGuidanceView(
+                        lesson.lessonId(),
+                        decisionEngine.prerequisiteWarnings(context, lesson.lessonId())))
+                .toList();
+
+        PathRecommendation stored = recommendations.findLatestGuidance(state.enrollmentId()).orElse(null);
+        CurrentRecommendationView visible = resolveVisibleRecommendation(true, state.lessons(), context, stored);
+
+        return new AdaptiveGuidanceView(
+                courseId,
+                true,
+                offer.placementOffered(),
+                offer.placementQuizId(),
+                visible,
+                lessonGuidance);
+    }
+
+    /**
+     * ADR011 §15 (CT33.rest): Learner Home recommendations across ACTIVE memberships of published
+     * Courses, using the identical visibility predicate as {@link #readAdaptiveGuidance}.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<MyRecommendationView> listMyRecommendations(int page, int size) {
+        PageResponse.validateRequest(page, size);
+        PageResponse<LearnerCourseRef> enrollmentsPage = learnerStates.listMyAdaptiveEnrollments(page, size);
+        if (enrollmentsPage == null) {
+            throw new IllegalStateException("Invalid CT33 adaptive enrollments page");
+        }
+        if (enrollmentsPage.content().isEmpty()) {
+            return new PageResponse<>(
+                    List.of(), enrollmentsPage.page(), enrollmentsPage.size(),
+                    enrollmentsPage.totalElements(), enrollmentsPage.totalPages());
+        }
+
+        UUID learnerId = identities.requireCurrentIdentity().userId();
+
+        List<LearnerCourseRef> adaptiveCourses = enrollmentsPage.content().stream()
+                .filter(LearnerCourseRef::adaptiveEnabled)
+                .toList();
+        Set<UUID> adaptiveEnrollmentIds = new HashSet<>(adaptiveCourses.size());
+        for (LearnerCourseRef ref : adaptiveCourses) {
+            adaptiveEnrollmentIds.add(ref.enrollmentId());
+        }
+
+        Map<UUID, PathRecommendation> latestByEnrollment = adaptiveEnrollmentIds.isEmpty()
+                ? Map.of()
+                : recommendations.findLatestGuidanceForEnrollments(adaptiveEnrollmentIds);
+
+        // Load graphs and bulk-load mappings & mastery rows only for Courses that have a candidate row.
+        Map<UUID, CourseGraphData> graphsByCourse = new HashMap<>();
+        Set<UUID> allSkillIds = new HashSet<>();
+        Map<UUID, List<Skill>> skillsByCourse = new HashMap<>();
+        Map<UUID, List<SkillPrerequisite>> prereqsByCourse = new HashMap<>();
+
+        for (LearnerCourseRef ref : adaptiveCourses) {
+            if (!latestByEnrollment.containsKey(ref.enrollmentId())) {
+                continue;
+            }
+            List<Skill> courseSkills = requireValidSkills(ref.courseId(), skills.findSkills(ref.courseId()));
+            List<SkillPrerequisite> coursePrereqs = requireValidPrerequisites(
+                    ref.courseId(), courseSkills, skills.findPrerequisites(ref.courseId()));
+            skillsByCourse.put(ref.courseId(), courseSkills);
+            prereqsByCourse.put(ref.courseId(), coursePrereqs);
+            for (Skill skill : courseSkills) {
+                allSkillIds.add(skill.id());
+            }
+        }
+
+        Map<UUID, List<LessonSkill>> mappingsBySkill = new HashMap<>();
+        if (!allSkillIds.isEmpty()) {
+            for (LessonSkill mapping : skills.findMappingsForSkills(allSkillIds)) {
+                if (mapping == null || mapping.lessonId() == null || !allSkillIds.contains(mapping.skillId())) {
+                    throw new IllegalStateException("Invalid stored Lesson mapping");
+                }
+                mappingsBySkill.computeIfAbsent(mapping.skillId(), ignored -> new ArrayList<>()).add(mapping);
+            }
+        }
+
+        Map<UUID, MasteryState> bulkMastery = allSkillIds.isEmpty()
+                ? Map.of()
+                : loadStatesWithDefault(learnerId, allSkillIds);
+
+        for (Map.Entry<UUID, List<Skill>> entry : skillsByCourse.entrySet()) {
+            UUID courseId = entry.getKey();
+            List<Skill> courseSkills = entry.getValue();
+            List<LessonSkill> courseMappings = new ArrayList<>();
+            for (Skill skill : courseSkills) {
+                courseMappings.addAll(mappingsBySkill.getOrDefault(skill.id(), List.of()));
+            }
+            graphsByCourse.put(courseId, toGraphData(courseSkills, prereqsByCourse.get(courseId), courseMappings));
+        }
+
+        List<MyRecommendationView> content = new ArrayList<>(enrollmentsPage.content().size());
+        for (LearnerCourseRef ref : enrollmentsPage.content()) {
+            PathRecommendation stored = ref.adaptiveEnabled()
+                    ? latestByEnrollment.get(ref.enrollmentId())
+                    : null;
+            if (stored == null) {
+                content.add(new MyRecommendationView(ref.courseId(), ref.courseTitle(), null, null));
+                continue;
+            }
+            CourseGraphData graph = graphsByCourse.get(ref.courseId());
+            Map<UUID, MasteryState> courseStates = new HashMap<>(graph.skillsById().size());
+            for (UUID skillId : graph.skillsById().keySet()) {
+                courseStates.put(skillId, bulkMastery.getOrDefault(skillId, MasteryState.UNKNOWN));
+            }
+            DecisionContext context = buildDecisionContext(ref.courseId(), learnerId, ref.lessons(), graph, courseStates);
+            CurrentRecommendationView visible = resolveVisibleRecommendation(true, ref.lessons(), context, stored);
+            if (visible == null) {
+                content.add(new MyRecommendationView(ref.courseId(), ref.courseTitle(), null, null));
+            } else {
+                String targetTitle = ref.lessonTitles().get(visible.targetLessonId());
+                if (targetTitle == null) {
+                    throw new IllegalStateException("Published target Lesson title is missing");
+                }
+                content.add(new MyRecommendationView(ref.courseId(), ref.courseTitle(), visible, targetTitle));
+            }
+        }
+
+        return new PageResponse<>(
+                content, enrollmentsPage.page(), enrollmentsPage.size(),
+                enrollmentsPage.totalElements(), enrollmentsPage.totalPages());
+    }
+
+    /**
+     * ADR012 §13.2 (CT13.reads): per-Course mastery-state distribution over {@code learnerIds},
+     * ordered by CT07.reasons name order. Actorless: caller ({@code PlatformMetricsService})
+     * admits an active Administrator and owns the read-only REPEATABLE READ snapshot.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<SkillMasteryCount> readMasteryDistribution(UUID courseId, Set<UUID> learnerIds) {
+        requireId(courseId);
+        Objects.requireNonNull(learnerIds, "learnerIds");
+        if (learnerIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("learnerIds must not contain null");
+        }
+        requireReadSnapshot();
+
+        List<Skill> courseSkills = requireValidSkills(courseId, skills.findSkills(courseId));
+        if (courseSkills.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, String> skillNames = new HashMap<>(courseSkills.size());
+        Map<UUID, Skill> byId = new HashMap<>(courseSkills.size());
+        for (Skill skill : courseSkills) {
+            skillNames.put(skill.id(), skill.name());
+            byId.put(skill.id(), skill);
+        }
+        List<UUID> orderedIds = courseSkills.stream()
+                .map(Skill::id)
+                .sorted(RecommendationReasonBuilder.nameOrder(skillNames))
+                .toList();
+
+        Set<UUID> learners = Set.copyOf(learnerIds);
+        Map<UUID, Map<UUID, MasteryState>> stored = learners.isEmpty()
+                ? Map.of()
+                : masteries.findStatesForLearners(learners, byId.keySet());
+
+        List<SkillMasteryCount> result = new ArrayList<>(orderedIds.size());
+        for (UUID skillId : orderedIds) {
+            long learning = 0;
+            long mastered = 0;
+            long weak = 0;
+            for (UUID learnerId : learners) {
+                MasteryState state = stored.getOrDefault(learnerId, Map.of())
+                        .getOrDefault(skillId, MasteryState.UNKNOWN);
+                switch (state) {
+                    case LEARNING -> learning++;
+                    case MASTERED -> mastered++;
+                    case WEAK -> weak++;
+                    case UNKNOWN -> { }
+                }
+            }
+            long unknown = learners.size() - learning - mastered - weak;
+            result.add(new SkillMasteryCount(skillId, byId.get(skillId).name(), unknown, learning, mastered, weak));
+        }
+        return List.copyOf(result);
+    }
+
+    private MasteryMapView composeMasteryMap(
+            LearnerCourseState state,
+            Function<Set<UUID>, LatestSkillEvidence> evidenceReader) {
+        UUID courseId = state.courseId();
+        UUID learnerId = state.learnerId();
+        CourseGraphData graph = loadCourseGraph(courseId);
+        if (graph.skillsById().isEmpty()) {
+            return new MasteryMapView(courseId, learnerId, state.adaptiveEnabled(), List.of());
+        }
+
+        Set<UUID> skillIds = graph.skillsById().keySet();
+        Map<UUID, MasteryState> states = loadStatesWithDefault(learnerId, skillIds);
+        LatestSkillEvidence evidence = evidenceReader.apply(skillIds);
+        if (evidence == null || !courseId.equals(evidence.courseId())
+                || !learnerId.equals(evidence.learnerId()) || evidence.bySkill() == null) {
+            throw new IllegalStateException("Invalid CT33 latest skill evidence result");
+        }
+
+        // Map each skill to its published Lessons in canonical order.
+        Map<UUID, Set<UUID>> mappedLessonsBySkill = new HashMap<>();
+        for (LessonSkill mapping : graph.mappings()) {
+            mappedLessonsBySkill.computeIfAbsent(mapping.skillId(), ignored -> new HashSet<>())
+                    .add(mapping.lessonId());
+        }
+
+        Map<UUID, List<UUID>> prereqsBySkill = new HashMap<>();
+        for (SkillPrerequisite edge : graph.prerequisites()) {
+            prereqsBySkill.computeIfAbsent(edge.skillId(), ignored -> new ArrayList<>())
+                    .add(edge.prerequisiteSkillId());
+        }
+
+        List<Skill> orderedSkills = graph.skillsById().values().stream()
+                .sorted(Comparator.comparing(skill -> skill.id().toString()))
+                .toList();
+
+        List<MasterySkillView> skillViews = new ArrayList<>(orderedSkills.size());
+        for (Skill skill : orderedSkills) {
+            List<UUID> directPrereqs = prereqsBySkill.getOrDefault(skill.id(), List.of()).stream()
+                    .distinct()
+                    .sorted(Comparator.comparing(UUID::toString))
+                    .toList();
+
+            Set<UUID> mappedLessons = mappedLessonsBySkill.getOrDefault(skill.id(), Set.of());
+            List<UUID> relatedPublishedLessons = state.lessons().stream()
+                    .map(LessonState::lessonId)
+                    .filter(mappedLessons::contains)
+                    .toList();
+
+            SkillEvidence ev = evidence.bySkill().get(skill.id());
+            skillViews.add(new MasterySkillView(
+                    skill.id(),
+                    skill.name(),
+                    skill.description(),
+                    states.getOrDefault(skill.id(), MasteryState.UNKNOWN),
+                    directPrereqs,
+                    relatedPublishedLessons,
+                    ev == null ? null : ev.scorePercentage(),
+                    ev == null ? null : ev.submittedAt()));
+        }
+
+        return new MasteryMapView(courseId, learnerId, state.adaptiveEnabled(), skillViews);
+    }
+
+    private CurrentRecommendationView resolveVisibleRecommendation(
+            boolean adaptiveEnabled,
+            List<LessonState> publishedLessons,
+            DecisionContext context,
+            PathRecommendation stored) {
+        if (!adaptiveEnabled || stored == null) {
+            return null;
+        }
+        LessonState targetLesson = publishedLessons.stream()
+                .filter(lesson -> lesson.lessonId().equals(stored.lessonId()))
+                .findFirst()
+                .orElse(null);
+        if (targetLesson == null) {
+            return null;
+        }
+
+        AdaptiveDecision decision = decisionEngine.decide(context);
+        Recommendation currentDraft = decision.recommendations().stream()
+                .filter(rec -> rec.type() == RecommendationType.CONTINUE || rec.type() == RecommendationType.REMEDIAL)
+                .findFirst()
+                .orElse(null);
+        if (currentDraft == null) {
+            return null;
+        }
+        if (currentDraft.type() != stored.recommendationType()
+                || !currentDraft.targetLessonId().equals(stored.lessonId())
+                || !currentDraft.reason().equals(stored.reason())) {
+            return null;
+        }
+
+        return new CurrentRecommendationView(
+                stored.recommendationType(),
+                stored.lessonId(),
+                stored.reason(),
+                stored.recommendedAt(),
+                targetLesson.completed());
+    }
+
+    private DecisionContext buildDecisionContext(
+            UUID courseId,
+            UUID learnerId,
+            List<LessonState> publishedLessons,
+            CourseGraphData graph,
+            Map<UUID, MasteryState> states) {
+        Map<UUID, Set<UUID>> skillsByLesson = new HashMap<>();
+        for (LessonSkill mapping : graph.mappings()) {
+            skillsByLesson.computeIfAbsent(mapping.lessonId(), ignored -> new HashSet<>())
+                    .add(mapping.skillId());
+        }
+        List<LessonInput> lessonInputs = publishedLessons.stream()
+                .map(lesson -> new LessonInput(
+                        lesson.lessonId(),
+                        lesson.completed(),
+                        skillsByLesson.getOrDefault(lesson.lessonId(), Set.of())))
+                .toList();
+        List<PrerequisiteInput> prereqInputs = graph.prerequisites().stream()
+                .map(edge -> new PrerequisiteInput(edge.skillId(), edge.prerequisiteSkillId()))
+                .toList();
+        Map<UUID, String> skillNames = new HashMap<>(graph.skillsById().size());
+        graph.skillsById().forEach((id, skill) -> skillNames.put(id, skill.name()));
+        try {
+            return new DecisionContext(courseId, learnerId, lessonInputs, states, prereqInputs, skillNames);
+        } catch (IllegalArgumentException corrupt) {
+            throw new IllegalStateException("Persisted skill graph or mastery snapshot is invalid", corrupt);
+        }
+    }
+
+    private Map<UUID, MasteryState> loadStatesWithDefault(UUID learnerId, Set<UUID> skillIds) {
+        Map<UUID, MasteryState> stored = masteries.findStates(learnerId, skillIds);
+        if (stored == null || !skillIds.containsAll(stored.keySet())) {
+            throw new IllegalStateException("Invalid mastery repository result");
+        }
+        Map<UUID, MasteryState> states = new HashMap<>(skillIds.size());
+        for (UUID skillId : skillIds) {
+            states.put(skillId, stored.getOrDefault(skillId, MasteryState.UNKNOWN));
+        }
+        return Map.copyOf(states);
+    }
+
+    private CourseGraphData loadCourseGraph(UUID courseId) {
+        List<Skill> courseSkills = requireValidSkills(courseId, skills.findSkills(courseId));
+        List<SkillPrerequisite> prereqs = requireValidPrerequisites(
+                courseId, courseSkills, skills.findPrerequisites(courseId));
+        List<UUID> skillIds = courseSkills.stream().map(Skill::id).toList();
+        List<LessonSkill> mappings = skillIds.isEmpty() ? List.of() : skills.findMappingsForSkills(skillIds);
+        return toGraphData(courseSkills, prereqs, mappings);
+    }
+
+    private static List<Skill> requireValidSkills(UUID courseId, List<Skill> raw) {
+        if (raw == null) {
+            throw new IllegalStateException("Invalid stored skill graph");
+        }
+        Set<UUID> seen = new HashSet<>(raw.size());
+        for (Skill skill : raw) {
+            if (skill == null || skill.id() == null || !courseId.equals(skill.courseId())
+                    || skill.name() == null || !seen.add(skill.id())) {
+                throw new IllegalStateException("Invalid stored skill graph");
+            }
+        }
+        return raw;
+    }
+
+    private static List<SkillPrerequisite> requireValidPrerequisites(
+            UUID courseId, List<Skill> courseSkills, List<SkillPrerequisite> raw) {
+        if (raw == null) {
+            throw new IllegalStateException("Invalid stored skill prerequisites");
+        }
+        Set<UUID> known = new HashSet<>(courseSkills.size());
+        for (Skill skill : courseSkills) {
+            known.add(skill.id());
+        }
+        for (SkillPrerequisite edge : raw) {
+            if (edge == null || !courseId.equals(edge.courseId())
+                    || !known.contains(edge.skillId())
+                    || !known.contains(edge.prerequisiteSkillId())) {
+                throw new IllegalStateException("Invalid stored skill prerequisite");
+            }
+        }
+        return raw;
+    }
+
+    private static CourseGraphData toGraphData(
+            List<Skill> courseSkills, List<SkillPrerequisite> prereqs, List<LessonSkill> mappings) {
+        Map<UUID, Skill> byId = new LinkedHashMap<>(courseSkills.size());
+        for (Skill skill : courseSkills) {
+            byId.put(skill.id(), skill);
+        }
+        if (mappings == null) {
+            throw new IllegalStateException("Invalid stored Lesson mappings");
+        }
+        for (LessonSkill mapping : mappings) {
+            if (mapping == null || mapping.lessonId() == null || !byId.containsKey(mapping.skillId())) {
+                throw new IllegalStateException("Invalid stored Lesson mapping");
+            }
+        }
+        return new CourseGraphData(Map.copyOf(byId), List.copyOf(prereqs), List.copyOf(mappings));
+    }
+
+    private static void requireReadSnapshot() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Isolation.REPEATABLE_READ.value())) {
+            throw new IllegalStateException("Mastery reads require a read-only REPEATABLE READ transaction");
+        }
+    }
+
+    private static void requireId(UUID id) {
+        if (id == null) {
+            throw new IllegalArgumentException("Identifier must not be null");
+        }
+    }
+
+    private record CourseGraphData(
+            Map<UUID, Skill> skillsById,
+            List<SkillPrerequisite> prerequisites,
+            List<LessonSkill> mappings) {}
+
+    public record MasterySkillView(
+            UUID id,
+            String name,
+            String description,
+            MasteryState state,
+            List<UUID> prerequisiteSkillIds,
+            List<UUID> relatedLessonIds,
+            BigDecimal latestScore,
+            Instant latestAssessedAt) {
+        public MasterySkillView {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(state, "state");
+            prerequisiteSkillIds = List.copyOf(Objects.requireNonNull(prerequisiteSkillIds, "prerequisiteSkillIds"));
+            relatedLessonIds = List.copyOf(Objects.requireNonNull(relatedLessonIds, "relatedLessonIds"));
+        }
+    }
+
+    public record MasteryMapView(
+            UUID courseId,
+            UUID learnerId,
+            boolean adaptiveEnabled,
+            List<MasterySkillView> skills) {
+        public MasteryMapView {
+            Objects.requireNonNull(courseId, "courseId");
+            Objects.requireNonNull(learnerId, "learnerId");
+            skills = List.copyOf(Objects.requireNonNull(skills, "skills"));
+        }
+    }
+
+    public record CurrentRecommendationView(
+            RecommendationType type,
+            UUID targetLessonId,
+            String reason,
+            Instant recommendedAt,
+            boolean targetCompleted) {
+        public CurrentRecommendationView {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(targetLessonId, "targetLessonId");
+            Objects.requireNonNull(reason, "reason");
+            Objects.requireNonNull(recommendedAt, "recommendedAt");
+        }
+    }
+
+    public record LessonGuidanceView(UUID lessonId, List<UUID> unmasteredPrerequisiteSkillIds) {
+        public LessonGuidanceView {
+            Objects.requireNonNull(lessonId, "lessonId");
+            unmasteredPrerequisiteSkillIds = List.copyOf(
+                    Objects.requireNonNull(unmasteredPrerequisiteSkillIds, "unmasteredPrerequisiteSkillIds"));
+        }
+    }
+
+    public record AdaptiveGuidanceView(
+            UUID courseId,
+            boolean adaptiveEnabled,
+            boolean placementOffered,
+            UUID placementQuizId,
+            CurrentRecommendationView currentRecommendation,
+            List<LessonGuidanceView> lessons) {
+        public AdaptiveGuidanceView {
+            Objects.requireNonNull(courseId, "courseId");
+            lessons = List.copyOf(Objects.requireNonNull(lessons, "lessons"));
+        }
+    }
+
+    public record MyRecommendationView(
+            UUID courseId,
+            String courseTitle,
+            CurrentRecommendationView recommendation,
+            String targetLessonTitle) {
+        public MyRecommendationView {
+            Objects.requireNonNull(courseId, "courseId");
+            Objects.requireNonNull(courseTitle, "courseTitle");
+        }
+    }
+
+    /** ADR012 §13.2 (CT13.reads): per-skill mastery counts over joined learners. */
+    public record SkillMasteryCount(
+            UUID skillId,
+            String skillName,
+            long unknown,
+            long learning,
+            long mastered,
+            long weak) {
+        public SkillMasteryCount {
+            Objects.requireNonNull(skillId, "skillId");
+            Objects.requireNonNull(skillName, "skillName");
+        }
     }
 }
