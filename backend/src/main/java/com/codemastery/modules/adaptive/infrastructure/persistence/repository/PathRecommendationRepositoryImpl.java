@@ -1,13 +1,15 @@
 package com.codemastery.modules.adaptive.infrastructure.persistence.repository;
 
 import com.codemastery.modules.adaptive.domain.model.PathRecommendation;
+import com.codemastery.modules.adaptive.domain.model.RecommendationType;
 import com.codemastery.modules.adaptive.domain.repository.PathRecommendationRepository;
 import com.codemastery.modules.adaptive.infrastructure.persistence.entity.PathRecommendationEntity;
 import com.codemastery.modules.adaptive.infrastructure.persistence.mapper.RecommendationMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import com.codemastery.modules.adaptive.domain.model.RecommendationType;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -17,14 +19,14 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.Objects;
 
 /**
  * Adapter for {@link PathRecommendationRepository} (AD06.history-writes;
- * {@code AD06-PERSISTENCE-2026-11-23-r1}).
+ * {@code AD06-PERSISTENCE-2026-11-23-r1}; AD16 guidance and history reads).
  *
  * <p><b>Approved write predicate.</b> ADR011 §9 (CT07.reasons): each persisted row keeps the
  * type, target Lesson, reason and recommendation instant supplied by the caller, and history is
@@ -57,6 +59,23 @@ public class PathRecommendationRepositoryImpl implements PathRecommendationRepos
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<PathRecommendation> findCurrentGuidance(UUID enrollmentId) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Isolation.REPEATABLE_READ.value())) {
+            throw new IllegalStateException("Guidance reads require a read-only REPEATABLE READ transaction");
+        }
+        var rows = recommendations.findLatestGuidance(enrollmentId);
+        if (rows.size() > 1 && rows.get(0).getRecommendedAt().equals(rows.get(1).getRecommendedAt())) {
+            throw new IllegalStateException("Current recommendation is not unique");
+        }
+        return rows.isEmpty() ? Optional.empty() : Optional.of(mapper.toDomain(rows.getFirst()));
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(PathRecommendation recommendation) {
         Objects.requireNonNull(recommendation, "recommendation");
@@ -75,22 +94,6 @@ public class PathRecommendationRepositoryImpl implements PathRecommendationRepos
                 row.getRecommendationType(), row.getReason(), row.getRecommendedAt()) != 1) {
             throw new IllegalStateException("Recommendation append did not insert exactly one row");
         }
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<PathRecommendation> findLatestGuidance(UUID enrollmentId) {
-        Objects.requireNonNull(enrollmentId, "enrollmentId");
-        List<Object[]> rows = recommendations.findLatestGuidance(enrollmentId);
-        if (rows.isEmpty()) {
-            return Optional.empty();
-        }
-        if (rows.size() != 1) {
-            throw new IllegalStateException("Latest guidance query returned multiple rows");
-        }
-        PathRecommendation row = toDomain(rows.getFirst(), enrollmentId);
-        requireGuidanceType(row);
-        return Optional.of(row);
     }
 
     @Override

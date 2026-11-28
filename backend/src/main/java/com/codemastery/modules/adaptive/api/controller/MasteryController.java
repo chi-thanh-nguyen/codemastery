@@ -20,50 +20,42 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
-import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/**
- * Self-Learner Mastery Map and Adaptive Guidance REST bindings (OpenAPI {@code b6ReadMasteryMap},
- * {@code b6ReadAdaptiveGuidance}; ADR011 §§13, 15).
- */
+/** CT33.rest Mastery Map and course guidance: authentication, syntax, CT03 admission, coherent read-only snapshot. */
 @RestController
 public class MasteryController {
 
     private static final Pattern UUID_TEXT = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
-    private final MasteryQueryService masteryQuery;
+    private final MasteryQueryService masteries;
 
-    public MasteryController(MasteryQueryService masteryQuery) {
-        this.masteryQuery = Objects.requireNonNull(masteryQuery, "masteryQuery");
+    public MasteryController(MasteryQueryService masteries) {
+        this.masteries = masteries;
     }
 
     @GetMapping("/api/courses/{courseId}/mastery-map")
-    public ResponseEntity<MasteryMap> masteryMap(
-            @PathVariable String courseId,
+    public ResponseEntity<MasteryMap> masteryMap(@PathVariable String courseId,
             @RequestParam MultiValueMap<String, String> params) {
         if (!params.isEmpty()) {
             throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
         }
         UUID course = id(courseId);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(MasteryMap.from(masteryQuery.readMasteryMap(course)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(MasteryMap.from(masteries.readMasteryMap(course)));
     }
 
     @GetMapping("/api/courses/{courseId}/adaptive-guidance")
-    public ResponseEntity<AdaptiveGuidance> adaptiveGuidance(
-            @PathVariable String courseId,
+    public ResponseEntity<AdaptiveGuidance> adaptiveGuidance(@PathVariable String courseId,
             @RequestParam MultiValueMap<String, String> params) {
         if (!params.isEmpty()) {
             throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
         }
         UUID course = id(courseId);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(AdaptiveGuidance.from(masteryQuery.readAdaptiveGuidance(course)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(AdaptiveGuidance.from(masteries.readAdaptiveGuidance(course)));
     }
 
     private static UUID id(String value) {
@@ -73,12 +65,11 @@ public class MasteryController {
         return UUID.fromString(value);
     }
 
-    /** Ensures {@code Cache-Control: no-store} on MVC error responses for Mastery endpoints. */
+    /** OpenAPI requires {@code Cache-Control: no-store} on these operations' MVC error responses too. */
     @ControllerAdvice
-    public static class MasteryCacheAdvice implements ResponseBodyAdvice<Object> {
+    public static class AdaptiveGuidanceCacheAdvice implements ResponseBodyAdvice<Object> {
 
-        private static final Pattern PATH = Pattern.compile(
-                "/api/courses/[^/]+/(mastery-map|adaptive-guidance)");
+        private static final Pattern PATH = Pattern.compile("/api/courses/[^/]+/(mastery-map|adaptive-guidance)");
 
         @Override
         public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {

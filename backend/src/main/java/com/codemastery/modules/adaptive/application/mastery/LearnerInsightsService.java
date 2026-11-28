@@ -128,9 +128,12 @@ public class LearnerInsightsService {
                 ? Map.of()
                 : masteries.findStates(learnerId, skillIds);
         MasteryCounts counts = countMasteryStates(skillIds, stored);
-        RecommendationMarker marker = recommendations.findLatestGuidance(learner.enrollmentId())
-                .map(rec -> new RecommendationMarker(rec.recommendationType(), rec.recommendedAt()))
-                .orElse(null);
+        PathRecommendation latest = recommendations
+                .findLatestGuidanceForEnrollments(List.of(learner.enrollmentId()))
+                .get(learner.enrollmentId());
+        RecommendationMarker marker = latest == null
+                ? null
+                : new RecommendationMarker(latest.recommendationType(), latest.recommendedAt());
         return toInsight(learner, counts, marker);
     }
 
