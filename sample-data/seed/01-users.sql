@@ -104,8 +104,9 @@ $sd01_input$;
 \else
 \set seed_dataset interim-v1
 \endif
-SELECT :'seed_dataset' IN ('interim-v1', 'final-v1') AS sd01_known_dataset,
-       :'seed_dataset' = 'final-v1' AS sd01_final_dataset \gset
+SELECT (:'seed_dataset' OPERATOR(pg_catalog.=) 'interim-v1'
+        OR :'seed_dataset' OPERATOR(pg_catalog.=) 'final-v1') AS sd01_known_dataset,
+       :'seed_dataset' OPERATOR(pg_catalog.=) 'final-v1' AS sd01_final_dataset \gset
 \if :sd01_known_dataset
 \else
 DO $sd01_input$
@@ -178,6 +179,10 @@ $sd01_input$;
 -- that then waits on the lock would keep a snapshot taken before an earlier
 -- loader committed, and would conflict instead of skipping its rows.
 BEGIN ISOLATION LEVEL READ COMMITTED;
+-- Inherited search_path must not substitute identity/attestation or safety functions.
+SET LOCAL search_path = pg_catalog, public;
+-- Keep literal backslashes and the exact attestation-key match independent of PGOPTIONS.
+SET LOCAL standard_conforming_strings = on;
 
 -- Verify the target before taking any lock: the connected cluster must have the
 -- independently obtained system identifier, and this database must carry the

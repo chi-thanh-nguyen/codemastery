@@ -14414,3 +14414,147 @@ Git author and committer retain the exact task-authorized original contributor
 fields; authenticated pusher is `chi-thanh-nguyen`. AI-assisted implementation,
 tests and this author audit are attributed to OpenAI Codex. Declared Git fields
 are not legal-identity or personal-implementation proof.
+
+## SD04 completion and author self-audit — 28 November 2026
+
+**Authority and boundary.** The Project Leader's explicit PR #311 completion
+assignment authorizes SD01–SD04 implementation, task-relevant technical decisions,
+targeted disposable verification and publication to the existing PR branch. This
+is author-side verification by Codex (OpenAI), not an independent approving review,
+CODEOWNER acceptance, QA05/QA13 acceptance, protected integration or deployment.
+The original three SD04 contributor commits remain intact. Initial live main:
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513`; original PR HEAD:
+`00020e4e30b0099837357ba041453887dc408b45`; synchronization merge: `74fad60`.
+The main checkout and other contributors' occupied worktrees were preserved;
+implementation and tests use an isolated clone.
+
+### Requirement coverage and initial/final disposition
+
+| Requirement | Effective source | Initial implementation and gap | Completed implementation / regression |
+| --- | --- | --- | --- |
+| SD04.questions | ADR013 §§4.1, 4.3; ADR007 §4; V004 | 120 UUIDv5 Questions already authored; incorrect S02 key, ambiguous assumptions/string-method wording and flattened compound statements; no SD04 execution evidence | Preserve every logical identity and option order; correct the key/wording, use fenced, indented Python blocks; independent 120-answer oracle, actual Python checks, production definition validation and grading |
+| SD04.quizzes | ADR013 §§4.3, 19.6; ADR007 §§5–7 | 82 published Quizzes and 280 memberships already authored; no durable exact-set oracle; duplicate diagnostic and incomplete attempted-Quiz scenarios unchecked | Independently re-derive every Quiz/membership ID and composition/order; freeze attempted membership, preserve identical used definitions, reject a second published placement candidate |
+| SD04.assignments | ADR013 §4.3; ADR010 §8; AssignmentService bounds | Two published L10/L20 Assignments and independent deadline inputs already authored; PostgreSQL could normalize invalid clock spellings; only pre-lock future validation | Strict `T`/clock/precision/offset/date/bound checks, actual instant readback and equality tests, final wall-clock validation after waits/inserts, complete rollback on late expiry |
+| Seed lifecycle | ADR002 CT15-SD r3 T1/T2; ADR013 §4.1; CT23 immutability | Insert-only transactions, attestation and table ordering already present; inherited function namespace could replace identity/attestation functions | Transaction-local `search_path`/`standard_conforming_strings`; explicit built-in selector equality before the transaction; original target, credential, isolation, rollback and concurrency guarantees retained |
+| SD01 | ADR002 CT15.I-data and ADR013 §3 | Final/Interim account scope implemented in #310 | Harden lookup/input interpretation; preserve exact IDs, roles/status, distinct runtime hashes, credential logging protection and actual six-account authentication |
+| SD02 | ADR002 material record; ADR013 §4.2; CT09 | All Course/Chapter/Lesson/material and PDF provisioning scope implemented; a few Lesson statements overgeneralized Python semantics | Correct only output defaults, nested indentation, loop exits, hashable tuple keys, local-name/object lifetime, Boolean operands and string-method result types; preserve all IDs, PDF bytes/API lifecycle and recovery procedure |
+| SD03 | ADR013 §§4.2, 16.1; ADR005 graph/policy; CT36 rule oracles | Complete 20 skills, 24 edges, 20 mappings, three Enrollments and approved load-time policy already implemented | Harden lookup/literal interpretation only; preserve graph, data, rule-level oracles and prohibition on fabricated runtime outcomes |
+| Tests/documentation | ADR013 §§10–13; CT15 | No SD04 regression; README still called `04` empty/unavailable and omitted its inputs/order | Existing seed test extended; all five actual SQL files, complete loading order, two independent deadline inputs, readback, conflict/expiry behavior and bounded consumer evidence documented |
+
+### Decisions and confirmed actionable findings
+
+No effective contract amendment, schema/migration change, dependency, public API or
+production-service addition was necessary. These are implementation choices under
+the delegated authority, preserving the existing contracts:
+
+| ID / priority | Root cause and impact | Remediation and durable evidence |
+| --- | --- | --- |
+| SD-F-NS-01 / P1 | Unqualified safety-function resolution followed inherited `search_path`. A disposable probe substituted `pg_control_system` or `current_database`; both original SD01 runs exited 0 on an invalid target | Pin the local namespace in all five transactions. Pin ordinary string-literal interpretation so an inherited setting cannot turn the exact `seed_target` LIKE pattern into a wildcard. Dataset-selector comparisons, which precede BEGIN in `01`/`02`, explicitly name the built-in equality operator. Shadow-function/operator and lookalike catalog-setting regressions exercise all loaders before data locks |
+| SD04-HISTORY-01 / P1 | Insert-only membership completion had no Attempt predicate. It could silently complete an already-used Quiz and change the definition against which history is interpreted; original probe exited 0 | Reject missing membership when any active/submitted Attempt exists; identical used-Quiz reloads stay a no-op. Course EXCLUSIVE table admission serializes against production Course `FOR UPDATE` guards; Attempt SHARE stabilizes the existence predicate. Tests cover partial unused completion, used rejection, real captured/graded history and production row-guard contention |
+| SD04-TIME-01 / P2 | Deadline validity was checked only before lock acquisition; prolonged loading could commit expired Assignments. Original late-insert probe exited 0 | Validate initially before locks and authoritatively after all inserts with `clock_timestamp`, rejecting equality. A delayed final insert and a held production Course row each force expiry and verify rollback of every assessment row and preserved earlier seeds |
+| SD04-TIME-02 / P2 | Broad clock regex admitted PostgreSQL-normalized 24:00/seconds 60 and non-ISO space delimiters | Reject unsupported spellings before data locks. Both independent inputs cover missing, empty, malformed, offset, date, precision, special/nonfinite, past and out-of-bounds cases; equivalent offsets and six-digit precision persist the same instants |
+| SD04-CONTENT-01 / P2 | S02 medium/1 keyed `total_count = 10` as an assignment to `total`; initial `total` state was unspecified | Name the initial integer state and independent evaluation; key only options 2 and 4. Both fresh/upgrade original-bank probes failed the independent oracle. Preserve its UUID and every consuming Quiz |
+| SD04-CONTENT-02 / P2 | S18 hard/1 mixed valid calls with true expressions; several compound snippets used slash/semicolon descriptions that did not define nesting; local lifetime was overbroad | Ask explicitly which expressions are True, use actual multiline fenced code and clarify local names/returned objects. Compile and execute controlled Python checks of the persisted prompts/options; independently review all options and all 120 masks |
+| SD04-PLACEMENT-01 / P2 | A second published diagnostic could disable/change CT25's single placement selection; original probe accepted it | Reject the conflicting published diagnostic candidate only. Preserve otherwise-valid practice/test rows, hidden diagnostics and foreign Course data. Verify actual placement selection and S01–S10 composition |
+| SD02-CONTENT-01 / P2 | Lesson generalizations included all string methods returning strings, all tuples being usable dictionary keys, local objects necessarily disappearing, identical indentation at nested levels and a while condition needing to become false despite break | Narrow the statements to correct Python semantics without changing identities or the learning path. Python probes include split/bool/find return types, an unhashable tuple and a surviving closure; the final full seed regression also preserves the existing PDF lifecycle and rule-level checks |
+
+The stronger Course table lock is confined to manually loaded disposable seeds,
+not a new production guard or global application lock. It conflicts with ROW SHARE
+from production `SELECT FOR UPDATE`, while allowing ordinary SELECT readers. Lock
+order remains Course, structure, skills, Assessment, Attempt; this serializes
+compatible seed/application writers without changing production contracts.
+
+### Independent question oracle
+
+All 120 prompts, every option and every key were reviewed against Python 3
+semantics and the corresponding twenty SD02 Lessons. The test's `SD04_ANSWERS`
+is independently encoded rather than extracted from SQL masks. The six tokens per
+row are Easy/1, Easy/2, Medium/1, Medium/2, Hard/1, Hard/2; digits are one-based
+correct option positions in the persisted order. A token with several digits
+selects exactly that set. Logical identities and Quiz compositions are preserved.
+
+| Skill | Expected options | Semantic basis |
+| --- | --- | --- |
+| S01 | `2 4 3 34 12 4` | Literal vs evaluated output, standard print separators/endings, fresh names |
+| S02 | `2 2 24 4 2 124` | Identifiers, assignment targets, explicit initial total, rebinding, NameError |
+| S03 | `1 1 124 2 2 134` | Python 3 numeric types, precedence, floor division/remainder/powers |
+| S04 | `2 2 3 124 4 134` | Immutable strings, zero/negative indexing, slices, repetition and length |
+| S05 | `1 3 2 234 13 1` | Input strings, successful/invalid conversions and text concatenation |
+| S06 | `3 2 1 234 124 2` | Boolean truth, comparisons and precedence |
+| S07 | `1 1 134 2 4 124` | Suite indentation, exclusive branch selection, colon and elif rules |
+| S08 | `1 1 1 234 13 3` | Pre-test while, explicit exits, count update and floor-halving trace |
+| S09 | `2 2 123 4 1 134` | Range boundaries/steps, accumulation and complete character traversal |
+| S10 | `2 4 2 234 2 134` | Innermost break, continue and exact printed iterations |
+| S11 | `1 2 124 3 2 123` | Mutable/aliased lists, membership, first remove and new list copies |
+| S12 | `1 1 2 123 4 234` | Counting/max initialization, doubled-copy construction, enumerate/index shifts |
+| S13 | `2 2 2 123 124 2` | Set uniqueness/operations, tuple order/immutability and empty-set syntax |
+| S14 | `1 1 4 123 124 4` | Mapping updates/get/membership, hashable values and items pairs |
+| S15 | `2 2 1 123 134 3` | Definition vs invocation, reusable function bodies and defined-before-call |
+| S16 | `3 1 123 4 3 234` | Nested calls, parameter matching, immediate return, None and print |
+| S17 | `1 1 3 124 134 3` | Local/global rebinding, returned objects, independent locals and UnboundLocalError |
+| S18 | `2 3 134 3 134 2` | Immutable string transformations, split/format/find and explicit expression truth |
+| S19 | `2 1 123 1 4 234` | Specific exceptions, skipped try statements, finally and one matching handler |
+| S20 | `1 4 134 3 124 2` | Context-manager closure, text modes, line breaks and FileNotFoundError |
+
+The separate Python probes use fixed, known test snippets/options in a local
+Python 3 process, with no repository dependency or product execution service.
+Conceptual/pedagogical statements still require human Assessment/Adaptive owner
+review; an executable oracle is not an independent approving review. Difficulty
+labels remain content categories for this beginner Course, not empirical
+calibration or a mastery-weighting change. The original time limits are retained:
+1800/600/300/2400 seconds for placement/mixed/uniform/final respectively.
+
+### Executed verification and reproducibility
+
+The initial synchronized #310 baseline ran:
+
+```sh
+# From backend/
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest
+```
+
+Result at synchronization `74fad60`, before implementation: **181 run, 0 failures,
+0 errors, 0 skips; BUILD SUCCESS**. This is refreshed local evidence; earlier
+independent #310 evidence remains historical and is not transferred to this PR.
+
+Negative controls against original seeds: the first new-test selection ran 20
+cases, with five expected defect failures (two independent-key failures, late
+expiry, diagnostic conflict, attempted membership) and one foreign-skill fixture
+setup error rejected by an existing FK. The fixture now removes its own dependent
+edges/mappings before constructing foreign ancestry; no product FK was weakened.
+The original namespace probe ran two cases, both correctly failing the required
+rejection because the original loader exited 0. Early test compilation and an
+intermediate 71-case run exposed test-setup/diagnostic-prefix mistakes; these were
+corrected, not counted as passing verification. Final executed commands/results
+and tested-source identity are recorded below after final verification.
+
+**Boundaries.** All loading uses actual repository files through psql and
+Flyway-migrated disposable PostgreSQL. The existing owned MinIO/private-consumer
+fixtures are reused without changing their lifecycle, isolation ledger, teardown
+or the closures of #310 IR-02/IR-07/IR-08. Consumers exercise actual REST Question/
+Quiz/Attempt/Assignment paths, AS18 coverage, CT25 placement, CT23 practice profiles,
+AD11's deterministic selector and real production grading for all 120 Questions.
+Twenty actual mixed-practice submissions are captured and graded; all-correct,
+all-incorrect and half-correct masks also use the production grading service.
+The Assignment reader uses its existing fixed Clock seam at ±1 microsecond and
+exact equality. No mocked producer stands in for a missing application flow.
+
+AD13's full quiz-to-mastery orchestration and actual P1–P3 profile journeys remain
+outside this seed/data completion. No AD08/AD13/AD16, QA05/QA13, frontend, deployment
+or operational acceptance implementation is absorbed; no missing upstream slice
+was needed to complete the owned seed scope, so no other-Issue scope percentage
+was used to authorize code. Profile routes remain the independently specified
+rule-level oracles, not manufactured mastery/progress/recommendation rows.
+
+Intermediate targeted verification (before the final selector/history test additions):
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04*+untrustedTargetsAreRejectedBeforeAnyLockOrWrite'
+```
+
+**88 executed testcases, 0 failures/errors/skips; BUILD SUCCESS.** Actual XML
+`testcase` elements match the Failsafe total. Separately executed Python checks:
+**63 passed**; all **120** independently encoded masks and all **484** SD04 UUIDv5
+row identities matched. These checks do not replace the final related-suite run.

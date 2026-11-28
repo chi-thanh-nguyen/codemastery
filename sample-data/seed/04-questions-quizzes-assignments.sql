@@ -13,7 +13,8 @@
 --   assignment_files_deadline       CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE
 -- Both deadlines must be ISO-8601/RFC-3339 timestamps with an explicit timezone
 -- offset (e.g. 2026-12-31T23:59:00Z), representable in years 0000-9999 with at
--- most microsecond precision, and strictly in the future at load time.
+-- most microsecond precision, and strictly in the future at final locked validation.
+-- Invalid inputs fail before locks; expiry after waits/inserts rolls back the load.
 --
 -- IDs are UUIDv5 values in the standard URL namespace for the name
 -- https://codemastery.test/final-v1/<logical-key>; each row names its key.
@@ -54,6 +55,10 @@
 -- READ COMMITTED regardless of the database default, for the same reason as SD02/SD03:
 -- a loader waiting on the lock must see rows another loader has committed.
 BEGIN ISOLATION LEVEL READ COMMITTED;
+-- Inherited search_path must not substitute identity/attestation or safety functions.
+SET LOCAL search_path = pg_catalog, public;
+-- Keep literal backslashes and the exact attestation-key match independent of PGOPTIONS.
+SET LOCAL standard_conforming_strings = on;
 
 -- Validate inputs, target cluster identity and disposable attestation before any lock or write.
 SET LOCAL codemastery.seed_expected_target = :'seed_target_system_identifier';
@@ -65,7 +70,7 @@ DECLARE
     expected_identifier constant text := current_setting('codemastery.seed_expected_target');
     loops_raw constant text := current_setting('codemastery.seed_assignment_loops_deadline');
     files_raw constant text := current_setting('codemastery.seed_assignment_files_deadline');
-    ts_regex constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?([Zz]|[+-][0-9]{2}:[0-9]{2})$';
+    ts_regex constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,6})?([Zz]|[+-][0-9]{2}:[0-5][0-9])$';
     loops_ts timestamptz;
     files_ts timestamptz;
     cluster_id text := NULL;
@@ -127,10 +132,15 @@ BEGIN
 END
 $sd04_target$;
 
--- Keep course/python, its structure and its skills stable, then serialize Assessment
--- loaders/writers before taking a data snapshot. Lock order follows SD02/SD03 and V004.
-LOCK TABLE public.courses, public.chapters, public.lessons, public.skills IN SHARE MODE;
+-- EXCLUSIVE conflicts with the ROW SHARE table lock of the production Course
+-- FOR UPDATE guard. SHARE alone would let start capture a partial Quiz before the
+-- seed completed it. Plain read-only SELECT remains available. Course first,
+-- then structure, skills and Assessment: the same dependency order as SD02/SD03.
+LOCK TABLE public.courses IN EXCLUSIVE MODE;
+LOCK TABLE public.chapters, public.lessons, public.skills IN SHARE MODE;
 LOCK TABLE public.quizzes, public.questions, public.quiz_questions, public.assignments IN SHARE ROW EXCLUSIVE MODE;
+-- Stabilize the Attempt-existence predicate, including direct disposable SQL writers.
+LOCK TABLE public.attempts IN SHARE MODE;
 
 CREATE TEMP TABLE sd04_skill_ref (
     code text NOT NULL,
@@ -180,7 +190,7 @@ VALUES
     -- course/python/skill/S01/question/medium/1
     ('b358748e-fafe-58fe-b2df-d9871c4f6d3f', '823af82e-e876-5225-92f7-7d71587744b1', 'What does print(3 + 4) display?', 'single_choice', 'medium', ARRAY['3 + 4', '34', '7', '"7"'], ARRAY[false, false, true, false]),
     -- course/python/skill/S01/question/medium/2
-    ('f1e8f1bc-ce65-5101-a6e9-438b31892750', '823af82e-e876-5225-92f7-7d71587744b1', 'Which statements display hello on screen without raising an error?', 'multiple_choice', 'medium', ARRAY['PRINT("hello")', 'print(hello)', 'print(''hello'')', 'print("hello")'], ARRAY[false, false, true, true]),
+    ('f1e8f1bc-ce65-5101-a6e9-438b31892750', '823af82e-e876-5225-92f7-7d71587744b1', 'In a fresh Python 3 session with no names defined, which statements display hello without raising an error?', 'multiple_choice', 'medium', ARRAY['PRINT("hello")', 'print(hello)', 'print(''hello'')', 'print("hello")'], ARRAY[false, false, true, true]),
     -- course/python/skill/S01/question/hard/1
     ('53b89cbd-52d7-5d3b-8a46-5644e2362274', '823af82e-e876-5225-92f7-7d71587744b1', 'Which statements hold about Python''s print function?', 'multiple_choice', 'hard', ARRAY['By default each call ends with a newline.', 'Multiple comma-separated arguments are separated by a single space by default.', 'print automatically writes output to a disk file.', 'Numbers passed to print must always be wrapped in str().'], ARRAY[true, true, false, false]),
     -- course/python/skill/S01/question/hard/2
@@ -190,11 +200,15 @@ VALUES
     -- course/python/skill/S02/question/easy/2
     ('1028cb3f-1a77-5749-8fa0-c748d4ba12a5', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'In Python, the = operator checks whether two values are equal.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[false, true]),
     -- course/python/skill/S02/question/medium/1
-    ('289c2492-5d9d-5c7f-91d9-4f5aaa71e0d0', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'Which lines create or update a variable named total without syntax errors?', 'multiple_choice', 'medium', ARRAY['total_count = 10', 'total = total + 5', '5 = total', 'total = 0'], ARRAY[true, true, false, true]),
+    ('289c2492-5d9d-5c7f-91d9-4f5aaa71e0d0', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'Assume total = 10 initially. Consider each line independently. Which lines assign a value to the variable named total without raising an error?', 'multiple_choice', 'medium', ARRAY['total_count = 10', 'total = total + 5', '5 = total', 'total = 0'], ARRAY[false, true, false, true]),
     -- course/python/skill/S02/question/medium/2
     ('d120a564-84e4-543a-9f8e-d1e190f80b7b', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'After a = 2, b = a, and then a = 5, what value does b refer to?', 'single_choice', 'medium', ARRAY['5', 'a', '7', '2'], ARRAY[false, false, false, true]),
     -- course/python/skill/S02/question/hard/1
-    ('d2eedd97-a799-5f1c-b2cb-39edee8c6b0e', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'What error occurs when you evaluate print(score) before score has been assigned a value?', 'single_choice', 'hard', ARRAY['SyntaxError', 'NameError', 'ValueError', 'TypeError'], ARRAY[false, true, false, false]),
+    ('d2eedd97-a799-5f1c-b2cb-39edee8c6b0e', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'In a fresh Python 3 session, which error is raised by this code?
+
+```python
+print(score)
+```', 'single_choice', 'hard', ARRAY['SyntaxError', 'NameError', 'ValueError', 'TypeError'], ARRAY[false, true, false, false]),
     -- course/python/skill/S02/question/hard/2
     ('f0b39c73-70e6-5571-9727-75b5e626d0dd', '625bb9f0-01f3-55fc-861b-162fbfc450dd', 'Which statements accurately describe variable assignment in Python?', 'multiple_choice', 'hard', ARRAY['Variable names are case-sensitive.', 'The right-hand side is evaluated before updating the name on the left.', 'Reassigning x changes variables that were earlier copied from x.', 'Names may include underscores and digits after the first character.'], ARRAY[true, true, false, true]),
     -- course/python/skill/S03/question/easy/1
@@ -246,29 +260,69 @@ VALUES
     -- course/python/skill/S06/question/hard/2
     ('6019ed9f-42b0-53f2-a367-7e0e6d2e7c11', '528661dc-7ffc-5b1a-bb5b-9adc8e3cb7ff', 'With x = 10, what does 5 < x <= 10 evaluate to?', 'single_choice', 'hard', ARRAY['False', 'True', 'SyntaxError', 'TypeError'], ARRAY[false, true, false, false]),
     -- course/python/skill/S07/question/easy/1
-    ('c0730e76-14b4-5000-bd79-240f4f7f3b0d', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'Every statement inside an if block must share consistent indentation.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
+    ('c0730e76-14b4-5000-bd79-240f4f7f3b0d', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'Statements at the same nesting level in a multiline if suite use the same indentation; a nested suite is indented further.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S07/question/easy/2
     ('e21daba6-38f8-5d78-b9d5-d006fab32a7f', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'In an if / elif / else chain, how many branches can execute on one run?', 'single_choice', 'easy', ARRAY['At most one', 'Always two', 'Every branch after the first True', 'All branches whose conditions are True'], ARRAY[true, false, false, false]),
     -- course/python/skill/S07/question/medium/1
-    ('66460d0a-e09e-5783-8377-79ef8093ccc3', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'With score = 85, what happens in: if score >= 80: grade = ''A'' / elif score >= 50: grade = ''Pass'' / else: grade = ''Retry''?', 'multiple_choice', 'medium', ARRAY['else runs only when both if and elif are False.', 'grade is overwritten with ''Pass''.', 'grade is set to ''A''.', 'The elif condition is not checked because if matched.'], ARRAY[true, false, true, true]),
+    ('66460d0a-e09e-5783-8377-79ef8093ccc3', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'Which statements about this code and its if / elif / else chain are true?
+
+```python
+score = 85
+if score >= 80:
+    grade = ''A''
+elif score >= 50:
+    grade = ''Pass''
+else:
+    grade = ''Retry''
+```', 'multiple_choice', 'medium', ARRAY['else runs only when both if and elif are False.', 'grade is overwritten with ''Pass''.', 'grade is set to ''A''.', 'The elif condition is not checked because if matched.'], ARRAY[true, false, true, true]),
     -- course/python/skill/S07/question/medium/2
-    ('aa4592a5-457f-510a-9760-151aa800bab0', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'What is assigned to label when temp = 15 in: if temp > 25: label = ''warm'' / elif temp > 10: label = ''mild'' / else: label = ''cold''?', 'single_choice', 'medium', ARRAY['Unassigned', '''mild''', '''cold''', '''warm'''], ARRAY[false, true, false, false]),
+    ('aa4592a5-457f-510a-9760-151aa800bab0', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'What value is assigned to label?
+
+```python
+temp = 15
+if temp > 25:
+    label = ''warm''
+elif temp > 10:
+    label = ''mild''
+else:
+    label = ''cold''
+```', 'single_choice', 'medium', ARRAY['Unassigned', '''mild''', '''cold''', '''warm'''], ARRAY[false, true, false, false]),
     -- course/python/skill/S07/question/hard/1
     ('9c4197f7-3435-50f9-a8b6-9cb4fca0a41a', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'What happens if an if condition evaluates to False and there is no elif or else?', 'single_choice', 'hard', ARRAY['Python raises IndentationError.', 'Python raises ValueError.', 'The program exits immediately.', 'Execution skips the if block and continues after it.'], ARRAY[false, false, false, true]),
     -- course/python/skill/S07/question/hard/2
     ('f47c6be3-3098-5daf-a319-dbd2d57f5feb', '0ec304d6-e92a-532e-b5dd-ce660ab5a825', 'Which rules apply to Python conditional statements?', 'multiple_choice', 'hard', ARRAY['An else clause cannot take its own condition.', 'A colon : is required at the end of if, elif, and else headers.', 'An elif clause can appear before any if clause.', 'Multiple independent if statements can each execute in the same pass.'], ARRAY[true, true, false, true]),
     -- course/python/skill/S08/question/easy/1
-    ('341fa1fa-e9c1-515f-b6bd-fe7202160556', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'How many times does the body run if count = 5 and the loop is while count <= 3:?', 'single_choice', 'easy', ARRAY['0 times', '1 time', '3 times', 'Infinitely many times'], ARRAY[true, false, false, false]),
+    ('341fa1fa-e9c1-515f-b6bd-fe7202160556', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'How many times does the loop body run?
+
+```python
+count = 5
+while count <= 3:
+    print(count)
+    count = count + 1
+```', 'single_choice', 'easy', ARRAY['0 times', '1 time', '3 times', 'Infinitely many times'], ARRAY[true, false, false, false]),
     -- course/python/skill/S08/question/easy/2
     ('af8beb6f-98d9-5124-b8cc-5fb248f3f8fb', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'A while loop checks its condition before every iteration, including the first.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S08/question/medium/1
-    ('7c7ac83d-ccd2-53aa-a012-6bd42e9de871', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'What causes a while loop to become an infinite loop?', 'single_choice', 'medium', ARRAY['Its condition never becomes False during execution.', 'Placing print() inside the body.', 'Initializing the counter at 0.', 'Using <= instead of < in the condition.'], ARRAY[true, false, false, false]),
+    ('7c7ac83d-ccd2-53aa-a012-6bd42e9de871', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'Assume the loop body always finishes normally, with no break, return or exception. Which condition makes a while loop repeat forever?', 'single_choice', 'medium', ARRAY['Its condition never becomes False during execution.', 'Placing print() inside the body.', 'Initializing the counter at 0.', 'Using <= instead of < in the condition.'], ARRAY[true, false, false, false]),
     -- course/python/skill/S08/question/medium/2
-    ('a36de1fc-fd13-50b4-9c6c-779dff8392f8', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'With count = 1; while count <= 3: print(count); count = count + 1, what is true?', 'multiple_choice', 'medium', ARRAY['The loop runs forever.', 'The body runs 3 times.', '1, 2, and 3 are printed.', 'count is 4 after the loop finishes.'], ARRAY[false, true, true, true]),
+    ('a36de1fc-fd13-50b4-9c6c-779dff8392f8', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'Which statements are true after this code finishes?
+
+```python
+count = 1
+while count <= 3:
+    print(count)
+    count = count + 1
+```', 'multiple_choice', 'medium', ARRAY['The loop runs forever.', 'The body runs 3 times.', '1, 2, and 3 are printed.', 'count is 4 after the loop finishes.'], ARRAY[false, true, true, true]),
     -- course/python/skill/S08/question/hard/1
     ('9fe24547-5ac5-5fe2-8740-73aa7d91d528', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'When is a while loop more natural than a for loop?', 'multiple_choice', 'hard', ARRAY['Repeating until a computed value crosses a threshold after an unknown number of steps.', 'Iterating over range(5) without early exit conditions.', 'Repeating input prompts until the user enters a valid command.', 'Processing each character of a fixed string once.'], ARRAY[true, false, true, false]),
     -- course/python/skill/S08/question/hard/2
-    ('4de3396b-56f4-5758-a9f0-5b3c95eb0d6f', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'After n = 10; while n > 1: n = n // 2, what is the final value of n?', 'single_choice', 'hard', ARRAY['5', '2', '1', '0'], ARRAY[false, false, true, false]),
+    ('4de3396b-56f4-5758-a9f0-5b3c95eb0d6f', 'ce75d29b-3c4f-5951-9180-b9fdc08f289f', 'What is the final value of n?
+
+```python
+n = 10
+while n > 1:
+    n = n // 2
+```', 'single_choice', 'hard', ARRAY['5', '2', '1', '0'], ARRAY[false, false, true, false]),
     -- course/python/skill/S09/question/easy/1
     ('75b6e65e-f2f6-502d-89b0-deb920af668d', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'What sequence of numbers does range(2, 6) produce?', 'single_choice', 'easy', ARRAY['2, 4, 6', '2, 3, 4, 5', '2, 3, 4, 5, 6', '1, 2, 3, 4, 5'], ARRAY[false, true, false, false]),
     -- course/python/skill/S09/question/easy/2
@@ -276,19 +330,39 @@ VALUES
     -- course/python/skill/S09/question/medium/1
     ('cf774e61-3bff-54f9-a1eb-6ad212f0f68b', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'Which range() calls produce exactly 3 numbers?', 'multiple_choice', 'medium', ARRAY['range(3)', 'range(3, 0, -1)', 'range(1, 4)', 'range(0, 3, 2)'], ARRAY[true, true, true, false]),
     -- course/python/skill/S09/question/medium/2
-    ('0c587264-59c8-5734-af9d-a51d426e70c7', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'What is total after: total = 0; for n in range(1, 5): total = total + n?', 'single_choice', 'medium', ARRAY['4', '6', '15', '10'], ARRAY[false, false, false, true]),
+    ('0c587264-59c8-5734-af9d-a51d426e70c7', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'What is the final value of total?
+
+```python
+total = 0
+for n in range(1, 5):
+    total = total + n
+```', 'single_choice', 'medium', ARRAY['4', '6', '15', '10'], ARRAY[false, false, false, true]),
     -- course/python/skill/S09/question/hard/1
     ('55777aea-ea16-5b83-8d38-f6ceca56f246', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'What sequence does range(0, 10, 3) produce?', 'single_choice', 'hard', ARRAY['0, 3, 6, 9', '0, 3, 6, 9, 10', '3, 6, 9', '0, 1, 2'], ARRAY[true, false, false, false]),
     -- course/python/skill/S09/question/hard/2
-    ('6caa041a-ce9e-5398-970f-6dfa3a9995f7', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'Which loops print every character of ''ab'' once?', 'multiple_choice', 'hard', ARRAY['for i in range(2): print(''ab''[i])', 'for i in range(1, 3): print(''ab''[i])', 'for ch in [''a'', ''b'']: print(ch)', 'for ch in ''ab'': print(ch)'], ARRAY[true, false, true, true]),
+    ('6caa041a-ce9e-5398-970f-6dfa3a9995f7', '1761144d-4d90-5570-b8b5-adcc3f9f413b', 'Consider each loop independently. Which loops print both characters of ab, in order, and finish without an error?', 'multiple_choice', 'hard', ARRAY['for i in range(2): print(''ab''[i])', 'for i in range(1, 3): print(''ab''[i])', 'for ch in [''a'', ''b'']: print(ch)', 'for ch in ''ab'': print(ch)'], ARRAY[true, false, true, true]),
     -- course/python/skill/S10/question/easy/1
     ('34d0d846-31f6-5da6-9781-7935f33a4bd6', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'The continue statement ends the loop permanently without running any later iterations.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[false, true]),
     -- course/python/skill/S10/question/easy/2
     ('a4dbf079-8d61-51c5-8b5d-cf96357210e4', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'What does the break statement do inside a loop?', 'single_choice', 'easy', ARRAY['Skips only the current iteration.', 'Restarts the loop from its first item.', 'Exits the entire Python program.', 'Exits the innermost enclosing loop immediately.'], ARRAY[false, false, false, true]),
     -- course/python/skill/S10/question/medium/1
-    ('7d295949-5089-5990-97f2-6c53079c1126', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'In: for n in range(5): if n == 2: break / print(n), how many numbers are printed?', 'single_choice', 'medium', ARRAY['4 (prints 0, 1, 3, 4)', '2 (prints 0 and 1)', '0', '3 (prints 0, 1, and 2)'], ARRAY[false, true, false, false]),
+    ('7d295949-5089-5990-97f2-6c53079c1126', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'How many numbers are printed?
+
+```python
+for n in range(5):
+    if n == 2:
+        break
+    print(n)
+```', 'single_choice', 'medium', ARRAY['4 (prints 0, 1, 3, 4)', '2 (prints 0 and 1)', '0', '3 (prints 0, 1, and 2)'], ARRAY[false, true, false, false]),
     -- course/python/skill/S10/question/medium/2
-    ('eca786ea-ae10-5227-9b51-63c09d8854d2', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'In: for n in range(4): if n == 2: continue / print(n), which numbers are printed?', 'multiple_choice', 'medium', ARRAY['2', '0', '1', '3'], ARRAY[false, true, true, true]),
+    ('eca786ea-ae10-5227-9b51-63c09d8854d2', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'Which numbers are printed?
+
+```python
+for n in range(4):
+    if n == 2:
+        continue
+    print(n)
+```', 'multiple_choice', 'medium', ARRAY['2', '0', '1', '3'], ARRAY[false, true, true, true]),
     -- course/python/skill/S10/question/hard/1
     ('7693f9a0-e5b8-5f16-b150-4466d03d0d1b', '7cabeda5-0c6c-5c73-8a67-967fd84bce45', 'In nested loops, what does break inside the inner loop exit?', 'single_choice', 'hard', ARRAY['Both outer and inner loops', 'Only the inner loop', 'The enclosing function', 'Only the outer loop'], ARRAY[false, true, false, false]),
     -- course/python/skill/S10/question/hard/2
@@ -304,7 +378,7 @@ VALUES
     -- course/python/skill/S11/question/hard/1
     ('3ec37a02-cf3f-525e-9196-f04d2cc31b3d', 'a9d43b35-426f-5500-9122-1043ddfa7977', 'What does items.remove(72) remove from items = [72, 85, 72]?', 'single_choice', 'hard', ARRAY['Index 72', 'Only the first 72, leaving [85, 72]', 'All 72 values, leaving [85]', 'Returns [72, 85] unchanged'], ARRAY[false, true, false, false]),
     -- course/python/skill/S11/question/hard/2
-    ('2b58516f-d75c-52dc-9798-8e0e3ab7470e', 'a9d43b35-426f-5500-9122-1043ddfa7977', 'Which operations create an independent list copy rather than another alias to nums?', 'multiple_choice', 'hard', ARRAY['list(nums)', 'nums.copy()', 'nums[:]', 'alias = nums'], ARRAY[true, true, true, false]),
+    ('2b58516f-d75c-52dc-9798-8e0e3ab7470e', 'a9d43b35-426f-5500-9122-1043ddfa7977', 'Given nums = [1, 2], which expressions create a new list with the same elements, rather than just another name for nums?', 'multiple_choice', 'hard', ARRAY['list(nums)', 'nums.copy()', 'nums[:]', 'nums'], ARRAY[true, true, true, false]),
     -- course/python/skill/S12/question/easy/1
     ('88720a00-57e1-5ed5-9f78-757c314635f6', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'Using enumerate(scores) in a for loop yields both each item''s index and its value.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S12/question/easy/2
@@ -312,7 +386,7 @@ VALUES
     -- course/python/skill/S12/question/medium/1
     ('b234ed5b-1cdf-51ad-b472-19ddfce0a465', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'When finding the maximum of scores = [-5, -2, -9], why initialize best = scores[0] instead of best = 0?', 'single_choice', 'medium', ARRAY['scores[0] is always the maximum.', 'If all scores are negative, 0 would wrongly stay the largest.', 'Python forbids best = 0 before a loop.', 'Using 0 causes a TypeError.'], ARRAY[false, true, false, false]),
     -- course/python/skill/S12/question/medium/2
-    ('22afbbe2-3c43-52d1-b661-ebe867e13f8e', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'Which patterns safely build a doubled copy from scores = [2, 5]?', 'multiple_choice', 'medium', ARRAY['Initializing doubled = [0] * len(scores) and assigning by index', 'doubled = [] followed by doubled.append(s * 2) in a loop', '[s * 2 for s in scores]', 'Appending to scores while iterating for s in scores:'], ARRAY[true, true, true, false]),
+    ('22afbbe2-3c43-52d1-b661-ebe867e13f8e', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'Which patterns safely build a new list containing twice each value of scores = [2, 5]?', 'multiple_choice', 'medium', ARRAY['doubled = [0] * len(scores); then for each index i, assign doubled[i] = scores[i] * 2', 'doubled = [] followed by doubled.append(s * 2) in a loop', '[s * 2 for s in scores]', 'Appending to scores while iterating for s in scores:'], ARRAY[true, true, true, false]),
     -- course/python/skill/S12/question/hard/1
     ('a319563c-3f22-567a-8777-f5ec21389064', 'f26a0234-bcec-5ba6-abc3-66ecbefd415f', 'What does list(enumerate([''a'', ''b''])) produce?', 'single_choice', 'hard', ARRAY['[''a'', ''b'']', '[(''a'', 0), (''b'', 1)]', '[1, 2]', '[(0, ''a''), (1, ''b'')]'], ARRAY[false, false, false, true]),
     -- course/python/skill/S12/question/hard/2
@@ -346,37 +420,99 @@ VALUES
     -- course/python/skill/S15/question/easy/2
     ('6cf13941-0a1c-50fe-94b6-06aa636e9ff8', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'When does the body of a def greet(): function run?', 'single_choice', 'easy', ARRAY['Only at program exit', 'When greet() is called', 'Immediately when def is read', 'Only inside a loop'], ARRAY[false, true, false, false]),
     -- course/python/skill/S15/question/medium/1
-    ('79a4b286-881f-5770-954c-4e7645c2d2f0', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'A program defines greet() but never calls greet(). What does it display?', 'single_choice', 'medium', ARRAY['Nothing', 'Raises NameError', 'The function name', 'The body once'], ARRAY[true, false, false, false]),
+    ('79a4b286-881f-5770-954c-4e7645c2d2f0', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'This entire program defines greet but never calls it. What does it display?
+
+```python
+def greet():
+    print("Hello!")
+```', 'single_choice', 'medium', ARRAY['Nothing', 'Raises NameError', 'The function name', 'The body once'], ARRAY[true, false, false, false]),
     -- course/python/skill/S15/question/medium/2
     ('adcb795b-722f-5a06-9eb6-5611455f69cd', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'Which statements describe Python functions defined with def?', 'multiple_choice', 'medium', ARRAY['Calling a function once executes its body once.', 'The body of a function is indented under the def header.', 'A function must be defined before code that calls it runs.', 'A function header ends without a colon.'], ARRAY[true, true, true, false]),
     -- course/python/skill/S15/question/hard/1
     ('44a7142f-cd4c-53e9-a531-e59682617a7c', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'Why are functions useful in Python programs?', 'multiple_choice', 'hard', ARRAY['Each call runs the body with current state or inputs.', 'Every function must contain at least one while loop.', 'They let you name and reuse a block of logic without duplicating code.', 'They make programs easier to organize and modify in one place.'], ARRAY[true, false, true, true]),
     -- course/python/skill/S15/question/hard/2
-    ('0dda663b-80d1-5ecb-ad75-22b7e0322a9a', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'What happens if you call greet() above the line where def greet(): is executed?', 'single_choice', 'hard', ARRAY['IndentationError', 'Runs normally anyway', 'NameError', 'SyntaxError'], ARRAY[false, false, true, false]),
+    ('0dda663b-80d1-5ecb-ad75-22b7e0322a9a', '4604bdb9-d7ac-5877-9fa0-5610ab6c64eb', 'In a fresh Python 3 session, what happens when this program runs?
+
+```python
+greet()
+def greet():
+    print("Hello!")
+```', 'single_choice', 'hard', ARRAY['IndentationError', 'Runs normally anyway', 'NameError', 'SyntaxError'], ARRAY[false, false, true, false]),
     -- course/python/skill/S16/question/easy/1
-    ('f9ff556a-16a5-5179-b107-d1ac282acbeb', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'Given def area(w, h): return w * h, what does area(area(1, 2), 5) return?', 'single_choice', 'easy', ARRAY['None', '7', '10', '5'], ARRAY[false, false, true, false]),
+    ('f9ff556a-16a5-5179-b107-d1ac282acbeb', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'What does the call on the last line return?
+
+```python
+def area(w, h):
+    return w * h
+
+area(area(1, 2), 5)
+```', 'single_choice', 'easy', ARRAY['None', '7', '10', '5'], ARRAY[false, false, true, false]),
     -- course/python/skill/S16/question/easy/2
     ('66443188-379d-5356-903b-099d652b8a05', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'A function that finishes without executing a return statement returns None.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S16/question/medium/1
-    ('fb49fb73-7307-5601-92df-b8ac7c7ba3a0', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'Given def diff(a, b): return a - b, which calls evaluate to 3?', 'multiple_choice', 'medium', ARRAY['diff(a=5, b=2)', 'diff(b=2, a=5)', 'diff(5, 2)', 'diff(2, 5)'], ARRAY[true, true, true, false]),
+    ('fb49fb73-7307-5601-92df-b8ac7c7ba3a0', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'Consider each option independently after this definition. Which calls return 3?
+
+```python
+def diff(a, b):
+    return a - b
+```', 'multiple_choice', 'medium', ARRAY['diff(a=5, b=2)', 'diff(b=2, a=5)', 'diff(5, 2)', 'diff(2, 5)'], ARRAY[true, true, true, false]),
     -- course/python/skill/S16/question/medium/2
-    ('c3d0bc80-6443-5513-a1ae-d80b81352fd1', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'In def f(x): return x + 1; print(x + 2), when does print(x + 2) run?', 'single_choice', 'medium', ARRAY['Only when x is 0.', 'Raises SyntaxError.', 'After returning x + 1.', 'Never, because return exits the function immediately.'], ARRAY[false, false, false, true]),
+    ('c3d0bc80-6443-5513-a1ae-d80b81352fd1', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'When f(5) is called, when does print(x + 2) run?
+
+```python
+def f(x):
+    return x + 1
+    print(x + 2)
+```', 'single_choice', 'medium', ARRAY['Only when x is 0.', 'Raises SyntaxError.', 'After returning x + 1.', 'Never, because return exits the function immediately.'], ARRAY[false, false, false, true]),
     -- course/python/skill/S16/question/hard/1
-    ('98406e3f-dcaf-529b-a870-226635325928', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'Given def show(v): print(v), what value is stored in r after r = show(5)?', 'single_choice', 'hard', ARRAY['"5"', '5', 'None', 'True'], ARRAY[false, false, true, false]),
+    ('98406e3f-dcaf-529b-a870-226635325928', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'What value is stored in r?
+
+```python
+def show(v):
+    print(v)
+
+r = show(5)
+```', 'single_choice', 'hard', ARRAY['"5"', '5', 'None', 'True'], ARRAY[false, false, true, false]),
     -- course/python/skill/S16/question/hard/2
     ('8075cd3a-4a28-5952-a58a-6de2ad0d0c2a', 'da6797cf-4a5c-5e29-ad28-0a68292ed9c3', 'Which statements are true about parameters and return values?', 'multiple_choice', 'hard', ARRAY['print() inside a function automatically sets the function''s return value.', 'Positional arguments match parameters by order.', 'Keyword arguments match parameters by parameter name.', 'return sends a value back to the caller so it can be stored or combined.'], ARRAY[false, true, true, true]),
     -- course/python/skill/S17/question/easy/1
     ('08ea5b82-46f8-51eb-b9f5-5c8a9211f69d', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'A variable first assigned inside a function body is local to that function by default.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S17/question/easy/2
-    ('88fa62a1-bf82-5a4e-8374-e0114500a985', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'With count = 0; def reset(): count = 5 / reset(); print(count), what is printed?', 'single_choice', 'easy', ARRAY['0', 'None', 'Raises NameError', '5'], ARRAY[true, false, false, false]),
+    ('88fa62a1-bf82-5a4e-8374-e0114500a985', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'What is printed?
+
+```python
+count = 0
+def reset():
+    count = 5
+
+reset()
+print(count)
+```', 'single_choice', 'easy', ARRAY['0', 'None', 'Raises NameError', '5'], ARRAY[true, false, false, false]),
     -- course/python/skill/S17/question/medium/1
     ('8873e464-617a-5ca4-b809-1f0a352c88d3', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'What happens if a function reads a global variable limit = 10 without assigning to limit?', 'single_choice', 'medium', ARRAY['It raises UnboundLocalError.', 'It modifies limit to None.', 'It reads 10.', 'It raises SyntaxError.'], ARRAY[false, false, true, false]),
     -- course/python/skill/S17/question/medium/2
-    ('e07c1086-eda3-5a9d-a520-2bf4a5807913', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'Given def make_total(): total = 10; return total, what holds after res = make_total()?', 'multiple_choice', 'medium', ARRAY['res refers to 10.', 'Accessing total outside make_total raises NameError.', 'total remains alive globally.', 'Passing inputs via parameters avoids hidden global state.'], ARRAY[true, true, false, true]),
+    ('e07c1086-eda3-5a9d-a520-2bf4a5807913', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'In a fresh Python 3 session, which statements about this code and data flow are true?
+
+```python
+def make_total():
+    total = 10
+    return total
+
+res = make_total()
+```', 'multiple_choice', 'medium', ARRAY['res refers to 10.', 'Accessing total outside make_total raises NameError.', 'total remains alive globally.', 'Passing inputs via parameters avoids hidden global state.'], ARRAY[true, true, false, true]),
     -- course/python/skill/S17/question/hard/1
-    ('4c675368-45f3-54a2-bfd6-fae3c5c32ee5', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'Which practices accurately reflect Python variable scoping?', 'multiple_choice', 'hard', ARRAY['Local variables disappear when the function call finishes.', 'Variables created in one function are automatically readable in every other function.', 'Two different functions can each have their own independent local variable named total.', 'Parameters and return values make data flow explicit.'], ARRAY[true, false, true, true]),
+    ('4c675368-45f3-54a2-bfd6-fae3c5c32ee5', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'Which practices accurately reflect Python variable scoping?', 'multiple_choice', 'hard', ARRAY['A caller cannot directly access a function local name; an object returned by the function can remain accessible.', 'Variables created in one function are automatically readable in every other function.', 'Two different functions can each have their own independent local variable named total.', 'Parameters and return values make data flow explicit.'], ARRAY[true, false, true, true]),
     -- course/python/skill/S17/question/hard/2
-    ('a4998e48-456d-5262-a633-c15866e45409', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'What happens inside def f(): print(x); x = 2 when x = 10 is defined globally?', 'single_choice', 'hard', ARRAY['Prints 10 then sets local x to 2.', 'Prints 2.', 'UnboundLocalError, because assigning x makes x local throughout f.', 'Modifies global x to 2.'], ARRAY[false, false, true, false]),
+    ('a4998e48-456d-5262-a633-c15866e45409', '807cc7ab-d993-5633-b93c-cc2896724d1f', 'What happens when f() is called?
+
+```python
+x = 10
+def f():
+    print(x)
+    x = 2
+
+f()
+```', 'single_choice', 'hard', ARRAY['Prints 10 then sets local x to 2.', 'Prints 2.', 'UnboundLocalError, because assigning x makes x local throughout f.', 'Modifies global x to 2.'], ARRAY[false, false, true, false]),
     -- course/python/skill/S18/question/easy/1
     ('79621bfa-974d-5536-9d3d-dc41d8c823fd', '23dec971-6865-59ab-b55b-24ccd3bda430', 'String methods like .strip() and .replace() modify the original string in place.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[false, true]),
     -- course/python/skill/S18/question/easy/2
@@ -386,17 +522,27 @@ VALUES
     -- course/python/skill/S18/question/medium/2
     ('b561ba22-895e-515d-a2f2-2b8e140590f5', '23dec971-6865-59ab-b55b-24ccd3bda430', 'Given score = 0.875, what does f"{score:.1%}" produce?', 'single_choice', 'medium', ARRAY['"87%"', '"0.875%"', '"87.5%"', '"0.9%"'], ARRAY[false, false, true, false]),
     -- course/python/skill/S18/question/hard/1
-    ('3a3ab603-4441-5823-9ee1-f3495609152d', '23dec971-6865-59ab-b55b-24ccd3bda430', 'With text = ''  hi  '', which method calls return a new string or test prefix/suffix accurately?', 'multiple_choice', 'hard', ARRAY['text.strip() == ''hi''', '''hi''.endswith(''H'')', '''hi''.startswith(''h'')', 'text.lstrip() == ''hi  '''], ARRAY[true, false, true, true]),
+    ('3a3ab603-4441-5823-9ee1-f3495609152d', '23dec971-6865-59ab-b55b-24ccd3bda430', 'Given text = ''  hi  '', which expressions evaluate to True? Consider each expression independently.', 'multiple_choice', 'hard', ARRAY['text.strip() == ''hi''', '''hi''.endswith(''H'')', '''hi''.startswith(''h'')', 'text.lstrip() == ''hi  '''], ARRAY[true, false, true, true]),
     -- course/python/skill/S18/question/hard/2
     ('414e9cf5-04bc-5372-946e-599e1a5bc769', '23dec971-6865-59ab-b55b-24ccd3bda430', 'What does "banana".find("na") return?', 'single_choice', 'hard', ARRAY['-1', '2', '4', 'True'], ARRAY[false, true, false, false]),
     -- course/python/skill/S19/question/easy/1
-    ('9fdecdcd-012b-5e56-b437-b6359f58965f', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'With: try: n = int(input()); print(100 / n) / except ValueError: ... / except ZeroDivisionError: ..., which block runs when the user types 0?', 'single_choice', 'easy', ARRAY['Both except blocks', 'except ZeroDivisionError', 'No except block', 'except ValueError'], ARRAY[false, true, false, false]),
+    ('9fdecdcd-012b-5e56-b437-b6359f58965f', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'Assume the user types 0 at the input prompt. Which except block runs?
+
+```python
+try:
+    n = int(input())
+    print(100 / n)
+except ValueError:
+    print("Invalid integer")
+except ZeroDivisionError:
+    print("Cannot divide by zero")
+```', 'single_choice', 'easy', ARRAY['Both except blocks', 'except ZeroDivisionError', 'No except block', 'except ValueError'], ARRAY[false, true, false, false]),
     -- course/python/skill/S19/question/easy/2
     ('89efff69-556b-52f4-be10-9d2129073dee', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'Naming specific exception types in except avoids silently hiding unrelated errors.', 'true_false', 'easy', ARRAY['True', 'False'], ARRAY[true, false]),
     -- course/python/skill/S19/question/medium/1
     ('aef875cf-bb7b-5cce-ba60-87b1199ddf68', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'Which Python operations raise the named exception?', 'multiple_choice', 'medium', ARRAY['int("abc") raises ValueError', '1 / 0 raises ZeroDivisionError', '{"a": 1}["b"] raises KeyError', '[1, 2][0] raises IndexError'], ARRAY[true, true, true, false]),
     -- course/python/skill/S19/question/medium/2
-    ('228a8b39-7a82-5dbd-845e-a9f8a3876129', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'When does a finally block execute in try / except / finally?', 'single_choice', 'medium', ARRAY['Always, whether or not an exception was raised in try.', 'Only when no exception occurred.', 'Only when except re-raises.', 'Only when an exception occurred.'], ARRAY[true, false, false, false]),
+    ('228a8b39-7a82-5dbd-845e-a9f8a3876129', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'During normal Python execution, when control leaves a try suite, when is its finally suite run? Assume the process is not forcibly terminated.', 'single_choice', 'medium', ARRAY['Always, whether or not an exception was raised in try.', 'Only when no exception occurred.', 'Only when except re-raises.', 'Only when an exception occurred.'], ARRAY[true, false, false, false]),
     -- course/python/skill/S19/question/hard/1
     ('3ff08f45-f438-5fdc-88fa-b08f8a759b38', '41a0f9ce-a2e0-5243-bdb4-a8cd5088e1f7', 'If an exception occurs on line 1 of a 3-line try block and is caught by except, what happens to lines 2 and 3 of try?', 'single_choice', 'hard', ARRAY['They run after except finishes.', 'Python retries line 1 automatically.', 'They still run before except.', 'They are skipped and control jumps directly to the matching except block.'], ARRAY[false, false, false, true]),
     -- course/python/skill/S19/question/hard/2
@@ -1214,6 +1360,27 @@ BEGIN
         RAISE EXCEPTION 'SD04 requires the twenty SD03 course/python skills S01-S20; load 03-skill-graph-and-lesson-mapping.sql first';
     END IF;
 
+    -- CT25 chooses one published diagnostic in the Course. A second candidate
+    -- would silently change placement availability, unlike unrelated practice/test rows.
+    IF EXISTS (SELECT 1 FROM public.quizzes
+               WHERE course_id = python_course AND kind = 'diagnostic'
+                 AND publication_status = 'published'
+                 AND id <> '4737c62b-77c2-5951-9f97-0430d02e153f') THEN
+        RAISE EXCEPTION 'SD04 course/python already has another published diagnostic candidate';
+    END IF;
+
+    -- CT23 freezes membership at the first Attempt, including active Attempts.
+    -- Identical reloads are allowed; completing a partial attempted Quiz is not.
+    IF EXISTS (
+        SELECT 1 FROM sd04_quiz_question_seed s
+        WHERE NOT EXISTS (SELECT 1 FROM public.quiz_questions e
+                          WHERE (e.id, e.quiz_id, e.question_id, e.position)
+                              = (s.id, s.quiz_id, s.question_id, s.position))
+          AND EXISTS (SELECT 1 FROM public.attempts a WHERE a.quiz_id = s.quiz_id)
+    ) THEN
+        RAISE EXCEPTION 'SD04 an Attempt freezes Quiz membership; refusing to complete a used Quiz';
+    END IF;
+
     SELECT s.id INTO conflict_id
     FROM sd04_question_seed s
     JOIN public.questions e ON e.id = s.id
@@ -1301,6 +1468,12 @@ BEGIN
     FROM sd04_assignment_seed
     ORDER BY id
     ON CONFLICT (id) DO NOTHING;
+    -- Authoritative load-time check: sample actual wall time after lock waits AND
+    -- all inserts. A pre-lock check alone can admit an expired Assignment. Equality
+    -- is expired. A late failure rolls back every SD04 row in this transaction.
+    IF EXISTS (SELECT 1 FROM sd04_assignment_seed WHERE deadline_at <= clock_timestamp()) THEN
+        RAISE EXCEPTION 'SD04 requires both assignment deadlines to be in the future at load time';
+    END IF;
 END
 $sd04$;
 
