@@ -16593,3 +16593,54 @@ replace the failing default full run above. Environment: macOS, Docker 29.8.1,
 OpenJDK 25.0.4.1, PostgreSQL 17.11 (repository hardened image), the pinned
 MinIO/mc images. Frontend, browser, release and deployment suites were not run:
 no such code changed. Hosted CI was not awaited.
+
+
+### Actual post-#311 integration and focused qualification — 29 November 2026
+
+The final pre-push refresh observed PR #311 **MERGED**, at 03:11:57 ICT,
+with actual main **`f83e3da0028fcdd83e3667dbf22ce4919021f5f6`**. Its tree
+`34c79f92806cb26ed6f3d3260f6d298e2b582a32` is identical to reviewed/rehearsed
+PR #311 head `eeb0c6b778367bc384900ab7ce58d30af72ba656`. This is an external merge
+observed during the assignment; this task did not merge #311.
+
+Normal integration commit **`952eb55563602df0606bc5da90a255f91e09773b`** merges that
+actual main into the continuing PR #314 branch. Only testing.md conflicts; both
+complete parent histories are retained, with zero missing/replaced line segments.
+SD04 enters through the actual main parent, preserving its original squash
+integration and all six sample-data paths. No unmerged #311 branch commits are
+imported. The effective AD08 diff against f83e3da contains **no sample-data change**.
+
+Commit **`d817c027c951b46826bda43f235cf32da0f6b360`** retains the 19-line AD08/SD04
+consumer oracle in the now-merged SampleDataSeedIntegrationTest. This file is
+byte-identical to the successful earlier rehearsal's consumer-test source; it is
+an AD08 regression addition, not reintroduction of the 865-line merged SD04 delta.
+The resulting actual tested tree is **`385293ad24c32a6236de1ecf01417600a42b5bec`**.
+
+Actual post-merge verification, from backend/:
+
+```bash
+./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=SampleDataSeedIntegrationTest#sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers+sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset+sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory+sd04ConcurrentLoadersSerializeAndPreserveRows' verify
+```
+
+**PASS: 12 unit + 8 integration identities; zero failures, errors or skips.** This
+covers actual Final AD08 GET/PUT/readiness, first real submitted history and threshold
+freeze, fresh and Interim upgrades, used-Quiz immutable reload and serialized seed
+loaders. The 99-case rehearsal remains separately identified; it is not relabelled
+as a 99-case execution on actual merged main. All backend production/resource bytes
+remain identical to qualified 6da7987, so the unchanged broad Java/SMTP, hard-timer
+and runtime-role results are retained without another unrelated suite run.
+
+The effective final PR scope is **34 files**: the original 32 AD08 files plus the
+preflight regression file and this 19-line consumer addition. Current merge base
+is f83e3da. **Actual post-#311 synchronization and focused verification are complete**;
+this supersedes the earlier conditional/outstanding gate statements. The final
+record commit changes documentation only; exact delivery head is in remote readback
+and the task response.
+
+Current verdict remains **INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**;
+AD08-IR-01/02/03 are FIXED_AUTHOR_VERIFIED, with no confirmed unremediated owned code
+finding. Independent delta scope additionally includes 952eb55's documentation
+conflict resolution and d817c02's consumer oracle. Required final-head CI (including
+unmodified Linux preflight), eligible CODEOWNER approval, focused independent
+closure, protected integration, AD13/downstream QA and operational acceptance remain.
+No PR #314 merge, approving review, main push or production operation is performed.
