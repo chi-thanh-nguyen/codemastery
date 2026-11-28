@@ -3396,3 +3396,15 @@ whole-Issue acceptance, CODEOWNER/QA, hosted checks and protected integration ar
 separate. The existing consent-based metadata arrangement above remains applicable:
 Codex performed the corrections and checks, Git author/committer fields retain the
 original contributor, and authenticated publication uses `chi-thanh-nguyen`.
+
+
+### AD08 settings execution budgets — 29 November 2026
+
+`ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS` (default `2000`) and
+`ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS` (default `10000`) bound only AD08's
+fail-fast Course settings write transaction. Both are positive integer milliseconds;
+the transaction budget must exceed the statement budget. Compose forwards them to
+the backend. ADR005 §17 records the engineering basis, compatible outer-transaction
+rules, PostgreSQL cancellation and pool cleanup obligations. These are failure
+bounds, not a production capacity guarantee or mastery policy defaults. Changing
+values requires workload qualification; timeout failures are never retried implicitly.
