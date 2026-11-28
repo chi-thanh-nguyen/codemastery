@@ -15394,3 +15394,221 @@ AI-assisted integration and verification: OpenAI Codex under Leader authorizatio
 Author/committer attribution retains tihh647-ui under the confirmed arrangement;
 authenticated publication uses chi-thanh-nguyen. These are attribution/account
 records, not legal-identity proof.
+
+## PR #312 TINF-FD-01 direct AS08 settlement remediation — 28 November 2026
+
+This entry qualifies the earlier direct-AS08 exclusion in the AS18-IR-03 record.
+It is targeted author-side remediation under the Project Leader's supplied task,
+not independent closure, an approving review, protected integration or release.
+Starting PR HEAD was `dea95249f860103f560e16245d883cdcfdf933f3`; live main and merge
+base were `e14b16832875a44f70fa92b95c0c184858f304cc`. Main was an ancestor (0 behind,
+11 ahead), the PR was open/mergeable with protected gates blocked, and the source
+checkout was clean. Both the integrated PR #310 seed suite and PR #313 Adaptive /
+Course implementation are retained.
+
+Implementation revisions: `4d29bbdb3f59d9b2bb645d95e7a3086f053c6743`,
+`894519b4e4584acf8e3eb5e2887cd165fb4809a0` and final tested code
+`b3361f0f497a328abb7224ab937816c6e42282e6`. The subsequent
+publication commit updates this document only; its backend tree is identical.
+The PR Validation section records the exact final delivered HEAD. This record's
+full backend results bind to the implementation revision and the identical
+backend inputs of that documentation-only successor.
+
+### Cause and ownership design
+
+Direct `AttemptWorkers` constructors were invisible to the outer
+`deleteAttemptFixtures()` owner. A failed close retained `cleanupFailure` and set
+`closed`, but did not establish a shared isolation loss. Outer teardown settled
+only registered AS18 `CoverageWorkerRun` instances, then deleted primary fixtures.
+The isolated original-behavior control reproduced a live worker, one open physical
+transaction, **zero** primary fixture rows and no shared loss after the close
+budget. Its unchanged regression oracle failed at 13 expected rows versus zero.
+
+Every direct constructor now registers immediately after successful executor
+construction, before setup or submission. Invalid executor construction owns
+nothing; later SQL/setup failures still leave a registered owner. AS18 constructs
+its workers through the private managed path and registers only its existing run.
+Submission and close share the owner monitor, preventing a submission from escaping
+tracking across shutdown. Already closed owners are still physically rechecked.
+
+Outer teardown first attempts every direct close, then settles each managed run,
+then checks direct physical-session quiescence. Outer-owned managed settlement
+reaches QUIESCENT without deleting its fixture; the common atomic transaction
+deletes both kinds of fixtures only after the shared gate, then marks runs CLEANED.
+Explicit AS18 run close retains its existing cleanup behavior. This release order
+is necessary:
+a pool can hand an earlier worker PID to a later owner's blocker. Checking that
+PID before the later owner releases its lease would falsely report uncertainty.
+No short-circuit skips another owner's blocker release or worker settlement.
+
+A direct close records its retained failure identity immediately when termination,
+transaction completion or blocker closure is unresolved. Known COMMITTED or
+ROLLED_BACK outcomes keep their established admission rules: cancellation before
+admission requires rollback; admitted commit may finish despite Future cancellation.
+Known post-rollback/close or after-commit diagnostic failures remain visible without
+being classified as unresolved solely because they threw. Physical state is finally
+checked after all release opportunities. Neither `closed`, Future cancellation,
+shutdown initiation nor a close exception authorizes fixture mutation.
+
+The physical gate requires no tracked worker/blocker transaction, lock wait or
+relevant lock, as well as executor termination and qualified transaction callbacks.
+The observer's own transient transaction/relation locks are excluded, but its
+session advisory locks are counted. The candidate gate initially inherited a
+wholesale observer-PID exclusion; its omission was confirmed by borrowing all other
+pool leases: when the observer reused the lock
+owner's PID, excluding that PID wholesale hid a real retained session advisory
+lock. The isolated restored-exclusion control deleted all 13 fixture rows despite
+a terminated worker and confirmed COMMITTED callback; the corrected oracle keeps
+all 13 and refuses subsequent shared admission. Qualification releases this exact
+synthetic lock through its owning session, without terminating or resetting peers.
+A third restored-behavior control enabled
+AS18 fixture deletion before the common gate: all 10 managed fixture rows were
+deleted even though direct physical quiescence was unconfirmed. The corrected
+regression preserves both fixtures, then cleans them after qualified release.
+
+Existing FK-ordered atomic fixture deletion and its transaction/SQL budgets remain
+unchanged. An unresolved owner or existing shared fence withholds mutations.
+A later successful recheck cannot erase a genuine prior loss. The authoritative
+`IntegrationTestLifecycle` identity ledger is unchanged; direct losses retain the
+same object through repeat close and teardown. A refusal reports the existing
+state, preserves secondary release failures and is not registered as another loss.
+Independently unsettled managed runs are retained after the final direct physical
+check, including when the direct loss did not exist during managed settlement.
+Self-audit also exposed the candidate managed-loss registration ordering.
+A fourth restored-order control registered managed losses only before that check;
+its single-direct clearance incorrectly succeeded and the new oracle rejected it.
+No second ledger or independent reset is added.
+
+### Durable regressions and preservation
+
+Six new real PostgreSQL invocations in `AssessmentPersistenceIntegrationTest`:
+
+- `fd01DirectWorkerWithholdsOuterCleanupAndAdmissionUntilRealSettlement` has explicit
+  close, unclosed-owner and interrupted-outer variants. A real transaction ignores
+  interruption beyond the existing 10-second cleanup deadline. Each observes a live
+  worker, one active transaction, pending completion and all 13 primary fixture rows.
+  The unclosed/interrupted variants also own another direct worker/root blocker and
+  an AS18 run/advisory blocker; both peers release despite the first failure, and
+  AS18 has no duplicate direct registration. The primary assertion and suppressed
+  cleanup identity survive. Actual rollback/termination later occur, but admission
+  remains fenced until exact qualification clearance. An independent later identity
+  prevents single-simulation clearance. Only the two introduced identities qualify.
+- `fd01OuterTeardownOwnsUnclosedWorkersAndPartialSetupAndPreservesUnrelatedRows`
+  exercises failed executor construction, a real SQLSTATE 42703 during blocker
+  setup, an unclosed successful transaction, outer-owned release, repeated close /
+  teardown, rejection after close and preservation of an unrelated committed user.
+- `fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion`
+  distinguishes settled worker/transaction state from a retained session lock,
+  including deterministic reuse of the lock-owning connection by the observer and
+  preservation of the accompanying AS18 fixture before the global gate. Its two
+  invocations also combine physical-only direct detection with the established
+  AS18 unconfirmed-quiescence simulation: both exact failure identities remain
+  retained, and single-identity clearance cannot silently discard the managed loss.
+
+The full existing AS08/AS18 qualification assertions are preserved. Known synthetic
+rollback/close and completion exceptions, cancellation/admission races, AS18 bounded
+backend recovery, lifecycle states and withheld/atomic outer cleanup still execute.
+AS18's completion protocol (including its established recovery handling), physical
+checks and recovery budgets are unchanged. A byte comparison against the starting
+HEAD confirms the complete AS08 `inTransaction` body and the AS18 physical-gate /
+recovery bodies are identical. The shared identity-ledger implementation,
+JDBC role restoration/eviction, database-free logging owner, Spring class-owned pool
+disposal, Auth's concurrency level and all production sources are unchanged.
+
+The only implementation file changed is this existing Assessment integration test;
+this documentation is the only other delivered file. No API, migration, Maven,
+CI, runtime, deployment, privilege grant, dependency, deadline or concurrency setting
+changes. There are no retries, skips, assertion weakening or database resets.
+
+### Author-side verification and remaining gates
+
+From `backend/`, the final focused command and complete CI-equivalent backend
+command were:
+
+```bash
+./mvnw -B -o clean -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime' verify
+./mvnw -B -o clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit testcase identities | Integration testcase identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused AS08/AS18 qualification | not selected | 77 | 0 / 0 / 0 |
+| Final complete, unfiltered backend | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full command finished BUILD SUCCESS in 10 min 10 s (611.9 s including the
+resource-monitor wrapper), completed JaCoCo reporting, and retained all 343 tracked
+backend/sample-data/PostgreSQL-build input fingerprints from start to finish.
+Actual XML `testcase` identities are unique: 1,334 unit and 1,008 integration, with
+zero failure/error/skipped elements. This includes 181 seed cases, 77
+TimedAttemptRuntime cases (six new FD01 invocations), and the 29 pre-existing
+outer Assessment cases. All integrated PR #313 cases execute in this full run.
+
+XML suite-header counters undercount two unchanged suites: AuthServiceTest says
+217 but contains 219 testcase elements; AuthorizationIntegrationTest says 155 but
+contains 159. Summed headers therefore give 1,332 / 1,004, whereas distinct
+actual testcase elements and the Maven execution summary agree at 1,334 / 1,008.
+The inventory above uses actual identities and checks every status element; it
+neither silently drops those six cases nor changes Maven/CI configuration.
+
+All 38 started Hikari pools close, with an observed maximum of three simultaneously
+live pools. Across 216 PostgreSQL samples, the peak is 23 clients including the
+observer, against unchanged max_connections=100; intentional exceptional paths
+reach three idle transactions and two lock waiters. The last pre-exit sample still
+has 10 other clients and one idle transaction, so it is not cited as final
+quiescence. Subsequent shutdown logs and Docker readback establish disposal:
+all 36 observed task-owned containers and 15 unique PostgreSQL tags across the
+qualification/control runs are absent; the final run's recorded database volume
+and session-labelled containers/networks are absent. Existing unrelated resources
+are untouched. Sampling is not a claim to capture every transient peak.
+
+The 27-relation r18 effective privilege-matrix contract passes without grant or
+configuration changes. Existing role-restoration, identity-ledger/JUnit teardown,
+logging, pool-disposal, IN20 and seed ownership assertions execute in the full run.
+No pre-existing test annotation or expected assertion was removed. Production,
+Maven, CI, migrations, runtime and deployment blobs equal the integrated baseline.
+
+
+The first exploratory regression setup acquired the Course root before creating
+its AS18 FK fixture and failed with 55P03. Fixture construction now precedes the
+root blocker. The next qualification exposed premature PID checks while another
+owner legitimately held a reused lease; the release-before-physical-check ordering
+above corrected it. An initial full run on `4d29bbd` was deliberately interrupted
+when self-audit identified the need to defer managed outer fixture deletion. The
+following focused execution passed all 76 tests but failed JaCoCo report generation
+(`Unknown block type 4c`) against that interrupted run's partial execution data.
+A second preliminary full run on `894519b` was interrupted when self-audit found
+that late direct physical detection also had to retain an independently unsettled
+managed identity. The final complete `clean verify` starts with fresh reports and
+coverage data; neither interrupted run nor the report-generation failure is
+counted as complete success. Those failed exploratory runs remain failed evidence,
+not passing qualification. An initial late-loss control also exposed a qualification
+finally assertion masking its primary failed-clearance assertion; the final
+qualification preserves that primary failure and does not clear an empty ledger.
+All four deliberate restored-defect controls fail at their
+fixture-preservation or identity-clearance oracle (one failure each, zero errors/skips).
+
+TINF-FD-01 and the remaining direct-owner portions of TINF-02 / TINF-IR-02 are
+`FIXED_AUTHOR_VERIFIED`. Previously independently fixed TINF-01/03/04/05 and
+TINF-IR-01/03/04, IN20-R01–R07 and IN20-IR-01/02 are preserved; no independent
+closure of this new revision is asserted. Final independent micro-delta review
+should examine constructor ownership, two-stage release/quiescence, known versus
+unresolved completion, observer PID/session locks, repeated closure, mixed owners,
+identity-preserving reports and the four negative controls. Earlier review verdicts
+remain bound to their exact revisions.
+
+The historical JDBC 08P01 response origin remains unestablished; it did not recur
+in this qualification. Native Windows/PowerShell remain unqualified; this test-only
+delta creates no new native script surface. Attribution uses the contributor's
+previously verified `tihh647-ui <tihh647@gmail.com>` author/committer fields under
+the confirmed arrangement, with authenticated `chi-thanh-nguyen` publication.
+These fields establish declared Git attribution/account association, not legal
+identity or proof of personal manual implementation. Known development assistance
+in this task: OpenAI Codex for inspection, implementation and local verification.
+Graphify navigation was attempted but returned no matching nodes; it supplied no
+verification evidence. No hosted CI is dispatched,
+rerun, queried, monitored or awaited after publication. Independent review,
+protected integration, QA, operational/release acceptance and deployment remain
+separate; no merge, Issue closure, approval or protection change is performed.
