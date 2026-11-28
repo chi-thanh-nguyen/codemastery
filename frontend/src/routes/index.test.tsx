@@ -246,7 +246,7 @@ it('shows a Learner home of active courses from the membership API only', async 
     expect(new URL(call[0]).searchParams.get('status')).toBe('active'); expect(call[1].headers.has('Authorization')).toBe(true);
     const list = host.querySelector('ul[aria-label="Your active courses"]')!;
     expect(list.textContent).toContain('Active course'); expect(list.textContent).toContain('Instructor · Instructor Demo');
-    expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
+    expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}/learn`);
     // Resume, progress and recommendations have no contract yet, so their sections are absent.
     expect(host.textContent).not.toMatch(/Continue learning|Up next|lessons ·|Resume/);
     expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
@@ -928,7 +928,7 @@ describe('FE32 complete model and actual route activation', () => {
     });
     it('never leaks an active item to another role or highlights an inactive feature', () => {
         for (const role of ['Learner', 'Administrator'] as const) expect(currentSection('/teach/courses/one', role)).toBeUndefined();
-        expect(currentSection('/courses/one/learn', 'Learner')).toBeUndefined();
+        expect(currentSection('/courses/one/learn', 'Learner')).toBe('/my-courses');
         expect(currentSection('/teach/grading', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/teach/grading/one', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/admin', 'Administrator')).toBeUndefined();
@@ -1182,4 +1182,12 @@ describe('FE11 production activation', () => {
         expect(host.querySelector('main h1')?.textContent).toBe('Production assignment');expect(host.querySelector('strong')?.textContent).toBe('Actual decoded instructions');expect(document.activeElement).toBe(host.querySelector('main h1'));
     });
     it('invalid assignment UUID causes no production assignment request',async()=>{await mount('/login');await login();fetcher.mockClear();await go(`/courses/${id}/assignments/bad`);expect(host.textContent).toContain('Invalid assignment link.');expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/assignments/'))).toBe(false);});
+});
+
+it.each(['/courses/one/learn','/courses/one/lessons/two'])('activates FE08 production destination %s only for Learners',path=>{
+    expect(isDestinationLive(path,'Learner')).toBe(true);
+    expect(isDestinationLive(path,'Instructor')).toBe(false);
+    expect(isDestinationLive(path,'Administrator')).toBe(false);
+    expect(isDestinationLive(path)).toBe(false);
+    expect(currentSection(path,'Learner')).toBe('/my-courses');
 });

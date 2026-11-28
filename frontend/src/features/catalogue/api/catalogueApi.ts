@@ -48,5 +48,10 @@ export function getPublishedCourses(page = 0, size = 20, options: ReadOptions = 
         query });
 }
 export function getPublishedCourseById(courseId: string, options: ReadOptions = {}): Promise<CourseDetail> {
-    return request(`/courses/${encodeURIComponent(courseId)}`, { ...options, method: 'GET', auth: 'public', expectedStatus: 200, decode: decodeDetail });
+    return request(`/courses/${encodeURIComponent(courseId)}`, { ...options, method: 'GET', auth: 'public', expectedStatus: 200, decode: value => { const result=decodeDetail(value);
+        if (!uuid.test(courseId) || result.id.toLowerCase()!==courseId.toLowerCase()) throw protocolError();
+        const chapters=result.syllabus, lessons=chapters.flatMap(c=>c.lessons), unique=(ids:string[])=>new Set(ids.map(id=>id.toLowerCase())).size===ids.length;
+        if(!unique(chapters.map(c=>c.id)) || !unique(lessons.map(l=>l.id)) || new Set(chapters.map(c=>c.position)).size!==chapters.length || chapters.some(c=>new Set(c.lessons.map(l=>l.position)).size!==c.lessons.length)) throw protocolError();
+        return {...result,syllabus:[...chapters].sort((a,b)=>a.position-b.position).map(c=>({...c,lessons:[...c.lessons].sort((a,b)=>a.position-b.position)}))};
+    } });
 }

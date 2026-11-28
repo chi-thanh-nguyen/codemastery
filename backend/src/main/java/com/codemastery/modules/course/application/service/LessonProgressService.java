@@ -72,9 +72,17 @@ public class LessonProgressService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CourseProgressPage myCourseProgress(int page, int size) {
+        return myCourseProgress(page, size, List.of());
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CourseProgressPage myCourseProgress(int page, int size, List<UUID> courseIds) {
+        if (courseIds == null || courseIds.size() > 100 || courseIds.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(courseIds).size() != courseIds.size()) throw new IllegalArgumentException("Invalid Course filter");
         if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page request");
         var actor = learner();
-        var result = enrollments.activeProgress(actor.userId(), PageRequest.of(page, size));
+        var result = courseIds.isEmpty() ? enrollments.activeProgress(actor.userId(), PageRequest.of(page, size))
+                : enrollments.activeProgress(actor.userId(), PageRequest.of(page, size), courseIds);
         return new CourseProgressPage(result.stream().map(row -> {
             var totals = Calculation.of(row.completedLessons(), row.totalLessons());
             return new CourseProgressSummary(row.courseId(), row.title(), EnrollmentStatus.ACTIVE.getStatus(),

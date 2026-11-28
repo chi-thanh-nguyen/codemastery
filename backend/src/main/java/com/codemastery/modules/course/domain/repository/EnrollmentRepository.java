@@ -68,6 +68,7 @@ public interface EnrollmentRepository {
 
     /** One summary per ACTIVE Enrollment of a published Course, title COLLATE "C" then id. */
     Page<ProgressSummary> activeProgress(UUID userId, Pageable page);
+    Page<ProgressSummary> activeProgress(UUID userId, Pageable page, java.util.List<UUID> courseIds);
 
     /** Latest valid recorded visit: ACTIVE, published Course, published same-Course Lesson, non-null time. */
     Optional<VisitPosition> latestVisit(UUID userId);

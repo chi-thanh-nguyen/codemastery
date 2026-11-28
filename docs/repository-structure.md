@@ -2499,3 +2499,10 @@ snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
 `AuthorizationIntegrationTest`. No additional integration suite or directory is added.
 The existing Admin CODEOWNERS rule covers the one unit-test addition; protected review
 and independent acceptance remain separate. Immutable reference artifacts are unchanged.
+
+FE08 task-authorized regression additions (PR #286):
+`frontend/src/features/learning/pages/learning.test.tsx`,
+`frontend/src/features/mastery/api/masteryApi.test.ts` and
+`e2e/tests/learner-learning.spec.ts`. These colocate lifecycle, decoder and real
+learning-flow checks with their existing owning suites; no production directory
+or module is added.

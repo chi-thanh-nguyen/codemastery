@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, IconButton, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { getCourseMembership, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
+import { getCourseMembership, listMyCourseProgress, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
 import type { CourseMembership, CourseProgressSummary, MembershipCourse, MembershipFilter, MembershipPage, MembershipStatus } from '../types/learningTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -65,6 +65,7 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
             {membership && (joined
                 ? <Button ref={primary} variant="outlined" disabled={busy} onClick={() => setConfirm(true)}>Leave course</Button>
                 : <Button ref={primary} variant="contained" disabled={busy} onClick={() => void mutate(true)}>{membership.status === 'left' ? 'Re-enroll' : 'Enroll in course'}</Button>)}
+            {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/learn`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Open course</Button>}
             {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/assessments`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined" disabled={busy}>Assessments</Button>}
             <Button component={Link} to="/my-courses" variant={joined ? 'contained' : 'outlined'}>My courses</Button>
         </Box>
@@ -142,11 +143,12 @@ export function MyCoursesPage() {
     const [data, setData] = useState<MembershipPage | null>(null);
     const [revision, retry] = useState(0);
     const [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null);
+    const [progressError,setProgressError]=useState(false);
     const [progressMap, setProgressMap] = useState<Record<string, CourseProgressSummary>>({});
     useEffect(() => {
         let alive = true, recovering = false; const controller = new AbortController();
         const current = () => alive && auth.isCurrent(generation);
-        setLoading(true); setError(null); setData(null);
+        setLoading(true); setError(null); setData(null); setProgressMap({}); setProgressError(false);
         getMyEnrolledCourses(page, filter, { signal: controller.signal, isCurrent: current }).then((value) => {
             if (!current()) return;
             if (value.totalPages > 0 && page >= value.totalPages) {
@@ -155,6 +157,10 @@ export function MyCoursesPage() {
                 return;
             }
             setData(value);
+            const ids=value.content.filter(c=>c.status==='active').map(c=>c.id);
+            if(ids.length) void listMyCourseProgress(0,100,{signal:controller.signal,isCurrent:current},ids)
+                .then(result=>{if(current())setProgressMap(Object.fromEntries(result.content.map(c=>[c.courseId.toLowerCase(),c])));})
+                .catch(()=>{if(current())setProgressError(true);});
         })
             .catch((error: unknown) => { if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) setError(failure(error)); })
             .finally(() => { if (current() && !recovering) setLoading(false); });
@@ -208,14 +214,16 @@ export function MyCoursesPage() {
         {error && <ErrorView title="Couldn't load your courses" message={error} onRetry={() => retry((value) => value + 1)} />}
         {!loading && !error && data?.totalElements === 0 && <EmptyView icon="my-courses" title={empty[filter].title} message={empty[filter].message}
             action={<Button component={Link} to="/courses" variant="contained">Browse courses</Button>} />}
+        {progressError && <Alert severity="warning" action={<Button onClick={()=>retry(n=>n+1)}>Try again</Button>}>Couldn't load course progress.</Alert>}
         {data && data.content.length > 0 && <Box component="ul" aria-label="Your courses" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 3, mb: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
             {data.content.map((course) => {
-                const href = `/courses/${encodeURIComponent(course.id)}`;
-                const summary = course.status === 'active' ? progressMap[course.id] : undefined;
+                const detailsHref = `/courses/${encodeURIComponent(course.id)}`;
+                const href = course.status==='left'?detailsHref:`${detailsHref}/learn`;
+                const summary = course.status === 'active' ? progressMap[course.id.toLowerCase()] : undefined;
                 return <Box component="li" key={course.id} sx={{ minWidth: 0 }} aria-busy={mutating === course.id || undefined}>
                     <MembershipCourseTile course={course} href={href} onOpen={() => navigate(href)}
                         progress={summary ? <ProgressLine completed={summary.completedLessons} total={summary.totalLessons} percent={summary.progressPercentage} label={`${course.title} progress`} /> : undefined}
-                        menu={<MembershipTileMenu title={course.title} status={course.status} detailsHref={href} onDetails={() => navigate(href)} disabled={mutating !== null}
+                        menu={<MembershipTileMenu title={course.title} status={course.status} detailsHref={detailsHref} onDetails={() => navigate(detailsHref)} disabled={mutating !== null}
                             onLeave={() => setLeaving(course)} onReenroll={() => void changeMembership(course, true)} />} />
                 </Box>;
             })}

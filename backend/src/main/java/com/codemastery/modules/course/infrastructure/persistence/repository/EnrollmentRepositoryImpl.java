@@ -172,9 +172,18 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
                 lessonId, enrollmentId) != 1) throw new IllegalStateException("Visit update lost its row");
     }
     @Override public Page<ProgressSummary> activeProgress(UUID userId, Pageable page) {
+        return activeProgress(userId, page, List.of());
+    }
+    @Override public Page<ProgressSummary> activeProgress(UUID userId, Pageable page, List<UUID> courseIds) {
+        var args = new java.util.ArrayList<Object>(); args.add(userId);
         String predicate = " FROM public.enrollments e JOIN public.courses c ON c.id=e.course_id "
                 + "WHERE e.user_id=? AND e.status='active' AND c.publication_status='published'";
-        Long total = jdbc.queryForObject("SELECT count(*)" + predicate, Long.class, userId);
+        if (!courseIds.isEmpty()) {
+            predicate += " AND c.id IN (" + String.join(",", java.util.Collections.nCopies(courseIds.size(), "?")) + ")";
+            args.addAll(courseIds);
+        }
+        Long total = jdbc.queryForObject("SELECT count(*)" + predicate, Long.class, args.toArray());
+        args.add(page.getPageSize()); args.add(page.getOffset());
         var rows = jdbc.query("SELECT c.id, c.title, "
                 + "(SELECT count(*)" + PUBLISHED_LESSONS + ") AS total_lessons, "
                 + "(SELECT count(*)" + PUBLISHED_LESSONS + " AND EXISTS (SELECT 1 FROM public.lesson_progress p "
@@ -185,7 +194,7 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
                 + predicate + " ORDER BY c.title COLLATE \"C\" ASC, c.id ASC LIMIT ? OFFSET ?",
                 (rs, row) -> new ProgressSummary(rs.getObject("id", UUID.class), rs.getString("title"),
                         rs.getLong("total_lessons"), rs.getLong("completed_lessons"), rs.getObject("next_lesson_id", UUID.class)),
-                userId, page.getPageSize(), page.getOffset());
+                args.toArray());
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }
     @Override public Optional<VisitPosition> latestVisit(UUID userId) {

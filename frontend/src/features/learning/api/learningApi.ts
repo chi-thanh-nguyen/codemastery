@@ -8,7 +8,6 @@ import type {
     CourseResume,
     LearnerLesson,
     LearnerResume,
-    LearningCourseStructure,
     LessonProgressEntry,
     MembershipFilter,
     MembershipPage,
@@ -68,7 +67,9 @@ export function getMyEnrolledCourses(pageIndex = 0, filter: MembershipFilter = '
     });
 }
 
-// --- Approved CT22 & CT21 Operations (FE08) ---
+// CT22/CT21 learner operations. Membership decoding above remains unchanged.
+const sameId = (a: string, b: string) => uuid.test(a) && a.toLowerCase() === b.toLowerCase();
+const unique = (ids: string[]) => new Set(ids.map(id => id.toLowerCase())).size === ids.length;
 
 function decodeLessonProgressEntry(value: unknown): LessonProgressEntry {
     const row = object(value, ['lessonId', 'completed', 'masterySkipped']);
@@ -86,7 +87,7 @@ function decodeCourseProgressSummary(value: unknown): CourseProgressSummary {
     const row = object(value, ['courseId', 'title', 'membershipStatus', 'completedLessons', 'totalLessons', 'progressPercentage', 'isComplete', 'nextLessonId']);
     if (
         typeof row.courseId !== 'string' || !uuid.test(row.courseId) ||
-        typeof row.title !== 'string' || row.title.length < 1 ||
+        typeof row.title !== 'string' || !row.title.trim() ||
         (row.membershipStatus !== 'active' && row.membershipStatus !== 'completed') ||
         !integer(row.completedLessons, 0) || !integer(row.totalLessons, 0) ||
         !integer(row.progressPercentage, 0) || row.progressPercentage > 100 ||
@@ -95,6 +96,9 @@ function decodeCourseProgressSummary(value: unknown): CourseProgressSummary {
     ) {
         throw protocolError();
     }
+    if (row.completedLessons > row.totalLessons || row.progressPercentage !== (row.totalLessons === 0 ? 0 : Number(100n * BigInt(row.completedLessons) / BigInt(row.totalLessons)))
+        || row.isComplete !== (row.totalLessons > 0 && row.completedLessons === row.totalLessons)
+        || (row.nextLessonId === null) !== (row.completedLessons === row.totalLessons)) throw protocolError();
     return {
         courseId: row.courseId,
         title: row.title,
@@ -120,7 +124,11 @@ function decodeCourseProgress(value: unknown): CourseProgress {
         isComplete: row.isComplete,
         nextLessonId: row.nextLessonId,
     });
-    return { ...base, lessons: row.lessons.map(decodeLessonProgressEntry) };
+    const lessons = row.lessons.map(decodeLessonProgressEntry);
+    if (!unique(lessons.map(l => l.lessonId)) || lessons.length !== base.totalLessons
+        || lessons.filter(l => l.completed).length !== base.completedLessons
+        || (lessons.find(l => !l.completed)?.lessonId.toLowerCase() ?? null) !== (base.nextLessonId?.toLowerCase() ?? null)) throw protocolError();
+    return { ...base, lessons };
 }
 
 function decodeCourseProgressPage(value: unknown): CourseProgressPage {
@@ -128,8 +136,12 @@ function decodeCourseProgressPage(value: unknown): CourseProgressPage {
     if (!Array.isArray(row.content) || !integer(row.page, 0) || !integer(row.size, 1) || row.size > 100 || !integer(row.totalElements, 0) || !integer(row.totalPages, 0)) {
         throw protocolError();
     }
+    const content = row.content.map(decodeCourseProgressSummary);
+    if (content.some(c => c.membershipStatus !== 'active') || !unique(content.map(c => c.courseId))
+        || row.totalPages !== Math.ceil(row.totalElements / row.size)
+        || content.length !== Math.max(0, Math.min(row.size, row.totalElements - row.page * row.size))) throw protocolError();
     return {
-        content: row.content.map(decodeCourseProgressSummary),
+        content,
         page: row.page,
         size: row.size,
         totalElements: row.totalElements,
@@ -160,7 +172,7 @@ function decodeLearnerResume(value: unknown): LearnerResume {
     if (
         typeof pos.courseId !== 'string' || !uuid.test(pos.courseId) ||
         typeof pos.lessonId !== 'string' || !uuid.test(pos.lessonId) ||
-        typeof pos.lastVisitedAt !== 'string'
+        typeof pos.lastVisitedAt !== 'string' || !Number.isFinite(Date.parse(pos.lastVisitedAt))
     ) {
         throw protocolError();
     }
@@ -171,21 +183,21 @@ function decodeMaterial(value: unknown): RelationalMaterial {
     if (!isRecord(value) || typeof value.materialType !== 'string') throw protocolError();
     if (value.materialType === 'text') {
         const row = object(value, ['id', 'title', 'publicationStatus', 'materialType', 'textContent']);
-        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published') || typeof row.textContent !== 'string') {
+        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || !row.title.trim() || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published') || typeof row.textContent !== 'string' || !row.textContent.trim()) {
             throw protocolError();
         }
         return { id: row.id, title: row.title, publicationStatus: row.publicationStatus, materialType: 'text', textContent: row.textContent };
     }
     if (value.materialType === 'external_video') {
         const row = object(value, ['id', 'title', 'publicationStatus', 'materialType', 'externalVideoUrl']);
-        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published') || typeof row.externalVideoUrl !== 'string') {
+        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || !row.title.trim() || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published') || typeof row.externalVideoUrl !== 'string') {
             throw protocolError();
         }
         return { id: row.id, title: row.title, publicationStatus: row.publicationStatus, materialType: 'external_video', externalVideoUrl: row.externalVideoUrl };
     }
     if (value.materialType === 'file') {
         const row = object(value, ['id', 'title', 'publicationStatus', 'materialType']);
-        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published')) {
+        if (typeof row.id !== 'string' || !uuid.test(row.id) || typeof row.title !== 'string' || !row.title.trim() || (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published')) {
             throw protocolError();
         }
         return { id: row.id, title: row.title, publicationStatus: row.publicationStatus, materialType: 'file' };
@@ -199,59 +211,21 @@ function decodeLearnerLesson(value: unknown): LearnerLesson {
         typeof row.id !== 'string' || !uuid.test(row.id) ||
         typeof row.courseId !== 'string' || !uuid.test(row.courseId) ||
         typeof row.chapterId !== 'string' || !uuid.test(row.chapterId) ||
-        typeof row.title !== 'string' ||
-        (row.contentMarkdown !== null && typeof row.contentMarkdown !== 'string') ||
+        typeof row.title !== 'string' || !row.title.trim() ||
+        (row.contentMarkdown !== null && (typeof row.contentMarkdown !== 'string' || !row.contentMarkdown.trim())) ||
         !Array.isArray(row.materials)
     ) {
         throw protocolError();
     }
+    const materials = row.materials.map(decodeMaterial);
+    if (!unique(materials.map(m => m.id)) || materials.some(m => m.publicationStatus !== 'published')) throw protocolError();
     return {
         id: row.id,
         courseId: row.courseId,
         chapterId: row.chapterId,
         title: row.title,
         contentMarkdown: row.contentMarkdown as string | null,
-        materials: row.materials.map(decodeMaterial),
-    };
-}
-
-function decodeCourseStructure(value: unknown): LearningCourseStructure {
-    const row = object(value, ['id', 'title', 'description', 'instructorId', 'instructorDisplayName', 'prerequisiteDescription', 'syllabus']);
-    if (
-        typeof row.id !== 'string' || !uuid.test(row.id) ||
-        typeof row.title !== 'string' || typeof row.description !== 'string' ||
-        typeof row.instructorId !== 'string' || !uuid.test(row.instructorId) ||
-        (row.instructorDisplayName !== null && typeof row.instructorDisplayName !== 'string') ||
-        (row.prerequisiteDescription !== null && typeof row.prerequisiteDescription !== 'string') ||
-        !Array.isArray(row.syllabus)
-    ) {
-        throw protocolError();
-    }
-    return {
-        id: row.id,
-        title: row.title,
-        description: row.description,
-        instructorId: row.instructorId,
-        instructorDisplayName: row.instructorDisplayName as string | null,
-        prerequisiteDescription: row.prerequisiteDescription as string | null,
-        syllabus: row.syllabus.map((ch) => {
-            const chRow = object(ch, ['id', 'title', 'position', 'lessons']);
-            if (typeof chRow.id !== 'string' || !uuid.test(chRow.id) || typeof chRow.title !== 'string' || !integer(chRow.position, 1) || !Array.isArray(chRow.lessons)) {
-                throw protocolError();
-            }
-            return {
-                id: chRow.id,
-                title: chRow.title,
-                position: chRow.position,
-                lessons: chRow.lessons.map((l) => {
-                    const lRow = object(l, ['id', 'title', 'position']);
-                    if (typeof lRow.id !== 'string' || !uuid.test(lRow.id) || typeof lRow.title !== 'string' || !integer(lRow.position, 1)) {
-                        throw protocolError();
-                    }
-                    return { id: lRow.id, title: lRow.title, position: lRow.position };
-                }),
-            };
-        }),
+        materials,
     };
 }
 
@@ -261,7 +235,7 @@ export function getCourseProgress(courseId: string, options: MembershipOptions =
         method: 'GET',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeCourseProgress,
+        decode: value => { const result = decodeCourseProgress(value); if (!sameId(courseId, result.courseId)) throw protocolError(); return result; },
     });
 }
 
@@ -271,22 +245,25 @@ export function completeCourseLesson(courseId: string, lessonId: string, options
         method: 'PUT',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeCourseProgress,
+        decode: value => { const result = decodeCourseProgress(value); if (!sameId(courseId, result.courseId)) throw protocolError(); if (!result.lessons.some(l => sameId(l.lessonId, lessonId) && l.completed)) throw protocolError(); return result; },
         body: { completed: true },
     });
 }
 
-export function listMyCourseProgress(pageIndex = 0, size = 20, options: MembershipOptions = {}): Promise<CourseProgressPage> {
+export function listMyCourseProgress(pageIndex = 0, size = 20, options: MembershipOptions = {}, courseIds?: string[]): Promise<CourseProgressPage> {
     if (!integer(pageIndex, 0) || !integer(size, 1) || size > 100) {
         return Promise.reject(new ApiError('validation', 'Please check the requested page.'));
     }
+    if (courseIds && (!courseIds.length || courseIds.length > 100 || !courseIds.every(id => uuid.test(id)) || !unique(courseIds))) return Promise.reject(protocolError());
+    const query = new URLSearchParams({ page: String(pageIndex), size: String(size) });
+    courseIds?.forEach(id => query.append('courseId', id));
     return request('/me/course-progress', {
         ...options,
         method: 'GET',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeCourseProgressPage,
-        query: new URLSearchParams({ page: String(pageIndex), size: String(size) }),
+        decode: value => { const result = decodeCourseProgressPage(value); if (result.page !== pageIndex || result.size !== size || courseIds && result.content.some(c => !courseIds.some(id => sameId(id, c.courseId)))) throw protocolError(); return result; },
+        query,
     });
 }
 
@@ -296,7 +273,7 @@ export function getCourseResume(courseId: string, options: MembershipOptions = {
         method: 'GET',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeCourseResume,
+        decode: value => { const result = decodeCourseResume(value); if (!sameId(courseId, result.courseId)) throw protocolError(); return result; },
     });
 }
 
@@ -306,7 +283,7 @@ export function recordCourseVisit(courseId: string, lessonId: string, options: M
         method: 'PUT',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeCourseResume,
+        decode: value => { const result = decodeCourseResume(value); if (!sameId(courseId, result.courseId)) throw protocolError(); return result; },
         body: { lessonId },
     });
 }
@@ -327,16 +304,12 @@ export function getLearnerLesson(courseId: string, lessonId: string, options: Me
         method: 'GET',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeLearnerLesson,
+        decode: value => { const result = decodeLearnerLesson(value); if (!sameId(courseId, result.courseId) || !sameId(lessonId, result.id)) throw protocolError(); return result; },
     });
 }
 
-export function getCourseSyllabusForLearning(courseId: string, options: MembershipOptions = {}): Promise<LearningCourseStructure> {
-    return request(`/courses/${encodeURIComponent(courseId)}`, {
-        ...options,
-        method: 'GET',
-        auth: 'public',
-        expectedStatus: 200,
-        decode: decodeCourseStructure,
-    });
+export function b5DownloadMaterialFile(courseId: string, lessonId: string, materialId: string, options: MembershipOptions = {}) {
+    return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/materials/${encodeURIComponent(materialId)}/file`, {
+        ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, responseMode: 'binary',
+    }).then(file => { if (file.blob.type !== 'application/pdf') throw protocolError(); return file; });
 }

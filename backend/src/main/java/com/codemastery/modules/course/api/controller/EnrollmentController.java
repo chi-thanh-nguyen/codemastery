@@ -73,8 +73,15 @@ public class EnrollmentController {
     }
     @GetMapping("/api/me/course-progress")
     public ResponseEntity<CourseProgressPage> myCourseProgress(@RequestParam MultiValueMap<String, String> params) {
-        var request = CourseSearchRequest.parsePage(params);
-        return response(CourseProgressPage.from(progress.myCourseProgress(request.page(), request.size())));
+        var paging = new org.springframework.util.LinkedMultiValueMap<String, String>(params);
+        var ids = paging.remove("courseId");
+        if (ids != null && (ids.isEmpty() || ids.size() > 100)) throw CourseProgressResponse.invalidBody();
+        var courseIds = ids == null ? java.util.List.<java.util.UUID>of() : ids.stream().map(CourseSearchRequest::parseCourseId).toList();
+        if (new java.util.HashSet<>(courseIds).size() != courseIds.size()) throw CourseProgressResponse.invalidBody();
+        var request = CourseSearchRequest.parsePage(paging);
+        return response(CourseProgressPage.from(courseIds.isEmpty()
+                ? progress.myCourseProgress(request.page(), request.size())
+                : progress.myCourseProgress(request.page(), request.size(), courseIds)));
     }
     @GetMapping("/api/courses/{courseId}/resume")
     public ResponseEntity<CourseResume> resume(@PathVariable String courseId, @RequestParam MultiValueMap<String, String> params) {

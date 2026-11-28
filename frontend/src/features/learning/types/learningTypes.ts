@@ -1,4 +1,4 @@
-/** CT22.membership only; progress/resume types remain FE08-owned. */
+/** CT22 membership, progress/resume and CT21 learner content contracts. */
 export type MembershipStatus = 'active' | 'completed' | 'left';
 export type MembershipFilter = MembershipStatus | 'joined' | 'all';
 export interface CourseMembership { courseId: string; status: MembershipStatus | 'none' }
@@ -12,11 +12,7 @@ export interface MembershipCourse {
 }
 export interface MembershipPage { content: MembershipCourse[]; page: number; size: number; totalElements: number; totalPages: number }
 
-/*
- * Presentation view models for the learning journey (S6–S8). NOT API contracts:
- * lesson content, progress, resume and recommendations are DEFERRED (CT21.remaining,
- * CT22 progress/resume, CT09, Adaptive). A future approved contract maps into these.
- */
+/** Presentation models remain separate from the runtime-decoded wire contracts below. */
 /** Mirrors LessonProgress: completion flag plus mastery-skip flag (skip implies completion). */
 export type LessonProgressState = 'not-started' | 'completed' | 'mastered-skip';
 /** Adaptive guidance shown on a lesson; never reorders or locks the canonical path. */
@@ -145,4 +141,10 @@ export interface LearningCourseStructure {
     instructorDisplayName: string | null;
     prerequisiteDescription: string | null;
     syllabus: LearningSyllabusChapter[];
+}
+/** Route-composed, decoded read projection; no adaptive decision is calculated here. */
+export interface LearningProjection {
+    adaptiveEnabled: boolean;
+    skills: (SkillTagView & { relatedLessonIds: string[] })[];
+    lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
 }

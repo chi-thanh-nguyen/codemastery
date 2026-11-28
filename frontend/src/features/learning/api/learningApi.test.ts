@@ -89,3 +89,33 @@ it.each([
     fetcher.mockResolvedValue(json({ content: [value], page: 0, size: 20, totalElements: 1, totalPages: 1 }));
     await expect(getMyEnrolledCourses()).rejects.toMatchObject({ kind: 'protocol' });
 });
+
+// FE08: transport-level contract regressions run through the real shared decoder lifecycle.
+import { getCourseProgress,completeCourseLesson,getCourseResume,getLearnerLesson,listMyCourseProgress,b5DownloadMaterialFile } from './learningApi';
+const lessonId='00000000-0000-4000-8000-000000000002', other='00000000-0000-4000-8000-000000000003';
+const progress=()=>({courseId:id,title:'Course',membershipStatus:'active',completedLessons:0,totalLessons:1,progressPercentage:0,isComplete:false,nextLessonId:lessonId,lessons:[{lessonId,completed:false,masterySkipped:false}]});
+it('consumes canonical progress, true-only completion and separately identified resume',async()=>{
+    fetcher.mockResolvedValueOnce(json(progress()));expect(await getCourseProgress(id)).toEqual(progress());
+    const done={...progress(),completedLessons:1,progressPercentage:100,isComplete:true,nextLessonId:null,lessons:[{lessonId,completed:true,masterySkipped:true}]};
+    fetcher.mockResolvedValueOnce(json(done));await expect(completeCourseLesson(id,lessonId)).resolves.toEqual(done);expect(fetcher.mock.calls[1][1].body).toBe('{"completed":true}');
+    fetcher.mockResolvedValueOnce(json({courseId:id,resumeLessonId:lessonId,nextLessonId:null}));await expect(getCourseResume(id)).resolves.toMatchObject({resumeLessonId:lessonId});
+});
+it.each([
+    {courseId:other},{completedLessons:2},{progressPercentage:10},{isComplete:true},{nextLessonId:null},
+    {lessons:[{lessonId,completed:false,masterySkipped:true}]},
+    {lessons:[]},{lessons:[{lessonId,completed:false,masterySkipped:false},{lessonId,completed:false,masterySkipped:false}]},
+])('rejects contradictory or wrong-identity progress %#',async patch=>{fetcher.mockResolvedValue(json({...progress(),...patch}));await expect(getCourseProgress(id)).rejects.toMatchObject({kind:'protocol'});});
+it('completion must acknowledge the actual requested Lesson',async()=>{fetcher.mockResolvedValue(json(progress()));await expect(completeCourseLesson(id,lessonId)).rejects.toMatchObject({kind:'protocol'});});
+it('preserves independent Active membership and calculated completion facts',async()=>{const p={...progress(),completedLessons:1,progressPercentage:100,isComplete:true,nextLessonId:null,lessons:[{lessonId,completed:true,masterySkipped:false}]};fetcher.mockResolvedValue(json(p));expect((await getCourseProgress(id)).membershipStatus).toBe('active');});
+const lesson=()=>({id:lessonId,courseId:id,chapterId:id,title:'Lesson',contentMarkdown:'**Body**',materials:[{id:other,title:'Text',publicationStatus:'published',materialType:'text',textContent:'# Content'}]});
+it.each([{id:other},{courseId:other},{chapterId:'bad'},{contentMarkdown:5},{materials:[{id:other,title:'hidden',publicationStatus:'hidden',materialType:'file'}]},{materials:[{...lesson().materials[0],storageKey:'private'}]}])('rejects malformed/context-incompatible Lesson %#',async patch=>{fetcher.mockResolvedValue(json({...lesson(),...patch}));await expect(getLearnerLesson(id,lessonId)).rejects.toMatchObject({kind:'protocol'});});
+it('retains actual Lesson Markdown and discriminated text material',async()=>{fetcher.mockResolvedValue(json(lesson()));expect(await getLearnerLesson(id,lessonId)).toEqual(lesson());});
+it('uses one filtered aggregate page and rejects unrelated Course summaries',async()=>{
+    const {lessons,...summary}=progress();const page={content:[summary],page:0,size:100,totalElements:1,totalPages:1};fetcher.mockResolvedValueOnce(json(page));await listMyCourseProgress(0,100,{},[id]);expect(fetcher.mock.calls[0][0]).toContain(`page=0&size=100&courseId=${id}`);
+    fetcher.mockResolvedValueOnce(json({...page,content:[{...summary,courseId:other}]}));await expect(listMyCourseProgress(0,100,{},[id])).rejects.toMatchObject({kind:'protocol'});
+});
+it('material download uses authenticated binary PDF transport and server filename',async()=>{
+    fetcher.mockResolvedValue(new Response('%PDF-synthetic',{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="lesson.pdf"'}}));
+    const file=await b5DownloadMaterialFile(id,lessonId,other);expect(file.filename).toBe('lesson.pdf');expect(file.blob.type).toBe('application/pdf');expect(fetcher.mock.calls[0][0]).toContain(`/lessons/${lessonId}/materials/${other}/file`);
+});
+it('PDF operation rejects another allowed transport media type',async()=>{fetcher.mockResolvedValue(new Response('PKfake',{headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="x.zip"'}}));await expect(b5DownloadMaterialFile(id,lessonId,other)).rejects.toMatchObject({kind:'protocol'});});
