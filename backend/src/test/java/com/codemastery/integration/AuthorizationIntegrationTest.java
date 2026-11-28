@@ -403,7 +403,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         UUID userId = insertActiveAccountWithPassword(email, original);
         String capability = storedCapability(userId);
         List<String> passwords = List.of(syntheticPassword(), syntheticPassword());
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        ExecutorService executor = boundedWorkers(Executors.newFixedThreadPool(2));
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         try {
@@ -428,8 +428,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             assertEquals(1, passwords.stream().filter(password -> PASSWORDS.matches(password, hash)).count());
         } finally {
             start.countDown();
-            executor.shutdownNow();
-            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+            shutdownWorkers(executor, java.time.Duration.ofSeconds(10));
         }
     }
 
@@ -469,7 +468,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         UUID userId = insertActiveAccountWithPassword(email, original);
         String capability = storedCapability(userId);
         byte[] replacement = sha256(UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        ExecutorService executor = Executors.newSingleThreadExecutor();
+        ExecutorService executor = boundedWorkers(Executors.newSingleThreadExecutor());
         try (java.sql.Connection lockHolder = dataSource.getConnection()) {
             lockHolder.setAutoCommit(false);
             try (var lock = lockHolder.prepareStatement("SELECT id FROM public.users WHERE id = ? FOR UPDATE")) {
@@ -504,7 +503,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
             assertEquals(400, confirmation.get(30, TimeUnit.SECONDS));
         } finally {
-            executor.shutdownNow();
+            shutdownWorkers(executor);
         }
         assertTrue(PASSWORDS.matches(original, storedHash(userId)));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.password_reset_tokens WHERE user_id = ? "
@@ -686,7 +685,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 "email", " " + email.toUpperCase(Locale.ROOT) + " ",
                 "password", password, "displayName", "QA01 Concurrent Learner"));
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        ExecutorService executor = boundedWorkers(Executors.newFixedThreadPool(2));
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         Callable<Integer> firstRequest = concurrentRegistration(ready, start, firstBody);
@@ -707,8 +706,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             assertTrue(PASSWORDS.matches(password, storedHash));
         } finally {
             start.countDown();
-            executor.shutdownNow();
-            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "Registration workers should terminate");
+            shutdownWorkers(executor, java.time.Duration.ofSeconds(10));
         }
     }
 
@@ -1327,7 +1325,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         void concurrentRefreshesOfOneTokenProduceExactlyOneRotationAndNoRevocation() throws Exception {
             Signed first = newSession();
             int callers = 6;
-            ExecutorService pool = Executors.newFixedThreadPool(callers);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(callers));
             try {
                 CountDownLatch ready = new CountDownLatch(callers), start = new CountDownLatch(1);
                 List<Future<MvcResult>> results = new ArrayList<>();
@@ -1354,7 +1352,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                         .map(this::cookieValue).findFirst().orElseThrow();
                 refresh(winner).andExpect(status().isOk());
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
         }
 
@@ -1511,18 +1509,33 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         // ---- Independent-review remediation F01–F03 (ADR014 §15): forced interleavings. ----
 
+        @Test void failedLockFixtureConstructionReturnsItsConnection() throws Exception {
+            var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+            int active = pool.getHikariPoolMXBean().getActiveConnections();
+            assertEquals("22012", assertThrows(java.sql.SQLException.class,
+                    () -> new HeldLock("SELECT 1/0")).getSQLState());
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(),
+                    "A constructor that fails cannot rely on try-with-resources to close its connection");
+            assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));
+        }
+
         /** A row lock held on a separate connection; closing it commits (or rolls back) and releases. */
         private final class HeldLock implements AutoCloseable {
             private final java.sql.Connection connection;
 
             HeldLock(String sql, Object... ids) throws Exception {
                 connection = dataSource.getConnection();
-                connection.setAutoCommit(false);
-                try (var statement = connection.prepareStatement(sql)) {
-                    for (int i = 0; i < ids.length; i++) {
-                        statement.setObject(i + 1, ids[i]);
+                try {
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.prepareStatement(sql)) {
+                        for (int i = 0; i < ids.length; i++) {
+                            statement.setObject(i + 1, ids[i]);
+                        }
+                        statement.executeQuery().close();
                     }
-                    statement.executeQuery().close();
+                } catch (Exception | Error failure) {
+                    try { connection.close(); } catch (Exception close) { failure.addSuppressed(close); }
+                    throw failure;
                 }
             }
 
@@ -1587,7 +1600,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             String email = newEmail(), oldPassword = syntheticPassword();
             UUID userId = insertActiveAccountWithPassword(email, oldPassword);
             com.codemastery.modules.auth.domain.model.User verified = authService.authenticate(email, oldPassword);
-            ExecutorService pool = Executors.newSingleThreadExecutor();
+            ExecutorService pool = boundedWorkers(Executors.newSingleThreadExecutor());
             try {
                 Future<?> issuance;
                 try (HeldLock reset = new HeldLock("SELECT id FROM public.users WHERE id = ? FOR UPDATE", userId)) {
@@ -1601,7 +1614,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                         () -> issuance.get(30, TimeUnit.SECONDS));
                 assertTrue(failure.getCause() instanceof org.springframework.security.authentication.BadCredentialsException);
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.refresh_sessions WHERE user_id = ?",
                     Integer.class, userId));
@@ -1614,7 +1627,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             Signed earlier = signIn(email, oldPassword);
             UUID earlierSession = sessionOf(earlier.refreshToken());
             String capability = storedCapability(userId);
-            ExecutorService pool = Executors.newFixedThreadPool(2);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(2));
             try {
                 Future<MvcResult> signIn;
                 Future<Integer> reset;
@@ -1636,7 +1649,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 String access = JSON.readTree(issued.getResponse().getContentAsString()).get("accessToken").asString();
                 assertEquals(401, protectedStatus(access));
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
         }
 
@@ -1659,7 +1672,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             Signed first = signIn(email, oldPassword);
             UUID session = sessionOf(first.refreshToken());
             String capability = storedCapability(userId);
-            ExecutorService pool = Executors.newFixedThreadPool(2);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(2));
             try {
                 Future<MvcResult> rotation;
                 Future<Integer> reset;
@@ -1681,7 +1694,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 }
                 assertEquals(401, protectedStatus(first.accessToken()));
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
         }
 
@@ -1695,7 +1708,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             Signed cookieOfA = signIn(emailA, password);
             UUID sessionA = sessionOf(cookieOfA.refreshToken());
             com.codemastery.modules.auth.domain.model.User verifiedB = authService.authenticate(emailB, password);
-            ExecutorService pool = Executors.newSingleThreadExecutor();
+            ExecutorService pool = boundedWorkers(Executors.newSingleThreadExecutor());
             RefreshSessionService.IssuedSession delayed;
             try {
                 Future<RefreshSessionService.IssuedSession> waiting;
@@ -1712,7 +1725,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 }
                 delayed = waiting.get(30, TimeUnit.SECONDS);
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
             assertFalse(revoked(delayed.sessionId()), "issuance must not revoke the session it returns");
             refresh(delayed.refreshToken()).andExpect(status().isOk());
@@ -1754,7 +1767,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             UUID userId = insertActiveAccountWithPassword(email, password);
             com.codemastery.modules.auth.domain.model.User verified = authService.authenticate(email, password);
             int callers = 11;
-            ExecutorService pool = Executors.newFixedThreadPool(callers);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(callers));
             try {
                 List<Future<?>> issued = new ArrayList<>();
                 // All 11 transactions queue on the same lock and are released together.
@@ -1768,7 +1781,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     result.get(60, TimeUnit.SECONDS);
                 }
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
             assertEquals(RefreshSessionService.MAX_ACTIVE_SESSIONS, activeSessions(userId));
             assertEquals(callers, jdbc.queryForObject("SELECT count(*) FROM public.refresh_sessions WHERE user_id = ?",
@@ -1784,7 +1797,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 jdbc.update("INSERT INTO public.refresh_sessions (id,user_id,created_at,expires_at) VALUES "
                         + "(?,?,now() - make_interval(hours => ?),now() + interval '1 day')", UUID.randomUUID(), userId, 30 - i);
             }
-            ExecutorService pool = Executors.newFixedThreadPool(2);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(2));
             try {
                 List<Future<Integer>> results = new ArrayList<>();
                 try (HeldLock ignored = new HeldLock("SELECT id FROM public.users WHERE id = ? FOR UPDATE", userId)) {
@@ -1798,7 +1811,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     assertEquals(200, result.get(60, TimeUnit.SECONDS));
                 }
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
             assertTrue(revoked(sessionOf(a.refreshToken())));
             assertTrue(revoked(sessionOf(b.refreshToken())));
@@ -1812,7 +1825,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             UUID userB = insertActiveAccountWithPassword(emailB, password);
             Signed cookieOfA = signIn(emailA, password), cookieOfB = signIn(emailB, password);
             UUID sessionA = sessionOf(cookieOfA.refreshToken()), sessionB = sessionOf(cookieOfB.refreshToken());
-            ExecutorService pool = Executors.newFixedThreadPool(2);
+            ExecutorService pool = boundedWorkers(Executors.newFixedThreadPool(2));
             try {
                 Future<Integer> browserX, browserY;
                 // Holding both old session rows makes the two sign-ins overlap: the previous design
@@ -1828,7 +1841,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(200, browserX.get(60, TimeUnit.SECONDS));
                 assertEquals(200, browserY.get(60, TimeUnit.SECONDS));
             } finally {
-                pool.shutdownNow();
+                shutdownWorkers(pool);
             }
             assertTrue(revoked(sessionA));
             assertTrue(revoked(sessionB));

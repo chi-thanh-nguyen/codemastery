@@ -273,12 +273,14 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        for (Connection connection : held) {
-            connection.rollback();
-            connection.close();
+        try {
+            cleanupSharedPostgresql(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
+                    () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
+                    () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
+            )).toArray(Runnable[]::new));
+        } finally {
+            shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS));
         }
-        workers.shutdownNow();
-        assertTrue(workers.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS));
         BEFORE_PREREQUISITES.remove();
         BEFORE_QUESTION_PAGE.remove();
         BEFORE_QUIZ_PAGE.remove();

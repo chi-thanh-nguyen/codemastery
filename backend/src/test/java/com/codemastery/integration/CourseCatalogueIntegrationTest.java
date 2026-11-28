@@ -316,7 +316,7 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
     @Test void filteredPageContentAndCountRetainOneSnapshotAcrossConcurrentPublicationChange() {
         jdbc.update("UPDATE public.courses SET publication_status='published' WHERE id=?", otherCourse);
         BEFORE_CATALOGUE_COUNT.set(() -> {
-            try (var writer = Executors.newSingleThreadExecutor()) {
+            try (var writer = boundedWorkers(Executors.newSingleThreadExecutor())) {
                 writer.submit(() -> {
                     try (Connection connection = dataSource.getConnection();
                          var statement = connection.prepareStatement(
@@ -345,7 +345,7 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
 
     @Test void publicDetailRetainsOneSnapshotWhenCourseAndLessonsAreHiddenDuringAssembly() {
         BEFORE_SYLLABUS.set(() -> {
-            try (var writer = Executors.newSingleThreadExecutor()) {
+            try (var writer = boundedWorkers(Executors.newSingleThreadExecutor())) {
                 writer.submit(() -> {
                     try (Connection connection = dataSource.getConnection()) {
                         connection.setAutoCommit(false);
@@ -395,7 +395,7 @@ class CourseCatalogueIntegrationTest extends AbstractIntegrationTest {
                     statement.setObject(1, enrollment);
                     statement.executeUpdate();
                 }
-                try (var readers = Executors.newSingleThreadExecutor()) {
+                try (var readers = boundedWorkers(Executors.newSingleThreadExecutor())) {
                     // No timing sleep: writer has completed both updates and deliberately holds commit.
                     AccessSnapshot beforeCommit = readers.submit(() -> selected(learner, lesson, material))
                             .get(10, TimeUnit.SECONDS);

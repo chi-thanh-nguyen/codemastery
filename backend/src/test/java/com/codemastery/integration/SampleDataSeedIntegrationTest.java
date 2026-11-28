@@ -137,9 +137,13 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterAll static void dropDisposableDatabases() throws SQLException {
+        if (isolationLoss() != null) throw new IllegalStateException("Unsafe seed database teardown", isolationLoss());
         try (var admin = connect(POSTGRES.getDatabaseName()); var statement = admin.createStatement()) {
             for (String database : CREATED) statement.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
             statement.execute("ALTER DATABASE " + POSTGRES.getDatabaseName() + " RESET codemastery.seed_target");
+        } catch (SQLException | RuntimeException | Error failure) {
+            recordIsolationLoss(failure);
+            throw failure;
         }
     }
 
@@ -342,7 +346,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     @ValueSource(strings = {"read committed", "repeatable read", "serializable"})
     void concurrentLoadersConvergeWhateverTheInheritedIsolationLevel(String isolation) throws Exception {
         String db = inheritIsolation(attested(freshDatabase()), isolation);
-        var pool = Executors.newFixedThreadPool(2);
+        var pool = boundedWorkers(Executors.newFixedThreadPool(2));
         try {
             for (var step : List.of(Map.entry(USERS, "users"), Map.entry(COURSES, "courses"))) {
                 List<Future<Run>> loaders = new ArrayList<>();
@@ -357,7 +361,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                 for (var loader : loaders) assertSucceeded(loader.get(2, TimeUnit.MINUTES));
             }
         } finally {
-            pool.shutdownNow();
+            shutdownWorkers(pool);
         }
         assertEquals(List.of("2|3|2|4|5"), rows(db, "SELECT (SELECT count(*) FROM public.users), (SELECT count(*) FROM public.courses), "
                 + "(SELECT count(*) FROM public.chapters), (SELECT count(*) FROM public.lessons), (SELECT count(*) FROM public.learning_materials)"));
@@ -482,7 +486,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     /** Launches one variables-mode loader blocked on the table's seed lock, runs the check, then lets it finish. */
     private static void whileLaunchedPsqlIsBlocked(String db, String file, String table, List<String> program,
                                                    List<String> extraArguments, BlockedCheck check) throws Exception {
-        var pool = Executors.newSingleThreadExecutor();
+        var pool = boundedWorkers(Executors.newSingleThreadExecutor());
         Launch launch = Launch.create();
         try (Connection holder = connect(db)) {
             holder.setAutoCommit(false);
@@ -497,7 +501,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                 assertSucceeded(loader.get(2, TimeUnit.MINUTES));
             }
         } finally {
-            pool.shutdownNow();
+            shutdownWorkers(pool);
             inContainer(null, "rm", "-f", launch.pidFile());
         }
     }

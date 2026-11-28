@@ -419,7 +419,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                         + "VALUES (?, '" + quizId + "', '" + second + "', 2)"));
             });
         } finally {
-            other.shutdownNow();
+            shutdownWorkers(other);
             jdbc.update("DELETE FROM attempt_answers WHERE attempt_id = ?", attemptId);
             jdbc.update("DELETE FROM attempts WHERE id = ?", attemptId);
             jdbc.update("DELETE FROM quiz_questions WHERE quiz_id = ?", quizId);
@@ -715,7 +715,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     new PracticeQuizProfile(quizToPublish, "C Will Publish", Set.of(DifficultyLevel.EASY))
             ), nextSnapshot);
         } finally {
-            writer.shutdownNow();
+            shutdownWorkers(writer);
             cleanupPracticeFixtures(
                     List.of(quizToHide, quizToContaminate, quizToPublish),
                     List.of(qEasy, qMedium, qDisallowed),
@@ -894,7 +894,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                                 + "', 'submissions/00000000-0000-4000-8000-000000000003', 'blocked.pdf', now())"));
             });
         } finally {
-            other.shutdownNow();
+            shutdownWorkers(other);
             jdbc.update("DELETE FROM submissions WHERE assignment_id IN (?, ?, ?)", low, high, third);
             jdbc.update("DELETE FROM assignments WHERE course_id = ?", courseId);
             jdbc.update("DELETE FROM lessons WHERE id = ?", lessonId);

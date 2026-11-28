@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -106,6 +107,81 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             for (UUID id : users) jdbc.update("DELETE FROM public.users WHERE id = ?", id);
             users.clear();
         });
+    }
+
+    // Shared infrastructure qualification; no production behavior or IN20 oracle is replaced.
+    @org.springframework.test.context.NestedTestConfiguration(
+            org.springframework.test.context.NestedTestConfiguration.EnclosingConfiguration.OVERRIDE)
+    static class PoolLifecycleFixture extends AbstractIntegrationTest {
+        private static final String KEY = ephemeralJwtSecret();
+        @DynamicPropertySource static void lifecycleProperties(DynamicPropertyRegistry registry) {
+            registry.add("JWT_SECRET", () -> KEY);
+        }
+    }
+
+    @Test void sharedPostgresqlContextClosesItsPoolAtTheClassBoundary() throws Exception {
+        var manager = new org.springframework.test.context.TestContextManager(PoolLifecycleFixture.class);
+        manager.beforeTestClass();
+        var fixtureContext = (org.springframework.context.ConfigurableApplicationContext)
+                manager.getTestContext().getApplicationContext();
+        var pool = fixtureContext.getBean(javax.sql.DataSource.class).unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int pid;
+        try {
+            try (var connection = pool.getConnection(); var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertTrue(rows.next()); pid = rows.getInt(1);
+            }
+            manager.afterTestClass();
+            assertTrue(pool.isClosed(), "Spring must dispose the pool before another class starts");
+            assertFalse(fixtureContext.isActive());
+            assertTrue(POSTGRES.isRunning(), "Context disposal must not stop the shared JVM container");
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, pid));
+        } finally {
+            fixtureContext.close(); // Also release resources when the negative control intentionally fails.
+        }
+    }
+
+    @Test void boundedWorkerCloseFencesLateWritesAndFailedLifecycleMethods() throws Throwable {
+        var delegate = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var pool = boundedWorkers(delegate, java.time.Duration.ofMillis(30));
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var worker = pool.submit(() -> {
+            started.countDown();
+            while (release.getCount() != 0) {
+                try { release.await(); }
+                catch (InterruptedException ignored) { /* JDBC cancellation need not terminate work. */ }
+            }
+        });
+        Throwable simulated = null;
+        try {
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            Thread.currentThread().interrupt();
+            simulated = assertThrows(IllegalStateException.class, pool::close);
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertFalse(delegate.isTerminated(), "A cancelled Future is not termination evidence");
+            assertEquals(simulated, isolationLoss());
+            assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> {
+                throw new AssertionError("late worker must fence deletion");
+            }));
+            var guard = new SharedCleanup();
+            assertThrows(IllegalStateException.class, () -> guard.interceptAfterEachMethod(() -> {
+                throw new AssertionError("unsafe lifecycle must not run");
+            }, null, null));
+        } finally {
+            Thread.interrupted(); release.countDown();
+            worker.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            shutdownWorkers(delegate);
+            if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
+        }
+        var cleanupFailure = new IllegalStateException("simulated lifecycle failure");
+        try {
+            assertSame(cleanupFailure, assertThrows(IllegalStateException.class, () ->
+                    new SharedCleanup().interceptAfterEachMethod(() -> { throw cleanupFailure; }, null, null)));
+            assertSame(cleanupFailure, isolationLoss());
+        } finally {
+            assertTrue(clearSimulatedIsolationLoss(cleanupFailure));
+        }
     }
 
     @Test
@@ -675,22 +751,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
 
         private void shutdown(java.util.concurrent.ExecutorService pool, java.time.Duration budget) {
-            boolean interrupted = Thread.interrupted();
-            try {
-                pool.shutdownNow();
-                long deadline = System.nanoTime() + budget.toNanos();
-                while (!pool.isTerminated()) {
-                    long remaining = deadline - System.nanoTime();
-                    if (remaining <= 0) throw new IllegalStateException("IN20 workers did not stop; cleanup is unsafe");
-                    try { pool.awaitTermination(remaining, java.util.concurrent.TimeUnit.NANOSECONDS); }
-                    catch (InterruptedException signal) { interrupted = true; }
-                }
-            } catch (RuntimeException | Error failure) {
-                recordIsolationLoss(failure);
-                throw failure;
-            } finally {
-                if (interrupted) Thread.currentThread().interrupt();
-            }
+            shutdownWorkers(pool, budget);
         }
 
         @Test void teardownFailureAttemptsRemainingStepsAndFencesLaterTests() {

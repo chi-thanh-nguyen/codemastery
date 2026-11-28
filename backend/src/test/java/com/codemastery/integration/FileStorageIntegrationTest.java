@@ -595,7 +595,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             var pauseDelete = new java.util.concurrent.atomic.AtomicBoolean();
             AtomicInteger requests = new AtomicInteger();
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            try (var workers = Executors.newVirtualThreadPerTaskExecutor();
+            try (var workers = boundedWorkers(Executors.newVirtualThreadPerTaskExecutor());
                  PrintStream capture = new PrintStream(console, true, StandardCharsets.UTF_8)) {
                 System.setOut(capture);
                 System.setErr(capture);
@@ -849,7 +849,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             return super.nextSequenceNumber();
                         }
                     });
-                    try (var worker = Executors.newSingleThreadExecutor()) {
+                    try (var worker = boundedWorkers(Executors.newSingleThreadExecutor())) {
                         try {
                             var event = worker.submit(() -> {
                                 loggingThread.set(Thread.currentThread());
@@ -938,7 +938,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             CountDownLatch active = new CountDownLatch(4);
             var tasks = new ArrayList<java.util.concurrent.Future<?>>();
             progress.phase = ProbePhase.WORKER_START;
-            try (var workers = Executors.newFixedThreadPool(4)) {
+            try (var workers = boundedWorkers(Executors.newFixedThreadPool(4))) {
                 try {
                     for (int i = 0; i < 4; i++) {
                         int worker = i;
@@ -1005,7 +1005,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         CountDownLatch admitted = new CountDownLatch(1);
         AtomicInteger requests = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var workers = boundedWorkers(Executors.newVirtualThreadPerTaskExecutor())) {
             server.setExecutor(workers);
             server.createContext("/", exchange -> {
                 requests.incrementAndGet();
@@ -1096,6 +1096,58 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         return result.toString();
     }
 
+    @Test void datasourceRoleSetupFailureReturnsThePhysicalConnection() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        RUNTIME_ROLE.set("missing_role_" + UUID.randomUUID().toString().replace("-", ""));
+        try {
+            assertEquals("22023", assertThrows(java.sql.SQLException.class, source::getConnection).getSQLState());
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed SET ROLE must return its lease");
+            assertEquals(borrowed, BORROWED.get());
+        } finally { RUNTIME_ROLE.remove(); }
+    }
+
+    @Test void datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        String role = "sh05_reset_" + UUID.randomUUID().toString().replace("-", "");
+        materialJdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+        RUNTIME_ROLE.set(role);
+        java.sql.Connection connection = null;
+        try {
+            connection = source.getConnection();
+            int pid;
+            try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertTrue(row.next()); pid = row.getInt(1);
+            }
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                assertEquals("22012", assertThrows(java.sql.SQLException.class,
+                        () -> statement.execute("SELECT 1/0")).getSQLState());
+            }
+            var closing = connection;
+            assertEquals("25P02", assertThrows(java.sql.SQLException.class, closing::close).getSQLState());
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed RESET ROLE must still close/rollback");
+            assertEquals(borrowed, BORROWED.get());
+            connection.close(); // Idempotent close does not decrement accounting a second time.
+            assertEquals(borrowed, BORROWED.get());
+            RUNTIME_ROLE.remove();
+            try (var clean = source.getConnection(); var statement = clean.createStatement();
+                 var rows = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                assertTrue(rows.next()); assertEquals(POSTGRES.getUsername(), rows.getString(1));
+                assertNotEquals(pid, rows.getInt(2), "A connection whose role could not reset must be evicted");
+            }
+        } finally {
+            RUNTIME_ROLE.remove();
+            if (connection != null) connection.close();
+            // Independent bootstrap cleanup also works in the intentionally contaminated-pool control.
+            try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                 var statement = admin.createStatement()) { statement.execute("DROP ROLE " + role); }
+        }
+    }
+
     // CO09 consumer qualification. Faults below decorate test beans only; real storage is retained.
     static final ThreadLocal<String> RUNTIME_ROLE = new ThreadLocal<>();
     static final java.util.Queue<com.codemastery.modules.assessment.application.event.AssignmentGradedEvent> COMMITTED_GRADES = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -1119,6 +1171,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             String role = RUNTIME_ROLE.get();
                             if (role != null) {
                                 try (var statement = connection.createStatement()) { statement.execute("SET ROLE " + role); }
+                                catch (java.sql.SQLException failure) {
+                                    try { connection.close(); } catch (java.sql.SQLException close) { failure.addSuppressed(close); }
+                                    throw failure;
+                                }
                             }
                             BORROWED.incrementAndGet(); var closed = new java.util.concurrent.atomic.AtomicBoolean();
                             return (java.sql.Connection)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -1132,10 +1188,22 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                                             return result;
                                         }
                                         if (method.getName().equals("close") && closed.compareAndSet(false,true)) {
-                                            try {
-                                                if (role != null) try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
+                                            try (connection) {
+                                                if (role != null) {
+                                                    try (var statement = connection.createStatement()) { statement.execute("RESET ROLE"); }
+                                                    catch (java.sql.SQLException failure) {
+                                                        // Returning a rolled-back lease is insufficient: SET ROLE preceded the transaction.
+                                                        try { source.unwrap(com.zaxxer.hikari.HikariDataSource.class).evictConnection(connection); }
+                                                        catch (java.sql.SQLException | RuntimeException eviction) {
+                                                            failure.addSuppressed(eviction); recordIsolationLoss(failure);
+                                                        }
+                                                        throw failure;
+                                                    }
+                                                }
                                             } finally { BORROWED.decrementAndGet(); }
+                                            return null;
                                         }
+                                        if (method.getName().equals("close")) return null;
                                         return method.invoke(connection,args);
                                     } catch(java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                                 });
@@ -1177,15 +1245,17 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         String path() { return "/api/instructor/courses/"+course+"/lessons/"+lesson+"/file-materials"; }
         String download(UUID id) { return "/api/courses/"+course+"/lessons/"+lesson+"/materials/"+id+"/file"; }
         public void close() {
-            COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
-            for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
-            materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
-            materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
-            materialJdbc.update("DELETE FROM lessons WHERE id=?",lesson);materialJdbc.update("DELETE FROM chapters WHERE id=?",chapter);
-            materialJdbc.update("DELETE FROM courses WHERE id=?",course);
-            materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
-            materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
-            materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
+            cleanupSharedPostgresql(() -> {
+                COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
+                materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
+                materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
+                materialJdbc.update("DELETE FROM lessons WHERE id=?",lesson);materialJdbc.update("DELETE FROM chapters WHERE id=?",chapter);
+                materialJdbc.update("DELETE FROM courses WHERE id=?",course);
+                materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
+                materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
+                materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
+            });
         }
     }
     static void signIn(UUID user,com.codemastery.modules.auth.domain.model.Role role) {
@@ -1620,7 +1690,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     });
                 }
             };
-            try(var workers=Executors.newFixedThreadPool(2)){
+            try(var workers=boundedWorkers(Executors.newFixedThreadPool(2))){
                 var streaming=workers.submit(()->{
                     signIn(f.owner,com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
                     try(var download=consumer(pausedStorage,snapshotRows).downloadMaterialFile(f.course,f.lesson,file.id())){
@@ -1661,11 +1731,13 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         UUID submission() { return materialJdbc.queryForObject("SELECT id FROM submissions WHERE assignment_id=?", UUID.class, assignment); }
         java.time.Instant submittedAt() { return materialJdbc.queryForObject("SELECT submitted_at FROM submissions WHERE assignment_id=?", (rs, n) -> rs.getObject(1, java.time.OffsetDateTime.class).toInstant(), assignment); }
         public void close() {
-            RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
-            for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
-            materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
-            materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);
-            base.close();
+            cleanupSharedPostgresql(() -> {
+                RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
+                for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
+                materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
+                materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);
+                base.close();
+            });
         }
     }
     static com.codemastery.modules.assessment.application.service.SubmissionService.FilePart assignmentPdf(String name, byte[] bytes) {
@@ -1768,7 +1840,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09ConcurrentFirstSubmissionsAndStaleGradeAfterReplacement() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             CountDownLatch bothStored = new CountDownLatch(2);
             var observed = new ObservedStorage() {
                 @Override public void store(String key, InputStream in, long size, String media) {
@@ -1902,7 +1974,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09NotificationProducerDiscoveryAndSharedLockAdmission() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var deadline = f.now.plusSeconds(3600);
             // Discovery has an exclusive lower bound, inclusive upper bound and strict keyset cursor.
             assertTrue(assignmentService.findReminderCandidates(deadline, deadline.plusSeconds(1), null, 20).stream().noneMatch(c -> c.assignmentId().equals(f.assignment)));
@@ -1934,7 +2006,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
 
 
     @Test void as09DeadlineBoundaryCleanupAndGradingRace() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var deadline = f.now.plusSeconds(3600);
             // now = deadline - 1 microsecond succeeds; equality fails before storage.
             var observed = new ObservedStorage();
@@ -2070,7 +2142,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09PausedDownloadReleasesTheOnlyPoolConnection() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newFixedThreadPool(2)) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             f.learner(); submissionService.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("a.pdf", PDF_A));
             var source = ((org.springframework.jdbc.datasource.DelegatingDataSource)materialJdbc.getDataSource()).getTargetDataSource();
             var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
@@ -2107,7 +2179,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock() throws Exception {
-        try (var f = new AssignmentFixture(); var workers = Executors.newSingleThreadExecutor()) {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newSingleThreadExecutor())) {
             var tx = new org.springframework.transaction.support.TransactionTemplate(materialTransactions);
             tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
             tx.executeWithoutResult(status -> {
