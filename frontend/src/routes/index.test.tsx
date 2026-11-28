@@ -246,7 +246,7 @@ it('shows a Learner home of active courses from the membership API only', async 
     expect(new URL(call[0]).searchParams.get('status')).toBe('active'); expect(call[1].headers.has('Authorization')).toBe(true);
     const list = host.querySelector('ul[aria-label="Your active courses"]')!;
     expect(list.textContent).toContain('Active course'); expect(list.textContent).toContain('Instructor · Instructor Demo');
-    expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}/learn`);
+    expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
     // Resume, progress and recommendations have no contract yet, so their sections are absent.
     expect(host.textContent).not.toMatch(/Continue learning|Up next|lessons ·|Resume/);
     expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);

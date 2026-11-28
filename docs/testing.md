@@ -2382,6 +2382,20 @@ python3 fixtures/lifecycle.py inspect  # print this checkout's run record(s) (re
 node --test fixtures/*.test.mjs  # lifecycle regression tests (no real Docker, Vite or browser)
 ```
 
+**Shared catalogue isolation.** Population/pagination-sensitive cases use the
+`@catalogue-reader` tag; cases publishing a test-owned Course use
+`@catalogue-writer`. The automatic fixture in `auth-fixture.ts` uses
+`catalogue-isolation.mjs` to hold a shared/exclusive kernel lock in the disposable
+stack's temporary directory. Readers may overlap; publishers retain exclusivity
+through cleanup. Other cases retain normal parallel scheduling. Publishers register
+each created Course immediately with `catalogue.track(id, ownerHeaders)` and call
+`catalogue.recordPopulation()` after publication. Teardown hides every registered
+Course through the owner API, verifies public concealment and catalogue exclusion,
+and checks the original population. Test and cleanup errors are both retained.
+External targets never acquire this lock or run this cleanup. Kernel exclusion,
+cleanup failures/idempotency and method/path authorization classification are tested
+in `fixtures/catalogue-isolation.test.mjs` by the command above.
+
 **Run lifecycle (`CT34-FIXTURES-2026-11-10-r2`).** `npm test`, `npm run test:chromium`
 and `npm run stack:down` enter through `fixtures/lifecycle.py` (Python 3, standard
 library only), which takes exclusive ownership of the canonical `e2e/` directory and of

@@ -113,11 +113,11 @@ export function LearnerHome() {
         return () => { alive = false; controller.abort(); };
     }, [generation, revision]);
     const courses: HomeCourseView[] = (data?.content ?? []).map((course) => {
-        const href = `/courses/${encodeURIComponent(course.id)}/learn`;
+        const href = `/courses/${encodeURIComponent(course.id)}`;
         return { id: course.id, title: course.title, description: course.description, href, onOpen: () => navigate(href), detail: `Instructor · ${course.instructorDisplayName ?? 'Instructor name unavailable'}` };
     });
     const more = data && data.totalElements > data.content.length ? data.totalElements : 0;
-    return <LearnerHomePage learnerName={auth.user?.displayName ?? ''} subtitle="Your active courses, ready to continue." courses={courses}
+    return <LearnerHomePage learnerName={auth.user?.displayName ?? ''} subtitle="Your active courses, one click from their syllabus." courses={courses}
         coursesState={{ loading: !data && !error, error, onRetry: () => retry((value) => value + 1) }} onBrowse={() => navigate('/courses')}
         moreCourses={more ? { label: `See all ${more} active courses in My courses`, href: '/my-courses?status=active', onOpen: () => navigate('/my-courses?status=active') } : undefined} />;
 }

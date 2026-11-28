@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { request as playwrightRequest } from '@playwright/test';
-import { expect, expectNoPageOverflow, newAccount, registerThroughApi, signIn, target, test } from '../fixtures/auth-fixture';
+import { expect, expectLearningAuthorization, watchAuthorization, expectNoPageOverflow, newAccount, registerThroughApi, signIn, target, test } from '../fixtures/auth-fixture';
 
 /** FE08 production routes with actual REST/PostgreSQL/MinIO; no response interception. */
-test('FE08 canonical path, real Lesson materials, visits, completion, themes and recovery',async({page,request},info)=>{
+test('FE08 canonical path, real Lesson materials, visits, completion, themes and recovery',{tag:'@catalogue-writer'},async({page,request,catalogue},info)=>{
     test.skip(!target.fixture,'Creates resources only in the disposable fixture.');test.setTimeout(180000);
+    const auth=watchAuthorization(page);
     const url=(path:string)=>new URL('/api'+path,target.api).href;
     const login=async(account:{email:string;password:string})=>{const client=await playwrightRequest.newContext();try{const r=await client.post(url('/auth/login'),{data:{email:account.email,password:account.password}});expect(r.status()).toBe(200);return{Authorization:`Bearer ${(await r.json()).accessToken}`};}finally{await client.dispose();}};
     const teacher=await login(target.instructor!),learner=newAccount('FE08');await registerThroughApi(request,learner);const own=await login(learner);
-    const create=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE08 ${randomUUID()}`,description:'Canonical course',prerequisiteDescription:null}});expect(create.status()).toBe(201);const course=await create.json(),base=`/instructor/courses/${course.id}`;
+    const create=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE08 ${randomUUID()}`,description:'Canonical course',prerequisiteDescription:null}});expect(create.status()).toBe(201);const course=await create.json();catalogue.track(course.id,teacher);const base=`/instructor/courses/${course.id}`;
     const ch=await request.post(url(`${base}/chapters`),{headers:teacher,data:{title:'Chapter'}});expect(ch.status()).toBe(201);const chapter=await ch.json();
     const lessons=[];for(const title of ['First lesson','Second lesson']){const r=await request.post(url(`${base}/chapters/${chapter.id}/lessons`),{headers:teacher,data:{title,contentMarkdown:'## Actual learning\n\n**Read this**\n\n<script>window.bad = true</script>\n\n'+('Paragraph for reading.\n\n'.repeat(20))}});expect(r.status()).toBe(201);lessons.push(await r.json());}
     const first=lessons[0],second=lessons[1],lessonBase=`${base}/lessons/${first.id}`;
@@ -18,7 +19,7 @@ test('FE08 canonical path, real Lesson materials, visits, completion, themes and
     const bytes=Buffer.from('%PDF-1.7\nFE08 protected bytes');const file=await request.post(url(`${lessonBase}/file-materials`),{headers:teacher,multipart:{title:'Slides',file:{name:'slides.pdf',mimeType:'application/pdf',buffer:bytes}}});expect(file.status()).toBe(201);const material=await file.json();
     expect((await request.put(url(`${lessonBase}/file-materials/${material.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
     for(const lesson of lessons)expect((await request.put(url(`${base}/lessons/${lesson.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
-    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);await catalogue.recordPopulation();
     expect((await request.put(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);
     await signIn(page,learner);await page.goto(`/courses/${course.id}/learn`);await expect(page.getByRole('button',{name:'Start course',exact:true})).toBeVisible();await page.getByRole('button',{name:'Outline',exact:true}).click();
     const provider:string[]=[];page.on('request',r=>{if(new URL(r.url()).hostname.includes('youtube'))provider.push(r.url());});
@@ -36,21 +37,34 @@ test('FE08 canonical path, real Lesson materials, visits, completion, themes and
     await page.goto(`/courses/${course.id}/lessons/${second.id}`);await expect(page.getByRole('heading',{level:1,name:'Second lesson'})).toBeVisible();await page.reload();await expect(page.getByRole('heading',{level:1,name:'Second lesson'})).toBeVisible();await page.getByRole('button',{name:'Mark as complete',exact:true}).click();await expect(page.getByText('Lesson completed',{exact:true})).toBeVisible();await page.goto(`/courses/${course.id}/learn`);await expect(page.getByText("You've completed every lesson in this course.",{exact:false})).toBeVisible();await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
     expect((await request.put(url(`${base}/lessons/${second.id}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);await page.goto(`/courses/${course.id}/lessons/${second.id}`);await expect(page.getByRole('heading',{name:'Lesson not available'})).toBeVisible();
     expect((await request.delete(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);await page.goto(`/courses/${course.id}/lessons/${first.id}`);await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();
+    await info.attach('learning-authorization',{body:JSON.stringify(auth),contentType:'application/json'});
+    expectLearningAuthorization(auth,[
+        {method:'GET',path:`/api/courses/${course.id}`},
+        {method:'GET',path:`/api/courses/${course.id}/progress`},
+        {method:'GET',path:`/api/courses/${course.id}/resume`},
+        {method:'PUT',path:`/api/courses/${course.id}/resume`},
+        {method:'GET',path:`/api/courses/${course.id}/lessons/${first.id}`},
+        {method:'PUT',path:`/api/courses/${course.id}/lessons/${first.id}/completion`},
+        {method:'GET',path:`/api/courses/${course.id}/lessons/${first.id}/materials/${material.id}/file`},
+        {method:'GET',path:'/api/me/course-progress'},
+        {method:'GET',path:`/api/courses/${course.id}/mastery-map`},
+        {method:'GET',path:`/api/courses/${course.id}/adaptive-guidance`},
+    ]);
 });
 
 for(const viewport of [{width:360,height:740},{width:390,height:844}]){
-    test(`FE08-IR-01 acknowledged completion recovery at ${viewport.width}x${viewport.height}`,async({page,request},info)=>{
+    test(`FE08-IR-01 acknowledged completion recovery at ${viewport.width}x${viewport.height}`,{tag:'@catalogue-writer'},async({page,request,catalogue},info)=>{
         test.skip(!target.fixture,'Creates resources only in the disposable fixture.');test.setTimeout(120000);
         const url=(path:string)=>new URL('/api'+path,target.api).href;
         const login=async(account:{email:string;password:string})=>{const client=await playwrightRequest.newContext();try{const r=await client.post(url('/auth/login'),{data:{email:account.email,password:account.password}});expect(r.status()).toBe(200);return{Authorization:`Bearer ${(await r.json()).accessToken}`};}finally{await client.dispose();}};
         const teacher=await login(target.instructor!),learner=newAccount('FE08Recovery');await registerThroughApi(request,learner);const own=await login(learner);
-        const create=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE08 recovery ${randomUUID()}`,description:'Recovery geometry',prerequisiteDescription:null}});expect(create.status()).toBe(201);const course=await create.json(),base=`/instructor/courses/${course.id}`;
+        const create=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE08 recovery ${randomUUID()}`,description:'Recovery geometry',prerequisiteDescription:null}});expect(create.status()).toBe(201);const course=await create.json();catalogue.track(course.id,teacher);const base=`/instructor/courses/${course.id}`;
         const chapterResponse=await request.post(url(`${base}/chapters`),{headers:teacher,data:{title:'Chapter'}});expect(chapterResponse.status()).toBe(201);const chapter=await chapterResponse.json();
         const lessons=[];for(const title of ['Previous reading','Current reading','Next reading']){
             const r=await request.post(url(`${base}/chapters/${chapter.id}/lessons`),{headers:teacher,data:{title,contentMarkdown:'## Reading\n\n'+('A paragraph of real reading content.\n\n'.repeat(30))+'Final reachable lesson paragraph.'}});expect(r.status()).toBe(201);const lesson=await r.json();lessons.push(lesson);
             expect((await request.put(url(`${base}/lessons/${lesson.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
         }
-        expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+        expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);await catalogue.recordPopulation();
         expect((await request.put(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);
         expect((await request.put(url(`/courses/${course.id}/lessons/${lessons[0].id}/completion`),{headers:own,data:{completed:true}})).status()).toBe(200);
         await signIn(page,learner);await page.setViewportSize(viewport);
