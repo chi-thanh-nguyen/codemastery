@@ -116,7 +116,7 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
         }),
     }));
 
-    const targetLessonId = resume.resumeLessonId ?? resume.nextLessonId;
+    const targetLessonId = resume.resumeLessonId ?? progress.nextLessonId;
     const openLesson = (lessonId: string) => navigate(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`);
 
     return <CourseLearningPage

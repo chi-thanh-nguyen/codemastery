@@ -37,3 +37,63 @@ test('FE08 canonical path, real Lesson materials, visits, completion, themes and
     expect((await request.put(url(`${base}/lessons/${second.id}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);await page.goto(`/courses/${course.id}/lessons/${second.id}`);await expect(page.getByRole('heading',{name:'Lesson not available'})).toBeVisible();
     expect((await request.delete(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);await page.goto(`/courses/${course.id}/lessons/${first.id}`);await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();
 });
+
+for(const viewport of [{width:360,height:740},{width:390,height:844}]){
+    test(`FE08-IR-01 acknowledged completion recovery at ${viewport.width}x${viewport.height}`,async({page,request},info)=>{
+        test.skip(!target.fixture,'Creates resources only in the disposable fixture.');test.setTimeout(120000);
+        const url=(path:string)=>new URL('/api'+path,target.api).href;
+        const login=async(account:{email:string;password:string})=>{const client=await playwrightRequest.newContext();try{const r=await client.post(url('/auth/login'),{data:{email:account.email,password:account.password}});expect(r.status()).toBe(200);return{Authorization:`Bearer ${(await r.json()).accessToken}`};}finally{await client.dispose();}};
+        const teacher=await login(target.instructor!),learner=newAccount('FE08Recovery');await registerThroughApi(request,learner);const own=await login(learner);
+        const create=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE08 recovery ${randomUUID()}`,description:'Recovery geometry',prerequisiteDescription:null}});expect(create.status()).toBe(201);const course=await create.json(),base=`/instructor/courses/${course.id}`;
+        const chapterResponse=await request.post(url(`${base}/chapters`),{headers:teacher,data:{title:'Chapter'}});expect(chapterResponse.status()).toBe(201);const chapter=await chapterResponse.json();
+        const lessons=[];for(const title of ['Previous reading','Current reading','Next reading']){
+            const r=await request.post(url(`${base}/chapters/${chapter.id}/lessons`),{headers:teacher,data:{title,contentMarkdown:'## Reading\n\n'+('A paragraph of real reading content.\n\n'.repeat(30))+'Final reachable lesson paragraph.'}});expect(r.status()).toBe(201);const lesson=await r.json();lessons.push(lesson);
+            expect((await request.put(url(`${base}/lessons/${lesson.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+        }
+        expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+        expect((await request.put(url(`/courses/${course.id}/membership`),{headers:own})).status()).toBe(200);
+        expect((await request.put(url(`/courses/${course.id}/lessons/${lessons[0].id}/completion`),{headers:own,data:{completed:true}})).status()).toBe(200);
+        await signIn(page,learner);await page.setViewportSize(viewport);
+        const coursePath=`/api/courses/${course.id}`,completionPath=`${coursePath}/lessons/${lessons[1].id}/completion`;
+        const traffic:{method:string;path:string}[]=[];page.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith('/api/'))traffic.push({method:r.method(),path});});
+        let failRead=false;
+        await page.route(`**${coursePath}/progress`,async route=>{if(failRead)await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Synthetic reconciliation outage'})});else await route.continue();});
+        await page.route(`**${completionPath}`,async route=>{const response=await route.fetch();expect(response.status()).toBe(200);failRead=true;await route.fulfill({response});});
+        await page.goto(`/courses/${course.id}/lessons/${lessons[1].id}`);
+        const actions=page.getByRole('region',{name:'Lesson actions'}),mark=actions.getByRole('button',{name:'Mark as complete',exact:true});
+        await expect(mark).toBeVisible();await mark.focus();await page.keyboard.press('Enter');
+        const status=actions.getByRole('status'),alert=actions.getByRole('alert'),refresh=actions.getByRole('button',{name:'Refresh progress'}),previous=actions.getByRole('button',{name:'Previous lesson',exact:true}),next=actions.getByRole('button',{name:'Next lesson',exact:true});
+        const message="Completion saved. Couldn't refresh progress. Refresh to try again.";
+        await expect(status).toHaveText('Lesson completed');await expect(alert).toContainText(message);await expect(mark).toHaveCount(0);await expect(status).toBeFocused();
+        for(const control of [previous,next,refresh]){await expect(control).toBeVisible();await expect(control).toBeEnabled();}
+        // Real rectangles, text line rectangles and hit testing: document width alone
+        // cannot detect the original flex-row overlap.
+        const geometry=await actions.evaluate(region=>{
+            const rect=(el:Element|Range)=>{const r=el.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};};
+            const elements=[...region.querySelectorAll('[role="alert"],[role="status"],button')].filter(el=>el.getBoundingClientRect().width>0);
+            const text=region.querySelector('[role="alert"]')!,range=document.createRange();range.selectNodeContents(text.firstChild!);
+            return{bar:rect(region),parts:elements.map(el=>({name:el.getAttribute('aria-label')??el.textContent,rect:rect(el===text?range:el),hit:el.tagName!=='BUTTON'||(()=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()})),lines:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height})),padding:parseFloat(getComputedStyle(region.closest('article')!).paddingBottom)};
+        });
+        const intersects=(a:{x:number;y:number;width:number;height:number},b:typeof a)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
+        const bounds=(r:typeof geometry.bar,outer:typeof r)=>{expect(r.x).toBeGreaterThanOrEqual(outer.x);expect(r.y).toBeGreaterThanOrEqual(outer.y);expect(r.x+r.width).toBeLessThanOrEqual(outer.x+outer.width+0.5);expect(r.y+r.height).toBeLessThanOrEqual(outer.y+outer.height+0.5);};
+        bounds(geometry.bar,{x:0,y:0,width:viewport.width,height:viewport.height});expect(geometry.parts).toHaveLength(5);
+        for(const [i,part] of geometry.parts.entries()){bounds(part.rect,geometry.bar);expect(part.hit,`${part.name} is not covered`).toBe(true);for(const other of geometry.parts.slice(i+1))expect(intersects(part.rect,other.rect),`${part.name} overlaps ${other.name}`).toBe(false);}
+        for(const line of geometry.lines)bounds(line,geometry.bar);
+        expect(geometry.padding).toBeGreaterThanOrEqual(geometry.bar.height+16);
+        const finalParagraph=page.getByText('Final reachable lesson paragraph.',{exact:true});await finalParagraph.evaluate(el=>el.scrollIntoView({block:'start'}));await expect(finalParagraph).toBeVisible();
+        const finalRect=(await finalParagraph.boundingBox())!,barRect=(await actions.boundingBox())!;expect(finalRect.y).toBeGreaterThanOrEqual(0);expect(finalRect.y+finalRect.height).toBeLessThanOrEqual(barRect.y);
+        await page.screenshot({path:info.outputPath(`recovery-${viewport.width}.png`),fullPage:true});
+        // Reach each control by keyboard, then use Enter for GET-only recovery.
+        await previous.focus();await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();await page.keyboard.press('Tab');await expect(previous).toBeFocused();await page.keyboard.press('Tab');await expect(next).toBeFocused();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();
+        const recoveryStart=traffic.length;failRead=false;await page.keyboard.press('Enter');
+        await expect(actions.getByRole('status')).toHaveText('Lesson completed');await expect(actions.getByRole('alert')).toHaveCount(0);await expect(refresh).toHaveCount(0);await expect(mark).toHaveCount(0);
+        const recovery=traffic.slice(recoveryStart);expect(recovery.length).toBeGreaterThanOrEqual(3);expect(recovery.every(r=>r.method==='GET')).toBe(true);
+        expect(recovery.filter(r=>r.path===`${coursePath}/progress`)).toHaveLength(1);expect(recovery.filter(r=>r.path===`${coursePath}/resume`)).toHaveLength(1);
+        expect(traffic.filter(r=>r.path===completionPath&&r.method==='PUT')).toHaveLength(1);expect(traffic.filter(r=>r.path===`${coursePath}/resume`&&r.method==='PUT')).toHaveLength(1);
+        expect((await actions.boundingBox())!.height).toBeLessThan(geometry.bar.height);
+        // Both navigation controls remain usable after recovery and carry real destinations.
+        await previous.focus();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/lessons/${lessons[0].id}$`));
+        await page.goto(`/courses/${course.id}/lessons/${lessons[1].id}`);await actions.getByRole('button',{name:'Next lesson',exact:true}).focus();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/lessons/${lessons[2].id}$`));
+        await info.attach('mobile-recovery-evidence',{body:JSON.stringify({viewport,geometry,finalRect,barRect,recovery,completionPuts:1},null,2),contentType:'application/json'});
+    });
+}

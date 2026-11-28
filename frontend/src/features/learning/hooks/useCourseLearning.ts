@@ -11,14 +11,17 @@ export interface LearningReaders {
 }
 interface Workspace { course: LearningCourseStructure; progress: CourseProgress; resume: CourseResume }
 const key = (id: string) => id.toLowerCase();
-/** Reject incompatible independent snapshots; a deliberate reload can recover concurrent publication. */
+/** Progress owns completion and canonical next; resume owns only the admitted last visit.
+ * Independent CT22 reads can observe different completions. Reject incompatible publication
+ * identities instead; a deliberate reload can recover a changed syllabus.
+ */
 export function reconcileWorkspace(course: LearningCourseStructure, progress: CourseProgress, resume: CourseResume): Workspace {
     const lessons = [...course.syllabus].sort((a,b)=>a.position-b.position).flatMap(c => [...c.lessons].sort((a,b) => a.position-b.position));
     const ids = lessons.map(l => key(l.id));
     if (key(course.id) !== key(progress.courseId) || key(course.id) !== key(resume.courseId)
         || ids.length !== progress.lessons.length || progress.lessons.some((l,i) => key(l.lessonId) !== ids[i])
         || resume.resumeLessonId !== null && !ids.includes(key(resume.resumeLessonId))
-        || (resume.nextLessonId?.toLowerCase() ?? null) !== (progress.nextLessonId?.toLowerCase() ?? null)) throw protocolError();
+        || resume.nextLessonId !== null && !ids.includes(key(resume.nextLessonId))) throw protocolError();
     return {course,progress,resume};
 }
 
