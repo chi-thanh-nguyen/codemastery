@@ -1066,10 +1066,12 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
 
         /** AS18-IR-03: every {@link CoverageWorkerRun} of this test, registered once its workers exist. */
         final List<CoverageWorkerRun> workerRuns = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** Direct AS08 owners; AS18 delegates exclusively to its registered CoverageWorkerRun. */
+        final List<AttemptWorkers> directWorkers = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         /**
-         * AS18-IR-03: the outer teardown obeys the same quiescence gate as {@link CoverageWorkerRun}. It first
-         * settles every registered run (closing one the test never closed). If any run's workers are not
+         * The outer teardown releases every registered direct AS08 owner and settles every AS18 run,
+         * including owners the test never closed, before checking pooled-session quiescence. If workers are not
          * confirmed quiescent, it deletes nothing and records an isolation loss, so later integration tests in
          * this JVM fail closed. Otherwise it deletes, in one bounded committed transaction, the rows of any run
          * fixture that was not cleaned and then the primary fixture; a failure rolls that whole transaction back
@@ -1080,7 +1082,26 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
             List<Throwable> failures = new ArrayList<>();
             boolean quiescent = true;
-            for (var run : workerRuns) quiescent &= run.settleForTeardown(failures);
+            // Do not short circuit: every owner must release its blocker and stop its workers.
+            for (var workers : directWorkers) workers.closeForTeardown(failures);
+            for (var run : workerRuns) {
+                boolean settled = run.settleForTeardown(failures);
+                quiescent &= settled;
+                // An independently unsettled managed owner must survive clearance of an earlier direct loss.
+                if (!settled && isolationLoss() != null && run.cleanupFailure != null) recordIsolationLoss(run.cleanupFailure);
+            }
+            // Pooled backend PIDs can be reused by another owner. Check physical state only after
+            // every owner has had its release opportunity, not while another owner holds that lease.
+            for (var workers : directWorkers) quiescent &= workers.settleForTeardown(failures);
+            // Report an existing loss without registering a second identity for the same uncertainty.
+            try { requireSharedPostgresqlIsolation(); }
+            catch (IllegalStateException refusal) {
+                for (Throwable failure : failures) {
+                    if (failure != refusal.getCause() && java.util.Arrays.stream(refusal.getSuppressed())
+                            .noneMatch(existing -> existing == failure)) refusal.addSuppressed(failure);
+                }
+                throw refusal;
+            }
             if (!quiescent) {
                 throw isolationLost("AS18 outer fixture cleanup withheld: worker quiescence was not established", failures);
             }
@@ -1188,13 +1209,23 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             // Test seam runs after admission, outside the coordination lock.
             Runnable afterCommitAdmission = () -> {};
             java.sql.Connection blocker;
+            final boolean directlyOwned;
+            Integer blockerPid;
             boolean closed;
             IllegalStateException cleanupFailure;
 
-            AttemptWorkers(int size) { executor = Executors.newFixedThreadPool(size); }
+            AttemptWorkers(int size) { this(size, true); }
+
+            private AttemptWorkers(int size, boolean directlyOwned) {
+                this.directlyOwned = directlyOwned;
+                executor = Executors.newFixedThreadPool(size);
+                // Registration precedes all setup and submission; failed executor construction owns nothing.
+                if (directlyOwned) directWorkers.add(this);
+            }
 
             java.sql.Connection blockCourseRoot() throws java.sql.SQLException {
                 blocker = dataSource.getConnection(); // Owned even if any subsequent setup step throws.
+                blockerPid = blocker.unwrap(org.postgresql.PGConnection.class).getBackendPID();
                 blocker.setAutoCommit(false);
                 try (var statement = blocker.createStatement()) {
                     statement.setQueryTimeout(5);
@@ -1309,7 +1340,8 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                 }
             }
 
-            <T> java.util.concurrent.Future<T> submitWithoutTransaction(java.util.concurrent.Callable<T> action) {
+            synchronized <T> java.util.concurrent.Future<T> submitWithoutTransaction(java.util.concurrent.Callable<T> action) {
+                if (closed || stopping.get()) throw new java.util.concurrent.RejectedExecutionException("AS08 owner is closing");
                 var task = executor.submit(() -> {
                     try { return action.call(); }
                     finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
@@ -1366,9 +1398,14 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                                     + outcome.admission + ", completion=" + outcome.completion));
                         }
                     }
+                    // Known rollback/close diagnostic failures remain visible without implying uncertainty.
+                    // The outer gate checks physical sessions after all owners release; AS18 owns recovery.
+                    boolean settled = !directlyOwned || resourcesSettled(failures);
+                    if (!settled && failures.isEmpty()) failures.add(new IllegalStateException("AS08 resources are not quiescent"));
                     if (!failures.isEmpty()) {
                         cleanupFailure = new IllegalStateException("AS08 cleanup failed", failures.getFirst());
                         failures.stream().skip(1).forEach(cleanupFailure::addSuppressed);
+                        if (!settled) recordIsolationLoss(cleanupFailure);
                         throw cleanupFailure;
                     }
                 } finally {
@@ -1376,6 +1413,258 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     if (interrupted) Thread.currentThread().interrupt();
                 }
             }
+            synchronized void closeForTeardown(List<Throwable> failures) {
+                if (!closed) {
+                    try { close(); } catch (Throwable failure) { failures.add(failure); }
+                }
+            }
+
+            /** Recheck actual state even after an earlier close failed; never clear its isolation identity. */
+            synchronized boolean settleForTeardown(List<Throwable> failures) {
+                if (quiescent(failures)) return true;
+                if (cleanupFailure == null) cleanupFailure = new IllegalStateException("AS08 resources are not quiescent");
+                if (!failures.contains(cleanupFailure)) failures.add(cleanupFailure);
+                recordIsolationLoss(cleanupFailure);
+                return false;
+            }
+
+            boolean resourcesSettled(List<Throwable> failures) {
+                if (!executor.isTerminated()) return false;
+                if (transactions.stream().anyMatch(outcome -> outcome.completion == null
+                        || outcome.completion == TransactionSynchronization.STATUS_UNKNOWN
+                        || (outcome.admission == CommitAdmission.CANCELLED
+                            && outcome.completion != TransactionSynchronization.STATUS_ROLLED_BACK))) return false;
+                try {
+                    return blocker == null || blocker.isClosed();
+                } catch (Throwable failure) {
+                    failures.add(failure);
+                    return false;
+                }
+            }
+
+            boolean quiescent(List<Throwable> failures) {
+                if (!resourcesSettled(failures)) return false;
+                try {
+                    Set<Integer> pids = new java.util.HashSet<>(backendPids);
+                    if (blockerPid != null) pids.add(blockerPid);
+                    for (int pid : pids) {
+                        if (independentCount("SELECT count(*) FROM pg_stat_activity WHERE pid=? AND pid<>pg_backend_pid() "
+                                + "AND (xact_start IS NOT NULL OR wait_event_type='Lock')", pid) != 0) return false;
+                        if (independentCount("SELECT count(*) FROM pg_locks WHERE pid=? "
+                                + "AND (locktype='advisory' OR (pid<>pg_backend_pid() AND locktype IN ('relation','tuple','transactionid')))", pid) != 0) return false;
+                    }
+                    return true;
+                } catch (Throwable failure) {
+                    failures.add(failure);
+                    return false;
+                }
+            }
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"explicit", "unclosed", "interrupted"})
+        void fd01DirectWorkerWithholdsOuterCleanupAndAdmissionUntilRealSettlement(String path) throws Exception {
+            assertNull(isolationLoss());
+            var workers = new AttemptWorkers(1);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            var started = new java.util.concurrent.CountDownLatch(1);
+            var independentLoss = new IllegalStateException("FD01 independent simulated isolation loss");
+            Throwable simulated = null;
+            try {
+                workers.submit(() -> {
+                    // A real physical transaction, deliberately ignoring interruption beyond the close budget.
+                    jdbc.queryForObject("SELECT 1", Integer.class);
+                    started.countDown();
+                    boolean done = false;
+                    while (!done) {
+                        try { release.await(); done = true; }
+                        catch (InterruptedException ignored) { /* qualification: prove cancellation is insufficient */ }
+                    }
+                    return null;
+                });
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                assertEquals(List.of(workers), directWorkers);
+                assertTrue(workerRuns.isEmpty());
+                // Later owners must release even when the first direct owner cannot settle.
+                AttemptWorkers other = null;
+                CoverageWorkerRun managed = null;
+                if (!path.equals("explicit")) {
+                    other = new AttemptWorkers(1);
+                    managed = new CoverageWorkerRun(1);
+                    other.blockCourseRoot();
+                    other.submit(() -> null).get(5, TimeUnit.SECONDS);
+                    advisoryBlocker(managed.workers, 91);
+                    managed.workers.submit(() -> null).get(5, TimeUnit.SECONDS);
+                    assertEquals(List.of(workers, other), directWorkers); // No double registration of AS18.
+                }
+                if (path.equals("explicit")) {
+                    var primary = assertThrows(org.opentest4j.AssertionFailedError.class, () -> {
+                        try (workers) { org.junit.jupiter.api.Assertions.fail("FD01 primary failure"); }
+                    });
+                    assertEquals("FD01 primary failure", primary.getMessage());
+                    assertEquals(1, primary.getSuppressed().length);
+                    org.junit.jupiter.api.Assertions.assertSame(workers.cleanupFailure, primary.getSuppressed()[0]);
+                }
+                if (path.equals("interrupted")) Thread.currentThread().interrupt();
+                Throwable outer = null;
+                try { deleteAttemptFixtures(); } catch (Throwable failure) { outer = failure; }
+                assertEquals(path.equals("interrupted"), Thread.currentThread().isInterrupted());
+                Thread.interrupted();
+                simulated = workers.cleanupFailure;
+                int active = independentCount("SELECT count(*) FROM pg_stat_activity WHERE pid=? AND xact_start IS NOT NULL",
+                        workers.backendPids.iterator().next());
+                System.out.println("FD01_STATE path=" + path + " workerAlive=" + !workers.executor.isTerminated()
+                        + " activeWorkerTransactions=" + active + " fixtureRows=" + primaryFixtureRows()
+                        + " sharedLoss=" + (isolationLoss() == simulated));
+                assertFalse(workers.executor.isTerminated());
+                assertEquals(1, active);
+                assertNull(workers.transactions.getFirst().completion);
+                assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows(), "unsettled direct owner permitted outer fixture deletion");
+                if (managed != null) assertTrue(managed.fixture.ownedRows() > 0);
+                org.junit.jupiter.api.Assertions.assertNotNull(outer, "unsettled owner permitted outer cleanup");
+                org.junit.jupiter.api.Assertions.assertNotNull(simulated, "unsettled owner did not retain its failure");
+                org.junit.jupiter.api.Assertions.assertSame(simulated, isolationLoss());
+                org.junit.jupiter.api.Assertions.assertSame(simulated, outer.getCause());
+                var refused = assertThrows(IllegalStateException.class,
+                        AssessmentPersistenceIntegrationTest.this::requireSharedPostgresqlIsolation);
+                org.junit.jupiter.api.Assertions.assertSame(simulated, refused.getCause());
+                org.junit.jupiter.api.Assertions.assertSame(simulated, assertThrows(IllegalStateException.class, workers::close));
+                if (other != null) assertWorkerResourcesReleasedExceptPool(other);
+                if (managed != null) assertWorkerResourcesReleasedExceptPool(managed.workers);
+                assertEquals(0, independentCount("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=318 AND objid=91"));
+
+                release.countDown();
+                assertTrue(workers.executor.awaitTermination(5, TimeUnit.SECONDS));
+                assertEquals(TransactionSynchronization.STATUS_ROLLED_BACK, workers.transactions.getFirst().completion);
+                assertTrue(workers.quiescent(new ArrayList<>()));
+                // Later success cannot erase the genuine earlier loss, including on repeated outer teardown.
+                assertThrows(IllegalStateException.class, this::deleteAttemptFixtures);
+                assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows());
+                org.junit.jupiter.api.Assertions.assertSame(simulated, isolationLoss());
+                recordIsolationLoss(independentLoss);
+                assertFalse(clearSimulatedIsolationLoss(simulated), "one simulation cannot clear an independent later loss");
+                refused = assertThrows(IllegalStateException.class,
+                        AssessmentPersistenceIntegrationTest.this::requireSharedPostgresqlIsolation);
+                assertTrue(java.util.Arrays.stream(refused.getSuppressed()).anyMatch(loss -> loss == independentLoss));
+                assertTrue(clearSimulatedIsolationLosses(simulated, Set.of(simulated, independentLoss)));
+                deleteAttemptFixtures();
+                assertEquals(0, primaryFixtureRows());
+                if (managed != null) assertEquals(0, managed.fixture.ownedRows());
+                assertWorkerResourcesReleased(workers);
+                AssessmentPersistenceIntegrationTest.this.requireSharedPostgresqlIsolation();
+            } finally {
+                Thread.interrupted();
+                release.countDown();
+                workers.executor.shutdownNow();
+                assertTrue(workers.executor.awaitTermination(5, TimeUnit.SECONDS));
+                // Only these independently introduced simulations qualify; never clear an unknown loss.
+                if (simulated == null) simulated = workers.cleanupFailure;
+                if (simulated != null) clearSimulatedIsolationLosses(simulated, Set.of(simulated, independentLoss));
+            }
+        }
+
+        /** The unsettled peer intentionally retains one lease; each other owner must still release its own. */
+        void assertWorkerResourcesReleasedExceptPool(AttemptWorkers workers) throws Exception {
+            assertTrue(workers.executor.isTerminated());
+            assertTrue(workers.blocker.isClosed());
+            assertTrue(workers.transactions.stream().allMatch(outcome -> outcome.completion != null));
+            for (int pid : workers.backendPids) assertEquals(0, independentCount(
+                    "SELECT count(*) FROM pg_stat_activity WHERE pid=? AND pid<>pg_backend_pid() AND xact_start IS NOT NULL", pid));
+        }
+
+        @Test
+        void fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion() throws Exception {
+            var workers = new AttemptWorkers(1);
+            Throwable simulated = null;
+            List<java.sql.Connection> observerPeers = new ArrayList<>();
+            workers.blockCourseRoot();
+            int pid = workers.blockerPid;
+            execute(workers.blocker, "SELECT pg_advisory_lock(318, 92)");
+            try {
+                awaitWorker(workers.submit(() -> null), 5, TimeUnit.SECONDS);
+                workers.close();
+                assertTrue(workers.resourcesSettled(new ArrayList<>()));
+                assertEquals(TransactionSynchronization.STATUS_COMMITTED, workers.transactions.getFirst().completion);
+                assertNull(isolationLoss());
+                // The blocker transaction rolled back and the lease closed, but this session lock survived.
+                assertEquals(1, independentCount("SELECT count(*) FROM pg_locks WHERE pid=? AND locktype='advisory' AND objid=92", pid));
+                // Make the physical observer reuse the lock-owning pooled session. Its own transient
+                // transaction is not a leak, but its retained session advisory lock must still count.
+                java.sql.Connection observer = null;
+                int limit = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class).getMaximumPoolSize();
+                for (int index = 0; index < limit; index++) {
+                    var lease = dataSource.getConnection();
+                    if (lease.unwrap(org.postgresql.PGConnection.class).getBackendPID() == pid) observer = lease;
+                    else observerPeers.add(lease);
+                }
+                org.junit.jupiter.api.Assertions.assertNotNull(observer); observer.close();
+                assertEquals(pid, independentCount("SELECT pg_backend_pid()"));
+                Throwable withheld = null;
+                try { deleteAttemptFixtures(); } catch (Throwable failure) { withheld = failure; }
+                simulated = workers.cleanupFailure;
+                System.out.println("FD01_SESSION terminated=" + workers.executor.isTerminated()
+                        + " completion=" + workers.transactions.getFirst().completion + " fixtureRows=" + primaryFixtureRows()
+                        + " sharedLoss=" + (simulated != null && isolationLoss() == simulated));
+                assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows(), "physical session lock permitted fixture deletion");
+                org.junit.jupiter.api.Assertions.assertNotNull(withheld);
+                org.junit.jupiter.api.Assertions.assertNotNull(simulated);
+                org.junit.jupiter.api.Assertions.assertSame(simulated, isolationLoss());
+                org.junit.jupiter.api.Assertions.assertSame(simulated, withheld.getCause());
+                assertEquals(PRIMARY_FIXTURE_ROWS, primaryFixtureRows());
+                org.junit.jupiter.api.Assertions.assertSame(simulated, assertThrows(IllegalStateException.class, workers::close));
+                assertThrows(IllegalStateException.class, AssessmentPersistenceIntegrationTest.this::requireSharedPostgresqlIsolation);
+            } finally {
+                // Borrow and hold leases until the exact synthetic lock-owning session is found; do not
+                // terminate or reset another session. This also works when the observer reused that PID.
+                for (var lease : observerPeers) lease.close();
+                List<java.sql.Connection> leases = new ArrayList<>();
+                try {
+                    int limit = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class).getMaximumPoolSize();
+                    boolean unlocked = false;
+                    for (int index = 0; index < limit; index++) {
+                        var lease = dataSource.getConnection(); leases.add(lease);
+                        if (lease.unwrap(org.postgresql.PGConnection.class).getBackendPID() == pid) {
+                            try (var statement = lease.createStatement();
+                                 var row = statement.executeQuery("SELECT pg_advisory_unlock(318, 92)")) {
+                                assertTrue(row.next()); assertTrue(row.getBoolean(1)); unlocked = true;
+                            }
+                            break;
+                        }
+                    }
+                    assertTrue(unlocked, "synthetic session lock was not released by its owning session");
+                } finally { for (var lease : leases) lease.close(); }
+                if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
+            }
+            assertTrue(workers.quiescent(new ArrayList<>()));
+            deleteAttemptFixtures();
+            assertEquals(0, primaryFixtureRows());
+            assertWorkerResourcesReleased(workers);
+        }
+
+        @Test
+        void fd01OuterTeardownOwnsUnclosedWorkersAndPartialSetupAndPreservesUnrelatedRows() throws Exception {
+            assertThrows(IllegalArgumentException.class, () -> new AttemptWorkers(0));
+            assertTrue(directWorkers.isEmpty()); // Failed executor construction acquired no resource.
+            var partial = new AttemptWorkers(1);
+            partial.blockCourseRoot();
+            assertEquals("42703", assertThrows(SQLException.class,
+                    () -> execute(partial.blocker, "SELECT fd01_missing_column FROM courses")).getSQLState());
+            var workers = new AttemptWorkers(1);
+            awaitWorker(workers.submit(() -> jdbc.queryForObject("SELECT 1", Integer.class)), 5, TimeUnit.SECONDS);
+            UUID unrelated = user("learner");
+            try {
+                assertEquals(List.of(partial, workers), directWorkers);
+                deleteAttemptFixtures();
+                assertTrue(partial.executor.isTerminated());
+                assertTrue(partial.blocker.isClosed());
+                assertWorkerResourcesReleased(workers);
+                assertEquals(0, primaryFixtureRows());
+                assertEquals(1, independentCount("SELECT count(*) FROM users WHERE id=?", unrelated));
+                partial.close(); workers.close(); deleteAttemptFixtures();
+                assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> workers.submit(() -> null));
+                assertNull(isolationLoss());
+                AssessmentPersistenceIntegrationTest.this.requireSharedPostgresqlIsolation();
+            } finally { jdbc.update("DELETE FROM users WHERE id=?", unrelated); }
         }
 
         @org.junit.jupiter.params.ParameterizedTest
@@ -2732,7 +3021,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
             CoverageWorkerRun(int size) {
                 fixture = new CoverageFixture(); // Atomic: a failed setup leaves nothing to clean.
                 AttemptWorkers created;
-                try { created = new AttemptWorkers(size); }
+                try { created = new AttemptWorkers(size, false); }
                 catch (RuntimeException | Error failure) {
                     try { fixture.close(); } catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
                     throw failure;
@@ -2855,6 +3144,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
         /** A blocker owned by AttemptWorkers, whose close() rolls it back before cancelling any worker. */
         void advisoryBlocker(AttemptWorkers workers, int key) throws SQLException {
             workers.blocker = dataSource.getConnection();
+            workers.blockerPid = workers.blocker.unwrap(org.postgresql.PGConnection.class).getBackendPID();
             workers.blocker.setAutoCommit(false);
             execute(workers.blocker, "SELECT pg_advisory_xact_lock(318, " + key + ")");
         }
