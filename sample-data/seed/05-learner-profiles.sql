@@ -36,6 +36,12 @@ $sd05_input$;
 -- READ COMMITTED regardless of the database default, for the same reason as SD02:
 -- a loader waiting on the lock must see rows another loader has committed.
 BEGIN ISOLATION LEVEL READ COMMITTED;
+-- Inherited search_path must not substitute identity/attestation or safety functions.
+-- public is excluded: its exact-type overloads would outrank polymorphic pg_catalog
+-- functions/operators (unnest, array equality). Application tables are schema-qualified.
+SET LOCAL search_path = pg_catalog, pg_temp;
+-- Keep literal backslashes and the exact attestation-key match independent of PGOPTIONS.
+SET LOCAL standard_conforming_strings = on;
 
 -- Verify the target before taking any lock: the connected cluster must have the
 -- independently obtained system identifier, and this database must carry the

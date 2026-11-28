@@ -11,10 +11,12 @@ when you load it:
 - **`final-v1`** (ADR013 §§3–4): everything in `interim-v1`, plus the SD01
   Administrator and three profile Learners, the adaptive Course “Python
   Fundamentals” with its twenty text materials (SD02), its skill graph and Lesson
-  mapping, and one Enrollment per profile Learner (SD03). The L01 PDF is uploaded
+  mapping and one Enrollment per profile Learner (SD03), plus 120 Questions, 82
+  published Quizzes, 280 ordered memberships and two published Assignments (SD04).
+  The L01 PDF is uploaded
   through the application afterwards ([Step 6](#step-6--provision-the-l01-slides-final-v1)).
 
-Questions, quizzes and assignments (SD04, `04`) are not included yet; see
+The complete content and its boundaries are listed under
 [Final dataset `final-v1`](#final-dataset-final-v1).
 
 > **Local and test databases only.** Never load these files into a shared, staging
@@ -37,7 +39,7 @@ Automated verification is described in
 | `seed/01-users.sql` | SD01: Instructor and Learner (`interim-v1`); Administrator and profile Learners P1–P3 (`final-v1`) | Implemented |
 | `seed/02-course-python-fundamentals.sql` | SD02: Courses, Chapters, Lessons and text LearningMaterials (`interim-v1`); Course `course/python` (`final-v1`) | Implemented |
 | `seed/03-skill-graph-and-lesson-mapping.sql` | SD03: skills S01–S20, prerequisites and Lesson mapping of `course/python` (`final-v1` only) | Implemented |
-| `seed/04-questions-quizzes-assignments.sql` | SD04: questions, quizzes, assignments | Empty; SD04 is not implemented |
+| `seed/04-questions-quizzes-assignments.sql` | SD04: 120 Questions, 82 Quizzes, 280 memberships, two Assignments (`final-v1` only) | Implemented |
 | `seed/05-learner-profiles.sql` | SD03 (historical SD05): one active Enrollment in `course/python` per profile Learner (`final-v1` only) | Implemented |
 | `materials/sample-slides.pdf` | Sample lesson slides (12 pages) | Repository file with recorded permission; uploaded to L01 through the CT09 API in Step 6, never by a seed row |
 
@@ -97,9 +99,10 @@ and the public catalogue must never see them.
   `CODEMASTERY_SEED_DATASET` is `final-v1`. Only `final-v1` takes the four extra
   password hashes and the adaptive policy; a `final-v1` input supplied without the
   selector stops the run, so a forgotten selector cannot silently load only
-  `interim-v1`. `03` and `05` belong to `final-v1` only and need no selector.
+  `interim-v1`. `03`, `04` and `05` belong to `final-v1` only and need no selector.
 - **Order.** `interim-v1`: `01`, then `02`. `final-v1`: `01`, `02`,
-  `03-skill-graph-and-lesson-mapping.sql`, then `05-learner-profiles.sql`. Every
+  `03-skill-graph-and-lesson-mapping.sql`,
+  `04-questions-quizzes-assignments.sql`, then `05-learner-profiles.sql`. Every
   Course references the synthetic Instructor, the graph references `course/python`
   and the Enrollments reference `course/python` and the profile Learners. Each file
   checks its prerequisites and stops with a message naming the file to load first.
@@ -259,12 +262,34 @@ compose exec -T -e CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER postgres \
 ```
 
 **`final-v1`** — select the dataset, supply the approved demonstration policy of
-`course/python`, then load the four files in order:
+`course/python`, and supply two independently chosen future Assignment deadlines.
+Use ISO-8601 timestamps with `T`, seconds and an explicit `Z` or numeric offset
+(for example, the format `YYYY-MM-DDTHH:MM:SS.ffffff+07:00`, not a default value).
+Hours must be 00–23, minutes/seconds 00–59; at most six fractional digits are
+accepted. PostgreSQL must accept the offset/date, and the UTC instant cannot exceed
+`9999-12-31T23:59:59.999999Z`. Special values, missing/empty inputs, timezone-free
+values, precision loss and past/equal deadlines are refused.
+
+Keep the same two instants for a rerun; changing a deadline is a conflict, not an
+update. Initial validation happens before data locks. The authoritative future
+check runs after lock waits and all inserts, immediately before COMMIT: if either
+deadline expired during loading, the entire `04` transaction rolls back. Earlier
+seed files have separate transactions and remain intact. Every rerun still needs
+future deadlines; use a new disposable database once they have expired.
+
+Load all five files in dependency order. The subshell stops at the first failure:
 
 ```bash
+printf 'Loops assignment deadline (ISO-8601 with timezone): '
+IFS= read -r CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE
+printf 'Files assignment deadline (ISO-8601 with timezone): '
+IFS= read -r CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE
+export CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE
 export CODEMASTERY_SEED_DATASET=final-v1 CODEMASTERY_SEED_ADAPTIVE_WEAK=1/2 \
   CODEMASTERY_SEED_ADAPTIVE_MASTERED=4/5 CODEMASTERY_SEED_ADAPTIVE_MINIMUM_QUESTIONS_PER_SKILL=6
 
+(
+set -e
 compose exec -T -e CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER -e CODEMASTERY_SEED_DATASET \
   -e CODEMASTERY_SEED_INSTRUCTOR_PASSWORD_HASH -e CODEMASTERY_SEED_LEARNER_PASSWORD_HASH \
   -e CODEMASTERY_SEED_ADMIN_PASSWORD_HASH -e CODEMASTERY_SEED_P1_PASSWORD_HASH \
@@ -276,10 +301,12 @@ compose exec -T -e CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER -e CODEMASTERY_SEED
   -e CODEMASTERY_SEED_ADAPTIVE_MINIMUM_QUESTIONS_PER_SKILL postgres \
   sh -c 'psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sample-data/seed/02-course-python-fundamentals.sql
 
-for seed in 03-skill-graph-and-lesson-mapping.sql 05-learner-profiles.sql; do
-  compose exec -T -e CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER postgres \
-    sh -c 'psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "sample-data/seed/$seed" || break
+for seed in 03-skill-graph-and-lesson-mapping.sql 04-questions-quizzes-assignments.sql 05-learner-profiles.sql; do
+  compose exec -T -e CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER \
+    -e CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE -e CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE postgres \
+    sh -c 'psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "sample-data/seed/$seed"
 done
+)
 ```
 
 The three adaptive values are the approved demonstration policy of
@@ -300,7 +327,12 @@ unset CODEMASTERY_SEED_DATASET CODEMASTERY_SEED_ADMIN_PASSWORD_HASH CODEMASTERY_
 
 `-e NAME` without a value passes your shell's value to the container without
 placing it on a command line. Each file runs in one READ COMMITTED transaction,
-whatever the database's default isolation level, prints nothing on success and
+whatever the database's default isolation level. Transaction-local `search_path`
+(`pg_catalog, pg_temp`; `public` is deliberately excluded because an exact-type
+overload there would outrank a polymorphic built-in such as `unnest`) and
+`standard_conforming_strings` prevent inherited settings or objects from replacing
+safety functions or changing literal/attestation-key interpretation. Each file
+prints nothing on success and
 exits with status 0. On any error psql stops with status 3 and the
 transaction is rolled back.
 
@@ -309,7 +341,8 @@ The files also accept psql variables (`-v seed_target_system_identifier=...`,
 `-v learner_password_hash=...`, `-v admin_password_hash=...`,
 `-v p1_password_hash=...`, `-v p2_password_hash=...`, `-v p3_password_hash=...`,
 `-v adaptive_weak=...`, `-v adaptive_mastered=...`,
-`-v adaptive_minimum_questions_per_skill=...`). A psql variable takes precedence
+`-v adaptive_minimum_questions_per_skill=...`, `-v assignment_loops_deadline=...`,
+`-v assignment_files_deadline=...`). A psql variable takes precedence
 over the environment variable of the same input. Do not pass hashes this way on a
 shared machine.
 
@@ -373,6 +406,36 @@ each with `"instructorDisplayName":"Instructor Demo"`, and never Instructor Draf
 Sign in through the frontend with each seeded account and the password you chose
 for it in Step 3. Successful SQL loading alone does not prove login: the backend
 checks the stored hash at sign-in.
+
+For `final-v1`, also inspect the Assessment dataset before using the profile scripts:
+
+```bash
+compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT s.name, q.difficulty, count(*) AS questions
+FROM public.questions q JOIN public.skills s ON s.id = q.skill_id
+WHERE s.course_id = '68ea4540-e9da-5605-9054-28b29afa0992'
+GROUP BY s.name, q.difficulty ORDER BY s.name, q.difficulty;
+-- 60 rows: every S01–S20 skill has two easy, two medium and two hard Questions.
+SELECT q.kind, count(DISTINCT q.id) AS quizzes, count(m.id) AS memberships
+FROM public.quizzes q LEFT JOIN public.quiz_questions m ON m.quiz_id = q.id
+WHERE q.course_id = '68ea4540-e9da-5605-9054-28b29afa0992'
+GROUP BY q.kind ORDER BY q.kind;
+-- diagnostic: 1 / 20; practice: 80 / 240; test: 1 / 20.
+SELECT id, lesson_id, publication_status, deadline_at
+FROM public.assignments WHERE course_id = '68ea4540-e9da-5605-9054-28b29afa0992' ORDER BY id;
+-- Two published rows bound to L10 and L20, with the supplied instants.
+SQL
+```
+
+Counts alone do not verify content or composition. The durable seed tests independently
+re-derive every Question/Quiz/membership identity and ordered set, review all 120
+answer keys against a separate oracle, execute controlled Python checks and exercise
+real grading, coverage, placement selection, practice profiles and Assignment reads.
+Owning Instructor Question/Quiz reads include answer keys; Learner summaries,
+captured Attempts and results must not expose them. No learner-runtime row is
+created by the seeds. See the dated
+[SD04 verification record](../docs/testing.md#sd04-completion-and-author-self-audit--28-november-2026)
+for executed evidence and its limits.
 
 ## Step 6 — Provision the L01 slides (`final-v1`)
 
@@ -650,7 +713,7 @@ unset CODEMASTERY_SEED_INSTRUCTOR_PASSWORD CODEMASTERY_SEED_P1_PASSWORD \
 ## Re-running and conflicts
 
 Running the files again with the same inputs changes nothing. Partial earlier
-loads are completed; for example, if only the Instructor exists, a re-run adds the
+loads are completed only when compatible with persisted lifecycle rules; for example, if only the Instructor exists, a re-run adds the
 Learner, and a `final-v1` run over `interim-v1` adds only the `final-v1` rows.
 
 | Message | Meaning and action |
@@ -675,6 +738,17 @@ Learner, and a `final-v1` run over `interim-v1` adds only the `final-v1` rows.
 | `SD03 course/python already has skills, prerequisites or mappings outside the approved graph` | The Course was edited after loading. Use a new disposable database. |
 | `SD05 requires the SD02 course/python Course ...` / `SD05 requires the three final-v1 profile Learners ...` | Load `01` and `02` with `CODEMASTERY_SEED_DATASET=final-v1` first. A locked or changed profile account is also refused. |
 | `SD05 Enrollment <id> conflicts ...` | A profile already has a different Enrollment in `course/python`. |
+| `Required input assignment_loops_deadline is missing.` / `assignment_files_deadline ...` | Export both deadline inputs and forward both with `-e`; neither has a default. |
+| `SD04 requires ISO-8601 assignment deadlines ...` / `deadline is not a valid timestamp` / `deadline exceeds year 9999 ...` | Correct the date, explicit offset, seconds, precision or UTC bounds. |
+| `SD04 requires both assignment deadlines to be in the future at load time` | A deadline is past/equal or expired while waiting/loading. The complete `04` transaction rolled back. |
+| `SD04 requires the SD02 ...` / `requires the twenty SD03 ...` | Load `01`–`03` first; Course, Lessons and Skills must have their approved ancestry/state. |
+| `SD04 Question / Quiz / quiz question / Assignment ... conflicts ...` | A persisted identity, definition, answer, order or deadline differs; no overwrite or silent repair is allowed. |
+| `SD04 an Attempt freezes Quiz membership ...` | A Quiz with any active/submitted Attempt has an incomplete membership. Do not complete or repair its definition. An identical used Quiz reload remains a no-op. |
+| `SD04 ... outside the approved bank/set` / `another published diagnostic candidate` | The approved bank/membership or unique placement candidate was changed. Other valid practice/test Quizzes, hidden diagnostics and foreign Course data are preserved. |
+
+Corrected content can conflict with a database loaded from an earlier seed revision,
+including earlier Final Lesson/Question text. Such rows are never silently repaired,
+even without learner history.
 
 Do not edit or delete rows to make a seed pass. Start from a new disposable
 database instead. The destructive local reset in
@@ -763,7 +837,19 @@ No external-video material is seeded, because no approved video URL exists.
 
 ## Content provenance
 
-All seeded text is original synthetic content written for CodeMastery. The text
+All seeded text is original synthetic content written for CodeMastery.
+The original SD04 Questions/SQL were drafted with Antigravity / Gemini assistance
+as disclosed by their contributor. The Project Leader authorized Codex (OpenAI)
+to complete and correct SD01–SD04, independently derive answer expectations, add
+regressions and perform the author self-audit on 28 November 2026. Git author and
+committer metadata follow the original contributor's existing identity under the
+Leader/contributor's explicit PR #311 consent; this convention does not mean the
+contributor personally performed the AI-assisted completion or reviewed it.
+Existing contributor work is retained; independent review remains separate. On
+28 November 2026 the Leader-assigned independent PR #311 review, assisted by
+Claude Code (Anthropic), found and corrected SD-R-NS-02 (`public` on the seed
+search path) and SD04-CONTENT-03 (four Question stems); that reviewer-authored
+remediation still needs its own independent delta review. The text
 materials were drafted with AI assistance under the Project Leader's delegated
 authorization on 30 October 2026 and are subject to the normal CODEOWNER review.
 They contain no third-party text. The `.test` email addresses use a reserved
@@ -777,8 +863,9 @@ domain and cannot reach a real mailbox.
   recorded in [docs/testing.md](../docs/testing.md#sd01sd03-final-dataset-completion-and-author-self-audit--28-november-2026).
 - **Adaptive behavior.** The profiles start with an Enrollment only. Their
   contrasting mastery and routes appear only after they take the placement quiz,
-  which needs the SD04 questions and quizzes and the quiz-to-mastery processing;
-  neither is implemented yet.
+  which needs both the implemented SD04 dataset and AD13's quiz-to-mastery
+  orchestration. The latter and full profile journeys/QA05 evaluation remain
+  separate; grading and rule-level candidate checks do not establish them.
 - **QA13.** QA13 acceptance on the team's verification environment is a separate,
   pending step. This guide and its automated tests do not replace it.
 - **Environments.** Nothing here provisions object storage, deploys an environment
@@ -789,9 +876,9 @@ domain and cannot reach a real mailbox.
 [ADR013 §§3–4](../docs/decisions/013-batch-08-contract-approvals.md#3-ct15f-admin-account--trial-accounts-per-role)
 approves the Final dataset contract (`CT15-F-ADMIN-ACCOUNT-2026-11-15-r1`,
 `CT15-F-ASSESSMENT-2026-11-15-r2` and `CT15-F-ADAPTIVE-2026-11-15-r1`, completed by
-r2 in §16.1). **SD01, SD02 and SD03 are implemented**: the accounts in `01`,
+r2 in §16.1). **SD01–SD04 are implemented**: the accounts in `01`,
 `course/python` in `02`, its graph in `03`, the profile Enrollments in `05` and the
-L01 slides through Step 6. SD04 (`04`) is not.
+L01 slides through Step 6; `04` adds the Assessment dataset below.
 
 - **IDs.** UUIDv5 in the URL namespace for
   `https://codemastery.test/final-v1/<logical-key>`, insert-only and no-overwrite as
@@ -809,7 +896,12 @@ L01 slides through Step 6. SD04 (`04`) is not.
   hard), a placement quiz over S01–S10, one mixed practice quiz per skill, three
   per-difficulty practice quizzes per skill (Easy, Medium, Hard; two questions each,
   sixty in total, ADR013 §19.6), one final test and two file assignments whose
-  deadlines are load-time inputs.
+  deadlines are load-time inputs. Totals: 82 published Quizzes and 280 ordered
+  memberships. Placement uses first Easy/Medium of S01–S10; mixed practice uses
+  all six per skill; uniform practice reuses the two existing questions of that
+  level; final test uses first Hard of every skill. Limits are content values:
+  placement 1800 s, mixed practice 600 s, uniform practice 300 s, final test 2400 s.
+  No additional bank Questions or fabricated learner outcomes are created.
 - **Profiles (`05`).** Accounts and active enrolments only. Mastery, progress and
   recommendations are produced by taking the quizzes in the application, never
   seeded.
