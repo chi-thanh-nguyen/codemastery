@@ -220,6 +220,26 @@ decision documentation to be indexed. The tree below now shows all of them:
 This adds no directory, module or code path and moves no record. The existing
 `/docs/decisions/` CODEOWNERS rule covers the files.
 
+## Technical documentation placement
+
+The Project Leader's PR #315 documentation-refactor instruction authorizes the
+following focused records inside the established `docs/decisions/` directory:
+
+| Path | Responsibility |
+| --- | --- |
+| `docs/decisions/frontend-contracts.md` | Relocated CT16/CT37 and bounded frontend delivery decisions, with original approval provenance and supersession. |
+| `docs/decisions/testing-contracts.md` | Relocated testing placement, isolation, oracle and acceptance decisions, with original authority and exclusions. |
+| `docs/decisions/adaptive-policy-provenance.md` | Historical CT06 proposal, reconciliation and original evidence; effective policy remains in ADR005 and later runtime amendments. |
+
+All three retain the existing `/docs/decisions/` CODEOWNER. This is documentation
+placement, not a new approval or a change to contracts, modules, source paths or
+review rules. The four stable entry points remain [Setup](setup.md),
+[Testing](testing.md), [Data model](data-model.md) and
+[Adaptive learning](adaptive-learning.md). Their local topic sections own reusable
+guidance; decision records own retained authority, and Testing's evidence catalogue
+qualifies executed results by revision. [CONTRIBUTING](../CONTRIBUTING.md#documentation-changes)
+continues to govern synchronization.
+
 ## Bounded Course unit-test placement correction
 
 On 2026-10-26 (Asia/Ho_Chi_Minh), the Project Leader manually relocated

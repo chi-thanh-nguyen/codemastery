@@ -4,9 +4,23 @@ This index lists where CodeMastery's technical decision records live and what th
 status labels mean. It is navigation only and approves nothing. The normative text
 is always the linked record.
 
-Most contract decisions are recorded next to the subject they govern: setup, testing,
-deployment, data model and adaptive learning. The ADRs in this directory hold
-module-boundary, Interim and governance decisions.
+Technical guides keep stable entry points at [Setup](../setup.md),
+[Testing](../testing.md), [Data model](../data-model.md) and
+[Adaptive learning](../adaptive-learning.md). Focused records preserve authority
+separately from reusable procedures and implementation evidence:
+
+- [Frontend contract records](frontend-contracts.md): CT16/CT37, transport,
+  route/composition and bounded frontend delivery decisions.
+- [Testing contract records](testing-contracts.md): placement, isolation,
+  oracle and acceptance decisions.
+- [Adaptive policy provenance](adaptive-policy-provenance.md): the historical CT06
+  proposal and reconciliation, read with effective ADR005/ADR011/ADR013 amendments.
+
+These records were relocated for PR #315 without a new approval or retrospective
+ratification. Their original provenance, revision IDs, conditions and exclusions
+remain effective only as stated. Numbered ADRs, deployment and data-model records
+retain their own responsibilities. Dated test results belong to Testing's evidence
+catalogue and its attributable sources, not to approval status labels.
 
 **Pending contract checkpoints** are tracked in the Contract Issues (`type:contract`,
 stable IDs `CT01`–`CT40`) in GitHub and in Project #3, not here.
@@ -119,13 +133,13 @@ Neither document establishes implementation, runtime acceptance or deployment au
 | CT01.identity (18 Oct 2026) | Cross-module identity facade, U01 | [ADR001 §11.4](001-modular-monolith-module-boundaries.md#114-ct01identity-exact-public-boundary-and-u01-disposition) | Leader approval, reaffirmed in CT01-2026-10-21-r1 | PR #83 |
 | `CT01-2026-10-21-r1` | Login/JWT lifecycle, logout, authorization handoff | [ADR001 §11](001-modular-monolith-module-boundaries.md#11-ct01-approved-technical-contract--protected-integration-pending) | `LEADER_APPROVED` | PR #91 |
 | `CT03-2026-10-21-r1` | Learning access, assertions, U03/U04, U07 authorization half | [ADR001 §12](001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation) | `LEADER_APPROVED` | PR #92 |
-| `CT16-2026-10-24-r1` | Frontend HTTP, auth session, shell | [setup](../setup.md#ct16-delegated-technical-approval--24-october-2026) | `LEADER_APPROVED` | PR #102 |
-| `CT16-INTERIM-COVERAGE-2026-10-24-r1` | CT16 Interim coverage certification | [setup](../setup.md#ct16-interim-technical-coverage-certification--24-october-2026) | `LEADER_APPROVED` | PR #102 |
-| `CT16-FINAL-2026-10-25-r1` | CT16 Final F1/F2 | [setup](../setup.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026) | `LEADER_APPROVED` (F1/F2 only) | PR #102 |
-| `CT16-PROFILE-2026-10-25-r1` | Profile extension | [setup](../setup.md#ct16-bounded-profile-extension--25-october-2026) | `LEADER_APPROVED` | PR #102 |
-| `CT14-INTERIM-FE03-FE07-2026-10-24-r1` | Interim FE03/FE07 verification contract | [testing](../testing.md#approved-interim-fe03fe07-verification-contract--24-october-2026); [structure](../repository-structure.md#bounded-interim-fe03fe07-test-inventory) | `LEADER_APPROVED` | PR #106 |
-| `CT14-FINAL-2026-10-25-r1` | CT14 Final F1/F2 | [testing](../testing.md#ct14-consolidation-and-bounded-final-approvals--25-october-2026) | `LEADER_APPROVED` (F1/F2 only) | PR #106 |
-| `CT14-PROFILE-AUTH-2026-10-25-r1` | Profile and Auth UI verification | [testing](../testing.md#ct14-profile-and-auth-ui-verification-extension--25-october-2026) | `LEADER_APPROVED` | PR #106 |
+| `CT16-2026-10-24-r1` | Frontend HTTP, auth session, shell | [setup](frontend-contracts.md#ct16-delegated-technical-approval--24-october-2026) | `LEADER_APPROVED` | PR #102 |
+| `CT16-INTERIM-COVERAGE-2026-10-24-r1` | CT16 Interim coverage certification | [setup](frontend-contracts.md#ct16-interim-technical-coverage-certification--24-october-2026) | `LEADER_APPROVED` | PR #102 |
+| `CT16-FINAL-2026-10-25-r1` | CT16 Final F1/F2 | [setup](frontend-contracts.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026) | `LEADER_APPROVED` (F1/F2 only) | PR #102 |
+| `CT16-PROFILE-2026-10-25-r1` | Profile extension | [setup](frontend-contracts.md#ct16-bounded-profile-extension--25-october-2026) | `LEADER_APPROVED` | PR #102 |
+| `CT14-INTERIM-FE03-FE07-2026-10-24-r1` | Interim FE03/FE07 verification contract | [testing](testing-contracts.md#approved-interim-fe03fe07-verification-contract--24-october-2026); [structure](../repository-structure.md#bounded-interim-fe03fe07-test-inventory) | `LEADER_APPROVED` | PR #106 |
+| `CT14-FINAL-2026-10-25-r1` | CT14 Final F1/F2 | [testing](testing-contracts.md#ct14-consolidation-and-bounded-final-approvals--25-october-2026) | `LEADER_APPROVED` (F1/F2 only) | PR #106 |
+| `CT14-PROFILE-AUTH-2026-10-25-r1` | Profile and Auth UI verification | [testing](testing-contracts.md#ct14-profile-and-auth-ui-verification-extension--25-october-2026) | `LEADER_APPROVED` | PR #106 |
 | `CT17-2026-10-24-r1` | Deployment policy | [deployment](../deployment.md#ct17-delegated-technical-approval--24-october-2026) | `LEADER_APPROVED` | PR #103 |
 | `CT17-INTERIM-2026-10-24-r2` | Interim policy completion (P1–P10) | [deployment](../deployment.md#ct17-interim-technical-policy-completion--24-october-2026) | `LEADER_APPROVED` | PR #103 |
 | `CT17-FINAL-2026-10-25-r1` | CT17 Final F1/F2 | [deployment](../deployment.md#ct17-consolidation-and-bounded-final-approvals--25-october-2026) | `LEADER_APPROVED` (F1/F2 only); concrete bindings `PENDING_LEADER_INPUT` | PR #103 |
@@ -136,16 +150,16 @@ Neither document establishes implementation, runtime acceptance or deployment au
 | `CT16-SESSION-2026-11-16-r1` | Frontend restore, renewal, single flight, Web Lock and BroadcastChannel coordination, server sign-out | [ADR014 §7](014-hybrid-refresh-session-authentication.md#7-ct16-session-2026-11-16-r1--frontend-session-coordination) | `DELEGATED_APPROVED`; implemented in the PR branch | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
 | `CT17-P6-PRIVILEGES-2026-11-16-r3` | `refresh_sessions` and `refresh_tokens` runtime rows added to r1 + r2 | [deployment](../deployment.md#ct17-p6-privileges-2026-11-16-r3--adr014-refresh-sessions-delegated_approved-16-november-2026) | `DELEGATED_APPROVED`; matrix/script/tests synchronized; no real database provisioned | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
 | `CT17-INGRESS-COOKIE-2026-11-16-r1` | Cookie and Fetch Metadata forwarded only to the three exact cookie-operation locations | [deployment](../deployment.md#ct17-ingress-cookie-2026-11-16-r1--refresh-cookie-transport-delegated_approved-16-november-2026) | `DELEGATED_APPROVED`; implemented in the PR branch | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
-| `CT14-SESSION-2026-11-16-r1` | Session verification obligations replacing the memory-only expectations | [ADR014 §9](014-hybrid-refresh-session-authentication.md#9-ct14-session-2026-11-16-r1--verification-obligations); [testing](../testing.md#adr014-hybrid-authentication-verification--16-november-2026) | `DELEGATED_APPROVED`; executed evidence recorded; independent QA pending | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
+| `CT14-SESSION-2026-11-16-r1` | Session verification obligations replacing the memory-only expectations | [ADR014 §9](014-hybrid-refresh-session-authentication.md#9-ct14-session-2026-11-16-r1--verification-obligations); [testing](testing-contracts.md#adr014-hybrid-authentication-verification--16-november-2026) | `DELEGATED_APPROVED`; executed evidence recorded; independent QA pending | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
 | `STRUCT-AUTH-SESSION-2026-11-16-r1` | Three file additions (service, cookie security, V008) | [structure](../repository-structure.md#adr014-hybrid-authentication-file-additions--16-november-2026) | `DELEGATED_APPROVED` | [PR #246](https://github.com/chi-thanh-nguyen/codemastery/pull/246) |
 | `AU07-IMPL-2026-11-13-r1` | AU07 implementation authorization, V007 (repository and controlled tests only), Spring Mail adapter and `auth/infrastructure/email/` placement, feature-scoped fail-closed delivery | [ADR006 §10.2](006-batch-02-contract-approvals.md#102-leader-decisions--au07-impl-2026-11-13-r1-and-ct17-p6-privileges-2026-11-13-r2) | `LEADER_APPROVED` (13 November 2026); does not modify CT02 r1; reset JWT risk acceptance pending | PR #239 |
 | `CT38-PASSWORD-RESET-2026-11-13-r1` | CT38.feature.password-reset: the six optional AU07 recovery inputs and their validation | [ADR006 §10.5.1](006-batch-02-contract-approvals.md#1051-ct38-password-reset-2026-11-13-r1--ct38featurepassword-reset) | `DELEGATED_APPROVED` (13 November 2026, explicit Leader delegation); CT38.core unchanged; CT38.remaining otherwise `DEFERRED` | PR #239 |
 | `AU07-REVIEW-2026-11-13-r1` | Dispositions of the PR #239 independent-review findings: shared-file scope, §9.4 gate classification, mandatory SMTP authentication, confirmation lock duration, test isolation, OpenAPI status | [ADR006 §10.5.2](006-batch-02-contract-approvals.md#1052-au07-review-2026-11-13-r1--findings-dispositions) | `DELEGATED_APPROVED` (13 November 2026, explicit Leader delegation); no risk acceptance, migration execution, exposure or merge | PR #239 |
 | `FE07-2026-10-27-r1` | CT22.membership, catalogue extension | [ADR002 FE07](002-interim-delegated-contracts.md#fe07-full-implementation--delegated-approval-27-october-2026) | `LEADER_APPROVED` | PR #101 |
 | `CT15-SD-2026-10-30-r3` | SD01/SD02 sample data | [ADR002 SD01/SD02](002-interim-delegated-contracts.md#sd01sd02-sample-data-completion--delegated-approval-30-october-2026) | `LEADER_APPROVED` | PR #116 |
-| `CT16-ROUTES-2026-11-08-r1` | Final route map, navigation, start pages | [setup](../setup.md#ct16routes--ct16-routes-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
-| `CT16-LEARNER-HOME-2026-11-08-r1` | Final Learner home composition | [setup](../setup.md#ct16learner-home--ct16-learner-home-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
-| `CT37-MARKDOWN-2026-11-08-r1` | Markdown rendering policy | [setup](../setup.md#ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
+| `CT16-ROUTES-2026-11-08-r1` | Final route map, navigation, start pages | [setup](frontend-contracts.md#ct16routes--ct16-routes-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
+| `CT16-LEARNER-HOME-2026-11-08-r1` | Final Learner home composition | [setup](frontend-contracts.md#ct16learner-home--ct16-learner-home-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
+| `CT37-MARKDOWN-2026-11-08-r1` | Markdown rendering policy | [setup](frontend-contracts.md#ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved) | `DELEGATED_APPROVED` | PR #226 |
 | `CT11-READ-FIELDS-2026-11-08-r1` | Notification row field set | [data model](../data-model.md#notification-fields--ct11read-field-set-only--ct11-read-fields-2026-11-08-r1--delegated_partially_approved) | `DELEGATED_PARTIALLY_APPROVED` | PR #226 |
 | `STRUCT-MASTERY-MAP-2026-11-08-r1` | Shared read-only Mastery Map location (structure) | [structure](../repository-structure.md#shared-read-only-mastery-map-location--struct-mastery-map-2026-11-08-r1--delegated_approved-structure-decision-not-yet-implemented) | `DELEGATED_APPROVED`, not yet implemented | PR #226 |
 | `LEADER-APPROVED-2026-11-08-r1` | Effectiveness of the records above that carried the retired label | [ADR004](004-leader-approval-of-delegated-records.md) | `LEADER_APPROVED` | PR #227 |
@@ -184,9 +198,9 @@ Neither document establishes implementation, runtime acceptance or deployment au
 
 | Record | Status |
 |---|---|
-| [CT06 production and enablement proposal](../adaptive-learning.md#19-ct06-reconciliation-and-completion-proposal) (with [ADR001 §13](001-modular-monolith-module-boundaries.md#13-ct06-settings-and-coverage-boundary-reconciliation--proposal) and the [data-model note](../data-model.md#ct06-production-and-enablement-proposal--no-physical-change)) | Historical `PROPOSED_NOT_EFFECTIVE` proposal; corresponding Batch 1 choices now superseded by [ADR005](005-batch-01-contract-approvals.md), with LD-B1-1/2/3 resolved by delegation |
-| [CT14 coverage and isolation proposal](../testing.md#ct14-coverage-and-isolation-reconciliation--proposal) | `PROPOSED_NOT_EFFECTIVE`, partly overtaken by CT14-FINAL |
-| [CT16 proposal, 18 October](../setup.md#ct16-frontend-contract-proposal--18-october-2026-historical-record) and [CT17 proposal, 18 October](../deployment.md#ct17-completion-proposal--18-october-2026-historical-record) | Historical records, superseded by the approvals above |
+| [CT06 production and enablement proposal](adaptive-policy-provenance.md#19-ct06-reconciliation-and-completion-proposal) (with [ADR001 §13](001-modular-monolith-module-boundaries.md#13-ct06-settings-and-coverage-boundary-reconciliation--proposal) and the [data-model note](../data-model.md#ct06-production-and-enablement-proposal--no-physical-change)) | Historical `PROPOSED_NOT_EFFECTIVE` proposal; corresponding Batch 1 choices now superseded by [ADR005](005-batch-01-contract-approvals.md), with LD-B1-1/2/3 resolved by delegation |
+| [CT14 coverage and isolation proposal](testing-contracts.md#ct14-coverage-and-isolation-reconciliation--proposal) | `PROPOSED_NOT_EFFECTIVE`, partly overtaken by CT14-FINAL |
+| [CT16 proposal, 18 October](frontend-contracts.md#ct16-frontend-contract-proposal--18-october-2026-historical-record) and [CT17 proposal, 18 October](../deployment.md#ct17-completion-proposal--18-october-2026-historical-record) | Historical records, superseded by the approvals above |
 | DP01 security and image decisions in [deployment](../deployment.md) (sections "Outstanding Leader decisions", "Remaining decisions", "Admission and outstanding decisions") | Open Leader decisions F1, F4, F5, F6, F10, F11 and image admissions. F6's technical selection (signing/attestation and trust policy of release packages) is made by [ADR015 D3](015-release-pipeline.md#d3--provenance-and-signing-resolves-the-f6-technical-selection) once PR #267 is integrated; admissions and residual-risk acceptance stay open |
 
 Batch 2 additional scope authorizations are recorded in
@@ -424,9 +438,9 @@ no seed, test or runtime behavior is implemented by the approvals.
 | `CT36-F-SCENARIOS-2026-11-15-r1` / `CT36-F-MEASURES-2026-11-15-r1` | P1–P3, G01–G24, M01–M10; four measures and reporting | [ADR013 §§5–6](013-batch-08-contract-approvals.md#5-ct36f-scenarios) |
 | `CT19-CASES-2026-11-15-r2` / `CT19-FIXTURES-2026-11-15-r2` | Adopted L-A1–L-A5 and new L-N1–L-N4; per-test REST data; per-run storage fixture | [ADR013 §7](013-batch-08-contract-approvals.md#7-ct19--learner-e2e-suite-f20) |
 | `CT35-CASES-2026-11-15-r2` / `CT35-FIXTURES-2026-11-15-r2` | A-1–A-4 on a per-run loops sub-graph (A-4 practice difficulty, r2) | [ADR013 §8](013-batch-08-contract-approvals.md#8-ct35--adaptive-e2e-suite-f21) |
-| `CT20-F-2026-11-15-r2` | Final coverage allocation; both suites release-required for named cases only (A-4 added, r2) |
+| `CT20-F-2026-11-15-r2` | Final coverage allocation; both suites release-required for named cases only (A-4 added, r2) | [ADR013 §11](013-batch-08-contract-approvals.md#11-ct20f--final-coverage-allocation-u33u34) |
 | `CT23-PRACTICE-PROFILES-2026-11-15-r1` | Prerequisite: Assessment per-Quiz difficulty profiles of published practice Quizzes, Adaptive caller only | [ADR013 §19.3](013-batch-08-contract-approvals.md#193-ct23-practice-profiles-2026-11-15-r1--assessment-read) |
-| `CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1` | Mastery-based recommendation among per-difficulty practice Quizzes: rule, REST, frontend binding (E02 option a) | [ADR013 §19.4](013-batch-08-contract-approvals.md#194-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest) | [ADR013 §11](013-batch-08-contract-approvals.md#11-ct20f--final-coverage-allocation-u33u34) |
+| `CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1` | Mastery-based recommendation among per-difficulty practice Quizzes: rule, REST, frontend binding (E02 option a) | [ADR013 §19.4](013-batch-08-contract-approvals.md#194-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest) |
 
 [ADR013 §12](013-batch-08-contract-approvals.md#12-complete-contract-reconciliation--15-november-2026)
 accounts for all 100 roadmap checkpoints (99 approved and one partial at first preparation; 100 after §16.1) and classifies
