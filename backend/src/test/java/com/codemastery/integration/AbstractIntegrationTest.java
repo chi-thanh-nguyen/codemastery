@@ -1,7 +1,7 @@
 package com.codemastery.integration;
 
 import com.codemastery.CodeMasteryApplication;
-import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -12,12 +12,12 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.nio.file.Path;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Shared Spring Boot and PostgreSQL foundation for concrete integration tests.
  *
- * <p>The container lives for the test JVM so cached Spring contexts retain a working datasource.
+ * <p>The container lives for the test JVM. Spring contexts and their pools are class-scoped:
+ * retaining each distinct context until cache eviction can exhaust this one PostgreSQL server.
  * Testcontainers cleans it up when the JVM exits; it is not reused across Maven executions.
  * This abstract class contains no executable tests.
  */
@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicReference;
         classes = CodeMasteryApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("test")
-public abstract class AbstractIntegrationTest {
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class AbstractIntegrationTest extends IntegrationTestLifecycle {
 
     /**
      * Built from infrastructure/postgres/Dockerfile (DP01 hardened PostgreSQL) rather than a plain
@@ -54,41 +55,4 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
-    /** Immutable identity ledger: admission always reports the first failure; later losses remain retained. */
-    private static final AtomicReference<java.util.List<Throwable>> ISOLATION_LOSSES = new AtomicReference<>(java.util.List.of());
-
-    /** Fail closed across classes; no database reset occurs and the original first cause remains authoritative. */
-    protected static void recordIsolationLoss(Throwable cause) {
-        java.util.Objects.requireNonNull(cause);
-        ISOLATION_LOSSES.updateAndGet(previous -> {
-            if (previous.stream().anyMatch(existing -> existing == cause)) return previous;
-            var next = new java.util.ArrayList<>(previous); next.add(cause); return java.util.List.copyOf(next);
-        });
-    }
-
-    /** A qualification may clear exactly its known simulations, never an unobserved concurrent loss. */
-    protected static boolean clearSimulatedIsolationLoss(Throwable simulated) {
-        return simulated != null && clearSimulatedIsolationLosses(simulated, java.util.Set.of(simulated));
-    }
-
-    protected static boolean clearSimulatedIsolationLosses(Throwable first, java.util.Set<? extends Throwable> simulated) {
-        var current = ISOLATION_LOSSES.get();
-        if (current.isEmpty() || current.getFirst() != first || current.stream()
-                .anyMatch(loss -> simulated.stream().noneMatch(known -> known == loss))) return false;
-        return ISOLATION_LOSSES.compareAndSet(current, java.util.List.of());
-    }
-
-    protected static Throwable isolationLoss() {
-        var current = ISOLATION_LOSSES.get();
-        return current.isEmpty() ? null : current.getFirst();
-    }
-
-    @BeforeEach
-    protected void requireSharedPostgresqlIsolation() {
-        Throwable loss = isolationLoss();
-        if (loss != null) {
-            throw new IllegalStateException("Shared PostgreSQL isolation was lost earlier in this JVM; "
-                    + "this integration result is invalid", loss);
-        }
-    }
 }
