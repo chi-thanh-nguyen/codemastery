@@ -15612,3 +15612,242 @@ verification evidence. No hosted CI is dispatched,
 rerun, queried, monitored or awaited after publication. Independent review,
 protected integration, QA, operational/release acceptance and deployment remain
 separate; no merge, Issue closure, approval or protection change is performed.
+
+## PR #312 JDBC lease-retirement CI remediation — 29 November 2026
+
+This is targeted author-side remediation of the hosted CI Backend failure in
+[run 46165475835](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46165475835)
+(job 141041955673). It is not independent closure, an approving review,
+protected integration or release. The starting PR HEAD was
+`0221539274efc5be678240fe1dad3032ba72a0a1`, and live main and the merge base were
+`e14b16832875a44f70fa92b95c0c184858f304cc` (0 behind, 15 ahead). The PR was open
+and mergeable with protected gates blocked, and the source checkout was clean.
+The failed CI checkout `437f128b` has the reviewed HEAD's tree. The CI evidence is
+retained: Unit 1,334/0/0/0; Integration 1,008 with 0 failures, **2 errors** and
+0 skips. Both errors are in
+`FileStorageIntegrationTest.successfulRoleResetCannotBeUndoneWhenTheLeaseCloses`,
+invocations `[2]` committed and `[3]` rolled-back, with:
+
+```text
+java.lang.NullPointerException: Cannot invoke "java.sql.Connection.setAutoCommit(boolean)" because "connection" is null
+  at com.zaxxer.hikari.pool.PoolBase.resetConnectionState(PoolBase.java:223)
+  at com.zaxxer.hikari.pool.PoolEntry.resetConnectionState(PoolEntry.java:106)
+  at com.zaxxer.hikari.pool.ProxyConnection.close(ProxyConnection.java:255)
+  at FileStorageIntegrationTest$CommitFaultConfiguration...lambda$wrap$0(FileStorageIntegrationTest.java:1287)
+```
+
+The CI runner was Ubuntu 24.04 (image 20261122.23.1) with Temurin 25.0.5+2.
+`dependency:list` resolves HikariCP 7.0.2 and PostgreSQL JDBC 42.7.13. The CI line
+numbers match the HikariCP 7.0.2 sources (jar SHA-1 `c2b43c94…` matches its
+published checksum).
+
+### Confirmed root cause and classification
+
+The failure is a **repository-owned lease-lifecycle defect in the test-only
+`CommitFaultConfiguration` JDBC decorator**. It is exposed by a timing-dependent
+gap in HikariCP's handling of an evicted lease that is still owned. It is not
+caused by production code, pool configuration, PostgreSQL or the CI environment.
+It is also unrelated to the separately investigated 08P01 and connection-exhaustion
+mechanisms.
+
+When a role-switched lease closed with auto-commit disabled (the pending,
+committed, rolled-back and lost-acknowledgement cases), the decorator ran
+`RESET ROLE` through the Hikari proxy. That marks Hikari's commit state dirty. The
+decorator then called `HikariDataSource.evictConnection(proxy)` while it still
+owned the lease, and the try-with-resources then called `ProxyConnection.close()`.
+In HikariCP 7.0.2 an owner eviction runs
+`softEvictConnection(owner=true)` → `closeConnection`. That removes the bag entry,
+**sets `PoolEntry.connection` to `null`** (`PoolEntry.close()`) and hands the
+physical close to the asynchronous `connection-closer` executor. The proxy keeps
+its own physical `delegate`. `ProxyConnection.close()` then:
+
+1. calls `delegate.rollback()` because commit state is dirty;
+2. calls `poolEntry.resetConnectionState(...)` because the auto-commit dirty bit
+   differs from the pool default, and that resolves the entry's nulled
+   connection.
+
+Hikari catches only `SQLException` for evicted entries. The race therefore has two
+outcomes:
+
+- **Closer first:** the physical connection is already closed, so the rollback
+  throws 08003. Hikari swallows it because the entry is evicted, and the
+  test passes.
+- **Rollback first:** the rollback succeeds on the still-open physical connection,
+  and `PoolBase.resetConnectionState(null, …)` throws an unchecked
+  `NullPointerException`.
+
+The reported order of operations was the problem: an owner eviction followed by
+the owner's close. The same combination also ran in the reset-failure branch. In
+`datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting` it
+could only attach a hidden suppressed `NullPointerException` to the expected
+`25P02`, because that test asserted only the SQLSTATE.
+
+### Why it appeared on Ubuntu CI and not in earlier local runs
+
+The outcome depends only on whether the closer thread closes the physical session
+before the test thread's rollback round trip completes. Earlier macOS runs reach
+Testcontainers through Docker Desktop port forwarding, and the closer typically
+won. Hosted Ubuntu runs the containers natively, so the rollback could win. The
+mechanism was then established without relying on the platform:
+
+- **Pinned order, original decorator (macOS):** physical closes were held after the
+  role lease was borrowed, which forces the order seen in CI. All 4 parameterized
+  outcomes failed deterministically with the CI stack (`PoolBase:223`,
+  `ProxyConnection:255`).
+- **Unpinned original HEAD on Linux:** the HEAD tree was run unchanged in a
+  disposable Ubuntu 24.04.5 / Temurin 25.0.5 container, through
+  `host.docker.internal`. The race appeared without any harness: 1 of 10 focused
+  iterations failed invocation `[3]` with the identical stack, including
+  decorator line 1287. These are diagnostic repetitions, not retries; all
+  10 logs, including the failure, are retained.
+
+### Remediation design
+
+Only `FileStorageIntegrationTest` changes. The decorator's close now delegates to
+`CommitFaultConfiguration.closeLease`:
+
+- **No role:** a plain Hikari close, unchanged.
+- **Role session, durable reset:** `RESET ROLE` runs in auto-commit mode, so the
+  session is returned at its baseline identity. This is unchanged.
+- **Role session that cannot be qualified:** either `RESET ROLE` failed, or it
+  ran in a transaction that Hikari's close-time rollback would undo. That session
+  is **retired before close** by `retireBeforeClose`:
+  1. it marks the still-attached entry evicted through the public
+     `HikariPoolMXBean.softEvictConnections()`. This is HikariCP's only public
+     mark-on-return for an in-use entry; it also marks the pool's other in-use
+     entries and closes its idle ones;
+  2. it settles any open transaction **only by rollback**. Pending work is
+     discarded, completed or lost-acknowledgement commits are untouched, and
+     nothing commits;
+  3. Hikari's own close then performs its rollback/state reset against a
+     connection that is still attached. Its `recycle` sees the mark and removes
+     the entry instead of requiting it, so the session can never be handed to
+     another borrower.
+
+  `evictConnection` is never used on an owned lease.
+- **Fail-safe paths:** if the mark or the rollback fails, the physical connection
+  is closed directly before Hikari's close. That lets Hikari's own broken-
+  connection path remove the entry rather than recycle a live session. A lease
+  Hikari already declared broken is not rolled back again.
+- **Exceptions and isolation:** the reset failure stays primary, and secondary
+  cleanup failures are suppressed onto it. When retirement cannot be settled, the
+  failure identity goes to the existing shared `IntegrationTestLifecycle`
+  isolation ledger, as before. Logical close stays idempotent under the existing
+  `closed` CAS, and `BORROWED` accounting decrements exactly once in `finally`.
+
+Just swapping the order of calls is not enough. Settling first and then
+calling `evictConnection` before close still nulls the entry before Hikari's
+reset, and a control (below) fails deterministically with the same
+`NullPointerException`. Closing first and evicting afterwards would requite the
+role-contaminated session before eviction and race other borrowers.
+
+The adjacent audit covered both `getConnection` overloads (shared `wrap`), failed
+`SET ROLE` initialization (the lease is closed before accounting, unchanged),
+reset failure, transaction completion, repeated close, accounting and Hikari's
+broken-connection path. No other confirmed defect was found. A theoretical
+unchecked exception from `SET ROLE` statement creation remains outside the
+`SQLException` catch in `wrap`. It was not observed or reproduced, so it is
+recorded rather than changed.
+
+### Regression coverage
+
+- `successfulRoleResetCannotBeUndoneWhenTheLeaseCloses` (same 4 identities)
+  creates its pool over a PostgreSQL `DataSource`. That pool holds every
+  physical close from the role lease onward until the logical close has returned.
+  Every outcome therefore runs under the order that failed in CI, which turns the
+  previously timing-dependent case into a deterministic oracle. A new
+  pg_stat_activity check requires the retired backend to **still exist**, which
+  proves the hold was in effect, in state `idle`, which proves the transaction
+  was settled synchronously by the logical close and not by asynchronous physical
+  disposal. Existing oracles are unchanged: baseline identity and a different
+  PID for the next borrower, row counts 0/1/0/1, idempotent close, zero active
+  leases and balanced `BORROWED`.
+- `datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting`
+  now also requires the `25P02` reset failure to carry **zero suppressed
+  exceptions**, so a hidden secondary disposal failure can no longer pass.
+- `datasourceRoleSetupFailureReturnsThePhysicalConnection` runs unchanged.
+
+Restored-defect controls were run on isolated copies of the final test, each with
+one deliberately reintroduced defect. Each fails at its intended oracle:
+
+| Control | Result |
+| --- | --- |
+| Original evict-then-close decorator | 4/4 parameterized errors: CI `NullPointerException` stack |
+| Retirement without a mark | 5 failures: next borrower's `current_user` is the disposable role |
+| Settle, then `evictConnection`, then close (reordering only) | Deterministic `NullPointerException`; the reset-failure test finds it suppressed onto `25P02` (zero-suppressed oracle). Unsettled retirement records an isolation loss and later tests fail closed |
+| Evict and abandon the lease to asynchronous physical close | 4/4 failures: retired backend `idle in transaction` |
+
+The final file was restored byte-for-byte after the controls (`cmp`).
+
+### Verification
+
+From `backend/`:
+
+```bash
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=FileStorageIntegrationTest#successfulRoleResetCannotBeUndoneWhenTheLeaseCloses+datasourceRole*'
+./mvnw -B clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit identities | Integration identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused lifecycle, original decorator, pinned order (macOS) | not selected | 6 | 0 / **4** / 0 (reproduction) |
+| Focused lifecycle, final (macOS) | not selected | 6 | 0 / 0 / 0 |
+| Original HEAD, Linux container, 10 iterations | not selected | 6 each | iteration 3: 0 / **1** / 0; others 0 / 0 / 0 |
+| Final, Linux container, 10 iterations | not selected | 6 each | 0 / 0 / 0 every iteration |
+| Final, Linux container, complete `FileStorageIntegrationTest` | not selected | 123 | 0 / 0 / 0 |
+| Final complete, unfiltered `clean verify` (macOS) | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full run finished BUILD SUCCESS in 7 min 28 s, including JaCoCo reporting.
+Distinct XML `testcase` identities are 1,334 unit and 1,008 integration, with zero
+failure, error or skipped elements. The inventory is unchanged because the
+regressions strengthen existing identities. `FileStorageIntegrationTest` has
+123 cases.
+
+All 38 started Hikari pools logged shutdown completion. Across 110 samples taken
+from PostgreSQL process titles (no `psql` was run inside the shared container),
+the peak was 22 client backends and at most 3 idle transactions on intentional
+exceptional paths, against unchanged `max_connections=100`. The last pre-exit
+sample (11 clients) is not cited as quiescence. All 5 containers created during
+the run were absent on readback. The 27-relation r18 effective privilege-matrix
+contract and `git diff --check` pass.
+
+Interrupted or failed attempts are retained as evidence and not counted. A first
+pinned harness used a `DataSource` without login-timeout support, and held
+Hikari's startup probe close, adding 30 s per case. It was replaced before any
+result was used. A non-clean full run was interrupted on purpose in favour of
+`clean verify`. Two Linux setups failed before any test ran, because Ryuk
+was unreachable through Docker Desktop host networking and through the docker0
+gateway; `host.docker.internal` was then used.
+
+### Preservation and limitations
+
+Production sources, API, migrations, Maven, CI, runtime pool configuration,
+dependencies and deployment are unchanged. There are no retries, skips, sleeps,
+increased timeouts or weakened assertions; the hold's 30-second bound only
+prevents a leaked hold from hanging. TINF-01–05, TINF-IR-01–04, TINF-FD-01 and
+its AS08/AS18 settlement, the shared isolation-loss identity ledger, the
+database-independent logging worker, IN20-R01–R07 / IN20-IR-01/02, the PR #310
+seed lifecycle and the PR #313 Adaptive / Course implementation all execute
+unchanged in the full run.
+
+Limitations:
+
+- The Linux runs used arm64 Docker Desktop, not x86_64 hosted Ubuntu, and reached
+  PostgreSQL through Docker Desktop forwarding. They are causal evidence, not CI
+  qualification.
+- Retiring a session soft-evicts the other connections of the same pool. This is
+  conservative and only reached by role-switched failure paths in this suite.
+- No upstream HikariCP change or dependency upgrade is proposed.
+
+Hosted CI is not dispatched, rerun, queried or awaited after publication.
+Independent review should focus on `closeLease` / `retireBeforeClose`, the
+mark-before-close ordering, rollback-only settlement, the fail-safe physical
+discard, isolation-loss reporting, the pinned-order harness and the four controls.
+Attribution uses the previously verified `tihh647-ui <tihh647@gmail.com>`
+author/committer fields under the confirmed arrangement, with authenticated
+`chi-thanh-nguyen` publication. Known development assistance in this task:
+Anthropic Claude Code (Claude Opus) for investigation, implementation and local
+verification.
