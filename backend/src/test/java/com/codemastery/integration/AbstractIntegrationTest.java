@@ -1,6 +1,7 @@
 package com.codemastery.integration;
 
 import com.codemastery.CodeMasteryApplication;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -15,7 +16,8 @@ import java.util.UUID;
 /**
  * Shared Spring Boot and PostgreSQL foundation for concrete integration tests.
  *
- * <p>The container lives for the test JVM so cached Spring contexts retain a working datasource.
+ * <p>The container lives for the test JVM. Spring contexts and their pools are class-scoped:
+ * retaining each distinct context until cache eviction can exhaust this one PostgreSQL server.
  * Testcontainers cleans it up when the JVM exits; it is not reused across Maven executions.
  * This abstract class contains no executable tests.
  */
@@ -23,7 +25,8 @@ import java.util.UUID;
         classes = CodeMasteryApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("test")
-public abstract class AbstractIntegrationTest {
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class AbstractIntegrationTest extends IntegrationTestLifecycle {
 
     /**
      * Built from infrastructure/postgres/Dockerfile (DP01 hardened PostgreSQL) rather than a plain
@@ -51,4 +54,5 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
+
 }

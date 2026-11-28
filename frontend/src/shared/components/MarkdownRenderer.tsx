@@ -1,326 +1,90 @@
-import React, { Fragment } from 'react';
-import {
-    Box,
-    Link,
-    Table,
-    TableBody,
-    TableCell,
-    TableContainer,
-    TableHead,
-    TableRow,
-    Typography,
-} from '@mui/material';
+import { createElement, Fragment, useMemo } from 'react';
+import type { ReactNode } from 'react';
+import { Box, Link, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
+import { gfmTable } from 'micromark-extension-gfm-table';
+import { decodeString } from 'micromark-util-decode-string';
+import type { Nodes, Definition } from 'mdast';
 import { CodeBlock } from './CodeBlock';
-import { codeFontStack, radius, roles } from '../../app/theme/theme';
+import { codeFontStack, roles } from '../../app/theme/theme';
 
-export interface MarkdownRendererProps {
-    markdown: string;
-}
-
-/**
- * CT37.markdown (CT37-MARKDOWN-2026-11-08-r1):
- * Renders Markdown to React elements without external dependencies or raw HTML interpretation.
- * Only https/http, single-slash root-relative paths (not //), and # fragments become links.
- */
-function isSafeHref(rawUrl: string): string | null {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) return null;
-
-    let decoded = trimmed;
+/** CT37.markdown: inspect decoded spellings, navigate only the parser's original destination. */
+export function markdownHref(raw: string): string | null {
+    const base = 'https://markdown.invalid';
+    const classify = (value: string) => {
+        if (!value || value.includes('\\')) return null;
+        const url = new URL(value, base);
+        if (value[0] === '#') return { kind: 'fragment', url };
+        if (value[0] === '/' && value.length > 1 && value[1] !== '/' && url.origin === base) return { kind: 'root', url };
+        const absolute = new URL(value);
+        return absolute.protocol === 'http:' || absolute.protocol === 'https:' ? { kind: 'absolute', url: absolute } : null;
+    };
     try {
-        decoded = decodeURIComponent(trimmed);
-    } catch {
-        return null;
-    }
-
-    if (/[\u0000-\u001f\u007f]/.test(decoded)) return null;
-
-    if (decoded.startsWith('#')) return trimmed;
-    if (decoded.startsWith('/') && !decoded.startsWith('//') && !decoded.startsWith('/\\')) {
-        return trimmed;
-    }
-
-    const lower = decoded.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) {
-        return trimmed;
-    }
-
-    return null;
+        // mdast already applies CommonMark entity/escape handling. Do not decode it again for output.
+        // Validate source encoding once. Later layers may contain a legitimate literal percent (100%25).
+        decodeURIComponent(raw);
+        const navigation = classify(raw);
+        if (!navigation) return null;
+        let inspected = raw;
+        for (let i = 0; i < 8; i++) {
+            const decoded = decodeURIComponent(inspected.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+            // Preserve A2: escape decoding must never consume a percent-decoded backslash.
+            if (decoded.includes('\\')) return null;
+            const next = decodeString(decoded).replace(/[\s\u0000-\u001f\u007f-\u009f]/gu, '');
+            const inspection = classify(next);
+            if (!inspection || inspection.kind !== navigation.kind || inspection.url.protocol !== navigation.url.protocol
+                || inspection.url.origin !== navigation.url.origin) return null;
+            if (next === inspected) return raw;
+            inspected = next;
+        }
+        return null; // Bounded inspection: unresolved nested obfuscation is not admitted.
+    } catch { return null; }
 }
 
-function renderInline(text: string): React.ReactNode[] {
-    const nodes: React.ReactNode[] = [];
-    const tokenRegex = /(`[^`]+`|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-    let key = 0;
-
-    while ((match = tokenRegex.exec(text)) !== null) {
-        if (match.index > lastIndex) {
-            nodes.push(text.slice(lastIndex, match.index));
+/** CommonMark + tables only. HTML nodes are text, images are links, never HTML strings. */
+export function MarkdownRenderer({ markdown }: { markdown: string }) {
+    const tree = useMemo(() => fromMarkdown(markdown, { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }), [markdown]);
+    const definitions = new Map<string, Definition>();
+    // Depth-first document order preserves CommonMark's first-definition precedence. mdast has
+    // already normalized identifiers consistently on both definitions and reference nodes.
+    const collectDefinitions = (node: Nodes) => {
+        if (node.type === 'definition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
+        if ('children' in node) for (const child of node.children) collectDefinitions(child);
+    };
+    collectDefinitions(tree);
+    const link = (target: string | undefined, content: ReactNode, title?: string | null) => {
+        const href = target === undefined ? null : markdownHref(target);
+        return href ? <Link href={href} title={title ?? undefined} rel={href[0] !== '/' && href[0] !== '#' ? 'noopener noreferrer' : undefined}>{content}</Link> : content;
+    };
+    const children = (node: Nodes): ReactNode => 'children' in node ? node.children.map((child, i) => <Fragment key={i}>{render(child)}</Fragment>) : null;
+    const render = (node: Nodes): ReactNode => {
+        switch (node.type) {
+            case 'root': return children(node);
+            case 'text': return node.value;
+            case 'html': return <Box component="span" sx={{ whiteSpace: 'pre-wrap' }}>{node.value}</Box>;
+            case 'paragraph': return <p>{children(node)}</p>;
+            case 'heading': return createElement(`h${Math.min(6, node.depth + 1)}`, null, children(node));
+            case 'emphasis': return <em>{children(node)}</em>;
+            case 'strong': return <strong>{children(node)}</strong>;
+            case 'inlineCode': return <Box component="code" sx={{ fontFamily: codeFontStack, bgcolor: roles.bg.fill, px: .5 }}>{node.value}</Box>;
+            case 'code': return <CodeBlock code={node.value} caption={node.lang ?? undefined} />;
+            case 'blockquote': return <blockquote>{children(node)}</blockquote>;
+            case 'list': return node.ordered ? <ol start={node.start ?? undefined}>{children(node)}</ol> : <ul>{children(node)}</ul>;
+            case 'listItem': return <li>{children(node)}</li>;
+            case 'break': return <br />;
+            case 'thematicBreak': return <hr />;
+            case 'link': return link(node.url, children(node), node.title);
+            case 'image': return link(node.url, node.alt || 'Image', node.title);
+            case 'linkReference': { const def = definitions.get(node.identifier); return link(def?.url, children(node), def?.title); }
+            case 'imageReference': { const def = definitions.get(node.identifier); return link(def?.url, node.alt || 'Image', def?.title); }
+            case 'definition': return null;
+            case 'table': return <TableContainer tabIndex={0} role="region" aria-label="Markdown table"><Table>
+                <TableHead><TableRow>{node.children[0]?.children.map((cell, i) => <TableCell key={i} align={node.align?.[i] ?? undefined}>{children(cell)}</TableCell>)}</TableRow></TableHead>
+                <TableBody>{node.children.slice(1).map((row, i) => <TableRow key={i}>{row.children.map((cell, j) => <TableCell key={j} align={node.align?.[j] ?? undefined}>{children(cell)}</TableCell>)}</TableRow>)}</TableBody>
+            </Table></TableContainer>;
+            default: return null;
         }
-
-        const token = match[0];
-        key += 1;
-
-        if (token.startsWith('`') && token.endsWith('`')) {
-            nodes.push(
-                <Box
-                    key={`c-${key}`}
-                    component="code"
-                    sx={{
-                        fontFamily: codeFontStack,
-                        fontSize: '0.875em',
-                        bgcolor: roles.bg.fill,
-                        color: roles.text.primary,
-                        px: 0.75,
-                        py: 0.25,
-                        borderRadius: '4px',
-                    }}
-                >
-                    {token.slice(1, -1)}
-                </Box>
-            );
-        } else if (token.startsWith('![')) {
-            const imgMatch = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
-            if (imgMatch) {
-                const alt = imgMatch[1] || 'Image';
-                const safeUrl = isSafeHref(imgMatch[2]);
-                if (safeUrl) {
-                    nodes.push(
-                        <Link
-                            key={`img-${key}`}
-                            href={safeUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            sx={{ color: roles.accent.link }}
-                        >
-                            {alt}
-                        </Link>
-                    );
-                } else {
-                    nodes.push(alt);
-                }
-            } else {
-                nodes.push(token);
-            }
-        } else if (token.startsWith('[')) {
-            const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-            if (linkMatch) {
-                const label = linkMatch[1];
-                const safeUrl = isSafeHref(linkMatch[2]);
-                if (safeUrl) {
-                    const isExternal = safeUrl.toLowerCase().startsWith('http');
-                    nodes.push(
-                        <Link
-                            key={`a-${key}`}
-                            href={safeUrl}
-                            target={isExternal ? '_blank' : undefined}
-                            rel={isExternal ? 'noopener noreferrer' : undefined}
-                            sx={{ color: roles.accent.link }}
-                        >
-                            {label}
-                        </Link>
-                    );
-                } else {
-                    nodes.push(label);
-                }
-            } else {
-                nodes.push(token);
-            }
-        } else if (token.startsWith('**') && token.endsWith('**')) {
-            nodes.push(<strong key={`b-${key}`}>{renderInline(token.slice(2, -2))}</strong>);
-        } else if (token.startsWith('*') && token.endsWith('*')) {
-            nodes.push(<em key={`i-${key}`}>{renderInline(token.slice(1, -1))}</em>);
-        } else {
-            nodes.push(token);
-        }
-
-        lastIndex = tokenRegex.lastIndex;
-    }
-
-    if (lastIndex < text.length) {
-        nodes.push(text.slice(lastIndex));
-    }
-
-    return nodes;
-}
-
-export function MarkdownRenderer({ markdown }: MarkdownRendererProps) {
-    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-    const blocks: React.ReactNode[] = [];
-    let i = 0;
-    let blockKey = 0;
-
-    while (i < lines.length) {
-        const line = lines[i];
-
-        if (!line.trim()) {
-            i += 1;
-            continue;
-        }
-
-        blockKey += 1;
-
-        if (line.trimStart().startsWith('```')) {
-            const codeLines: string[] = [];
-            i += 1;
-            while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
-                codeLines.push(lines[i]);
-                i += 1;
-            }
-            i += 1;
-            blocks.push(
-                <Box key={`code-${blockKey}`} sx={{ my: 2 }}>
-                    <CodeBlock code={codeLines.join('\n')} />
-                </Box>
-            );
-            continue;
-        }
-
-        const headingMatch = /^(#{1,4})\s+(.+)$/.exec(line);
-        if (headingMatch) {
-            const level = headingMatch[1].length;
-            const variant = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
-            const component = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
-            blocks.push(
-                <Typography key={`h-${blockKey}`} component={component} variant={variant} sx={{ mt: 3, mb: 1.5 }}>
-                    {renderInline(headingMatch[2])}
-                </Typography>
-            );
-            i += 1;
-            continue;
-        }
-
-        if (line.trimStart().startsWith('>')) {
-            const quoteLines: string[] = [];
-            while (i < lines.length && lines[i].trimStart().startsWith('>')) {
-                quoteLines.push(lines[i].trimStart().replace(/^>\s?/, ''));
-                i += 1;
-            }
-            blocks.push(
-                <Box
-                    key={`q-${blockKey}`}
-                    component="blockquote"
-                    sx={{
-                        m: 0,
-                        my: 2,
-                        p: 2,
-                        bgcolor: roles.bg.fill,
-                        borderRadius: `${radius.sm}px`,
-                        color: roles.text.primary,
-                    }}
-                >
-                    <Typography variant="body1" sx={{ lineHeight: 1.7 }}>
-                        {renderInline(quoteLines.join(' '))}
-                    </Typography>
-                </Box>
-            );
-            continue;
-        }
-
-        if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|[\s\-:|]+\|$/.test(lines[i + 1].trim())) {
-            const parseRow = (r: string) =>
-                r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-            const headers = parseRow(line);
-            i += 2;
-            const rows: string[][] = [];
-            while (i < lines.length && lines[i].trim().startsWith('|')) {
-                rows.push(parseRow(lines[i]));
-                i += 1;
-            }
-            blocks.push(
-                <TableContainer key={`tbl-${blockKey}`} sx={{ my: 2.5, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px` }}>
-                    <Table size="small">
-                        <TableHead>
-                            <TableRow>
-                                {headers.map((h, idx) => (
-                                    <TableCell key={idx} sx={{ fontWeight: 600, color: roles.text.secondary }}>
-                                        {renderInline(h)}
-                                    </TableCell>
-                                ))}
-                            </TableRow>
-                        </TableHead>
-                        <TableBody>
-                            {rows.map((r, rIdx) => (
-                                <TableRow key={rIdx}>
-                                    {headers.map((_, cIdx) => (
-                                        <TableCell key={cIdx}>{renderInline(r[cIdx] ?? '')}</TableCell>
-                                    ))}
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </TableContainer>
-            );
-            continue;
-        }
-
-        if (/^\s*[-*]\s+/.test(line)) {
-            const items: string[] = [];
-            while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-                items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
-                i += 1;
-            }
-            blocks.push(
-                <Box key={`ul-${blockKey}`} component="ul" sx={{ my: 1.5, pl: 3, display: 'grid', gap: 0.75 }}>
-                    {items.map((item, idx) => (
-                        <Box key={idx} component="li">
-                            <Typography component="span" sx={{ fontSize: '1.0625rem', lineHeight: 1.7 }}>
-                                {renderInline(item)}
-                            </Typography>
-                        </Box>
-                    ))}
-                </Box>
-            );
-            continue;
-        }
-
-        if (/^\s*\d+\.\s+/.test(line)) {
-            const items: string[] = [];
-            while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-                items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
-                i += 1;
-            }
-            blocks.push(
-                <Box key={`ol-${blockKey}`} component="ol" sx={{ my: 1.5, pl: 3, display: 'grid', gap: 0.75 }}>
-                    {items.map((item, idx) => (
-                        <Box key={idx} component="li">
-                            <Typography component="span" sx={{ fontSize: '1.0625rem', lineHeight: 1.7 }}>
-                                {renderInline(item)}
-                            </Typography>
-                        </Box>
-                    ))}
-                </Box>
-            );
-            continue;
-        }
-
-        const paraLines: string[] = [];
-        while (
-            i < lines.length &&
-            lines[i].trim() &&
-            !lines[i].trimStart().startsWith('```') &&
-            !/^(#{1,4})\s+/.test(lines[i]) &&
-            !lines[i].trimStart().startsWith('>') &&
-            !/^\s*[-*]\s+/.test(lines[i]) &&
-            !/^\s*\d+\.\s+/.test(lines[i])
-        ) {
-            paraLines.push(lines[i]);
-            i += 1;
-        }
-
-        blocks.push(
-            <Typography key={`p-${blockKey}`} sx={{ fontSize: '1.0625rem', lineHeight: 1.7, color: roles.text.primary, mb: 2, maxWidth: '70ch' }}>
-                {paraLines.map((pl, idx) => (
-                    <Fragment key={idx}>
-                        {idx > 0 && ' '}
-                        {renderInline(pl)}
-                    </Fragment>
-                ))}
-            </Typography>
-        );
-    }
-
-    return <Box>{blocks}</Box>;
+    };
+    return <Box sx={{ overflowWrap: 'anywhere', minWidth: 0, color: 'text.primary', '& p': { lineHeight: 1.7 }, '& blockquote': { ml: 2, pl: 2, borderLeft: `1px solid ${roles.line.strong}` } }}>{render(tree)}</Box>;
 }

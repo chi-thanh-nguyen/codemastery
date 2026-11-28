@@ -2401,3 +2401,101 @@ the existing Admin test rule (@tihh647-ui, @chi-thanh-nguyen) covers the four un
 the other `integration/repository/` suites, the repository suite matches no rule. No production
 file, dependency, directory or other test path is approved. The canonical tree above is unchanged;
 this is an explicit addition.
+
+### IN07 test placement — 25 November 2026
+
+`CT14-IN07-PLACEMENT-2026-11-25-r1` is
+**[LEADER_APPROVED](decisions/README.md#approval-status-labels)** under the
+Project Leader's bounded placement instruction for PR #292. It covers exactly
+the two IN07 files introduced in that PR:
+
+| File | Responsibility |
+| --- | --- |
+| `backend/src/test/java/com/codemastery/modules/interaction/NotificationServiceTest.java` | CT11 unit contracts for identifiers, ordering, time, transaction guard and owner-scoped operations |
+| `backend/src/test/java/com/codemastery/integration/repository/NotificationRepositoryIntegrationTest.java` | Disposable PostgreSQL verification of IN07 creation, atomicity, concurrency, paging and mark-read, including creation under the r13 notification privileges |
+
+The HTTP authorization and error cases extend the existing
+`AuthorizationIntegrationTest.java`. The canonical tree and CODEOWNERS stay
+unchanged. This record approves no other paths.
+
+## FE28 focused frontend test placement — 26 November 2026
+
+`CT14-FE28-PLACEMENT-2026-11-26-r1` is **DELEGATED_APPROVED** within the
+Project Leader's explicit “CodeMastery — FE28 PR Consolidation, Complete
+Implementation, Targeted Verification and Self-Audit” instruction, §§6–7E.
+This additive placement decision covers exactly these co-located Vitest suites:
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/notificationApi.test.ts` | CT11 runtime decoding, four authenticated bindings, request/response identity and cancellation |
+| `frontend/src/features/interaction/hooks/useNotifications.test.tsx` | Notification state, session replacement, stale reads, mutation serialization and reconciliation |
+| `frontend/src/features/interaction/pages/NotificationsPage.test.tsx` | S15 page/row/bell presentation, accessible states, explicit actions and preview fidelity |
+
+Existing `frontend/src/routes/index.test.tsx` and
+`frontend/src/shared/components/presentation.browser.cjs` receive focused route,
+shell and rendered regressions. No new production file, provider, state library,
+E2E suite or backend test placement is introduced. Co-location preserves feature
+ownership and follows existing frontend tests; a parallel test tree or omnibus
+shared suite would obscure that ownership. This grants no other CT14 expansion,
+independent acceptance, protected integration or deployment approval. Execution
+results and limitations are recorded in `docs/testing.md`.
+
+
+## Bounded FE14 supporting test placement — 26 November 2026
+
+Under the Project Leader's FE14 task Sections 1, 6 and 7 (explicit supporting-file and focused-test
+authorization), the following tests are added within existing directories. No architecture-level
+module or immutable original tree is changed; this is a task-scoped placement record, not a general
+CT14 amendment or CODEOWNER acceptance:
+
+- `frontend/src/features/instructor/course-management/api/instructorCourseApi.test.ts`: FE14 operation/decoder/transport contract tests.
+- `frontend/src/features/instructor/course-management/pages/fe14Authoring.test.tsx`: production routing, authoring and reconciliation/session regressions.
+- `frontend/src/shared/components/MarkdownRenderer.test.tsx`: bounded FE08 Markdown/security and CT37 URL-admission regressions.
+- `e2e/tests/instructor-authoring.spec.ts`: FE14 browser-to-real-REST authoring, mapping and material journeys.
+
+The existing frontend and e2e CODEOWNERS rules apply unchanged. See the FE14 decision record in
+`docs/setup.md` and the executed evidence in `docs/testing.md`.
+
+## Bounded FE11 verification inventory — 27 November 2026
+
+The Leader's “FE11 — Comprehensive Code-Completeness Audit, Authorized Implementation
+Completion, Bounded Upstream Remediation and Final Self-Audit” §§3.1/3.4/9/11
+explicitly authorizes the necessary focused tests in existing frontend/E2E locations:
+
+- `frontend/src/features/assessment/api/assignmentApi.test.ts` — consumed Assignment
+  decoders, multipart serialization/statuses and protected-file/quiz-summary seam.
+- `frontend/src/features/assessment/pages/assignment.test.tsx` — S10/S13 presentation,
+  authoritative mutation/reconciliation, session/route/concurrency regressions.
+- `e2e/tests/learner-assignment.spec.ts` — real disposable PostgreSQL/MinIO/REST,
+  Learner submission/replacement/download and Instructor grading journey.
+
+Existing assessment API/hook/page/type modules, route modules, membership action
+and shared transport are extended only for FE11 and its bounded FE10 summary seam.
+No directory/module/dependency, immutable original, CI or ownership rule changes.
+The existing frontend and E2E CODEOWNERS apply. Authority, exclusions and remaining
+FE08/FE10 handoffs are recorded in `docs/setup.md`; executed evidence is in
+`docs/testing.md`. This inventory record does not confer independent acceptance.
+
+### IN20 test placement — 28 November 2026
+
+**`CT14-IN20-PLACEMENT-2026-11-28-r1` — DELEGATED_APPROVED.** The Project Leader's
+instruction “CodeMastery — PR #312: IN20 Full Implementation Completion, Bounded
+Upstream Remediation and Comprehensive Final Self-Audit” explicitly delegates the
+smallest justified structural addition and resolution of all three original test paths.
+Exactly one addition is selected:
+
+- `backend/src/test/java/com/codemastery/modules/admin/application/service/AdminCourseServiceTest.java`:
+  Mockito service tests of IN20 orchestration, role and resource admission, page-local
+  Auth IDs, former/missing names and actual-change-only audit calls. It uses IN10's
+  existing `application/service/` test directory. Mixing Course orchestration into
+  `UserManagementServiceTest` or `AuditLogServiceTest` would obscure their responsibilities.
+
+The original `AdminCourseRequestsTest.java` is consolidated into the approved
+`modules/admin/AdminRequestsTest.java`; the original `AdminCourseIntegrationTest.java`
+is consolidated and strengthened in ADR012 §19.3's `InteractionAdminIntegrationTest`.
+No meaningful case is dropped: the real hide, no-op, denial, missing, rollback and
+list cases remain, with committed reads, actual audit INSERT fault, root contention,
+snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
+`AuthorizationIntegrationTest`. No additional integration suite or directory is added.
+The existing Admin CODEOWNERS rule covers the one unit-test addition; protected review
+and independent acceptance remain separate. Immutable reference artifacts are unchanged.

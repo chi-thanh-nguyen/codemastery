@@ -705,18 +705,17 @@ class LessonProgressServiceTest {
     /** ADR011 §3 allowlist: only Adaptive's execution orchestration may call the participant; no REST or scheduler. */
     @Test void participantMethodsHaveOnlyTheApprovedCallers() throws Exception {
         Path root = Path.of("src", "main", "java", "com", "codemastery");
-        var allowed = Set.of(root.resolve("modules/course/application/service/LessonProgressService.java"),
+        var original = Set.of(root.resolve("modules/course/application/service/LessonProgressService.java"),
                 root.resolve("modules/adaptive/application/mastery/MasteryUpdateService.java"),
                 root.resolve("modules/adaptive/application/decision/AdaptiveDecisionService.java"));
+        var reads = new HashSet<>(original);
+        reads.add(root.resolve("modules/adaptive/application/recommendation/RecommendationService.java"));
         try (var files = Files.walk(root)) {
-            var callers = files.filter(file -> file.toString().endsWith(".java")).filter(file -> {
-                try {
-                    var calls = calledMethods(Files.readString(file));
-                    return calls.contains("readExecutionState") || calls.contains("applyMasterySkips");
-                } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
-            }).toList();
-            // No production caller is required before upstream integration; declarations are not callers.
-            assertTrue(allowed.containsAll(callers), () -> "Unapproved CT22.atomic callers: " + callers);
+            for (var file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                var calls = calledMethods(Files.readString(file));
+                if (calls.contains("readExecutionState")) assertTrue(reads.contains(file), () -> "Unapproved CT22 execution read: " + file);
+                if (calls.contains("applyMasterySkips")) assertTrue(original.contains(file), () -> "Unapproved CT22 skip writer: " + file);
+            }
         }
     }
 

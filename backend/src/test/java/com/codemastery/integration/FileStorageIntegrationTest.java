@@ -85,6 +85,10 @@ import static org.mockito.Mockito.*;
  * explicitly simulated. Credentials, network, bucket and keys belong to this JVM.
  */
 @Timeout(90)
+@org.springframework.test.context.event.RecordApplicationEvents
+@org.springframework.boot.test.context.SpringBootTest(classes = com.codemastery.CodeMasteryApplication.class,
+        webEnvironment = org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(FileStorageIntegrationTest.CommitFaultConfiguration.class)
 class FileStorageIntegrationTest extends AbstractIntegrationTest {
     private static final String MINIO_IMAGE = "ghcr.io/golithus/minio:RELEASE.2025-10-15T17-29-55Z"
             + "@sha256:8793e960474071520bdb91bb9a6d1793eb229fdbc9dcb7ec75ad836b69bbab40";
@@ -119,6 +123,9 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void configureStorage(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT);
+        registry.add("server.address", () -> "127.0.0.1");
+        registry.add("spring.servlet.multipart.max-file-size", () -> "1KB");
+        registry.add("spring.servlet.multipart.max-request-size", () -> "1KB");
         // This adapter suite needs PostgreSQL only for the approved application foundation.
         // Do not retain ten idle connections in the shared JVM's cached Spring context.
         // Flyway holds its migration lock connection while acquiring another connection.
@@ -489,11 +496,19 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         assertEquals("Isolated logging probe terminated without a valid result (exit 0)", incomplete.getMessage());
     }
 
+    @Test
+    void standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure() throws Exception {
+        runLoggingProbe(LoggingLifecycleProbe.class);
+        runLoggingProbe(LoggingConcurrencyProbe.class);
+    }
+
     private static void runLoggingProbe(Class<?> probe) throws Exception {
         Path result = Files.createTempFile("sh05-logging-probe-", ".result");
+        Path initialization = Files.createTempFile("sh05-logging-init-", ".log");
         Process child = null;
         try {
             child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xlog:class+init=info:file=\"" + initialization.toAbsolutePath().toString().replace('\\', '/') + "\"",
                     "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
                     probe.getName(), result.toString()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -503,6 +518,14 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             String reported = Files.readString(result);
             int exit = child.exitValue();
             if (exit == 0 && ProbePhase.PASS.name().equals(reported)) {
+                String initialized = Files.readString(initialization);
+                for (String infrastructure : List.of("com/codemastery/integration/AbstractIntegrationTest",
+                        "org/testcontainers/DockerClientFactory", "com/zaxxer/hikari/HikariDataSource",
+                        "org/springframework/boot/SpringApplication")) {
+                    assertFalse(initialized.lines().anyMatch(line -> line.contains("Initializing '")
+                                    && line.contains(infrastructure)),
+                            "Standalone logging must not initialize " + infrastructure);
+                }
                 return;
             }
             if (exit == 1) {
@@ -519,7 +542,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                     child.destroyForcibly();
                     assertTrue(child.waitFor(5, TimeUnit.SECONDS), "Isolated logging child cleanup failed");
                 }
-            } finally { Files.deleteIfExists(result); }
+            } finally {
+                Files.deleteIfExists(result);
+                Files.deleteIfExists(initialization);
+            }
         }
     }
 
@@ -588,7 +614,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             var pauseDelete = new java.util.concurrent.atomic.AtomicBoolean();
             AtomicInteger requests = new AtomicInteger();
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            try (var workers = Executors.newVirtualThreadPerTaskExecutor();
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newVirtualThreadPerTaskExecutor());
                  PrintStream capture = new PrintStream(console, true, StandardCharsets.UTF_8)) {
                 System.setOut(capture);
                 System.setErr(capture);
@@ -813,6 +839,14 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 for (boolean structured : new boolean[]{false, true}) {
                     progress.phase = structured ? ProbePhase.DEFERRED_ECS : ProbePhase.DEFERRED_DEFAULT;
                     setTrace(context);
+                    String privateKey = "materials/00000000-0000-4000-8000-000000000001";
+                    org.springframework.jdbc.core.StatementCreatorUtils.setParameterValue(
+                            mock(java.sql.PreparedStatement.class), 1, java.sql.Types.VARCHAR, privateKey);
+                    LoggerFactory.getLogger("org.springframework.transaction.support.TransactionTemplate")
+                            .debug("Synthetic translated failure", new IllegalStateException("Synthetic row " + privateKey));
+                    LoggerFactory.getLogger("com.codemastery.synthetic-control").debug("Synthetic accidental key {}", privateKey);
+                    assertFalse(console.toString(StandardCharsets.UTF_8).contains(privateKey),
+                            "CO09-R04: actual JDBC bind diagnostics must be denied by both output formats");
                     String pending = "SH05 synthetic deferred provider diagnostic";
                     CountDownLatch admitted = new CountDownLatch(1);
                     CountDownLatch release = new CountDownLatch(1);
@@ -834,7 +868,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                             return super.nextSequenceNumber();
                         }
                     });
-                    try (var worker = Executors.newSingleThreadExecutor()) {
+                    try (var worker = IntegrationTestLifecycle.boundedWorkers(Executors.newSingleThreadExecutor())) {
                         try {
                             var event = worker.submit(() -> {
                                 loggingThread.set(Thread.currentThread());
@@ -923,7 +957,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             CountDownLatch active = new CountDownLatch(4);
             var tasks = new ArrayList<java.util.concurrent.Future<?>>();
             progress.phase = ProbePhase.WORKER_START;
-            try (var workers = Executors.newFixedThreadPool(4)) {
+            try (var workers = IntegrationTestLifecycle.boundedWorkers(Executors.newFixedThreadPool(4))) {
                 try {
                     for (int i = 0; i < 4; i++) {
                         int worker = i;
@@ -990,7 +1024,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         CountDownLatch admitted = new CountDownLatch(1);
         AtomicInteger requests = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var workers = boundedWorkers(Executors.newVirtualThreadPerTaskExecutor())) {
             server.setExecutor(workers);
             server.createContext("/", exchange -> {
                 requests.incrementAndGet();
@@ -1080,4 +1114,1264 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         failure.printStackTrace(new PrintWriter(result));
         return result.toString();
     }
+
+    @Test void datasourceRoleSetupFailureReturnsThePhysicalConnection() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        RUNTIME_ROLE.set("missing_role_" + UUID.randomUUID().toString().replace("-", ""));
+        try {
+            assertEquals("22023", assertThrows(java.sql.SQLException.class, source::getConnection).getSQLState());
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed SET ROLE must return its lease");
+            assertEquals(borrowed, BORROWED.get());
+        } finally { RUNTIME_ROLE.remove(); }
+    }
+
+    @Test void datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting() throws Exception {
+        var source = materialJdbc.getDataSource();
+        var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int active = pool.getHikariPoolMXBean().getActiveConnections(), borrowed = BORROWED.get();
+        String role = "sh05_reset_" + UUID.randomUUID().toString().replace("-", "");
+        materialJdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+        RUNTIME_ROLE.set(role);
+        java.sql.Connection connection = null;
+        try {
+            connection = source.getConnection();
+            int pid;
+            try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                assertTrue(row.next()); pid = row.getInt(1);
+            }
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                assertEquals("22012", assertThrows(java.sql.SQLException.class,
+                        () -> statement.execute("SELECT 1/0")).getSQLState());
+            }
+            var closing = connection;
+            var resetFailure = assertThrows(java.sql.SQLException.class, closing::close);
+            assertEquals("25P02", resetFailure.getSQLState());
+            assertEquals(0, resetFailure.getSuppressed().length, "Retiring the unreset session must settle without a secondary failure");
+            assertEquals(active, pool.getHikariPoolMXBean().getActiveConnections(), "Failed RESET ROLE must still close/rollback");
+            assertEquals(borrowed, BORROWED.get());
+            connection.close(); // Idempotent close does not decrement accounting a second time.
+            assertEquals(borrowed, BORROWED.get());
+            RUNTIME_ROLE.remove();
+            try (var clean = source.getConnection(); var statement = clean.createStatement();
+                 var rows = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                assertTrue(rows.next()); assertEquals(POSTGRES.getUsername(), rows.getString(1));
+                assertNotEquals(pid, rows.getInt(2), "A connection whose role could not reset must be evicted");
+            }
+        } finally {
+            RUNTIME_ROLE.remove();
+            if (connection != null) connection.close();
+            // Independent bootstrap cleanup also works in the intentionally contaminated-pool control.
+            try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                 var statement = admin.createStatement()) { statement.execute("DROP ROLE " + role); }
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"pending", "committed", "rolled-back", "lost-ack"})
+    void successfulRoleResetCannotBeUndoneWhenTheLeaseCloses(String outcome) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String role = "sh05_durable_" + suffix, table = "sh05_durable_" + suffix;
+        int borrowed = BORROWED.get();
+        // Hikari closes retired physical sessions on its asynchronous closer. Holding physical closes from the role
+        // lease onward until the logical close has returned pins the ordering under which hosted CI observed
+        // Hikari 7.0.2 resetting a detached entry; a correct lease lifecycle must not depend on the closer's timing.
+        var holdPhysicalClose = new java.util.concurrent.atomic.AtomicBoolean();
+        var physicalClose = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setDataSource(heldPhysicalCloses(holdPhysicalClose, physicalClose)); pool.setMaximumPoolSize(1); pool.setMinimumIdle(0);
+            var source = (javax.sql.DataSource) CommitFaultConfiguration.commitFaultDataSource()
+                    .postProcessAfterInitialization(pool, "roleRegressionPool");
+            try (var admin = pool.getConnection(); var statement = admin.createStatement()) {
+                statement.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER");
+                statement.execute("CREATE TABLE " + table + " (id integer)");
+                statement.execute("GRANT INSERT ON " + table + " TO " + role);
+            }
+            try {
+                int pid;
+                holdPhysicalClose.set(true);
+                RUNTIME_ROLE.set(role);
+                try (var connection = source.getConnection()) {
+                    try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT pg_backend_pid()")) {
+                        assertTrue(row.next()); pid = row.getInt(1);
+                    }
+                    connection.setAutoCommit(false);
+                    try (var statement = connection.createStatement()) { statement.executeUpdate("INSERT INTO " + table + " VALUES (1)"); }
+                    if (outcome.equals("committed")) connection.commit();
+                    if (outcome.equals("rolled-back")) connection.rollback();
+                    if (outcome.equals("lost-ack")) {
+                        COMMIT_FAULT.set("after");
+                        assertEquals("08006", assertThrows(java.sql.SQLException.class, connection::commit).getSQLState());
+                    }
+                    connection.close();
+                    connection.close();
+                    assertEquals(borrowed, BORROWED.get(), "Closing is idempotent even after transaction completion");
+                } finally { RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); }
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement();
+                     var row = statement.executeQuery("SELECT state FROM pg_stat_activity WHERE pid = " + pid)) {
+                    assertTrue(row.next(), "The retired backend's physical close is still held after the logical close");
+                    assertEquals("idle", row.getString(1), "The logical close settles the transaction before physical disposal");
+                }
+                try (var clean = source.getConnection(); var statement = clean.createStatement();
+                     var row = statement.executeQuery("SELECT current_user, pg_backend_pid()")) {
+                    assertTrue(row.next()); assertEquals(POSTGRES.getUsername(), row.getString(1));
+                    assertNotEquals(pid, row.getInt(2), "An unfinished reset must never return this physical session");
+                    try (var count = statement.executeQuery("SELECT count(*) FROM " + table)) {
+                        assertTrue(count.next());
+                        assertEquals(outcome.equals("committed") || outcome.equals("lost-ack") ? 1 : 0, count.getInt(1),
+                                "Teardown must never commit pending work or undo a completed commit");
+                    }
+                }
+                assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
+                assertEquals(borrowed, BORROWED.get());
+            } finally {
+                physicalClose.countDown();
+                // Raw administrative identity keeps the negative control's cleanup independent of its stale pool role.
+                try (var admin = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                     var statement = admin.createStatement()) {
+                    statement.execute("DROP TABLE " + table); statement.execute("DROP ROLE " + role);
+                }
+            }
+        }
+    }
+
+    /** Physical connections whose close waits, once {@code hold} is set, for {@code release}; the bound only stops a leaked hold hanging. */
+    private static javax.sql.DataSource heldPhysicalCloses(java.util.concurrent.atomic.AtomicBoolean hold,
+                                                           java.util.concurrent.CountDownLatch release) {
+        var physical = new org.postgresql.ds.PGSimpleDataSource();
+        physical.setUrl(POSTGRES.getJdbcUrl()); physical.setUser(POSTGRES.getUsername()); physical.setPassword(POSTGRES.getPassword());
+        return new org.springframework.jdbc.datasource.DelegatingDataSource(physical) {
+            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var connection = super.getConnection();
+                return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(FileStorageIntegrationTest.class.getClassLoader(),
+                        new Class<?>[]{java.sql.Connection.class}, (proxy, method, args) -> {
+                            if (method.getName().equals("close") && hold.get()) release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                            try { return method.invoke(connection, args); }
+                            catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                        });
+            }
+        };
+    }
+
+    // CO09 consumer qualification. Faults below decorate test beans only; real storage is retained.
+    static final ThreadLocal<String> RUNTIME_ROLE = new ThreadLocal<>();
+    static final java.util.Queue<com.codemastery.modules.assessment.application.event.AssignmentGradedEvent> COMMITTED_GRADES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    static final ThreadLocal<String> COMMIT_FAULT = new ThreadLocal<>();
+    static final AtomicInteger BORROWED = new AtomicInteger();
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
+    static class CommitFaultConfiguration {
+        @org.springframework.transaction.event.TransactionalEventListener(phase = org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT)
+        public void committedGrade(com.codemastery.modules.assessment.application.event.AssignmentGradedEvent event) {
+            COMMITTED_GRADES.add(event);
+        }
+        @org.springframework.context.annotation.Bean
+        static org.springframework.beans.factory.config.BeanPostProcessor commitFaultDataSource() {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof javax.sql.DataSource source)) return bean;
+                    return new org.springframework.jdbc.datasource.DelegatingDataSource(source) {
+                        @Override public java.sql.Connection getConnection() throws java.sql.SQLException { return wrap(super.getConnection()); }
+                        @Override public java.sql.Connection getConnection(String u,String p) throws java.sql.SQLException { return wrap(super.getConnection(u,p)); }
+                        java.sql.Connection wrap(java.sql.Connection connection) throws java.sql.SQLException {
+                            String role = RUNTIME_ROLE.get();
+                            if (role != null) {
+                                try (var statement = connection.createStatement()) { statement.execute("SET ROLE " + role); }
+                                catch (java.sql.SQLException failure) {
+                                    try { connection.close(); } catch (java.sql.SQLException close) { failure.addSuppressed(close); }
+                                    throw failure;
+                                }
+                            }
+                            BORROWED.incrementAndGet(); var closed = new java.util.concurrent.atomic.AtomicBoolean();
+                            return (java.sql.Connection)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                                new Class<?>[]{java.sql.Connection.class}, (proxy,method,args)->{
+                                    try {
+                                        if (method.getName().equals("commit")) {
+                                            String fault=COMMIT_FAULT.get(); COMMIT_FAULT.remove();
+                                            if ("before".equals(fault)) throw new java.sql.SQLException("Synthetic commit rejection","08006");
+                                            Object result=method.invoke(connection,args);
+                                            if ("after".equals(fault)) throw new java.sql.SQLException("Synthetic lost acknowledgement","08006");
+                                            return result;
+                                        }
+                                        if (method.getName().equals("close") && closed.compareAndSet(false,true)) {
+                                            try { closeLease(source, connection, role); } finally { BORROWED.decrementAndGet(); }
+                                            return null;
+                                        }
+                                        if (method.getName().equals("close")) return null;
+                                        return method.invoke(connection,args);
+                                    } catch(java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                                });
+                        }
+                    };
+                }
+            };
+        }
+
+        /**
+         * Closes a lease whose session may carry SET ROLE. RESET ROLE is durable only in autocommit mode; inside a
+         * transaction Hikari's close-time rollback would undo it, so that session, like one whose reset failed, is
+         * retired instead of returned. No step commits: retirement settles the transaction by rollback only.
+         * <p>
+         * {@code HikariDataSource.evictConnection} is deliberately not used on this still-owned lease. In HikariCP 7.0.2
+         * it detaches the entry's physical connection at once and closes it on Hikari's asynchronous closer, so the
+         * following {@code ProxyConnection.close} either fails quietly (closer first) or rolls back and then
+         * dereferences the detached entry in {@code PoolBase.resetConnectionState} (rollback first): the
+         * NullPointerException observed in hosted CI. Retirement instead marks the entry before close, through
+         * {@code softEvictConnections}, HikariCP's only public mark-on-return for an in-use entry (it also marks the
+         * pool's other in-use entries and closes its idle ones). Hikari's own close then runs against the still
+         * attached session and removes the marked entry rather than requiting it.
+         */
+        static void closeLease(javax.sql.DataSource pool, java.sql.Connection lease, String role) throws java.sql.SQLException {
+            if (role == null) { lease.close(); return; }
+            Exception primary = null; boolean retire;
+            try {
+                try (var statement = lease.createStatement()) { statement.execute("RESET ROLE"); }
+                retire = !lease.getAutoCommit();
+            } catch (java.sql.SQLException | RuntimeException failure) { primary = failure; retire = true; }
+            Exception cleanup = retire ? retireBeforeClose(pool, lease) : null;
+            try { lease.close(); } // A marked entry is removed by Hikari's recycle; a lease never returns twice.
+            catch (java.sql.SQLException | RuntimeException failure) { cleanup = merge(cleanup, failure); }
+            if (primary == null && cleanup == null) return;
+            Exception thrown = primary == null ? cleanup : merge(primary, cleanup);
+            // Unsettled retirement may have left the role-switched session reusable: fail closed across classes.
+            if (retire && cleanup != null) recordIsolationLoss(thrown);
+            if (thrown instanceof java.sql.SQLException sql) throw sql;
+            throw (RuntimeException) thrown;
+        }
+
+        private static Exception retireBeforeClose(javax.sql.DataSource pool, java.sql.Connection lease) {
+            Exception failure = null;
+            try { pool.unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean().softEvictConnections(); }
+            catch (java.sql.SQLException | RuntimeException mark) { failure = mark; }
+            try {
+                // A lease Hikari already declared broken was detached and closed by Hikari itself.
+                if (!lease.isClosed() && !lease.getAutoCommit()) lease.rollback();
+            } catch (java.sql.SQLException | RuntimeException rollback) { failure = merge(failure, rollback); }
+            if (failure != null) {
+                // Without both the mark and a settled transaction, Hikari's close must not meet a live session.
+                try { lease.unwrap(java.sql.Connection.class).close(); }
+                catch (java.sql.SQLException | RuntimeException discard) { failure.addSuppressed(discard); }
+            }
+            return failure;
+        }
+
+        private static Exception merge(Exception first, Exception next) {
+            if (first == null) return next;
+            if (next != null && next != first) first.addSuppressed(next);
+            return first;
+        }
+    }
+    @Autowired org.springframework.test.context.event.ApplicationEvents recordedMaterialEvents;
+    @Autowired com.codemastery.modules.course.application.service.LearningMaterialService materials;
+    @Autowired com.codemastery.modules.course.application.service.CourseManagementService materialManagement;
+    @Autowired com.codemastery.modules.course.application.service.CourseAccessService materialAccess;
+    @Autowired com.codemastery.modules.course.domain.repository.CourseContentRepository materialRows;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate materialJdbc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager materialTransactions;
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager materialPersistence;
+    @org.springframework.beans.factory.annotation.Value("${local.server.port}") int materialPort;
+    @Autowired com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider materialTokens;
+    @Autowired org.springframework.boot.servlet.filter.OrderedFormContentFilter materialFormFilter;
+    static final byte[] PDF_A={'%','P','D','F','-',0,(byte)255,10,1}, PDF_B={'%','P','D','F','-',0,(byte)128,10,2};
+
+    final class MaterialFixture implements AutoCloseable {
+        final UUID owner=UUID.randomUUID(), learner=UUID.randomUUID(), course=UUID.randomUUID(), chapter=UUID.randomUUID(), lesson=UUID.randomUUID();
+        MaterialFixture() {
+            materialJdbc.update("INSERT INTO users(id,email,password_hash,display_name,role,account_status) VALUES (?,?,'unused','Owner','instructor','active'),(?,?,'unused','Learner','learner','active')",owner,owner+"@example.test",learner,learner+"@example.test");
+            materialJdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES (?,?,'CO09','Test','published',false)",course,owner);
+            materialJdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'C',1)",chapter,course);
+            materialJdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'L',1,'published')",lesson,chapter);
+            materialJdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,'active')",UUID.randomUUID(),learner,course);
+            signIn(owner,com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+        }
+        String key(UUID id) { return materialJdbc.queryForObject("SELECT object_key FROM learning_materials WHERE id=?",String.class,id); }
+        String token(UUID user) {
+            UUID session=UUID.randomUUID();
+            materialJdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at) VALUES (?,?,now(),now()+interval '1 hour')",session,user);
+            return materialTokens.createToken(user,session);
+        }
+        String path() { return "/api/instructor/courses/"+course+"/lessons/"+lesson+"/file-materials"; }
+        String download(UUID id) { return "/api/courses/"+course+"/lessons/"+lesson+"/materials/"+id+"/file"; }
+        public void close() {
+            COMMIT_FAULT.remove();org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            cleanupSharedPostgresql(() -> {
+                for(String k:materialJdbc.queryForList("SELECT object_key FROM learning_materials WHERE lesson_id=? AND object_key IS NOT NULL",String.class,lesson))storage.delete(k);
+                materialJdbc.update("DELETE FROM learning_materials WHERE lesson_id=?",lesson);
+                materialJdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
+                materialJdbc.update("DELETE FROM lessons WHERE id=?",lesson);materialJdbc.update("DELETE FROM chapters WHERE id=?",chapter);
+                materialJdbc.update("DELETE FROM courses WHERE id=?",course);
+                materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
+                materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
+                materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
+            });
+        }
+    }
+    static void signIn(UUID user,com.codemastery.modules.auth.domain.model.Role role) {
+        var principal=new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(user,role);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal,null,principal.getAuthorities()));
+    }
+    static com.codemastery.modules.course.application.service.LearningMaterialService.FilePart pdf(String name,byte[] bytes) {
+        return new com.codemastery.modules.course.application.service.LearningMaterialService.FilePart(name,bytes.length,new ByteArrayInputStream(bytes));
+    }
+    com.codemastery.modules.course.api.dto.CourseStructureResponses.Material createPdf(MaterialFixture f) {
+        return materials.createFileMaterial(f.course,f.lesson,()->new com.codemastery.modules.course.application.service.LearningMaterialService.FileMaterialUpload(" Slides ",pdf("Bài học.PDF",PDF_A)));
+    }
+    class ObservedStorage implements FileStorage {
+        final List<String> stored=Collections.synchronizedList(new ArrayList<>()),deleted=Collections.synchronizedList(new ArrayList<>()); int opens;
+        String commitFault; Runnable beforeOpen; boolean failStore,failDelete,providerFailure;
+        public void store(String key,InputStream in,long size,String media) {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());assertEquals(0,BORROWED.get());
+            stored.add(key);if(failStore)throw new FileStorageException();storage.store(key,in,size,media);
+            if(commitFault!=null)COMMIT_FAULT.set(commitFault);
+        }
+        public StoredObject open(String key) {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());assertEquals(0,BORROWED.get());opens++;
+            if(beforeOpen!=null){Runnable r=beforeOpen;beforeOpen=null;r.run();}
+            if(providerFailure)throw new FileStorageException();return storage.open(key);
+        }
+        public void delete(String key) {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            deleted.add(key);if(failDelete)throw new FileStorageException();storage.delete(key);
+        }
+    }
+    com.codemastery.modules.course.application.service.LearningMaterialService consumer(FileStorage adapter,com.codemastery.modules.course.domain.repository.CourseContentRepository rows) {
+        return new com.codemastery.modules.course.application.service.LearningMaterialService(materialManagement,materialAccess,rows,adapter,materialPersistence,materialTransactions,environment);
+    }
+    @Test void co09AllEightOperationsAndRealStorage() throws Exception {
+        try(var f=new MaterialFixture()) {
+            var text=materials.createRelationalMaterial(f.course,f.lesson,new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(" Text ",com.codemastery.modules.course.domain.model.MaterialType.TEXT,"  code\n",null));
+            assertEquals("hidden",text.publicationStatus());assertEquals("  code\n",text.textContent());
+            materials.updateRelationalMaterial(f.course,f.lesson,text.id(),new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite("Edited",com.codemastery.modules.course.domain.model.MaterialType.TEXT," new ",null));
+            materials.setRelationalMaterialPublication(f.course,f.lesson,text.id(),com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+            var video=materials.createRelationalMaterial(f.course,f.lesson,new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite("Video",com.codemastery.modules.course.domain.model.MaterialType.EXTERNAL_VIDEO,null," https://www.youtube-nocookie.com/embed/abc_-9 "));
+            assertEquals("https://www.youtube-nocookie.com/embed/abc_-9",video.externalVideoUrl());
+            var file=createPdf(f);String old=f.key(file.id());
+            assertEquals(4,UUID.fromString(old.substring("materials/".length())).version());
+            assertEquals("Slides",file.title());assertEquals("hidden",file.publicationStatus());
+            assertEquals("Renamed",materials.updateFileMaterialTitle(f.course,f.lesson,file.id()," Renamed ").title());
+            var replaced=materials.replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("new.pdf",PDF_B));
+            assertEquals(file.id(),replaced.id());assertNotEquals(old,f.key(file.id()));assertThrows(ObjectNotFoundException.class,()->storage.open(old));
+            materials.setFileMaterialPublication(f.course,f.lesson,file.id(),com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+            signIn(f.learner,com.codemastery.modules.auth.domain.model.Role.LEARNER);
+            try(var download=materials.downloadMaterialFile(f.course,f.lesson,file.id())) {assertEquals("new.pdf",download.originalFilename());assertArrayEquals(PDF_B,download.content().readAllBytes());assertEquals(0,BORROWED.get());}
+            materialJdbc.update("UPDATE learning_materials SET publication_status='hidden' WHERE id=?",file.id());
+            assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,()->materials.downloadMaterialFile(f.course,f.lesson,file.id()));
+            assertTrue(recordedMaterialEvents.stream().noneMatch(event->event.getClass().getName().endsWith("ContentPublishedEvent")),
+                    "Material authoring/publication never emits the CO12 Lesson event, including in a combined checkout");
+        }
+    }
+    @ParameterizedTest @ValueSource(strings={"after","before"})
+    void co09UnknownCommitRetainsBothObjects(String fault) throws Exception {
+        try(var f=new MaterialFixture()) {
+            var file=createPdf(f);String old=f.key(file.id());var observed=new ObservedStorage();observed.commitFault=fault;
+            assertThrows(RuntimeException.class,()->consumer(observed,materialRows).replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("new.pdf",PDF_B)));
+            assertEquals(1,observed.stored.size());assertTrue(observed.deleted.isEmpty());String fresh=observed.stored.getFirst();
+            try(var one=storage.open(old);var two=storage.open(fresh)){assertEquals(PDF_A.length,one.contentLength());assertEquals(PDF_B.length,two.contentLength());}
+            assertEquals(fault.equals("after")?fresh:old,f.key(file.id()));
+            try(var download=materials.downloadMaterialFile(f.course,f.lesson,file.id())){assertArrayEquals(fault.equals("after")?PDF_B:PDF_A,download.content().readAllBytes());}
+            storage.delete(fresh);storage.delete(old);
+        }
+    }
+    @Test void co09PreCommitStoreAndCleanupFailures() throws Exception {
+        try(var f=new MaterialFixture()) {
+            var file=createPdf(f);String old=f.key(file.id());var observed=new ObservedStorage();var rows=mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class, org.mockito.AdditionalAnswers.delegatesTo(materialRows));
+            doThrow(new IllegalStateException("Synthetic statement fault")).when(rows).replaceMaterialContent(any());
+            assertThrows(RuntimeException.class,()->consumer(observed,rows).replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("new.pdf",PDF_B)));
+            assertEquals(observed.stored,observed.deleted);assertEquals(old,f.key(file.id()));assertThrows(ObjectNotFoundException.class,()->storage.open(observed.stored.getFirst()));
+            observed.stored.clear();observed.deleted.clear();observed.failStore=true;
+            assertThrows(FileStorageException.class,()->consumer(observed,materialRows).replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("new.pdf",PDF_B)));
+            assertEquals(observed.stored,observed.deleted);observed.failStore=false;observed.failDelete=true;observed.stored.clear();observed.deleted.clear();
+            consumer(observed,materialRows).replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("new.pdf",PDF_B));
+            assertEquals(List.of(old),observed.deleted);try(var orphan=storage.open(old)){assertArrayEquals(PDF_A,orphan.content().readAllBytes());}storage.delete(old);
+        }
+    }
+    @Test void co09AdmissionAndOuterTransactionPrecedeParts() {
+        try(var f=new MaterialFixture()) {
+            var touched=new java.util.concurrent.atomic.AtomicBoolean();signIn(f.learner,com.codemastery.modules.auth.domain.model.Role.LEARNER);
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->materials.createFileMaterial(f.course,f.lesson,()->{touched.set(true);throw new AssertionError();}));
+            assertFalse(touched.get());signIn(f.owner,com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx->{
+                assertThrows(IllegalStateException.class,()->materials.createFileMaterial(f.course,f.lesson,()->{touched.set(true);throw new AssertionError();}));assertFalse(touched.get());
+            });
+        }
+    }
+    @Test void co09DownloadRereadsOnlySupersededMissingObject() throws Exception {
+        try(var f=new MaterialFixture()) {
+            var file=createPdf(f);var observed=new ObservedStorage();var service=consumer(observed,materialRows);
+            observed.beforeOpen=()->materials.replaceFileMaterialFile(f.course,f.lesson,file.id(),()->pdf("current.pdf",PDF_B));
+            try(var download=service.downloadMaterialFile(f.course,f.lesson,file.id())){assertArrayEquals(PDF_B,download.content().readAllBytes());assertEquals("current.pdf",download.originalFilename());}
+            assertEquals(2,observed.opens);observed.opens=0;observed.providerFailure=true;
+            assertThrows(FileStorageException.class,()->service.downloadMaterialFile(f.course,f.lesson,file.id()));assertEquals(1,observed.opens);
+            observed.providerFailure=false;storage.delete(f.key(file.id()));observed.opens=0;
+            assertThrows(IllegalStateException.class,()->service.downloadMaterialFile(f.course,f.lesson,file.id()));assertEquals(1,observed.opens);
+        }
+    }
+    java.net.http.HttpResponse<byte[]> materialHttp(String method,String path,String token,String type,byte[] body) throws Exception {
+        var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:"+materialPort+path));
+        if(token!=null)request.header("Authorization","Bearer "+token);if(type!=null)request.header("Content-Type",type);
+        return java.net.http.HttpClient.newHttpClient().send(request.method(method,java.net.http.HttpRequest.BodyPublishers.ofByteArray(body)).build(),java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+    }
+    @Test void co09RealTomcatMultipartPrecedenceAndBinaryHeaders() throws Exception {
+        try(var f=new MaterialFixture()) {
+            String owner=f.token(f.owner),learner=f.token(f.learner);byte[] malformed="unparseable".getBytes(StandardCharsets.US_ASCII);
+            // CO09-R02: FormContentFilter must not parse a wrong-media replacement before Security.
+            String replacement=f.path()+"/"+UUID.randomUUID()+"/file";
+            byte[] badForm="x=%ZZ".getBytes(StandardCharsets.US_ASCII);
+            assertEquals(401,materialHttp("PUT",replacement,null,"application/x-www-form-urlencoded",badForm).statusCode());
+            assertEquals(415,materialHttp("PUT",replacement,learner,"application/x-www-form-urlencoded",badForm).statusCode());
+            assertEquals(401,materialHttp("POST",f.path(),null,"multipart/form-data; boundary=x",malformed).statusCode());
+            assertEquals(415,materialHttp("POST",f.path(),learner,"text/plain",malformed).statusCode());
+            var denied=materialHttp("POST",f.path(),learner,"multipart/form-data; boundary=x",malformed);
+            assertEquals(403,denied.statusCode());assertEquals("close",denied.headers().firstValue("Connection").orElse(""));
+            assertEquals(400,materialHttp("POST",f.path(),owner,"multipart/form-data; boundary=x",malformed).statusCode());
+            // CO09-R03: a GET parameter resolver must never parse hostile multipart before admission.
+            assertEquals(404,materialHttp("GET",f.download(UUID.randomUUID()),learner,"multipart/form-data; boundary=x",malformed).statusCode());
+            ByteArrayOutputStream body=new ByteArrayOutputStream();
+            body.write("--x\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nSlides\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Bài.pdf\"\r\nContent-Type: text/plain\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            body.write(PDF_A);body.write("\r\n--x--\r\n".getBytes(StandardCharsets.US_ASCII));
+            var created=materialHttp("POST",f.path(),owner,"multipart/form-data; boundary=x",body.toByteArray());assertEquals(201,created.statusCode(),new String(created.body()));
+            String json=new String(created.body(),StandardCharsets.UTF_8);assertFalse(json.contains("materials/"));assertFalse(json.contains("slides.pdf"));
+            UUID id=UUID.fromString(new tools.jackson.databind.json.JsonMapper().readTree(json).get("id").asString());
+            var download=materialHttp("GET",f.download(id),owner,null,new byte[0]);assertEquals(200,download.statusCode());assertArrayEquals(PDF_A,download.body());
+            assertEquals("application/pdf",download.headers().firstValue("Content-Type").orElse(""));
+            assertTrue(download.headers().firstValue("Content-Disposition").orElse("").contains("filename*=UTF-8''B%C3%A0i.pdf"));
+            assertTrue(download.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+            assertEquals("nosniff",download.headers().firstValue("X-Content-Type-Options").orElse(""));
+            assertEquals(200,materialHttp("PUT",f.path()+"/"+id,owner,"application/json","{\"title\":\"Renamed\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            assertEquals(200,materialHttp("PUT",f.path()+"/"+id+"/publication",owner,"application/json","{\"publicationStatus\":\"published\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            assertEquals(200,materialHttp("GET",f.download(id),learner,null,new byte[0]).statusCode());
+            ByteArrayOutputStream replacementBody=new ByteArrayOutputStream();
+            replacementBody.write("--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"replacement.pdf\"\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            replacementBody.write(PDF_B);replacementBody.write("\r\n--x--\r\n".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(200,materialHttp("PUT",f.path()+"/"+id+"/file",owner,"multipart/form-data; boundary=x",replacementBody.toByteArray()).statusCode());
+            assertArrayEquals(PDF_B,materialHttp("GET",f.download(id),learner,null,new byte[0]).body());
+            String relational=f.path().replace("file-materials","materials");
+            var textCreated=materialHttp("POST",relational,owner,"application/json","{\"title\":\"Text\",\"materialType\":\"text\",\"textContent\":\"  code\"}".getBytes(StandardCharsets.UTF_8));
+            assertEquals(201,textCreated.statusCode());
+            UUID textId=UUID.fromString(new tools.jackson.databind.json.JsonMapper().readTree(textCreated.body()).get("id").asString());
+            assertEquals(200,materialHttp("PUT",relational+"/"+textId,owner,"application/json","{\"title\":\"Edited\",\"materialType\":\"text\",\"textContent\":\" body \"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            assertEquals(200,materialHttp("PUT",relational+"/"+textId+"/publication",owner,"application/json","{\"publicationStatus\":\"published\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            byte[] oversized=new byte[2048];
+            assertEquals(403,materialHttp("POST",f.path(),learner,"multipart/form-data; boundary=x",oversized).statusCode());
+            assertEquals(413,materialHttp("POST",f.path(),owner,"multipart/form-data; boundary=x",oversized).statusCode());
+        }
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"file-materials", "%66ile-materials", "file%2Dmaterials", "%66ile%2dmaterials"})
+    void co09Ir01EquivalentUploadRoutesKeepAdmissionBeforeFormParsing(String segment) throws Exception {
+        try (var f = new MaterialFixture()) {
+            String owner = f.token(f.owner), learner = f.token(f.learner);
+            String path = f.path().replace("file-materials", segment);
+            byte[] badForm = "x=%ZZ".getBytes(StandardCharsets.US_ASCII);
+            for (String target : List.of(path + "/" + UUID.randomUUID() + "/file", path)) {
+                String method = target.equals(path) ? "POST" : "PUT";
+                for (String token : List.of(owner, learner, "invalid")) {
+                    var response = materialHttp(method, target, token, "application/x-www-form-urlencoded", badForm);
+                    assertEquals(token.equals("invalid") ? 401 : 415, response.statusCode(), target);
+                    assertEquals("close", response.headers().firstValue("Connection").orElse(""), target);
+                }
+                assertEquals(401, materialHttp(method, target, null, "application/x-www-form-urlencoded", badForm).statusCode());
+                assertEquals(403, materialHttp(method, target, learner, "multipart/form-data; boundary=x", badForm).statusCode());
+                assertEquals(target.equals(path) ? 400 : 404,
+                        materialHttp(method, target, owner, "multipart/form-data; boundary=x", badForm).statusCode());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/publication"})
+    void co09Ir02RelationalScopePrecedesInvalidBodyOnRealHttp(String suffix) throws Exception {
+        try (var f = new MaterialFixture(); var foreign = new MaterialFixture()) {
+            String owner = f.token(f.owner), learner = f.token(f.learner), other = foreign.token(foreign.owner);
+            signIn(f.owner, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            var text = materials.createRelationalMaterial(f.course, f.lesson,
+                    new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(
+                            "Original", com.codemastery.modules.course.domain.model.MaterialType.TEXT, "  code\n", null));
+            var file = createPdf(f);
+            signIn(foreign.owner, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            var foreignText = materials.createRelationalMaterial(foreign.course, foreign.lesson,
+                    new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(
+                            "Foreign", com.codemastery.modules.course.domain.model.MaterialType.TEXT, "foreign", null));
+            String path = f.path().replace("file-materials", "materials") + "/";
+            List<String> invalid = List.of("{}", "", "{", "null", "{\"title\":\"Only\"}",
+                    "{\"publicationStatus\":\"invalid\"}", "{\"publicationStatus\":true}",
+                    "{\"title\":\"x\",\"title\":\"y\"}");
+            for (String body : invalid) {
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                for (UUID absent : List.of(UUID.randomUUID(), foreignText.id())) {
+                    assertEquals(404, materialHttp("PUT", path + absent + suffix, owner, "application/json", bytes).statusCode(), body);
+                }
+                assertEquals(400, materialHttp("PUT", path + text.id() + suffix, owner, "application/json", bytes).statusCode());
+                assertEquals(400, materialHttp("PUT", path + file.id() + suffix, owner, "application/json", bytes).statusCode());
+                assertEquals(403, materialHttp("PUT", path + text.id() + suffix, learner, "application/json", bytes).statusCode());
+                assertEquals(403, materialHttp("PUT", path + text.id() + suffix, other, "application/json", bytes).statusCode());
+            }
+            assertEquals("Original", materialRows.findMaterial(f.lesson, text.id()).orElseThrow().title());
+            assertEquals("hidden", materialRows.findMaterial(f.lesson, text.id()).orElseThrow().publicationStatus().getStatus());
+            assertEquals("  code\n", materialRows.findMaterial(f.lesson, text.id()).orElseThrow().textContent());
+            // Same-Course but different Lesson is also a descendant mismatch.
+            materialJdbc.update("UPDATE lessons SET chapter_id=?, position=2 WHERE id=?", f.chapter, foreign.lesson);
+            try {
+                assertEquals(404, materialHttp("PUT", path + foreignText.id() + suffix, owner, "application/json", "{}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            } finally {
+                materialJdbc.update("UPDATE lessons SET chapter_id=?, position=1 WHERE id=?", foreign.chapter, foreign.lesson);
+            }
+            materialJdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?", f.course);
+            assertEquals(404, materialHttp("PUT", path + text.id() + suffix, other, "application/json", "{}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            String valid = suffix.isEmpty() ? "{\"title\":\"Edited\",\"materialType\":\"text\",\"textContent\":\" body \"}"
+                    : "{\"publicationStatus\":\"published\"}";
+            assertEquals(200, materialHttp("PUT", path + text.id() + suffix, owner, "application/json", valid.getBytes(StandardCharsets.UTF_8)).statusCode());
+        }
+    }
+
+    private static byte[] materialMultipart(boolean title) throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        if (title) body.write("--x\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nSlides\r\n".getBytes(StandardCharsets.UTF_8));
+        body.write("--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Bài.pdf\"\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+        body.write(PDF_A);
+        body.write("\r\n--x--\r\n".getBytes(StandardCharsets.US_ASCII));
+        return body.toByteArray();
+    }
+
+    @Test void co09Ir01AllEncodedBindingsAndUnreadBodyTransport() throws Exception {
+        try (var f = new MaterialFixture()) {
+            String owner = f.token(f.owner), learner = f.token(f.learner);
+            String root = f.path().replace("/api/instructor/courses/", "/%61pi/%69nstructor/%63ourses/")
+                    .replace("/lessons/", "/%6cessons/").replace("file-materials", "%66ile%2Dmaterials");
+            var created = materialHttp("POST", root, owner, "multipart/form-data; boundary=x", materialMultipart(true));
+            assertEquals(201, created.statusCode());
+            var json = new tools.jackson.databind.json.JsonMapper();
+            UUID id = UUID.fromString(json.readTree(created.body()).get("id").asString());
+            String selected = root + "/" + id;
+            assertEquals(200, materialHttp("PUT", selected, owner, "application/json", "{\"title\":\"Bài học\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            assertEquals(200, materialHttp("PUT", selected + "/%66ile", owner, "multipart/form-data; boundary=x", materialMultipart(false)).statusCode());
+            assertEquals(200, materialHttp("PUT", selected + "/%70ublication", owner, "application/json", "{\"publicationStatus\":\"published\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            String download = f.download(id).replace("/api/courses/", "/%61pi/%63ourses/")
+                    .replace("/lessons/", "/%6cessons/").replace("/materials/", "/%6daterials/").replace("/file", "/%66ile");
+            var downloaded = materialHttp("GET", download, learner, null, new byte[0]);
+            assertEquals(200, downloaded.statusCode());
+            assertArrayEquals(PDF_A, downloaded.body());
+            String relational = root.replace("%66ile%2Dmaterials", "%6daterials");
+            byte[] text = "{\"title\":\"Text\",\"materialType\":\"text\",\"textContent\":\"  code\\n\"}".getBytes(StandardCharsets.UTF_8);
+            var textCreated = materialHttp("POST", relational, owner, "application/json", text);
+            assertEquals(201, textCreated.statusCode());
+            UUID textId = UUID.fromString(json.readTree(textCreated.body()).get("id").asString());
+            String textPath = relational + "/" + textId;
+            assertEquals(200, materialHttp("PUT", textPath, owner, "application/json", text).statusCode());
+            assertEquals(200, materialHttp("PUT", textPath + "/%70ublication", owner, "application/json", "{\"publicationStatus\":\"published\"}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            // Every JSON material route, including encoded static ancestors/suffixes, rejects media before role/body.
+            for (String target : List.of(relational, textPath, textPath + "/%70ublication", selected, selected + "/%70ublication")) {
+                assertEquals(415, materialHttp(target.equals(relational) ? "POST" : "PUT", target, learner,
+                        "application/x-www-form-urlencoded", "x=%ZZ".getBytes(StandardCharsets.US_ASCII)).statusCode(), target);
+            }
+            // Deliberately send NO body: an attempted form/part read would block instead of replying.
+            for (String target : List.of(root, selected + "/%66ile")) {
+                try (var socket = new java.net.Socket("127.0.0.1", materialPort)) {
+                    socket.setSoTimeout(5000);
+                    String request = (target.equals(root) ? "POST " : "PUT ") + target
+                            + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + learner
+                            + "\r\nContent-Type: multipart/form-data; boundary=x\r\nContent-Length: 100000\r\n\r\n";
+                    socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+                    socket.getOutputStream().flush();
+                    var reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                    assertTrue(reader.readLine().startsWith("HTTP/1.1 403"));
+                    List<String> headers = new ArrayList<>();
+                    String line;
+                    while ((line = reader.readLine()) != null && !line.isEmpty()) headers.add(line.toLowerCase(java.util.Locale.ROOT));
+                    assertTrue(headers.contains("connection: close"));
+                }
+            }
+            assertTrue(recordedMaterialEvents.stream().noneMatch(event -> event.getClass().getName().endsWith("ContentPublishedEvent")));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"%2566ile-materials,401", "file%2fmaterials,400", "file-materials;extra=x,401", "file%5cmaterials,400"})
+    void co09Ir01FirewallRejectionIsPreserved(String segment, int expected) throws Exception {
+        try (var f = new MaterialFixture()) {
+            String path = f.path().replace("file-materials", segment) + "/" + UUID.randomUUID() + "/file";
+            assertEquals(expected, materialHttp("PUT", path, f.token(f.owner), "application/json",
+                    "{}".getBytes(StandardCharsets.UTF_8)).statusCode(), segment);
+        }
+    }
+
+    @Test void co09Ir01UnrelatedFormProcessingAndDefaultDenyArePreserved() throws Exception {
+        try (var f = new MaterialFixture()) {
+            String owner = f.token(f.owner);
+            for (String target : List.of(f.path() + "/" + UUID.randomUUID() + "/unknown", f.path() + "/" + UUID.randomUUID() + "/file/extra")) {
+                assertEquals(403, materialHttp("PUT", target, owner, "application/json", "{}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            }
+            assertEquals(403, materialHttp("DELETE", f.path(), owner, "application/json", "{}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            // Exercise the actual configured filter on an unrelated form; the chain receives parsed parameters.
+            var request = new org.springframework.mock.web.MockHttpServletRequest("PUT", "/unrelated-form");
+            request.setContentType("application/x-www-form-urlencoded");
+            request.setContent("note=one%2Btwo&space=a+b".getBytes(StandardCharsets.US_ASCII));
+            var called = new java.util.concurrent.atomic.AtomicBoolean();
+            materialFormFilter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(), (parsed, response) -> {
+                called.set(true);
+                assertEquals("one+two", parsed.getParameter("note"));
+                assertEquals("a b", parsed.getParameter("space"));
+            });
+            assertTrue(called.get());
+        }
+    }
+
+    @Test void co09Ir02GuardRechecksAdmissionAfterPreliminaryRead() {
+        try (var f = new MaterialFixture()) {
+            var text = materials.createRelationalMaterial(f.course, f.lesson,
+                    new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(
+                            "Original", com.codemastery.modules.course.domain.model.MaterialType.TEXT, "old", null));
+            materials.requireOwnedRelational(f.course, f.lesson, text.id());
+            materialJdbc.update("DELETE FROM learning_materials WHERE id=?", text.id());
+            var command = new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(
+                    "Edited", com.codemastery.modules.course.domain.model.MaterialType.TEXT, "new", null);
+            assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                    () -> materials.updateRelationalMaterial(f.course, f.lesson, text.id(), command));
+            assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                    () -> materials.setRelationalMaterialPublication(f.course, f.lesson, text.id(), com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED));
+            assertTrue(materialRows.findMaterial(f.lesson, text.id()).isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "update", "publication", "file-title", "file-publication"})
+    void co09Ir03StrictUtf8BytesAndUnicodeOnRealHttp(String operation) throws Exception {
+        try (var f = new MaterialFixture()) {
+            String owner = f.token(f.owner), learner = f.token(f.learner);
+            var file = createPdf(f);
+            var text = materials.createRelationalMaterial(f.course, f.lesson,
+                    new com.codemastery.modules.course.api.dto.CourseStructureRequests.MaterialWrite(
+                            "Original", com.codemastery.modules.course.domain.model.MaterialType.TEXT, "  code\n", null));
+            String relational = f.path().replace("file-materials", "materials");
+            String path = switch (operation) {
+                case "create" -> relational;
+                case "update" -> relational + "/" + text.id();
+                case "publication" -> relational + "/" + text.id() + "/publication";
+                case "file-title" -> f.path() + "/" + file.id();
+                default -> f.path() + "/" + file.id() + "/publication";
+            };
+            String method = operation.equals("create") ? "POST" : "PUT";
+            String template = operation.endsWith("publication") ? "{\"publicationStatus\":\"%s\"}"
+                    : operation.equals("file-title") ? "{\"title\":\"%s\"}"
+                    : "{\"title\":\"%s\",\"materialType\":\"text\",\"textContent\":\"  code\\n\"}";
+            var before = materialJdbc.queryForList("SELECT * FROM learning_materials WHERE lesson_id=? ORDER BY id", f.lesson);
+            for (byte[] malformed : List.of(new byte[]{(byte) 0xff}, new byte[]{(byte) 0xc3},
+                    new byte[]{(byte) 0xc0, (byte) 0xaf}, new byte[]{(byte) 0xed, (byte) 0xa0, (byte) 0x80})) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                String marked = template.formatted("MARK");
+                bytes.write(marked.substring(0, marked.indexOf("MARK")).getBytes(StandardCharsets.UTF_8));
+                bytes.write(malformed);
+                bytes.write(marked.substring(marked.indexOf("MARK") + 4).getBytes(StandardCharsets.UTF_8));
+                assertEquals(400, materialHttp(method, path, owner, "application/json", bytes.toByteArray()).statusCode(), operation);
+                assertEquals(before, materialJdbc.queryForList("SELECT * FROM learning_materials WHERE lesson_id=? ORDER BY id", f.lesson));
+                assertEquals(403, materialHttp(method, path, learner, "application/json", bytes.toByteArray()).statusCode());
+                if (!operation.equals("create")) {
+                    UUID selected = operation.startsWith("file-") ? file.id() : text.id();
+                    assertEquals(404, materialHttp(method, path.replace(selected.toString(), UUID.randomUUID().toString()), owner,
+                            "application/json", bytes.toByteArray()).statusCode());
+                }
+            }
+            for (String invalid : List.of("", "{}", "{", "null", "[]")) {
+                assertEquals(400, materialHttp(method, path, owner, "application/json", invalid.getBytes(StandardCharsets.UTF_8)).statusCode());
+                assertEquals(before, materialJdbc.queryForList("SELECT * FROM learning_materials WHERE lesson_id=? ORDER BY id", f.lesson));
+            }
+            for (String unicode : List.of("Bài học tiếng Việt", "学习 😀", "\uFFFD")) {
+                String value = operation.endsWith("publication") ? "published" : unicode;
+                var response = materialHttp(method, path, owner, "application/json", template.formatted(value).getBytes(StandardCharsets.UTF_8));
+                assertEquals(operation.equals("create") ? 201 : 200, response.statusCode());
+                var json = new tools.jackson.databind.json.JsonMapper().readTree(response.body());
+                UUID id = UUID.fromString(json.get("id").asString());
+                var persisted = materialRows.findMaterial(f.lesson, id).orElseThrow();
+                if (!operation.endsWith("publication")) assertEquals(unicode, persisted.title());
+                if (!operation.startsWith("file-")) assertEquals("  code\n", persisted.textContent());
+            }
+        }
+    }
+
+    @Test void co09InvalidPartValidationClosesInputsBeforeAnyStorage() {
+        try(var f=new MaterialFixture()) {
+            var observed=new ObservedStorage();var service=consumer(observed,materialRows);
+            for(String name:List.of("x.zip","../x.pdf","x\n.pdf","中".repeat(84)+".pdf","x".repeat(252)+".pdf")) {
+                var closed=new java.util.concurrent.atomic.AtomicBoolean();
+                var input=new ByteArrayInputStream(PDF_A){public void close()throws IOException{closed.set(true);super.close();}};
+                var rejected=assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->service.createFileMaterial(f.course,f.lesson,()->new com.codemastery.modules.course.application.service.LearningMaterialService.FileMaterialUpload("T",new com.codemastery.modules.course.application.service.LearningMaterialService.FilePart(name,PDF_A.length,input))));
+                assertEquals(400,rejected.getStatus().value());assertTrue(closed.get());
+            }
+            for(byte[] bytes:List.of(new byte[0],"wrong".getBytes(StandardCharsets.US_ASCII))) {
+                assertEquals(400,assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->service.createFileMaterial(f.course,f.lesson,()->new com.codemastery.modules.course.application.service.LearningMaterialService.FileMaterialUpload("T",pdf("x.pdf",bytes)))).getStatus().value());
+            }
+            assertEquals(413,assertThrows(org.springframework.web.multipart.MaxUploadSizeExceededException.class,()->service.createFileMaterial(f.course,f.lesson,()->new com.codemastery.modules.course.application.service.LearningMaterialService.FileMaterialUpload("T",new com.codemastery.modules.course.application.service.LearningMaterialService.FilePart("x.pdf",1025,new ByteArrayInputStream(PDF_A))))).getStatusCode().value());
+            assertTrue(observed.stored.isEmpty());
+        }
+    }
+
+    @Test void co09PausedDownloadLeavesTheOnlyPoolConnectionAvailable() throws Exception {
+        try(var f=new MaterialFixture()) {
+            var file=createPdf(f);
+            var snapshotRows=mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class,org.mockito.AdditionalAnswers.delegatesTo(materialRows));
+            doAnswer(call->{
+                assertEquals("repeatable read",materialJdbc.queryForObject("SHOW transaction_isolation",String.class));
+                assertEquals("on",materialJdbc.queryForObject("SHOW transaction_read_only",String.class));
+                return materialRows.findMaterial(call.getArgument(0),call.getArgument(1));
+            }).when(snapshotRows).findMaterial(any(),any());
+            javax.sql.DataSource delegate=((org.springframework.jdbc.datasource.DelegatingDataSource)materialJdbc.getDataSource()).getTargetDataSource();
+            var pool=delegate.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+            int maximum=pool.getMaximumPoolSize();long timeout=pool.getConnectionTimeout();
+            CountDownLatch paused=new CountDownLatch(1),release=new CountDownLatch(1);
+            pool.setMaximumPoolSize(1);pool.setConnectionTimeout(2000);pool.getHikariPoolMXBean().softEvictConnections();
+            FileStorage pausedStorage=new FileStorage(){
+                public void store(String key,InputStream in,long length,String type){storage.store(key,in,length,type);}
+                public void delete(String key){storage.delete(key);}
+                public StoredObject open(String key){
+                    assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                    assertEquals(0,BORROWED.get());
+                    var opened=storage.open(key);
+                    return new StoredObject(opened.contentLength(),opened.mediaType(),new java.io.FilterInputStream(opened.content()){
+                        boolean first=true;
+                        @Override public int read(byte[] bytes,int off,int length)throws IOException{
+                            if(first){first=false;paused.countDown();try{if(!release.await(10,TimeUnit.SECONDS))throw new IOException("Pause timed out");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IOException(interrupted);}}
+                            return super.read(bytes,off,length);
+                        }
+                    });
+                }
+            };
+            try(var workers=boundedWorkers(Executors.newFixedThreadPool(2))){
+                var streaming=workers.submit(()->{
+                    signIn(f.owner,com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+                    try(var download=consumer(pausedStorage,snapshotRows).downloadMaterialFile(f.course,f.lesson,file.id())){
+                        ByteArrayOutputStream response=new ByteArrayOutputStream();download.content().transferTo(response);return response.toByteArray();
+                    }finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+                });
+                try{
+                    assertTrue(paused.await(5,TimeUnit.SECONDS));
+                    var another=workers.submit(()->materialJdbc.queryForObject("SELECT 1",Integer.class));
+                    assertEquals(1,another.get(3,TimeUnit.SECONDS));
+                }finally{release.countDown();}
+                assertArrayEquals(PDF_A,streaming.get(5,TimeUnit.SECONDS));
+            }finally{release.countDown();pool.setMaximumPoolSize(maximum);pool.setConnectionTimeout(timeout);}
+        }
+    }
+
+    // AS09 producer/consumer qualification under the same approved PostgreSQL/MinIO foundation.
+    @Autowired com.codemastery.modules.assessment.application.service.AssignmentService assignmentService;
+    @Autowired com.codemastery.modules.assessment.application.service.SubmissionService submissionService;
+    @Autowired com.codemastery.modules.assessment.domain.repository.AssignmentRepository assignmentRows;
+    @Autowired com.codemastery.modules.auth.application.service.UserAccountService assignmentIdentities;
+    @Autowired com.codemastery.modules.course.application.service.EnrollmentService assignmentEnrollments;
+
+    final class AssignmentFixture implements AutoCloseable {
+        final MaterialFixture base = new MaterialFixture();
+        final java.time.Instant now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        final UUID assignment;
+        AssignmentFixture() {
+            assignment = assignmentService.create(base.course, new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                    "AS09", " Verbatim instructions\n", now.plusSeconds(3600), base.lesson)).id();
+            assignmentService.setPublication(base.course, assignment, "published");
+        }
+        String path() { return "/api/courses/" + base.course + "/assignments/" + assignment; }
+        String owned() { return "/api/courses/" + base.course + "/owned-assignments/" + assignment; }
+        void learner() { signIn(base.learner, com.codemastery.modules.auth.domain.model.Role.LEARNER); }
+        void owner() { signIn(base.owner, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR); }
+        String key() { return materialJdbc.queryForObject("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment); }
+        UUID submission() { return materialJdbc.queryForObject("SELECT id FROM submissions WHERE assignment_id=?", UUID.class, assignment); }
+        java.time.Instant submittedAt() { return materialJdbc.queryForObject("SELECT submitted_at FROM submissions WHERE assignment_id=?", (rs, n) -> rs.getObject(1, java.time.OffsetDateTime.class).toInstant(), assignment); }
+        public void close() {
+            RUNTIME_ROLE.remove(); COMMIT_FAULT.remove(); COMMITTED_GRADES.clear();
+            cleanupSharedPostgresql(() -> {
+                for (String key : materialJdbc.queryForList("SELECT object_key FROM submissions WHERE assignment_id=?", String.class, assignment)) storage.delete(key);
+                materialJdbc.update("DELETE FROM submissions WHERE assignment_id=?", assignment);
+                materialJdbc.update("DELETE FROM assignments WHERE course_id=?", base.course);
+                base.close();
+            });
+        }
+    }
+    static com.codemastery.modules.assessment.application.service.SubmissionService.FilePart assignmentPdf(String name, byte[] bytes) {
+        return new com.codemastery.modules.assessment.application.service.SubmissionService.FilePart(name, bytes.length, new ByteArrayInputStream(bytes));
+    }
+    com.codemastery.modules.assessment.application.service.SubmissionService assignmentConsumer(FileStorage adapter, java.time.Clock clock) {
+        return new com.codemastery.modules.assessment.application.service.SubmissionService(assignmentRows, materialAccess,
+                assignmentIdentities, assignmentEnrollments, adapter, materialPersistence, applicationPublisher,
+                materialTransactions, 1024, clock);
+    }
+    @Autowired org.springframework.context.ApplicationEventPublisher applicationPublisher;
+    com.codemastery.modules.assessment.application.service.SubmissionService.GradeInput grade(java.time.Instant submittedAt) {
+        return new com.codemastery.modules.assessment.application.service.SubmissionService.GradeInput(new java.math.BigDecimal("99.99"), " Verbatim feedback\n", submittedAt);
+    }
+    java.time.Clock tickingClock(java.time.Instant start) {
+        var micros = new java.util.concurrent.atomic.AtomicLong();
+        return new java.time.Clock() {
+            public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            public java.time.Instant instant() { return start.plusNanos(micros.getAndIncrement() * 1000); }
+        };
+    }
+
+    @Test void as09RealPersistenceNamesGradingAndProducerEvents() throws Exception {
+        try (var f = new AssignmentFixture()) {
+            var observed = new ObservedStorage(); var service = assignmentConsumer(observed, tickingClock(f.now));
+            long mastery = materialJdbc.queryForObject("SELECT count(*) FROM learner_skill_masteries", Long.class);
+            long progress = materialJdbc.queryForObject("SELECT count(*) FROM lesson_progress", Long.class);
+            f.learner();
+            var first = service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("Bài.PDF", PDF_A));
+            assertTrue(first.created()); assertNull(first.submission().gradePercentage());
+            assertEquals(f.now.plusNanos(1000), first.submission().submittedAt());
+            UUID id = f.submission(); String old = f.key();
+            assertEquals("Bài.PDF", assignmentService.readForLearner(f.base.course, f.assignment).submission().originalFilename());
+            try (var file = service.downloadOwnSubmission(f.base.course, f.assignment)) {
+                assertArrayEquals(PDF_A, file.content().readAllBytes());
+            }
+            var second = service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("new.pdf", PDF_B));
+            assertFalse(second.created()); assertEquals(id, f.submission());
+            assertTrue(second.submission().submittedAt().isAfter(first.submission().submittedAt()));
+            assertThrows(ObjectNotFoundException.class, () -> storage.open(old));
+            f.owner();
+            assertEquals("Learner", service.listSubmissionsForOwner(f.base.course, f.assignment, 0, 20).content().getFirst().learnerDisplayName());
+            // Stored public names survive LEFT, locked accounts and later role changes.
+            materialJdbc.update("UPDATE enrollments SET status='left' WHERE course_id=?", f.base.course);
+            materialJdbc.update("UPDATE users SET role='instructor',account_status='locked',display_name='Historical name' WHERE id=?", f.base.learner);
+            assertEquals("Historical name", service.listSubmissionsForOwner(f.base.course, f.assignment, 0, 1).content().getFirst().learnerDisplayName());
+            assertEquals(java.util.Map.of(), assignmentEnrollments.learnerDisplayNames(f.base.course, java.util.Set.of(f.base.owner)));
+            materialJdbc.update("UPDATE enrollments SET status='active' WHERE course_id=?", f.base.course);
+            materialJdbc.update("UPDATE users SET role='learner',account_status='active' WHERE id=?", f.base.learner);
+            var graded = service.gradeSubmission(f.base.course, f.assignment, id, grade(second.submission().submittedAt()));
+            assertEquals(new java.math.BigDecimal("99.99"), graded.gradePercentage());
+            assertEquals(" Verbatim feedback\n", graded.feedback());
+            service.gradeSubmission(f.base.course, f.assignment, id, grade(second.submission().submittedAt()));
+            var events = COMMITTED_GRADES.stream().filter(e -> e.assignmentId().equals(f.assignment)).toList();
+            assertEquals(2, events.size()); assertFalse(events.get(0).regrade()); assertTrue(events.get(1).regrade());
+            assertEquals(f.base.lesson, events.getFirst().lessonId()); assertTrue(events.getFirst().assignmentPublished());
+            assertEquals(f.base.learner, events.getFirst().learnerId());
+            int committed = COMMITTED_GRADES.size();
+            assertThrows(IllegalStateException.class, () -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx -> {
+                service.gradeSubmission(f.base.course, f.assignment, id, grade(second.submission().submittedAt()));
+                throw new IllegalStateException("Synthetic rollback");
+            }));
+            assertEquals(committed, COMMITTED_GRADES.size());
+            f.learner(); assertTrue(assignmentService.readForLearner(f.base.course, f.assignment).submission().graded());
+            assertThrows(com.codemastery.common.exception.BusinessRuleException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("new.pdf", PDF_A)));
+            assertEquals(mastery, materialJdbc.queryForObject("SELECT count(*) FROM learner_skill_masteries", Long.class));
+            assertEquals(progress, materialJdbc.queryForObject("SELECT count(*) FROM lesson_progress", Long.class));
+            assertTrue(recordedMaterialEvents.stream().noneMatch(e -> e.getClass().getSimpleName().equals("QuizSubmittedEvent")));
+        }
+    }
+
+    @Test void as09RealCommitFaultsCompensationAndOuterTransaction() throws Exception {
+        try (var f = new AssignmentFixture()) {
+            f.learner(); var observed = new ObservedStorage(); var service = assignmentConsumer(observed, tickingClock(f.now));
+            service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("old.pdf", PDF_A));
+            String old = f.key();
+            // Confirmed not committed: a clock that did not advance, and a deadline crossed during upload.
+            var fixed = assignmentConsumer(observed, java.time.Clock.fixed(f.submittedAt(), java.time.ZoneOffset.UTC));
+            assertThrows(IllegalStateException.class, () -> fixed.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("same.pdf", PDF_B)));
+            String rolledBack = observed.stored.getLast(); assertTrue(observed.deleted.contains(rolledBack)); assertEquals(old, f.key());
+            assertThrows(ObjectNotFoundException.class, () -> storage.open(rolledBack));
+            for (String fault : List.of("before", "after")) {
+                observed.commitFault = fault; int deleted = observed.deleted.size(); String previous = f.key();
+                assertThrows(RuntimeException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("unknown.pdf", PDF_B)));
+                String fresh = observed.stored.getLast(); assertEquals(deleted, observed.deleted.size());
+                assertEquals(fault.equals("before") ? previous : fresh, f.key());
+                try (var a = storage.open(previous); var b = storage.open(fresh)) { assertTrue(a.contentLength() > 0 && b.contentLength() > 0); }
+                observed.commitFault = null;
+            }
+            int stored = observed.stored.size();
+            new org.springframework.transaction.support.TransactionTemplate(materialTransactions).executeWithoutResult(tx ->
+                assertThrows(IllegalStateException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> { throw new AssertionError("No parts"); })));
+            assertEquals(stored, observed.stored.size());
+            observed.failStore = true;
+            assertThrows(FileStorageException.class, () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("failed.pdf", PDF_A)));
+            assertTrue(observed.deleted.contains(observed.stored.getLast()));
+            for (String key : observed.stored) if (!key.equals(f.key())) storage.delete(key);
+        }
+    }
+
+    @Test void as09ConcurrentFirstSubmissionsAndStaleGradeAfterReplacement() throws Exception {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
+            CountDownLatch bothStored = new CountDownLatch(2);
+            var observed = new ObservedStorage() {
+                @Override public void store(String key, InputStream in, long size, String media) {
+                    assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                    this.stored.add(key); storage.store(key, in, size, media); bothStored.countDown();
+                    try { assertTrue(bothStored.await(8, TimeUnit.SECONDS)); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                }
+            };
+            var service = assignmentConsumer(observed, tickingClock(f.now));
+            java.util.concurrent.Callable<com.codemastery.modules.assessment.application.service.SubmissionService.SubmissionOutcome> submit = () -> {
+                f.learner(); try { return service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("concurrent.pdf", PDF_A)); }
+                finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+            };
+            var a = workers.submit(submit); var b = workers.submit(submit);
+            var one = a.get(12, TimeUnit.SECONDS); var two = b.get(12, TimeUnit.SECONDS);
+            assertNotEquals(one.created(), two.created());
+            assertEquals(1, materialJdbc.queryForObject("SELECT count(*) FROM submissions WHERE assignment_id=?", Integer.class, f.assignment));
+            java.time.Instant stale = f.submittedAt();
+            f.learner(); service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("replacement.pdf", PDF_B));
+            f.owner();
+            var conflict = assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                    () -> service.gradeSubmission(f.base.course, f.assignment, f.submission(), grade(stale)));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, conflict.getStatus());
+            assertTrue(COMMITTED_GRADES.stream().noneMatch(e -> e.assignmentId().equals(f.assignment)));
+        }
+    }
+
+    @Test void as09DownloadReplacementRetryAndConnectionRelease() throws Exception {
+        try (var f = new AssignmentFixture()) {
+            var observed = new ObservedStorage(); var service = assignmentConsumer(observed, tickingClock(f.now));
+            f.learner(); service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("old.pdf", PDF_A));
+            UUID id = f.submission(); f.owner();
+            observed.beforeOpen = () -> {
+                f.learner(); service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("new.pdf", PDF_B)); f.owner();
+            };
+            try (var file = service.downloadSubmissionForOwner(f.base.course, f.assignment, id)) {
+                assertEquals("new.pdf", file.originalFilename()); assertArrayEquals(PDF_B, file.content().readAllBytes());
+                assertEquals(0, BORROWED.get()); assertEquals(1, materialJdbc.queryForObject("SELECT 1", Integer.class));
+            }
+            assertEquals(2, observed.opens);
+            observed.providerFailure = true;
+            assertThrows(FileStorageException.class, () -> service.downloadSubmissionForOwner(f.base.course, f.assignment, id));
+            assertEquals(3, observed.opens); observed.providerFailure = false;
+            storage.delete(f.key());
+            assertThrows(IllegalStateException.class, () -> service.downloadSubmissionForOwner(f.base.course, f.assignment, id));
+            assertEquals(4, observed.opens);
+        }
+    }
+
+    @Test void as09RealTomcatAdmissionRawMultipartAndGradeContracts() throws Exception {
+        try (var f = new AssignmentFixture(); var foreign = new AssignmentFixture()) {
+            String owner = f.base.token(f.base.owner), learner = f.base.token(f.base.learner), other = foreign.base.token(foreign.base.owner);
+            String upload = f.path() + "/submission";
+            byte[] body = materialMultipart(false), malformed = "x=%ZZ".getBytes(StandardCharsets.US_ASCII);
+            assertEquals(401, materialHttp("PUT", upload, null, "application/x-www-form-urlencoded", malformed).statusCode());
+            assertEquals(415, materialHttp("PUT", upload, owner, "application/x-www-form-urlencoded", malformed).statusCode());
+            assertEquals(403, materialHttp("PUT", upload, owner, "multipart/form-data; boundary=x", malformed).statusCode());
+            assertEquals(400, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", malformed).statusCode());
+            assertEquals(413, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", new byte[2048]).statusCode());
+            assertEquals(403, materialHttp("PUT", upload, owner, "multipart/form-data; boundary=x", new byte[2048]).statusCode());
+            var created = materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", body);
+            assertEquals(201, created.statusCode(), new String(created.body(), StandardCharsets.UTF_8));
+            var json = new tools.jackson.databind.json.JsonMapper();
+            String version = json.readTree(created.body()).get("submittedAt").asString();
+            assertEquals(200, materialHttp("GET", f.path(), learner, null, new byte[0]).statusCode());
+            assertEquals(200, materialHttp("GET", "/api/courses/" + f.base.course + "/assignments", learner, null, new byte[0]).statusCode());
+            assertEquals(403, materialHttp("GET", f.path(), owner, null, new byte[0]).statusCode());
+            assertEquals(403, materialHttp("GET", f.owned() + "/submissions", other, null, new byte[0]).statusCode());
+            UUID id = f.submission();
+            assertEquals(200, materialHttp("GET", f.owned() + "/submissions", owner, null, new byte[0]).statusCode());
+            assertEquals(404, materialHttp("PUT", f.owned() + "/submissions/" + UUID.randomUUID() + "/grade", owner, "application/json", "{}".getBytes(StandardCharsets.UTF_8)).statusCode());
+            byte[] grade = ("{\"gradePercentage\":99.99,\"feedback\":\"Good\\nWork\",\"submittedAt\":\"" + version + "\"}").getBytes(StandardCharsets.UTF_8);
+            String grading = f.owned() + "/submissions/" + id + "/grade";
+            assertEquals(200, materialHttp("PUT", grading, owner, "application/json", grade).statusCode());
+            assertEquals(409, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", body).statusCode());
+            assertEquals(400, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", malformed).statusCode());
+            for (String download : List.of(f.path() + "/submission/file", f.owned() + "/submissions/" + id + "/file")) {
+                var response = materialHttp("GET", download, download.contains("owned-") ? owner : learner, null, new byte[0]);
+                assertEquals(200, response.statusCode()); assertArrayEquals(PDF_A, response.body());
+                assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElse(""));
+                assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(""));
+                assertTrue(response.headers().firstValue("Content-Disposition").orElse("").contains("filename*=UTF-8''B%C3%A0i.pdf"));
+                assertEquals(Integer.toString(PDF_A.length), response.headers().firstValue("Content-Length").orElse(""));
+            }
+            // Parameter binding on a GET must not parse hostile multipart before role admission.
+            assertEquals(403, materialHttp("GET", f.owned() + "/submissions", learner, "multipart/form-data; boundary=x", malformed).statusCode());
+            assertEquals(403, materialHttp("DELETE", upload, learner, null, new byte[0]).statusCode());
+        }
+    }
+
+
+    @Test void as09RestrictedRuntimeConsumerUsesTheExecutableMatrix() throws Exception {
+        try (var f = new AssignmentFixture()) {
+            String role = "as09_" + UUID.randomUUID().toString().replace("-", "");
+            materialJdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");
+            try {
+                materialJdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+                String deployment = Files.readString(Path.of("..", "infrastructure", "vm", "deploy.sh"));
+                String matrix = deployment.split("RUNTIME_PRIVILEGE_MATRIX='\\n", 2)[1].split("\\n'", 2)[0];
+                for (String line : matrix.split("\\n")) {
+                    String[] fields = line.trim().split("\\s+");
+                    if (!fields[1].equals("-")) materialJdbc.execute("GRANT " + fields[1] + " ON public." + fields[0] + " TO " + role);
+                    if (!fields[2].equals("-")) for (String columns : fields[2].split("\\+"))
+                        materialJdbc.execute("GRANT " + columns + " ON public." + fields[0] + " TO " + role);
+                }
+                var observed = new ObservedStorage(); var service = assignmentConsumer(observed, tickingClock(f.now));
+                RUNTIME_ROLE.set(role);
+                assertEquals(role, materialJdbc.queryForObject("SELECT current_user", String.class));
+                assertFalse(materialJdbc.queryForObject("SELECT has_table_privilege(current_user,'submissions','UPDATE')", Boolean.class));
+                f.learner();
+                service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("runtime.pdf", PDF_A));
+                UUID id = f.submission();
+                service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("runtime-new.pdf", PDF_B));
+                assertEquals(1, assignmentService.listForLearner(f.base.course, 0, 20).totalElements());
+                try (var download = service.downloadOwnSubmission(f.base.course, f.assignment)) { assertArrayEquals(PDF_B, download.content().readAllBytes()); }
+                f.owner();
+                assertEquals("Learner", service.listSubmissionsForOwner(f.base.course, f.assignment, 0, 20).content().getFirst().learnerDisplayName());
+                service.gradeSubmission(f.base.course, f.assignment, id, grade(f.submittedAt()));
+                try (var download = service.downloadSubmissionForOwner(f.base.course, f.assignment, id)) { assertArrayEquals(PDF_B, download.content().readAllBytes()); }
+                var tx = new org.springframework.transaction.support.TransactionTemplate(materialTransactions);
+                assertTrue(tx.execute(status -> assignmentService.lockNotificationState(f.assignment)).isPresent());
+                assertEquals(1, assignmentService.findReminderCandidates(f.now, f.now.plusSeconds(7200), null, 20).stream()
+                        .filter(row -> row.assignmentId().equals(f.assignment)).count());
+                assertThrows(org.springframework.dao.DataAccessException.class, () -> materialJdbc.update("UPDATE submissions SET user_id=user_id WHERE false"));
+                assertThrows(org.springframework.dao.DataAccessException.class, () -> materialJdbc.update("DELETE FROM submissions WHERE false"));
+            } finally {
+                RUNTIME_ROLE.remove();
+                materialJdbc.execute("DROP OWNED BY " + role); materialJdbc.execute("DROP ROLE " + role);
+            }
+        }
+    }
+
+    @Test void as09NotificationProducerDiscoveryAndSharedLockAdmission() throws Exception {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
+            var deadline = f.now.plusSeconds(3600);
+            // Discovery has an exclusive lower bound, inclusive upper bound and strict keyset cursor.
+            assertTrue(assignmentService.findReminderCandidates(deadline, deadline.plusSeconds(1), null, 20).stream().noneMatch(c -> c.assignmentId().equals(f.assignment)));
+            var discovered = assignmentService.findReminderCandidates(f.now, deadline, null, 20).stream().filter(c -> c.assignmentId().equals(f.assignment)).findFirst().orElseThrow();
+            assertEquals(f.base.lesson, discovered.lessonId()); assertTrue(discovered.submittedLearnerIds().isEmpty());
+            var cursor = new com.codemastery.modules.assessment.application.service.AssignmentService.ReminderCursor(deadline, f.assignment);
+            assertTrue(assignmentService.findReminderCandidates(f.now, deadline, cursor, 20).stream().noneMatch(c -> c.assignmentId().equals(f.assignment)));
+            assertThrowsExactly(IllegalStateException.class, () -> assignmentService.lockNotificationState(f.assignment));
+            var readOnly = new org.springframework.transaction.support.TransactionTemplate(materialTransactions); readOnly.setReadOnly(true);
+            assertThrowsExactly(IllegalStateException.class, () -> readOnly.execute(tx -> assignmentService.lockNotificationState(f.assignment)));
+            CountDownLatch locked = new CountDownLatch(1), release = new CountDownLatch(1), attempting = new CountDownLatch(1);
+            var admitted = workers.submit(() -> new org.springframework.transaction.support.TransactionTemplate(materialTransactions).execute(tx -> {
+                var state = assignmentService.lockNotificationState(f.assignment).orElseThrow(); locked.countDown();
+                try { assertTrue(release.await(8, TimeUnit.SECONDS)); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                return state;
+            }));
+            assertTrue(locked.await(5, TimeUnit.SECONDS));
+            var edit = workers.submit(() -> {
+                f.owner(); attempting.countDown();
+                try { return assignmentService.setPublication(f.base.course, f.assignment, "hidden"); }
+                finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+            });
+            try { assertTrue(attempting.await(5, TimeUnit.SECONDS)); assertFalse(edit.isDone()); }
+            finally { release.countDown(); }
+            assertEquals("AS09", admitted.get(5, TimeUnit.SECONDS).assignmentTitle()); edit.get(5, TimeUnit.SECONDS);
+            assertTrue(new org.springframework.transaction.support.TransactionTemplate(materialTransactions).execute(tx -> assignmentService.lockNotificationState(f.assignment)).isEmpty());
+        }
+    }
+
+
+    @Test void as09DeadlineBoundaryCleanupAndGradingRace() throws Exception {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
+            var deadline = f.now.plusSeconds(3600);
+            // now = deadline - 1 microsecond succeeds; equality fails before storage.
+            var observed = new ObservedStorage();
+            var edge = assignmentConsumer(observed, java.time.Clock.fixed(deadline.minusNanos(1000), java.time.ZoneOffset.UTC));
+            f.learner(); edge.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("edge.pdf", PDF_A));
+            java.time.Instant reviewed = f.submittedAt(); int stored = observed.stored.size();
+            var late = assignmentConsumer(observed, java.time.Clock.fixed(deadline, java.time.ZoneOffset.UTC));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                    () -> late.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("late.pdf", PDF_A))).getStatus());
+            assertEquals(stored, observed.stored.size());
+            // Widen the deadline, then hold a real replacement's Assignment lock while grading starts.
+            f.owner(); assignmentService.replace(f.base.course, f.assignment,
+                    new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput("AS09", "Instructions", deadline.plusSeconds(3600), f.base.lesson));
+            CountDownLatch locked = new CountDownLatch(1), release = new CountDownLatch(1), grading = new CountDownLatch(1);
+            var pausedRows = org.mockito.Mockito.mock(com.codemastery.modules.assessment.domain.repository.AssignmentRepository.class,
+                    org.mockito.AdditionalAnswers.delegatesTo(assignmentRows));
+            org.mockito.Mockito.doAnswer(call -> {
+                var row = assignmentRows.findInCourseForUpdate(f.assignment, f.base.course); locked.countDown();
+                assertTrue(release.await(8, TimeUnit.SECONDS)); return row;
+            }).when(pausedRows).findInCourseForUpdate(f.assignment, f.base.course);
+            var replacementService = new com.codemastery.modules.assessment.application.service.SubmissionService(pausedRows, materialAccess,
+                    assignmentIdentities, assignmentEnrollments, observed, materialPersistence, applicationPublisher, materialTransactions,
+                    1024, java.time.Clock.fixed(deadline, java.time.ZoneOffset.UTC));
+            var replacement = workers.submit(() -> {
+                f.learner(); try { return replacementService.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("replacement.pdf", PDF_B)); }
+                finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+            });
+            assertTrue(locked.await(5, TimeUnit.SECONDS)); UUID id = f.submission();
+            var save = workers.submit(() -> {
+                f.owner(); grading.countDown();
+                try { return edge.gradeSubmission(f.base.course, f.assignment, id, grade(reviewed)); }
+                finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+            });
+            try {
+                assertTrue(grading.await(5, TimeUnit.SECONDS));
+                boolean waiting = false;
+                for (int i = 0; i < 100 && !waiting; i++) {
+                    try (var connection = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                         var query = connection.createStatement();
+                         var result = query.executeQuery("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query ILIKE '%assignments%')")) {
+                        result.next(); waiting = result.getBoolean(1);
+                    }
+                    if (!waiting) Thread.sleep(10);
+                }
+                assertTrue(waiting, "Grade must wait for the replacement's Assignment lock"); assertFalse(save.isDone());
+            } finally { release.countDown(); }
+            assertFalse(replacement.get(5, TimeUnit.SECONDS).created());
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class, () -> save.get(5, TimeUnit.SECONDS));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, ((com.codemastery.common.exception.BusinessRuleException)failure.getCause()).getStatus());
+            assertNull(materialJdbc.queryForObject("SELECT graded_at FROM submissions WHERE id=?", java.sql.Timestamp.class, id));
+        }
+    }
+
+    @Test void as09DeadlineChangedDuringUploadAndDeleteFailureRemainSafe() throws Exception {
+        try (var f = new AssignmentFixture()) {
+            var observed = new ObservedStorage() {
+                @Override public void store(String key, InputStream in, long size, String media) {
+                    super.store(key, in, size, media);
+                    f.owner(); assignmentService.replace(f.base.course, f.assignment,
+                            new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput("AS09", "Instructions", f.now, f.base.lesson));
+                    f.learner();
+                }
+            };
+            var service = assignmentConsumer(observed, tickingClock(f.now)); f.learner();
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                    () -> service.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("crossed.pdf", PDF_A))).getStatus());
+            assertThrows(ObjectNotFoundException.class, () -> storage.open(observed.stored.getFirst()));
+            assertEquals(0, materialJdbc.queryForObject("SELECT count(*) FROM submissions WHERE assignment_id=?", Integer.class, f.assignment));
+            f.owner(); assignmentService.replace(f.base.course, f.assignment,
+                    new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput("AS09", "Instructions", f.now.plusSeconds(3600), f.base.lesson));
+            var failedDelete = new ObservedStorage(); failedDelete.failDelete = true;
+            var replace = assignmentConsumer(failedDelete, tickingClock(f.now)); f.learner();
+            replace.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("a.pdf", PDF_A));
+            String orphan = f.key(); replace.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("b.pdf", PDF_B));
+            assertTrue(failedDelete.deleted.contains(orphan));
+            try (var kept = storage.open(orphan); var current = replace.downloadOwnSubmission(f.base.course, f.assignment)) {
+                assertArrayEquals(PDF_A, kept.content().readAllBytes()); assertArrayEquals(PDF_B, current.content().readAllBytes());
+            }
+            storage.delete(orphan);
+        }
+    }
+
+
+    @Test void as09HttpVisibilityAndResourceConcealmentMatrix() throws Exception {
+        try (var f = new AssignmentFixture(); var other = new AssignmentFixture()) {
+            String learner = f.base.token(f.base.learner), owner = f.base.token(f.base.owner), stranger = other.base.token(other.base.learner);
+            String upload = f.path() + "/submission";
+            byte[] multipart = materialMultipart(false), broken = "broken".getBytes(StandardCharsets.US_ASCII);
+            assertEquals(201, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", multipart).statusCode());
+            UUID id = f.submission(); String grading = f.owned() + "/submissions/" + id + "/grade";
+            for (String path : List.of(f.path(), f.path() + "/submission/file", f.owned() + "/submissions", f.owned() + "/submissions/" + id + "/file")) {
+                assertEquals(401, materialHttp("GET", path, null, null, new byte[0]).statusCode(), path);
+                assertEquals(403, materialHttp("GET", path, path.contains("owned-") ? learner : owner, null, new byte[0]).statusCode(), path);
+            }
+            assertEquals(401, materialHttp("PUT", grading, null, "application/json", broken).statusCode());
+            assertEquals(403, materialHttp("PUT", grading, learner, "application/json", broken).statusCode());
+            assertEquals(415, materialHttp("PUT", grading, learner, "multipart/form-data; boundary=x", broken).statusCode());
+            assertEquals(400, materialHttp("GET", f.owned() + "/submissions?size=0", learner, null, new byte[0]).statusCode());
+            assertEquals(403, materialHttp("PUT", upload, stranger, "multipart/form-data; boundary=x", broken).statusCode());
+            materialJdbc.update("UPDATE enrollments SET status='left' WHERE course_id=?", f.base.course);
+            assertEquals(403, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", broken).statusCode());
+            assertEquals(403, materialHttp("GET", f.path() + "/submission/file", learner, null, new byte[0]).statusCode());
+            materialJdbc.update("UPDATE enrollments SET status='completed' WHERE course_id=?", f.base.course);
+            assertEquals(200, materialHttp("GET", f.path(), learner, null, new byte[0]).statusCode());
+            for (String table : List.of("assignments", "lessons", "courses")) {
+                UUID target = table.equals("assignments") ? f.assignment : table.equals("lessons") ? f.base.lesson : f.base.course;
+                materialJdbc.update("UPDATE " + table + " SET publication_status='hidden' WHERE id=?", target);
+                assertEquals(404, materialHttp("PUT", upload, learner, "multipart/form-data; boundary=x", broken).statusCode(), table);
+                assertEquals(404, materialHttp("GET", f.path() + "/submission/file", learner, null, new byte[0]).statusCode(), table);
+                assertEquals(200, materialHttp("GET", f.owned() + "/submissions/" + id + "/file", owner, null, new byte[0]).statusCode(), table);
+                materialJdbc.update("UPDATE " + table + " SET publication_status='published' WHERE id=?", target);
+            }
+            assertEquals(404, materialHttp("PUT", upload.replace(f.assignment.toString(), other.assignment.toString()), learner, "multipart/form-data; boundary=x", broken).statusCode());
+            assertEquals(404, materialHttp("GET", f.owned() + "/submissions/" + UUID.randomUUID() + "/file", owner, null, new byte[0]).statusCode());
+            materialJdbc.update("UPDATE users SET role='admin' WHERE id=?", other.base.learner);
+            String admin = other.base.token(other.base.learner);
+            assertEquals(403, materialHttp("GET", f.path(), admin, null, new byte[0]).statusCode());
+            assertEquals(403, materialHttp("GET", f.owned() + "/submissions", admin, null, new byte[0]).statusCode());
+            // No bytes follow the headers: parsing a part before admission would block this request.
+            String encoded = upload.replace("/api/courses/", "/%61pi/%63ourses/").replace("/assignments/", "/%61ssignments/").replace("/submission", "/%73ubmission");
+            try (var socket = new java.net.Socket("127.0.0.1", materialPort)) {
+                socket.setSoTimeout(5000);
+                String request = "PUT " + encoded + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + owner
+                        + "\r\nContent-Type: multipart/form-data; boundary=x\r\nContent-Length: 100000\r\n\r\n";
+                socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII)); socket.getOutputStream().flush();
+                var reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                assertTrue(reader.readLine().startsWith("HTTP/1.1 403"));
+                var headers = new ArrayList<String>(); String line;
+                while ((line = reader.readLine()) != null && !line.isEmpty()) headers.add(line.toLowerCase(java.util.Locale.ROOT));
+                assertTrue(headers.contains("connection: close"));
+            }
+        }
+    }
+
+    @Test void as09PausedDownloadReleasesTheOnlyPoolConnection() throws Exception {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
+            f.learner(); submissionService.submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("a.pdf", PDF_A));
+            var source = ((org.springframework.jdbc.datasource.DelegatingDataSource)materialJdbc.getDataSource()).getTargetDataSource();
+            var pool = source.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+            int maximum = pool.getMaximumPoolSize(); long timeout = pool.getConnectionTimeout();
+            CountDownLatch copying = new CountDownLatch(1), release = new CountDownLatch(1);
+            pool.setMaximumPoolSize(1); pool.setConnectionTimeout(1000); pool.getHikariPoolMXBean().softEvictConnections();
+            FileStorage paused = new FileStorage() {
+                public void store(String key, InputStream in, long size, String media) { throw new AssertionError(); }
+                public void delete(String key) { throw new AssertionError(); }
+                public StoredObject open(String key) {
+                    assertEquals(0, BORROWED.get()); var object = storage.open(key);
+                    return new StoredObject(object.contentLength(), object.mediaType(), new java.io.FilterInputStream(object.content()) {
+                        @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                            copying.countDown();
+                            try { assertTrue(release.await(5, TimeUnit.SECONDS)); } catch (InterruptedException e) { throw new IOException(e); }
+                            return super.read(bytes, offset, length);
+                        }
+                    });
+                }
+            };
+            try {
+                var streaming = workers.submit(() -> {
+                    f.learner();
+                    try (var file = assignmentConsumer(paused, java.time.Clock.systemUTC()).downloadOwnSubmission(f.base.course, f.assignment)) {
+                        var response = new ByteArrayOutputStream(); file.content().transferTo(response); return response.toByteArray();
+                    } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+                });
+                assertTrue(copying.await(5, TimeUnit.SECONDS));
+                var another = workers.submit(() -> materialJdbc.queryForObject("SELECT 1", Integer.class));
+                assertEquals(1, another.get(3, TimeUnit.SECONDS)); release.countDown();
+                assertArrayEquals(PDF_A, streaming.get(5, TimeUnit.SECONDS));
+            } finally { release.countDown(); pool.setMaximumPoolSize(maximum); pool.setConnectionTimeout(timeout); }
+        }
+    }
+
+    @Test void as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock() throws Exception {
+        try (var f = new AssignmentFixture(); var workers = boundedWorkers(Executors.newSingleThreadExecutor())) {
+            var tx = new org.springframework.transaction.support.TransactionTemplate(materialTransactions);
+            tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+            tx.executeWithoutResult(status -> {
+                String callerTransaction = materialJdbc.queryForObject("SELECT pg_current_xact_id()::text", String.class);
+                assertEquals("AS09", assignmentRows.findInCourse(f.assignment, f.base.course).orElseThrow().title());
+                try {
+                    workers.submit(() -> {
+                        f.owner();
+                        assignmentService.replace(f.base.course, f.assignment, new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput("Current", "Instructions", f.now.plusSeconds(7200), null));
+                        f.learner();
+                        assignmentConsumer(storage, tickingClock(f.now)).submitOrReplace(f.base.course, f.assignment, () -> assignmentPdf("current.pdf", PDF_A));
+                        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                    }).get(8, TimeUnit.SECONDS);
+                } catch (Exception e) { throw new IllegalStateException(e); }
+                var current = assignmentService.lockNotificationState(f.assignment).orElseThrow();
+                assertEquals(callerTransaction, materialJdbc.queryForObject("SELECT pg_current_xact_id()::text", String.class));
+                assertEquals("Current", current.assignmentTitle()); assertNull(current.lessonId());
+                assertEquals(f.now.plusSeconds(7200), current.deadlineAt());
+                assertEquals(java.util.Set.of(f.base.learner), current.submittedLearnerIds());
+                assertThrows(UnsupportedOperationException.class, () -> current.submittedLearnerIds().clear());
+                try {
+                    String sqlState = workers.submit(() -> {
+                        try (var c = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                            c.setAutoCommit(false);
+                            try (var statement = c.createStatement()) {
+                                statement.execute("SET LOCAL lock_timeout='300ms'");
+                                statement.execute("SELECT id FROM assignments WHERE id='" + f.assignment + "' FOR UPDATE");
+                                return "UNEXPECTED_LOCK_ACQUIRED";
+                            } catch (java.sql.SQLException blocked) { return blocked.getSQLState(); }
+                            finally { c.rollback(); }
+                        }
+                    }).get(5, TimeUnit.SECONDS);
+                    assertEquals("55P03", sqlState);
+                } catch (Exception e) { throw new IllegalStateException(e); }
+            });
+            // The caller completed: the former shared lock must no longer block a writer.
+            tx.executeWithoutResult(status -> {
+                materialJdbc.execute("SET LOCAL lock_timeout='300ms'");
+                assertEquals(f.assignment, materialJdbc.queryForObject(
+                        "SELECT id FROM assignments WHERE id=? FOR UPDATE", UUID.class, f.assignment));
+            });
+        }
+    }
+
 }

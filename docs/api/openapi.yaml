@@ -3096,7 +3096,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Approved JSON result; operation NOT IMPLEMENTED by this documentation PR.",
+            "description": "Implemented JSON result; independent review, protected integration and operational acceptance remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -3126,7 +3126,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
         "parameters": [
           {
@@ -3174,7 +3174,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Approved JSON result; operation NOT IMPLEMENTED by this documentation PR.",
+            "description": "Implemented JSON result; independent review, protected integration and operational acceptance remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -3204,7 +3204,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
         "parameters": [
           {
@@ -3261,7 +3261,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Approved JSON result; operation NOT IMPLEMENTED by this documentation PR.",
+            "description": "Implemented JSON result; independent review, protected integration and operational acceptance remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -3291,7 +3291,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
         "parameters": [
           {
@@ -4370,7 +4370,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner; no request body; fixed practice/test only. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4446,7 +4446,7 @@
             }
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       },
       "get": {
@@ -4454,7 +4454,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4531,7 +4531,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4541,7 +4541,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4608,7 +4608,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4618,7 +4618,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4688,7 +4688,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -4708,7 +4708,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry/event execution approval. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 approves synchronous in-transaction event execution, but AS12 and AD13 code are not delivered in this PR. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4778,7 +4778,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -4798,7 +4798,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4868,7 +4868,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4878,7 +4878,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
         "security": [
           {
             "bearerAuth": []
@@ -4948,7 +4948,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4958,7 +4958,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; multipart parts title and file only. Admission precedes reading the part; PDF only by extension and leading bytes; store then commit inside the existing Course configuration guard. Creates a hidden file material; no key, filename or URL in JSON. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; multipart parts title and file only. Admission precedes reading the part; PDF only by extension and leading bytes; store then commit inside the existing Course configuration guard. Creates a hidden file material; no key, filename or URL in JSON. ADR010 is normative. Backend implementation is delivered in PR #291; owner review, protected integration and operational acceptance remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -5022,7 +5022,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -5047,7 +5047,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; replaces the trimmed nonblank title of a file material only. Course guard. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; replaces the trimmed nonblank title of a file material only. Course guard. ADR010 is normative. Backend implementation is delivered in PR #291; owner review, protected integration and operational acceptance remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -5117,7 +5117,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -5137,7 +5137,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; multipart part file only. New object key; the superseded object is deleted only after a confirmed commit and the new object only when the transaction provably did not commit; an unknown commit outcome is 500 and keeps both (ADR010 §5). ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; multipart part file only. New object key; the superseded object is deleted only after a confirmed commit and the new object only when the transaction provably did not commit; an unknown commit outcome is 500 and keeps both (ADR010 §5). ADR010 is normative. Backend implementation is delivered in PR #291; owner review, protected integration and operational acceptance remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -5210,7 +5210,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -5235,7 +5235,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; explicit hidden or published for a file material. Course guard; no cascade. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; explicit hidden or published for a file material. Course guard; no cascade. ADR010 is normative. Backend implementation is delivered in PR #291; owner review, protected integration and operational acceptance remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -5305,7 +5305,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -5325,7 +5325,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Admitted Learner (published Course, Lesson and material; ACTIVE/COMPLETED membership) or owning Instructor preview, through the CT03 material read predicate. Streams through the backend; no pre-signed URL; no database transaction or connection is held while the body is written. Missing object for an existing row is 500. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Admitted Learner (published Course, Lesson and material; ACTIVE/COMPLETED membership) or owning Instructor preview, through the CT03 material read predicate. Streams through the backend; no pre-signed URL; no database transaction or connection is held while the body is written. Missing object for an existing row is 500. ADR010 is normative. Backend implementation is delivered in PR #291; owner review, protected integration and operational acceptance remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -5397,7 +5397,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_291",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -5476,7 +5476,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Self Learner with current visibility; published assignments only, ordered by deadlineAt then UUID. open is derived from server time. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with current visibility; published assignments only, ordered by deadlineAt then UUID. open is derived from server time. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates.",
         "security": [
           {
             "bearerAuth": []
@@ -5544,7 +5544,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -5554,7 +5554,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Self Learner with current visibility; own submission and own grade only. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with current visibility; own submission and own grade only. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates.",
         "security": [
           {
             "bearerAuth": []
@@ -5612,7 +5612,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -5622,7 +5622,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Self Learner; multipart part file only (PDF or ZIP). Admitted only if server now is before deadlineAt (equality is late), sampled after the Assignment row lock, and the current submission is ungraded. A replacement records a strictly later submittedAt; a non-advancing clock is 500 with rollback. Errors follow ADR010 §14 precedence. 201 when created, 200 when replaced. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner; multipart part file only (PDF or ZIP). Admitted only if server now is before deadlineAt (equality is late), sampled after the Assignment row lock, and the current submission is ungraded. A replacement records a strictly later submittedAt; a non-advancing clock is 500 with rollback. Errors follow ADR010 §14 precedence. 201 when created, 200 when replaced. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates. Runtime database consumer privileges are CT17-P6-PRIVILEGES-2026-11-27-r16; no production grant or residual-risk acceptance is implied.",
         "security": [
           {
             "bearerAuth": []
@@ -5704,7 +5704,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -5729,7 +5729,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Self Learner with current visibility; own current submission file only. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with current visibility; own current submission file only. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates. Runtime database consumer privileges are CT17-P6-PRIVILEGES-2026-11-27-r16; no production grant or residual-risk acceptance is implied.",
         "security": [
           {
             "bearerAuth": []
@@ -5793,7 +5793,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -6105,7 +6105,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; current submissions ordered by submittedAt then UUID, learner display names resolved through Course and Auth. No object keys. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; current submissions ordered by submittedAt then UUID, learner display names resolved through Course and Auth. No object keys. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates. Runtime database consumer privileges are CT17-P6-PRIVILEGES-2026-11-27-r16; no production grant or residual-risk acceptance is implied.",
         "security": [
           {
             "bearerAuth": []
@@ -6182,7 +6182,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -6192,7 +6192,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; submission of an Assignment in the owned Course. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; submission of an Assignment in the owned Course. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates. Runtime database consumer privileges are CT17-P6-PRIVILEGES-2026-11-27-r16; no production grant or residual-risk acceptance is implied.",
         "security": [
           {
             "bearerAuth": []
@@ -6265,7 +6265,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
       }
     },
@@ -6275,7 +6275,7 @@
         "tags": [
           "Batch 5 contracts"
         ],
-        "description": "Owning Instructor; grade 0-100 with at most two decimals, nonblank feedback and the reviewed submittedAt as a precondition (mismatch 409). Regrade replaces all three fields. Publishes no quiz event and changes no mastery or progress; the graded event is CT27. ADR010 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; grade 0-100 with at most two decimals, nonblank feedback and the reviewed submittedAt as a precondition (mismatch 409). Regrade replaces all three fields. Publishes no quiz event and changes no mastery or progress; the graded event is CT27. ADR010 is normative. Implemented by AS09 (#160); author verification is recorded in docs/testing.md. Independent review, hosted CI, protected integration and operational acceptance remain separate gates. Runtime database consumer privileges are CT17-P6-PRIVILEGES-2026-11-27-r16; no production grant or residual-risk acceptance is implied.",
         "security": [
           {
             "bearerAuth": []
@@ -6348,7 +6348,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -6368,7 +6368,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6417,7 +6417,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6427,7 +6427,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 submission initialization remains blocked on AD13. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6446,7 +6446,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only REPEATABLE READ snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 initialization remains blocked on AD13; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -6476,7 +6476,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6553,7 +6553,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6612,7 +6612,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6622,7 +6622,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6690,7 +6690,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6700,7 +6700,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6758,7 +6758,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6768,7 +6768,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6826,7 +6826,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6836,7 +6836,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6913,7 +6913,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6923,7 +6923,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7000,7 +7000,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -7010,7 +7010,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Any authenticated active account; own notifications only, newest first (createdAt desc, then id desc); unreadOnly filters unread rows. Message-only rows (CT11-READ-FIELDS r1) rendered as plain text. Read-only REPEATABLE READ. CT11-READ-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Any authenticated active account; own notifications only, newest first (createdAt desc, then id desc); unreadOnly filters unread rows. Message-only rows (CT11-READ-FIELDS r1) rendered as plain text. Read-only REPEATABLE READ. CT11-READ-2026-11-15-r1. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7047,7 +7047,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7071,7 +7071,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7081,7 +7081,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Any authenticated active account; count of own unread notifications. CT11-READ-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Any authenticated active account; count of own unread notifications. CT11-READ-2026-11-15-r1. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7090,7 +7090,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7111,7 +7111,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7121,7 +7121,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Marks one own notification read; idempotent; no body is needed and any body is ignored. A missing or foreign notification is the same 404. There is no mark-unread or delete. CT11-READ-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Marks one own notification read; idempotent; no body is needed and any body is ignored. A missing or foreign notification is the same 404. There is no mark-unread or delete. CT11-READ-2026-11-15-r1. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7140,7 +7140,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7167,7 +7167,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7177,7 +7177,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Marks every own unread notification read in one statement and returns how many changed; no body is needed. CT11-READ-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Marks every own unread notification read in one statement and returns how many changed; no body is needed and any body is ignored. CT11-READ-2026-11-15-r1. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7186,7 +7186,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7207,7 +7207,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7217,7 +7217,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "CT03 requireLessonReadAccess on the Lesson (active/completed Learner member of the published Course and published Lesson, or owning Instructor including hidden preview); Administrator 403; other denials are the concealed 404. Questions newest first with all visible replies oldest first; hidden posts and replies of hidden questions never appear. CT30-ACCESS/POSTS/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "CT03 requireLessonReadAccess on the Lesson (active/completed Learner member of the published Course and published Lesson, or owning Instructor including hidden preview); Administrator 403; other denials are the concealed 404. Questions newest first with all visible replies oldest first; hidden posts and replies of hidden questions never appear. CT30-ACCESS/POSTS/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN06 (#181) in PR #303; independent review, hosted CI and protected integration remain gates.",
         "security": [
           {
             "bearerAuth": []
@@ -7255,7 +7255,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7285,7 +7285,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       },
       "post": {
@@ -7293,7 +7293,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the list. Creates a question (no parentPostId) or a one-level reply to a visible question of this Lesson; a reply to a reply is 400 and a hidden, missing or foreign parent is 404. Content is stored verbatim. A reply notifies the question author in the same transaction (CT30-NOTIFY-2026-11-15-r1). No edit or delete operation exists. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the list. Creates a question (no parentPostId) or a one-level reply to a visible question of this Lesson; a reply to a reply is 400 and a hidden, missing or foreign parent is 404. Content is stored verbatim. A reply notifies the question author in the same transaction (CT30-NOTIFY-2026-11-15-r1). No edit or delete operation exists. ADR012 is normative. Implemented by IN06 (#181) in PR #303; independent review, hosted CI and protected integration remain gates.",
         "security": [
           {
             "bearerAuth": []
@@ -7312,7 +7312,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7345,7 +7345,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -7365,7 +7365,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the discussion list. Reports the Lesson itself; status open; duplicates are allowed and resolved together by moderation. CT30-REPORTS-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the discussion list. Reports the Lesson itself; status open; duplicates are allowed and resolved together by moderation. CT30-REPORTS-2026-11-15-r1. Implemented under IN06 (#181), checkpoint IN06.report, in the Interaction module; independent review, CI and protected integration remain gated. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7384,7 +7384,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7417,7 +7417,6 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -7437,7 +7436,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the discussion list; the post must be a visible post of this Lesson, else 404. Status open; duplicates are allowed. CT30-REPORTS-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the discussion list; the post must be a visible post of this Lesson, else 404. Status open; duplicates are allowed. CT30-REPORTS-2026-11-15-r1. Implemented under IN06 (#181), checkpoint IN06.report, in the Interaction module; independent review, CI and protected integration remain gated. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7465,7 +7464,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7498,7 +7497,6 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -7891,7 +7889,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7938,7 +7936,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7965,7 +7963,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7975,7 +7973,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Authentication precedes malformed media type/path/query, then role and Course existence, then body validation. A missing Course is 404 even with an invalid body. Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7994,7 +7992,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8027,7 +8025,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -9396,7 +9394,7 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+$",
-            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 \u00a76."
+            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 §6."
           }
         },
         "required": [
@@ -9518,7 +9516,7 @@
           "publicationStatus",
           "materialType"
         ],
-        "description": "Relational metadata only; no object key, filename or delivery URL. CT09 payload/delivery remains unapproved."
+        "description": "Relational metadata only; no object key, filename or delivery URL. CT09 backend payload/delivery is implemented in PR #291; operational exposure remains separately gated."
       },
       "RelationalMaterial": {
         "oneOf": [
@@ -12016,7 +12014,7 @@
             "type": "string",
             "minLength": 1,
             "pattern": "\\S",
-            "description": "Stored verbatim; plain text."
+            "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           },
           "parentPostId": {
             "type": [
@@ -12105,7 +12103,7 @@
             "type": "string",
             "minLength": 1,
             "pattern": "\\S",
-            "description": "Stored verbatim; plain text."
+            "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           }
         },
         "required": [
@@ -13637,7 +13635,7 @@
   "x-batch-03-contracts": {
     "decisionReference": "../decisions/007-batch-03-contract-approvals.md",
     "status": "DELEGATED_APPROVED",
-    "implementation": "NOT_IMPLEMENTED",
+    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
     "checkpoints": [
       "CT23.questions",
       "CT23.composition",
@@ -13656,9 +13654,9 @@
     ],
     "retainedGates": [
       "Independent review, required CI and protected integration",
-      "Separate implementation authorization and actual artifacts/tests",
-      "CT08.execution/failure/verification-plan and CT22.atomic remain pending",
-      "CT25 diagnostic and CT28 notification binding remain pending",
+      "AS08 implementation authorized in PR #296; independent acceptance and downstream consumers remain separate",
+      "CT08.execution and CT22.atomic approved by ADR011; AS12 publication and AD13 runtime integration remain absent",
+      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10/AD13 initialization and guidance remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
       "Configuration values and scheduler/deadline/privilege qualification"
     ],
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #230 merged ADR007 as 3eeacc8 on 9 November 2026. The retained gate naming CT08.execution/failure/verification-plan and CT22.atomic as pending is historical: ADR011 approved them (PR #236, c80fda9). CT25 is approved in ADR011 and CT28 in ADR012 (PR #244, open). No approving review is recorded for these merges."

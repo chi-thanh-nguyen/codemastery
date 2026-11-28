@@ -64,6 +64,24 @@ controllers, [security route rules](backend/src/main/java/com/codemastery/module
 and test evidence before relying on an operation. Empty scaffolds do not supply
 missing contracts or functionality.
 
+**AS09 branch update — 27 November 2026:** [PR #297](https://github.com/chi-thanh-nguyen/codemastery/pull/297)
+implements backend Assignment authoring/learner reads, protected PDF/ZIP submissions,
+replacement, grade/regrade and the CT27 producer, including bounded Course/Auth name
+lookups and the CT17 r15 runtime matrix. The dated snapshot above is historical;
+this branch work is author-verified, with [scope and execution evidence](docs/testing.md#as09-full-scope-author-verification--27-november-2026).
+Independent review, required CI, protected integration, notification consumers,
+frontend screens and release/deployment remain separate gates.
+
+**AD16/Course branch update — 28 November 2026:** [PR #313](https://github.com/chi-thanh-nguyen/codemastery/pull/313)
+implements all eight CT33 read operations, learner/owner Mastery Maps, Instructor
+insights and history, page-level Home recommendations and the CT13 distribution
+producer. It includes Course CT33 reads and the bounded joined-learner producer.
+These APIs read stored mastery and Assessment evidence; AD13's quiz-driven update
+orchestration, AD08 settings, Admin reporting orchestration and frontend delivery
+remain separate. The additional CO06 Administrator admission companion is in
+active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
+Independent review, protected integration and deployment are not claimed.
+
 ### Releases and deployment
 
 The published `v0.1.0-preview.1` is a prerelease. At this snapshot,
@@ -218,6 +236,11 @@ The frontend visual reference and its non-reuse boundaries are credited in
 recorded in the [sample-data guide](sample-data/README.md#content-provenance).
 
 ## AI and third-party service disclosure
+
+OpenAI Codex assisted the AS09 completion in PR #297: source/contract inspection,
+bounded Auth/Course implementation, regression testing, runtime-privilege
+synchronization and implementation-agent self-audit. This is development assistance,
+not an application runtime dependency or an independent human review.
 
 <details>
 <summary>Development assistance and third-party tools</summary>

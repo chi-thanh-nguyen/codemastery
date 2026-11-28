@@ -30,6 +30,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import com.codemastery.modules.course.application.event.ContentPublishedEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,12 +82,25 @@ public class CourseManagementService {
     private final UserAccountService identities;
     private final CourseContentRepository content;
     private final EnrollmentRepository enrollments;
+    private final ApplicationEventPublisher events;
+    private final Clock publicationClock;
+    @PersistenceContext private EntityManager publicationPersistence;
     private final TransactionTemplate writeUnit;
     private final TransactionTemplate snapshotRead;
 
+    @Autowired
     public CourseManagementService(CourseRepository courses, CourseAccessService access, UserAccountService identities,
                                    CourseContentRepository content, EnrollmentRepository enrollments,
-                                   PlatformTransactionManager transactionManager) {
+                                   PlatformTransactionManager transactionManager, ApplicationEventPublisher events) {
+        this(courses, access, identities, content, enrollments, transactionManager, events, Clock.systemUTC());
+    }
+
+    // Operation-local clock seam: CT39 deliberately selects no global Clock bean.
+    CourseManagementService(CourseRepository courses, CourseAccessService access, UserAccountService identities,
+                            CourseContentRepository content, EnrollmentRepository enrollments,
+                            PlatformTransactionManager transactionManager, ApplicationEventPublisher events, Clock clock) {
+        this.events = Objects.requireNonNull(events);
+        this.publicationClock = Objects.requireNonNull(clock);
         this.courses = Objects.requireNonNull(courses);
         this.access = Objects.requireNonNull(access);
         this.identities = Objects.requireNonNull(identities);
@@ -110,6 +130,40 @@ public class CourseManagementService {
      */
     public <T> T tryWithCourseConfigurationWrite(UUID courseId, Supplier<T> work) {
         return guarded(courseId, work, true);
+    }
+
+    /** ADR007 §3.1: only AttemptService start/save/submit may supply Learner callbacks. */
+    public <T> T withLearnerAssessmentWrite(UUID courseId, Supplier<T> work) {
+        return assessmentWrite(courseId, work, true);
+    }
+
+    /** ADR007 §3.1: only AttemptService's persisted-overdue finalizer; no actor impersonation. */
+    public <T> T withAssessmentExpiryWrite(UUID courseId, Supplier<T> work) {
+        return assessmentWrite(courseId, work, false);
+    }
+
+    private <T> T assessmentWrite(UUID courseId, Supplier<T> work, boolean learner) {
+        requireId(courseId);
+        Objects.requireNonNull(work, "Assessment work must not be null");
+        return writeUnit.execute(status -> {
+            UUID held = requireCompatibleWriteUnit(courseId);
+            if (learner) access.requireLearnerCourseAccess(courseId);
+            try {
+                acquire(courseId, false);
+            } catch (ResourceNotFoundException missing) {
+                if (!learner) throw new IllegalStateException("Persisted Attempt has no Course root");
+                throw missing;
+            }
+            if (learner) access.requireLearnerCourseAccess(courseId);
+            if (held == null) {
+                claimRoot(courseId);
+                courses.markCourseRootHeld(courseId);
+                courses.discardCleanPersistenceState();
+            }
+            T result = work.get();
+            requireRootStillHeld(courseId);
+            return result;
+        });
     }
 
     /**
@@ -221,6 +275,30 @@ public class CourseManagementService {
         });
     }
 
+    /**
+     * CO12 / CT26.event (ADR012 §9.1): publishes {@link com.codemastery.modules.course.application.event.ContentPublishedEvent}
+     * from inside the held guard of {@code courseId}, after an actual {@code hidden → published} Lesson change and its
+     * completion reconciliation are flushed, only while the Course is published; {@code publishedAt} comes from the
+     * operation's injected UTC {@code Clock} (microseconds, not persisted) and no event is published when no learner is
+     * joined. Course publication, material, Chapter, reorder, content edits and Administrator hiding never call it.
+     */
+    void publishLessonPublished(UUID courseId, UUID lessonId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Publication requires the Course-root transaction");
+        }
+        requireRootStillHeld(courseId);
+        Course course = courses.findById(courseId).orElseThrow(CourseManagementService::unavailable);
+        if (course.publicationStatus() != PublishStatus.PUBLISHED) return;
+        publicationPersistence.flush();
+        List<UUID> recipients = enrollments.joinedLearnerIds(List.of(courseId))
+                .getOrDefault(courseId, java.util.Set.of()).stream()
+                .distinct().sorted(java.util.Comparator.comparing(UUID::toString)).toList();
+        if (!recipients.isEmpty()) {
+            events.publishEvent(new ContentPublishedEvent(courseId, lessonId,
+                    publicationClock.instant().truncatedTo(ChronoUnit.MICROS), recipients));
+        }
+    }
+
     /** The owner view: every Chapter, Lesson and material in canonical order, hidden ones included. */
     OwnedCourse ownedCourse(UUID courseId) {
         Course course = courses.findById(courseId).orElseThrow(CourseManagementService::unavailable);
@@ -258,6 +336,16 @@ public class CourseManagementService {
         if (!isStorable(title)) throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
         return snapshotRead.execute(read -> PageResponse.from(
                 courses.findForAdministration(title, status, PageRequest.of(page, size)).map(AdminCourseView::of)));
+    }
+
+    /**
+     * CT12.rest stage-3 admission, before body validation. Plain Course-owned existence read only:
+     * no mutation or row lock. The hide operation still re-reads authoritative state under the root.
+     */
+    public void requireCourseForAdministration(UUID courseId) {
+        requireId(courseId);
+        actor(IdentityRole.ADMINISTRATOR);
+        snapshotRead.executeWithoutResult(status -> courses.findById(courseId).orElseThrow(CourseManagementService::unavailable));
     }
 
     /** Idempotent; a real change reconciles joined completion exactly as the Instructor hidden change does. */
