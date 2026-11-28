@@ -29,7 +29,6 @@ import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.ExecConfig;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
-import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -155,6 +154,14 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     private static final Set<String> PENDING_DATABASES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final Set<String> PENDING_ROLES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final List<ConsumerFixture> ACTIVE_CONSUMERS = new CopyOnWriteArrayList<>();
+    private static final List<StorageFixture> ACTIVE_STORAGE = new CopyOnWriteArrayList<>();
+    /** null scope means attribution is unknown and all resource cleanup must be withheld. */
+    private static final Map<java.util.concurrent.ExecutorService, Set<String>> WORKERS = new java.util.IdentityHashMap<>();
+    private static final Object STORAGE_LIFECYCLE = new Object();
+    private static final ThreadLocal<Set<Throwable>> EXPECTED_FAILURES = new ThreadLocal<>();
+    private static final Map<Throwable, Set<Throwable>> QUALIFIED_FAILURES = new java.util.IdentityHashMap<>();
+    private static final Map<String, Integer> DATABASE_PROCESSES = new HashMap<>();
+    private static final Set<String> UNKNOWN_DATABASE_PROCESSES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static String systemIdentifier;
 
     private static final UUID INSTRUCTOR = uuid5("user/instructor"), LEARNER = uuid5("user/learner");
@@ -196,7 +203,16 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             .withExposedPorts(9000).withReuse(false)
             .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000));
 
-    static { guarded("isolated MinIO startup", MINIO::start); }
+    private static final GenericContainer<?> STORAGE_ADMIN = new GenericContainer<>(DockerImageName.parse(MC_IMAGE))
+            .withNetwork(STORAGE_NETWORK).withEnv("ROOT_USER", STORAGE_ROOT_USER).withEnv("ROOT_SECRET", STORAGE_ROOT_SECRET)
+            .withCreateContainerCmdModifier(command -> command.withEntrypoint("/bin/sh"))
+            .withCommand("-ec", "printf 'storage-admin-ready\\n'; exec sleep 2147483647")
+            .waitingFor(Wait.forLogMessage(".*storage-admin-ready.*", 1)).withReuse(false);
+
+    static {
+        guarded("isolated MinIO startup", MINIO::start);
+        guarded("isolated MinIO administrator startup", STORAGE_ADMIN::start);
+    }
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> KEY);
@@ -232,14 +248,19 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterAll static void dropDisposableDatabases() {
-        boolean failed = false;
+        List<IllegalStateException> failures = new ArrayList<>();
         for (ConsumerFixture fixture : List.copyOf(ACTIVE_CONSUMERS)) {
-            try { fixture.close(); } catch (IllegalStateException failure) { failed = true; }
+            try { fixture.closeForOuterTeardown(); } catch (IllegalStateException failure) { failures.add(failure); }
+        }
+        for (StorageFixture storage : List.copyOf(ACTIVE_STORAGE)) {
+            try { storage.close(); } catch (IllegalStateException failure) { failures.add(failure); }
         }
         try { dropOwnedDatabases(() -> connect(POSTGRES.getDatabaseName())); }
-        catch (IllegalStateException failure) { failed = true; }
-        try { dropOwnedRoles(); } catch (IllegalStateException failure) { failed = true; }
-        if (failed) throw unsafe("outer seed teardown");
+        catch (IllegalStateException failure) { failures.add(failure); }
+        try { dropOwnedRoles(); } catch (IllegalStateException failure) { failures.add(failure); }
+        if (!workersQuiescent(null) || !databaseProcessesQuiescent(null) || !ACTIVE_CONSUMERS.isEmpty() || !ACTIVE_STORAGE.isEmpty())
+            failures.add(refusal("outer seed teardown remains incomplete"));
+        if (!failures.isEmpty()) throw failures.getFirst();
     }
 
     /** interim-v1 is unchanged by final-v1: without seed_dataset the files take only the ADR002 inputs and load only its rows. */
@@ -824,7 +845,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         var steps = finalDataset
                 ? List.of(Map.entry(USERS, "users"), Map.entry(COURSES, "courses"), Map.entry(GRAPH, "skills"), Map.entry(PROFILES, "enrollments"))
                 : List.of(Map.entry(USERS, "users"), Map.entry(COURSES, "courses"));
-        var pool = Executors.newFixedThreadPool(2);
+        var pool = workers(2, Set.of(db));
         try {
             for (var step : steps) {
                 List<Future<Run>> loaders = new ArrayList<>();
@@ -973,7 +994,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     private static void whileLaunchedPsqlIsBlocked(String db, String file, String table, List<String> program,
                                                    List<String> extraArguments, boolean finalDataset, BlockedCheck check) throws Exception {
-        var pool = Executors.newSingleThreadExecutor();
+        var pool = workers(1, Set.of(db));
         Launch launch = Launch.create();
         try (Connection holder = connect(db)) {
             holder.setAutoCommit(false);
@@ -1208,9 +1229,19 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     @FunctionalInterface private interface Connections { Connection open() throws SQLException; }
 
     /** Never retain provider/SQL diagnostics as the shared failure's cause. */
-    private static IllegalStateException unsafe(String operation) {
-        IllegalStateException safe = new IllegalStateException(operation + " failed (diagnostics withheld)");
+    private static final class IsolationFailure extends IllegalStateException {
+        final boolean refusal;
+        IsolationFailure(String operation) { this(operation, false); }
+        IsolationFailure(String operation, boolean refusal) { super(operation + " failed (diagnostics withheld)"); this.refusal = refusal; }
+    }
+
+    private static IllegalStateException unsafe(String operation) { return loss(operation, false); }
+    private static IllegalStateException refusal(String operation) { return loss(operation, true); }
+    private static IllegalStateException loss(String operation, boolean refusal) {
+        IllegalStateException safe = new IsolationFailure(operation, refusal);
         recordIsolationLoss(safe);
+        Set<Throwable> expected = EXPECTED_FAILURES.get();
+        if (expected != null) expected.add(safe);
         return safe;
     }
 
@@ -1218,15 +1249,69 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         try { action.run(); }
         catch (Exception | LinkageError | AssertionError failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (failure instanceof CleanupRefused) throw refusal("database consumer is not quiescent");
+            if (failure instanceof DatabaseIdentityChanged) throw unsafe("owned database identity mismatch");
+            if (failure instanceof IsolationFailure safe) throw safe;
             throw unsafe(operation);
         }
     }
 
     private static void shutdownPool(java.util.concurrent.ExecutorService pool) {
+        shutdownPool(pool, 15_000);
+    }
+
+    private static java.util.concurrent.ExecutorService workers(int size, Set<String> databases) {
+        var pool = Executors.newFixedThreadPool(size);
+        synchronized (WORKERS) { WORKERS.put(pool, databases == null ? null : Set.copyOf(databases)); }
+        return pool;
+    }
+
+    private static boolean workersQuiescent(String database) {
+        synchronized (WORKERS) {
+            WORKERS.keySet().removeIf(java.util.concurrent.ExecutorService::isTerminated);
+            return WORKERS.values().stream().noneMatch(scope -> database == null || scope == null || scope.contains(database));
+        }
+    }
+
+    private static boolean databaseQuiescent(String database) {
+        return workersQuiescent(database) && databaseProcessesQuiescent(database) && ACTIVE_CONSUMERS.stream()
+                .noneMatch(f -> Objects.equals(database, f.database) && !f.contextStopped);
+    }
+
+    @FunctionalInterface private interface DatabaseProcess { ExecResult run() throws Exception; }
+    private static boolean databaseProcessesQuiescent(String database) {
+        synchronized (DATABASE_PROCESSES) {
+            return database == null ? DATABASE_PROCESSES.isEmpty() && UNKNOWN_DATABASE_PROCESSES.isEmpty()
+                    : !DATABASE_PROCESSES.containsKey(database) && !UNKNOWN_DATABASE_PROCESSES.contains(database);
+        }
+    }
+
+    private static ExecResult databaseProcess(String database, DatabaseProcess process) {
+        synchronized (DATABASE_PROCESSES) { DATABASE_PROCESSES.merge(database, 1, Integer::sum); }
+        try { return process.run(); }
+        catch (Exception | LinkageError | AssertionError failure) {
+            UNKNOWN_DATABASE_PROCESSES.add(database);
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw unsafe("database process completion unknown");
+        } finally {
+            synchronized (DATABASE_PROCESSES) { DATABASE_PROCESSES.compute(database, (key, count) -> count == 1 ? null : count - 1); }
+        }
+    }
+
+    private static void shutdownPool(java.util.concurrent.ExecutorService pool, long timeoutMillis) {
+        synchronized (WORKERS) { if (!WORKERS.containsKey(pool)) WORKERS.put(pool, null); }
         guarded("worker completion", () -> {
             pool.shutdownNow();
-            if (!pool.awaitTermination(15, TimeUnit.SECONDS)) throw new IllegalStateException("worker remains active");
+            if (!pool.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)) throw new IllegalStateException("worker remains active");
+            synchronized (WORKERS) { WORKERS.remove(pool); }
         });
+    }
+
+    private static final class CleanupRefused extends SQLException {
+        CleanupRefused() { super("resource consumers are not quiescent"); }
+    }
+    private static final class DatabaseIdentityChanged extends SQLException {
+        DatabaseIdentityChanged() { super("database identity changed"); }
     }
 
     private static long databaseOid(Connection admin, String name) throws SQLException {
@@ -1238,9 +1323,10 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     /** Only names whose successful CREATE and catalog OID this class recorded may be dropped. */
     private static void dropOwnedDatabase(Connection admin, String name, long oid) throws SQLException {
+        if (!databaseQuiescent(name)) throw new CleanupRefused();
         if (!name.matches("sd_seed_[0-9a-f]{32}")) throw new SQLException("invalid owned database name");
         long current = databaseOid(admin, name);
-        if (current != -1 && current != oid) throw new SQLException("database ownership changed");
+        if (current != -1 && current != oid) throw new DatabaseIdentityChanged();
         if (current != -1) {
             try (var statement = admin.createStatement()) { statement.execute("DROP DATABASE " + name + " WITH (FORCE)"); }
         }
@@ -1250,21 +1336,29 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     private static void dropOwnedDatabases(Connections connections) {
         guarded("owned PostgreSQL teardown", () -> {
+            List<IllegalStateException> failures = new ArrayList<>();
             try (Connection admin = connections.open()) {
+                if (admin.isClosed()) throw new SQLException("administrator connection unavailable");
                 Map<String, Long> owned;
                 synchronized (CREATED) { owned = Map.copyOf(CREATED); }
-                boolean failed = false;
                 for (var entry : owned.entrySet()) {
                     try { dropOwnedDatabase(admin, entry.getKey(), entry.getValue()); }
-                    catch (SQLException problem) { failed = true; }
+                    catch (CleanupRefused problem) { failures.add(refusal("database consumer is not quiescent")); }
+                    catch (DatabaseIdentityChanged problem) { failures.add(unsafe("owned database identity mismatch")); }
+                    catch (SQLException problem) { failures.add(unsafe("owned database deletion")); }
                 }
-                if (failed || !PENDING_DATABASES.isEmpty()) throw new SQLException("owned database teardown incomplete or creation unacknowledged");
             }
+            // Close the provider resource before throwing a safe token, so close failures cannot
+            // attach raw provider exceptions as suppressed diagnostics to the retained token.
+            if (!PENDING_DATABASES.isEmpty()) failures.add(refusal("database creation unacknowledged"));
+            if (!failures.isEmpty()) throw failures.getFirst();
         });
     }
 
     private static void dropOwnedRoles() {
         guarded("owned PostgreSQL role teardown", () -> {
+            if (!workersQuiescent(null) || !databaseProcessesQuiescent(null) || ACTIVE_CONSUMERS.stream().anyMatch(f -> !f.contextStopped))
+                throw refusal("role consumers are not quiescent");
             try (Connection admin = connect(POSTGRES.getDatabaseName())) {
                 for (var role : Map.copyOf(CREATED_ROLES).entrySet()) {
                     try (var query = admin.prepareStatement("SELECT oid::bigint FROM pg_roles WHERE rolname = ?")) {
@@ -1278,8 +1372,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                     }
                     CREATED_ROLES.remove(role.getKey());
                 }
-                if (!PENDING_ROLES.isEmpty()) throw new SQLException("role creation unacknowledged");
             }
+            if (!PENDING_ROLES.isEmpty()) throw refusal("role creation unacknowledged");
         });
     }
 
@@ -1295,69 +1389,194 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         return name;
     }
 
-    /** Bucket, policy and identity belong to one private consumer context, never to a developer store. */
+    /** Each stage reserves its name under the isolated instance's JVM lifecycle lock. */
+    private enum ResourceState { NONE, ATTEMPTED, ACKNOWLEDGED, OWNED, UNKNOWN, DELETING, DELETE_UNKNOWN, REMOVED }
+    private enum StorageResource { BUCKET, USER, POLICY, ATTACHMENT }
+    @FunctionalInterface private interface StorageCheckpoint { void at(StorageResource resource, String point) throws Exception; }
+
     private static final class StorageFixture implements AutoCloseable {
-        final String bucket = "sd02-" + UUID.randomUUID();
-        final String user = secret(password()), credential = secret(password() + password());
-        final String policy = "sd02-" + UUID.randomUUID();
-        boolean admitted;
-        boolean closed;
+        final String bucket, user, credential, policy;
+        final ConsumerFixture consumer;
+        final Map<StorageResource, ResourceState> states = new java.util.EnumMap<>(StorageResource.class);
+        final Set<StorageResource> settledRejections = java.util.EnumSet.noneOf(StorageResource.class);
+        final Set<StorageResource> settledDeletions = java.util.EnumSet.noneOf(StorageResource.class);
+        boolean admitted, closed;
 
-        void provision() {
-            guarded("isolated MinIO bootstrap", () -> {
-                try (S3Client admin = storageAdministrator()) {
-                    if (admin.listBuckets().buckets().stream().anyMatch(row -> bucket.equals(row.name())))
-                        throw new IllegalStateException("bucket already exists");
+        StorageFixture() { this(null); }
+        StorageFixture(ConsumerFixture consumer) {
+            this(consumer, "sd02-" + UUID.randomUUID(), secret(password()), secret(password() + password()), "sd02-" + UUID.randomUUID());
+        }
+        StorageFixture(ConsumerFixture consumer, String bucket, String user, String credential, String policy) {
+            this.consumer = consumer; this.bucket = bucket; this.user = user; this.credential = credential; this.policy = policy;
+            for (var resource : StorageResource.values()) states.put(resource, ResourceState.NONE);
+            ACTIVE_STORAGE.add(this);
+        }
+
+        void provision() { provision((resource, point) -> { }); }
+        void provision(StorageCheckpoint checkpoint) {
+            synchronized (STORAGE_LIFECYCLE) {
+                guarded("isolated MinIO bootstrap", () -> {
+                    if (admitted || closed) throw new IllegalStateException("fixture already admitted or closed");
+                    // All admission precedes every write. Other fixtures cannot acquire a reserved name,
+                    // including while an acknowledgement or deletion is unknown. No external store is used.
+                    if (ACTIVE_STORAGE.stream().anyMatch(other -> other != this && other.admitted && !other.closed
+                            && (bucket.equals(other.bucket) || user.equals(other.user) || policy.equals(other.policy))))
+                        throw unsafe("storage resource admission collision");
+                    if (exists(StorageResource.BUCKET) || exists(StorageResource.USER) || exists(StorageResource.POLICY))
+                        throw unsafe("storage resource admission collision");
                     admitted = true;
-                    admin.createBucket(request -> request.bucket(bucket));
-                }
-                storageCommand(this, """
-                        mc admin user add local "$APP_USER" "$APP_SECRET" >/dev/null 2>&1
-                        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::%s/*"]}]}' "$BUCKET" "$BUCKET" >/tmp/policy.json
-                        mc admin policy create local "$POLICY" /tmp/policy.json >/dev/null 2>&1
-                        mc admin policy attach local "$POLICY" --user "$APP_USER" >/dev/null 2>&1
-                        """);
-            });
+                    for (var resource : StorageResource.values()) {
+                        checkpoint.at(resource, "before");
+                        states.put(resource, ResourceState.ATTEMPTED);
+                        try {
+                            create(resource);
+                            checkpoint.at(resource, "operation"); // lost-ack fault boundary
+                            states.put(resource, ResourceState.ACKNOWLEDGED);
+                            checkpoint.at(resource, "acknowledged");
+                            verifyCreated(resource);
+                            states.put(resource, ResourceState.OWNED);
+                            checkpoint.at(resource, "verified");
+                        } catch (Exception | AssertionError failure) {
+                            if (failure instanceof StorageCommandRejection rejected && rejected.knownRejection) settledRejections.add(resource);
+                            if (states.get(resource) == ResourceState.ATTEMPTED) states.put(resource, ResourceState.UNKNOWN);
+                            throw failure;
+                        }
+                    }
+                });
+            }
         }
 
-        @Override public void close() {
-            close(() -> {
-                try (S3Client admin = storageAdministrator()) {
-                    // The entire bucket is exclusively owned, including an unreferenced object from a failed upload.
-                    try {
-                        for (var page : admin.listObjectsV2Paginator(request -> request.bucket(bucket)))
-                            for (var object : page.contents()) admin.deleteObject(request -> request.bucket(bucket).key(object.key()));
-                        if (admin.listObjectsV2(request -> request.bucket(bucket)).keyCount() != 0)
-                            throw new IllegalStateException("objects remain");
-                        admin.deleteBucket(request -> request.bucket(bucket));
-                    } catch (software.amazon.awssdk.services.s3.model.NoSuchBucketException absent) { /* verified absent */ }
-                }
-                storageCommand(this, """
-                        mc admin policy detach local "$POLICY" --user "$APP_USER" >/dev/null 2>&1
-                        mc admin user remove local "$APP_USER" >/dev/null 2>&1
-                        mc admin policy remove local "$POLICY" >/dev/null 2>&1
+        private void create(StorageResource resource) throws Exception {
+            switch (resource) {
+                case BUCKET -> { try (S3Client admin = storageAdministrator()) { admin.createBucket(r -> r.bucket(bucket)); } }
+                case USER -> storageCommand(this, """
+                        if result="$(mc --json admin user add local "$APP_USER" "$APP_SECRET" 2>/dev/null)"; then :; else
+                          case "$result" in *'"Code":"XMinioAdminInvalidSecretKey"'*) printf known-rejection;; esac
+                          exit 1
+                        fi
                         """);
-            });
+                case POLICY -> storageCommand(this, """
+                        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::%s/*"]}]}' "$BUCKET" "$BUCKET" >"$work/policy.json"
+                        mc admin policy create local "$POLICY" "$work/policy.json" >/dev/null 2>&1
+                        """);
+                case ATTACHMENT -> storageCommand(this, """
+                        if result="$(mc --json admin policy attach local "$POLICY" --user "$APP_USER" 2>/dev/null)"; then :; else
+                          case "$result" in *'"Code":"XMinioAdminNoSuchPolicy"'*) printf known-rejection;; esac
+                          exit 1
+                        fi
+                        """);
+            }
         }
 
-        void close(CheckedAction cleanup) {
-            if (closed || !admitted) return;
-            guarded("owned MinIO teardown", cleanup);
-            closed = true;
+        private boolean exists(StorageResource resource) throws Exception {
+            if (resource == StorageResource.BUCKET) {
+                try (S3Client admin = storageAdministrator()) { return admin.listBuckets().buckets().stream().anyMatch(r -> bucket.equals(r.name())); }
+            }
+            String command = resource == StorageResource.POLICY ? "policy" : "user";
+            String variable = resource == StorageResource.POLICY ? "$POLICY" : "$APP_USER";
+            String absent = resource == StorageResource.POLICY ? "XMinioAdminNoSuchPolicy" : "XMinioAdminNoSuchUser";
+            String query = "if result=\"$(mc --json admin " + command + " info local \"" + variable + "\" 2>/dev/null)\"; then\n";
+            if (resource == StorageResource.ATTACHMENT)
+                query += "case \"$result\" in *'\"policyName\":\"'\"$POLICY\"'\"'*) printf present;; *) printf absent;; esac\n";
+            else query += "printf present\n";
+            query += "else\ncase \"$result\" in *'\"Code\":\"" + absent + "\"'*) printf absent;; *) exit 1;; esac\nfi";
+            String result = storageCommand(this, query).strip();
+            if (!Set.of("present", "absent").contains(result)) throw new IllegalStateException("invalid storage existence result");
+            return result.equals("present");
+        }
+
+        private void verifyCreated(StorageResource resource) throws Exception {
+            if (!exists(resource)) throw new IllegalStateException("acknowledged storage resource unavailable");
+        }
+
+        @Override public void close() { close(() -> { }); }
+        void close(CheckedAction beforeCleanup) { close(beforeCleanup, (resource, point) -> { }); }
+        void close(CheckedAction beforeCleanup, StorageCheckpoint checkpoint) {
+            synchronized (STORAGE_LIFECYCLE) {
+                if (closed) return;
+                guarded("owned MinIO teardown", () -> {
+                    if ((consumer != null && (!consumer.contextStopped || !databaseQuiescent(consumer.database)))
+                            || (consumer == null && !workersQuiescent("unattributed-storage")))
+                        throw refusal("storage consumers are not quiescent");
+                    beforeCleanup.run();
+                    List<IllegalStateException> failures = new ArrayList<>();
+                    for (var resource : List.of(StorageResource.ATTACHMENT, StorageResource.USER, StorageResource.POLICY, StorageResource.BUCKET)) {
+                        try {
+                            ResourceState state = states.get(resource);
+                            if (state == ResourceState.NONE || state == ResourceState.REMOVED) continue;
+                            if (state == ResourceState.UNKNOWN || state == ResourceState.ATTEMPTED)
+                                throw refusal("storage creation not acknowledged");
+                            if ((resource == StorageResource.USER || resource == StorageResource.POLICY)
+                                    && !Set.of(ResourceState.NONE, ResourceState.REMOVED).contains(states.get(StorageResource.ATTACHMENT)))
+                                throw refusal("attachment not resolved");
+                            if (state == ResourceState.ACKNOWLEDGED) { verifyCreated(resource); states.put(resource, ResourceState.OWNED); }
+                            // Reservation is retained throughout an uncertain deletion. No other fixture can
+                            // recreate the identity. An absent resource is reconciled without replaying deletion.
+                            if (state == ResourceState.DELETE_UNKNOWN) {
+                                if (!settledDeletions.contains(resource)) throw refusal("deletion execution has not settled");
+                                if (!exists(resource)) { states.put(resource, ResourceState.REMOVED); continue; }
+                            }
+                            checkpoint.at(resource, "before");
+                            states.put(resource, ResourceState.DELETING);
+                            settledDeletions.remove(resource);
+                            try {
+                                checkpoint.at(resource, "dispatch");
+                                delete(resource);
+                                settledDeletions.add(resource);
+                                checkpoint.at(resource, "operation");
+                                if (exists(resource)) throw new IllegalStateException("storage resource remains");
+                                states.put(resource, ResourceState.REMOVED);
+                                checkpoint.at(resource, "verified");
+                            } catch (Exception | AssertionError failure) {
+                                if (states.get(resource) == ResourceState.DELETING) states.put(resource, ResourceState.DELETE_UNKNOWN);
+                                throw failure;
+                            }
+                        } catch (IsolationFailure problem) { failures.add(problem); }
+                        catch (Exception | AssertionError problem) { failures.add(unsafe("owned MinIO stage cleanup")); }
+                    }
+                    if (!failures.isEmpty()) throw failures.getFirst();
+                });
+                closed = true; ACTIVE_STORAGE.remove(this);
+            }
+        }
+
+        private void delete(StorageResource resource) throws Exception {
+            switch (resource) {
+                case ATTACHMENT -> storageCommand(this, "mc admin policy detach local \"$POLICY\" --user \"$APP_USER\" >/dev/null 2>&1");
+                case USER -> storageCommand(this, "mc admin user remove local \"$APP_USER\" >/dev/null 2>&1");
+                case POLICY -> storageCommand(this, "mc admin policy remove local \"$POLICY\" >/dev/null 2>&1");
+                case BUCKET -> {
+                    try (S3Client admin = storageAdministrator()) {
+                        try {
+                            for (var page : admin.listObjectsV2Paginator(r -> r.bucket(bucket)))
+                                for (var object : page.contents()) admin.deleteObject(r -> r.bucket(bucket).key(object.key()));
+                            if (admin.listObjectsV2(r -> r.bucket(bucket)).keyCount() != 0) throw new IllegalStateException("objects remain");
+                            admin.deleteBucket(r -> r.bucket(bucket));
+                        } catch (software.amazon.awssdk.services.s3.model.NoSuchBucketException absent) { /* independently absent */ }
+                    }
+                }
+            }
         }
     }
 
-    private static void storageCommand(StorageFixture fixture, String commands) throws Exception {
-        try (GenericContainer<?> initializer = new GenericContainer<>(DockerImageName.parse(MC_IMAGE))
-                .withNetwork(STORAGE_NETWORK).withEnv("ROOT_USER", STORAGE_ROOT_USER).withEnv("ROOT_SECRET", STORAGE_ROOT_SECRET)
-                .withEnv("APP_USER", fixture.user).withEnv("APP_SECRET", fixture.credential)
-                .withEnv("BUCKET", fixture.bucket).withEnv("POLICY", fixture.policy)
-                .withCreateContainerCmdModifier(command -> command.withEntrypoint("/bin/sh"))
-                .withCommand("-ec", "mc alias set local http://storage:9000 \"$ROOT_USER\" \"$ROOT_SECRET\" >/dev/null 2>&1\n" + commands)
-                .withStartupCheckStrategy(new OneShotStartupCheckStrategy().withTimeout(Duration.ofSeconds(60)))) {
-            initializer.start();
-            if (!Long.valueOf(0).equals(initializer.getCurrentContainerInfo().getState().getExitCodeLong()))
-                throw new IllegalStateException("storage initializer failed");
+    private static final class StorageCommandRejection extends Exception {
+        final boolean knownRejection;
+        StorageCommandRejection(boolean knownRejection) { super("storage command completed unsuccessfully (diagnostics withheld)"); this.knownRejection = knownRejection; }
+    }
+
+    private static String storageCommand(StorageFixture fixture, String commands) throws Exception {
+        synchronized (STORAGE_LIFECYCLE) {
+            // Each exec owns its config/policy files even if a remote exec acknowledgement is lost.
+            String script = "work=$(mktemp -d /tmp/sd-mc.XXXXXX)\ntrap 'rm -rf \"$work\"' EXIT\n"
+                    + "export MC_CONFIG_DIR=\"$work/mc\"\n"
+                    + "mc alias set local http://storage:9000 \"$ROOT_USER\" \"$ROOT_SECRET\" >/dev/null 2>&1\n" + commands;
+            ExecResult result = STORAGE_ADMIN.execInContainer(ExecConfig.builder().command(new String[]{"/bin/sh", "-ec", script})
+                    .envVars(Map.of("APP_USER", fixture.user, "APP_SECRET", fixture.credential,
+                            "BUCKET", fixture.bucket, "POLICY", fixture.policy)).build());
+            if (result.getExitCode() != 0) throw new StorageCommandRejection(result.getStdout().strip().equals("known-rejection"));
+            if (discloses(result.getStdout() + result.getStderr()))
+                throw new IllegalStateException("storage operation failed (diagnostics withheld)");
+            return result.getStdout().strip();
         }
     }
 
@@ -1365,7 +1584,10 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     private static final class ConsumerFixture implements AutoCloseable {
         String database;
-        final StorageFixture storage = new StorageFixture();
+        final StorageFixture storage = new StorageFixture(this);
+        final List<java.util.concurrent.ExecutorService> applicationWorkers = new ArrayList<>();
+        boolean contextStopped;
+        boolean shutdownFailed;
         org.springframework.context.ConfigurableApplicationContext application;
         boolean closed;
 
@@ -1390,6 +1612,14 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                                 "--codemastery.storage.region=us-east-1", "--codemastery.storage.path-style-access=true",
                                 "--codemastery.scheduling.enabled=false", "--app.quiz.auto-submit.enabled=false",
                                 "--app.quiz.auto-submit.delay-ms=1000", "--app.quiz.auto-submit.batch-size=2");
+                if (fixture.application instanceof org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext web
+                        && web.getWebServer() instanceof org.springframework.boot.tomcat.TomcatWebServer tomcat) {
+                    for (var connector : tomcat.getTomcat().getService().findConnectors()) {
+                        if (!(connector.getProtocolHandler().getExecutor() instanceof java.util.concurrent.ExecutorService executor))
+                            throw new IllegalStateException("application worker termination cannot be established");
+                        fixture.applicationWorkers.add(executor);
+                    }
+                } else throw new IllegalStateException("unknown application worker lifecycle");
             });
             return fixture;
         }
@@ -1399,21 +1629,34 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
         @Override public void close() { close(() -> { if (application != null) application.close(); }); }
 
+        void closeForOuterTeardown() {
+            if (shutdownFailed && !contextStopped) throw refusal("consumer shutdown unresolved");
+            close();
+        }
+
         void close(CheckedAction stopContext) {
             if (closed) return;
             // Join callers before close. If context shutdown fails, preserve resources and invalidate later tests.
-            guarded("private consumer context shutdown", stopContext);
-            boolean failed = false;
-            try { storage.close(); } catch (IllegalStateException failure) { failed = true; }
+            try { guarded("private consumer context shutdown", () -> {
+                stopContext.run();
+                if (application != null && application.isActive()) throw new IllegalStateException("context remains active");
+                for (var worker : applicationWorkers)
+                    if (!worker.awaitTermination(15, TimeUnit.SECONDS)) throw new IllegalStateException("application worker remains active");
+                contextStopped = true;
+                if (!databaseQuiescent(database)) throw refusal("consumer worker remains active");
+            }); } catch (IllegalStateException failure) { shutdownFailed = true; throw failure; }
+            shutdownFailed = false;
+            List<IllegalStateException> failures = new ArrayList<>();
+            try { storage.close(); } catch (IllegalStateException failure) { failures.add(failure); }
             if (database != null) {
                 try {
                     guarded("private consumer database teardown", () -> {
                         Long oid; synchronized (CREATED) { oid = CREATED.get(database); }
                         if (oid != null) try (Connection admin = connect(POSTGRES.getDatabaseName())) { dropOwnedDatabase(admin, database, oid); }
                     });
-                } catch (IllegalStateException failure) { failed = true; }
+                } catch (IllegalStateException failure) { failures.add(failure); }
             }
-            if (failed) throw unsafe("private consumer cleanup");
+            if (!failures.isEmpty()) throw failures.getFirst();
             closed = true; ACTIVE_CONSUMERS.remove(this);
         }
     }
@@ -1483,7 +1726,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     private static Run psql(String db, String file, Map<String, String> environment) throws Exception {
         String user = environment.getOrDefault("PGUSER", POSTGRES.getUsername());
         String[] command = {"psql", "-X", "-q", "-U", user, "-d", db, "-f", "/seed/" + file};
-        ExecResult result = POSTGRES.execInContainer(ExecConfig.builder().command(command).envVars(environment).build());
+        ExecResult result = databaseProcess(db, () -> POSTGRES.execInContainer(ExecConfig.builder().command(command).envVars(environment).build()));
         return new Run(result.getExitCode(), result.getStdout(), result.getStderr());
     }
 
@@ -1536,8 +1779,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         command.addAll(extraArguments);
         command.addAll(List.of("-f", "/seed/" + file));
         environment.putAll(extraEnvironment);
-        ExecResult result = POSTGRES.execInContainer(ExecConfig.builder()
-                .command(command.toArray(String[]::new)).envVars(environment).build());
+        ExecResult result = databaseProcess(db, () -> POSTGRES.execInContainer(ExecConfig.builder()
+                .command(command.toArray(String[]::new)).envVars(environment).build()));
         return new Run(result.getExitCode(), result.getStdout(), result.getStderr());
     }
 
@@ -1631,8 +1874,8 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     /** Sets the database default that new sessions, including psql loaders, inherit; confirms it is in effect. */
     private static String inheritIsolation(String db, String isolation) throws Exception {
         execute(db, "ALTER DATABASE " + db + " SET default_transaction_isolation = '" + isolation + "'");
-        ExecResult shown = POSTGRES.execInContainer("psql", "-X", "-At", "-U", POSTGRES.getUsername(), "-d", db,
-                "-c", "SHOW default_transaction_isolation");
+        ExecResult shown = databaseProcess(db, () -> POSTGRES.execInContainer("psql", "-X", "-At", "-U", POSTGRES.getUsername(), "-d", db,
+                "-c", "SHOW default_transaction_isolation"));
         assertEquals(isolation, shown.getStdout().trim(), "new sessions inherit the database default");
         return db;
     }
@@ -1729,10 +1972,10 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         if (mode.equals("role")) execute(db, "ALTER ROLE " + POSTGRES.getUsername() + " IN DATABASE " + db + " SET codemastery.seed_dataset='final-v1'");
         if (mode.equals("database")) execute(db, "ALTER DATABASE " + db + " SET codemastery.seed_dataset='final-v1'");
         if (mode.equals("session")) {
-            ExecResult result = POSTGRES.execInContainer(ExecConfig.builder().command(new String[] {
+            ExecResult result = databaseProcess(db, () -> POSTGRES.execInContainer(ExecConfig.builder().command(new String[] {
                     "psql", "-X", "-q", "-U", POSTGRES.getUsername(), "-d", db,
                     "-c", "SET codemastery.seed_dataset='final-v1'", "-f", "/seed/" + USERS, "-f", "/seed/" + USERS})
-                    .envVars(environment).build());
+                    .envVars(environment).build()));
             assertSucceeded(new Run(result.getExitCode(), result.getStdout(), result.getStderr()));
         } else {
             assertSucceeded(psql(db, USERS, environment));
@@ -1782,9 +2025,9 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
                 + "current_setting('log_min_messages'), current_setting('log_error_verbosity')"));
         if (failure.equals("success")) {
             // Same connection, not only a new session: LOCAL settings revert after COMMIT.
-            ExecResult result = POSTGRES.execInContainer(ExecConfig.builder().command(new String[] {
+            ExecResult result = databaseProcess(db, () -> POSTGRES.execInContainer(ExecConfig.builder().command(new String[] {
                     "psql", "-X", "-q", "-U", POSTGRES.getUsername(), "-d", db, "-f", "/seed/" + USERS,
-                    "-c", "SHOW log_statement", "-c", "SHOW log_min_messages"}).envVars(environment).build());
+                    "-c", "SHOW log_statement", "-c", "SHOW log_min_messages"}).envVars(environment).build()));
             Run rerun = new Run(result.getExitCode(), result.getStdout(), result.getStderr());
             assertSucceeded(rerun);
             assertTrue(rerun.stdout().contains("all") && rerun.stdout().contains("debug5"));
@@ -1864,15 +2107,17 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     @Test void outerConnectionFailureInvalidatesLaterSharedTestsAndPreservesOwnedDatabases() throws Exception {
         String db = freshDatabase();
-        assertThrows(IllegalStateException.class, () -> dropOwnedDatabases(() -> {
-            Connection closed = connect(POSTGRES.getDatabaseName()); closed.close(); return closed;
+        boolean[] checkpoint = {false};
+        IllegalStateException simulated = expectFailure(() -> dropOwnedDatabases(() -> {
+            Connection closed = connect(POSTGRES.getDatabaseName()); closed.close(); checkpoint[0] = true; return closed;
         }));
-        Throwable simulated = isolationLoss();
         try {
-            assertNotNull(simulated);
+            assertSame(simulated, isolationLoss());
             assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
             try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertEquals(CREATED.get(db).longValue(), databaseOid(admin, db)); }
-        } finally { assertTrue(clearSimulatedIsolationLoss(simulated)); }
+        } finally { finishSimulation(simulated, checkpoint[0], () -> {
+            try (Connection admin = connect(POSTGRES.getDatabaseName())) { dropOwnedDatabase(admin, db, CREATED.get(db)); }
+        }); }
     }
 
     @Test void databaseReplacementAtOuterTeardownIsPreservedAndFailsClosed() throws Exception {
@@ -1883,72 +2128,111 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             statement.execute("CREATE DATABASE " + db);
             replacement = databaseOid(admin, db);
         }
-        Throwable simulated = null;
+        IllegalStateException simulated = expectFailure(() -> dropOwnedDatabases(() -> connect(POSTGRES.getDatabaseName())));
+        boolean checkpoint = simulated.getMessage().startsWith("owned database identity mismatch");
         try {
-            assertThrows(IllegalStateException.class, () -> dropOwnedDatabases(() -> connect(POSTGRES.getDatabaseName())));
-            simulated = isolationLoss();
-            assertNotNull(simulated);
+            assertSame(simulated, isolationLoss());
             assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
             try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertEquals(replacement, databaseOid(admin, db)); }
-        } finally {
-            if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
+        } finally { finishSimulation(simulated, checkpoint, () -> {
             try (Connection admin = connect(POSTGRES.getDatabaseName()); var statement = admin.createStatement()) {
-                // This replacement was created above by the probe, never by an external fixture.
+                // The probe itself owns both identities and observed their successful CREATEs.
                 dropOwnedDatabase(admin, db, replacement);
                 statement.execute("ALTER DATABASE " + renamed + " RENAME TO " + db);
                 synchronized (CREATED) { CREATED.put(db, original); }
+                dropOwnedDatabase(admin, db, original);
             }
-        }
+        }); }
     }
 
     @Test void minioTeardownFailurePreservesOtherBucketsAndInvalidatesLaterTests() throws Exception {
         StorageFixture owned = new StorageFixture(), other = new StorageFixture();
         owned.provision(); other.provision();
-        try {
-            try (S3Client admin = storageAdministrator()) {
-                admin.putObject(r -> r.bucket(owned.bucket).key("materials/" + UUID.randomUUID()),
-                        software.amazon.awssdk.core.sync.RequestBody.fromString("owned sentinel"));
-                assertThrows(IllegalStateException.class, () -> owned.close(() -> admin.deleteBucket(r -> r.bucket(owned.bucket))));
-            }
-            Throwable simulated = isolationLoss();
-            try {
-                assertNotNull(simulated);
-                assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
-                try (S3Client admin = storageAdministrator()) {
-                    assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> other.bucket.equals(r.name())));
-                    assertEquals(1, admin.listObjectsV2(r -> r.bucket(owned.bucket)).keyCount());
+        boolean[] checkpoint = {false};
+        IllegalStateException simulated;
+        try (S3Client admin = storageAdministrator()) {
+            admin.putObject(r -> r.bucket(owned.bucket).key("materials/" + UUID.randomUUID()),
+                    software.amazon.awssdk.core.sync.RequestBody.fromString("owned sentinel"));
+            simulated = expectFailure(() -> owned.close(() -> {
+                // A transport error is not proof of the intended nonempty-bucket rejection.
+                owned.states.put(StorageResource.BUCKET, ResourceState.DELETE_UNKNOWN);
+                try { admin.deleteBucket(r -> r.bucket(owned.bucket)); }
+                catch (software.amazon.awssdk.services.s3.model.S3Exception rejected) {
+                    if (rejected.statusCode() == 409 && rejected.awsErrorDetails() != null
+                            && "BucketNotEmpty".equals(rejected.awsErrorDetails().errorCode())) {
+                        checkpoint[0] = true; owned.states.put(StorageResource.BUCKET, ResourceState.OWNED);
+                    }
+                    throw rejected;
                 }
-            } finally { assertTrue(clearSimulatedIsolationLoss(simulated)); }
+            }));
+        }
+        try {
+            assertSame(simulated, isolationLoss());
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            try (S3Client admin = storageAdministrator()) {
+                assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> other.bucket.equals(r.name())));
+                assertEquals(1, admin.listObjectsV2(r -> r.bucket(owned.bucket)).keyCount());
+            }
             owned.close();
-            try (S3Client admin = storageAdministrator()) { assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> other.bucket.equals(r.name()))); }
-        } finally { owned.close(); other.close(); }
+            assertTrue(other.exists(StorageResource.BUCKET));
+        } finally { finishSimulation(simulated, checkpoint[0], () -> {
+            if (!checkpoint[0]) throw new IllegalStateException("settled BucketNotEmpty rejection witness missing");
+            owned.close(); other.close();
+        }); }
     }
 
     @Test void minioBootstrapRefusesAnExistingBucketAndPreservesIt() throws Exception {
         StorageFixture proposed = new StorageFixture();
         try (S3Client admin = storageAdministrator()) {
             admin.createBucket(r -> r.bucket(proposed.bucket));
+            IllegalStateException simulated = expectFailure(proposed::provision);
+            boolean checkpoint = simulated.getMessage().startsWith("storage resource admission collision");
             try {
-                assertThrows(IllegalStateException.class, proposed::provision);
-                Throwable simulated = isolationLoss();
-                try {
-                    assertNotNull(simulated);
-                    assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
-                    assertFalse(proposed.admitted);
-                    assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> proposed.bucket.equals(r.name())));
-                    proposed.close(); // No admission means no right to delete this bucket.
-                    assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> proposed.bucket.equals(r.name())));
-                } finally { assertTrue(clearSimulatedIsolationLoss(simulated)); }
-            } finally { admin.deleteBucket(r -> r.bucket(proposed.bucket)); }
+                assertSame(simulated, isolationLoss());
+                assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+                assertFalse(proposed.admitted);
+                proposed.close();
+                assertTrue(proposed.exists(StorageResource.BUCKET));
+            } finally { finishSimulation(simulated, checkpoint, () -> {
+                proposed.close(); admin.deleteBucket(r -> r.bucket(proposed.bucket));
+            }); }
         }
     }
 
     @Test void isolationFailuresNeverRetainSensitiveProviderDiagnostics() {
         String sentinel = secret("failure-" + password());
-        IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> guarded("injected teardown", () -> { throw new SQLException(sentinel); }));
+        boolean[] checkpoint = {false};
+        IllegalStateException failure = expectFailure(
+                () -> guarded("injected teardown", () -> { checkpoint[0] = true; throw new SQLException(sentinel); }));
         try { assertNoDisclosure(failure, List.of(sentinel)); assertNull(failure.getCause()); }
-        finally { assertTrue(clearSimulatedIsolationLoss(failure)); }
+        finally { finishSimulation(failure, checkpoint[0], () -> { }); }
+    }
+
+    private static IllegalStateException expectFailure(CheckedAction action) {
+        Set<Throwable> expected = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        assertNull(EXPECTED_FAILURES.get(), "simulation capture cannot nest");
+        EXPECTED_FAILURES.set(expected);
+        try {
+            IllegalStateException token = assertThrows(IllegalStateException.class, action::run);
+            expected.removeIf(loss -> loss != token && !(loss instanceof IsolationFailure safe && safe.refusal));
+            QUALIFIED_FAILURES.put(token, expected); return token;
+        } finally { EXPECTED_FAILURES.remove(); }
+    }
+
+    private static IllegalStateException expectRelatedFailure(IllegalStateException first, CheckedAction action) {
+        Set<Throwable> previous = QUALIFIED_FAILURES.get(first);
+        IllegalStateException related = expectFailure(action);
+        Set<Throwable> captured = QUALIFIED_FAILURES.remove(related);
+        captured.removeIf(loss -> !(loss instanceof IsolationFailure safe && safe.refusal));
+        previous.addAll(captured); QUALIFIED_FAILURES.put(first, previous); return related;
+    }
+
+    private static void finishSimulation(IllegalStateException token, boolean checkpoint, CheckedAction cleanup) {
+        guarded("qualification cleanup", cleanup);
+        assertTrue(checkpoint, "intended fault checkpoint was reached");
+        Set<Throwable> expected = QUALIFIED_FAILURES.getOrDefault(token, Set.of(token));
+        assertTrue(clearSimulatedIsolationLosses(token, expected), "only the exact known simulation tokens may be cleared");
+        QUALIFIED_FAILURES.remove(token);
     }
 
     private static String targetSetting(String db) throws SQLException {
@@ -2160,7 +2444,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             assertSucceeded(runReadme(server.api(), "inspect", null, password, password, directory));
             assertEquals(0, server.uploads.get());
             assertSucceeded(runReadme(server.api(), "upload", null, password, password, directory));
-            var pool = Executors.newFixedThreadPool(2);
+            var pool = workers(2, Set.of());
             try {
                 var one = pool.submit(() -> runReadme(server.api(), "resume", server.id, password, password, directory));
                 var two = pool.submit(() -> runReadme(server.api(), "resume", server.id, password, password, directory));
@@ -2194,20 +2478,18 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     @Test void contextShutdownFailurePreservesPrivateResourcesAndInvalidatesLaterTests() throws Exception {
         ConsumerFixture fixture = ConsumerFixture.open();
+        boolean[] checkpoint = {false};
+        IllegalStateException simulated = expectFailure(() -> fixture.close(() -> {
+            try (Connection c = connect(POSTGRES.getDatabaseName())) { c.close(); checkpoint[0] = true; c.createStatement(); }
+        }));
         try {
-            assertThrows(IllegalStateException.class, () -> fixture.close(() -> {
-                try (Connection c = connect(POSTGRES.getDatabaseName())) { c.close(); c.createStatement(); }
-            }));
-            Throwable simulated = isolationLoss();
-            try {
-                assertNotNull(simulated);
-                assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
-                assertTrue(fixture.application.isActive());
-                try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertEquals(CREATED.get(fixture.database).longValue(), databaseOid(admin, fixture.database)); }
-                try (S3Client admin = storageAdministrator()) { assertTrue(admin.listBuckets().buckets().stream().anyMatch(r -> fixture.storage.bucket.equals(r.name()))); }
-            } finally { assertTrue(clearSimulatedIsolationLoss(simulated)); }
-        } finally { fixture.close(); }
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            assertTrue(fixture.application.isActive());
+            try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertEquals(CREATED.get(fixture.database).longValue(), databaseOid(admin, fixture.database)); }
+            assertTrue(fixture.storage.exists(StorageResource.BUCKET));
+        } finally { finishSimulation(simulated, checkpoint[0], fixture::close); }
     }
+
     @Test void documentedInteractiveHashBlocksPreserveExactCt01Passwords() throws Exception {
         String readme = Files.readString(Path.of("..", "sample-data", "README.md"));
         int generator = readme.indexOf("seed_hash() {");
@@ -2255,20 +2537,22 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     @Test void partialConsumerBootstrapFailureRetainsOwnershipForSafeOuterCleanup() throws Exception {
         String before = snapshot(POSTGRES.getDatabaseName());
         ConsumerFixture[] created = new ConsumerFixture[1];
-        assertThrows(IllegalStateException.class, () -> ConsumerFixture.open(fixture -> {
+        boolean[] checkpoint = {false};
+        IllegalStateException simulated = expectFailure(() -> ConsumerFixture.open(fixture -> {
             created[0] = fixture;
-            execute(fixture.database, "SELECT 1/0");
+            try { execute(fixture.database, "SELECT 1/0"); }
+            catch (SQLException rejected) { checkpoint[0] = "22012".equals(rejected.getSQLState()); throw rejected; }
         }));
-        Throwable simulated = isolationLoss();
         try {
-            assertNotNull(created[0]); assertNotNull(simulated);
+            assertTrue(checkpoint[0]); assertNotNull(created[0]);
+            assertSame(simulated, isolationLoss());
             assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
             assertTrue(ACTIVE_CONSUMERS.contains(created[0]));
             try (Connection admin = connect(POSTGRES.getDatabaseName())) {
                 assertEquals(CREATED.get(created[0].database).longValue(), databaseOid(admin, created[0].database));
             }
             assertSafeEquals(before, snapshot(POSTGRES.getDatabaseName()), "shared state after failed private bootstrap");
-        } finally { assertTrue(clearSimulatedIsolationLoss(simulated)); created[0].close(); }
+        } finally { finishSimulation(simulated, checkpoint[0], () -> { if (created[0] != null) created[0].close(); }); }
         assertFalse(ACTIVE_CONSUMERS.contains(created[0]));
     }
 
@@ -2296,25 +2580,344 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     @Test void unacknowledgedDatabaseCreationIsPreservedAndOuterTeardownCannotSucceed() throws Exception {
         String[] attempted = new String[1];
-        assertThrows(IllegalStateException.class, () -> freshDatabase(database -> {
+        IllegalStateException simulated = expectFailure(() -> freshDatabase(database -> {
             attempted[0] = database;
             throw new SQLException("injected acknowledgement loss before catalog identity");
         }));
-        Throwable simulated = isolationLoss();
         try {
             assertNotNull(attempted[0]); assertTrue(PENDING_DATABASES.contains(attempted[0]));
             assertFalse(CREATED.containsKey(attempted[0]));
             assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
             try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertTrue(databaseOid(admin, attempted[0]) > 0); }
-            assertThrows(IllegalStateException.class, () -> dropOwnedDatabases(() -> connect(POSTGRES.getDatabaseName())));
+            expectRelatedFailure(simulated, SampleDataSeedIntegrationTest::dropDisposableDatabases);
             try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertTrue(databaseOid(admin, attempted[0]) > 0, "unproven resource was not dropped"); }
-        } finally {
-            // Only this qualification test observed its successful CREATE checkpoint; production cleanup never guesses.
+        } finally { finishSimulation(simulated, attempted[0] != null, () -> {
+            if (attempted[0] == null) throw new IllegalStateException("CREATE checkpoint was not reached");
+            // Only this qualification observed successful CREATE; ordinary cleanup never guesses.
             try (Connection admin = connect(POSTGRES.getDatabaseName())) {
-                synchronized (CREATED) { CREATED.put(attempted[0], databaseOid(admin, attempted[0])); }
+                long oid = databaseOid(admin, attempted[0]);
+                synchronized (CREATED) { CREATED.put(attempted[0], oid); }
+                PENDING_DATABASES.remove(attempted[0]);
+                dropOwnedDatabase(admin, attempted[0], oid);
             }
-            PENDING_DATABASES.remove(attempted[0]);
-            assertTrue(clearSimulatedIsolationLoss(simulated));
+        }); }
+    }
+
+
+    private static S3Client storageConsumer(StorageFixture fixture) {
+        return S3Client.builder().endpointOverride(java.net.URI.create(storageEndpoint())).region(Region.US_EAST_1)
+                .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(10))
+                        .retryStrategy(software.amazon.awssdk.retries.StandardRetryStrategy.builder().maxAttempts(1).build()))
+                .forcePathStyle(true).credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(fixture.user, fixture.credential))).build();
+    }
+
+    private static void assertStorageSentinel(StorageFixture fixture, String key) throws Exception {
+        try (S3Client client = storageConsumer(fixture)) {
+            assertEquals("unrelated owned sentinel", client.getObjectAsBytes(r -> r.bucket(fixture.bucket).key(key)).asUtf8String());
+        }
+        assertTrue(fixture.exists(StorageResource.USER)); assertTrue(fixture.exists(StorageResource.POLICY)); assertTrue(fixture.exists(StorageResource.ATTACHMENT));
+    }
+
+    static Stream<Arguments> storageCollisions() {
+        return Stream.of("bucket", "user", "policy").flatMap(name -> Stream.of(true, false).map(registered -> Arguments.of(name, registered)));
+    }
+
+    @ParameterizedTest @MethodSource("storageCollisions")
+    void storageAdmissionPreservesExistingResourcesAndCredentials(String collision, boolean registered) throws Exception {
+        StorageFixture original = new StorageFixture(); original.provision();
+        String key = "materials/" + UUID.randomUUID();
+        try (S3Client admin = storageAdministrator()) { admin.putObject(r -> r.bucket(original.bucket).key(key), software.amazon.awssdk.core.sync.RequestBody.fromString("unrelated owned sentinel")); }
+        StorageFixture candidate = new StorageFixture(null, collision.equals("bucket") ? original.bucket : "sd02-" + UUID.randomUUID(),
+                collision.equals("user") ? original.user : secret(password()), secret(password() + password()),
+                collision.equals("policy") ? original.policy : "sd02-" + UUID.randomUUID());
+        if (!registered) ACTIVE_STORAGE.remove(original); // Independently owned provider sentinel, absent from admission's local registry.
+        IllegalStateException token = expectFailure(candidate::provision);
+        boolean checkpoint = token.getMessage().startsWith("storage resource admission collision");
+        Throwable primary = null;
+        try {
+            assertFalse(candidate.admitted);
+            assertTrue(candidate.states.values().stream().allMatch(s -> s == ResourceState.NONE));
+            candidate.close(); assertStorageSentinel(original, key);
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } catch (Exception | AssertionError failure) { primary = failure; throw failure; } finally {
+            if (!registered) ACTIVE_STORAGE.add(original);
+            try { finishSimulation(token, checkpoint, () -> { candidate.close(); original.close(); }); }
+            catch (Exception | AssertionError cleanup) {
+                if (primary == null) throw cleanup;
+                primary.addSuppressed(cleanup); // Preserve the discriminating admission assertion on a mutated implementation.
+            }
         }
     }
+
+    static Stream<Arguments> storageProvisionFailures() {
+        return Stream.of(StorageResource.values()).flatMap(resource -> Stream.of("before", "operation", "acknowledged")
+                .map(point -> Arguments.of(resource, point)));
+    }
+
+    @ParameterizedTest @MethodSource("storageProvisionFailures")
+    void storagePartialAndUnknownProvisioningPreservesUnprovenStages(StorageResource resource, String point) throws Exception {
+        StorageFixture fixture = new StorageFixture(), unrelated = new StorageFixture(); unrelated.provision();
+        String key = "materials/" + UUID.randomUUID();
+        try (S3Client admin = storageAdministrator()) { admin.putObject(r -> r.bucket(unrelated.bucket).key(key), software.amazon.awssdk.core.sync.RequestBody.fromString("unrelated owned sentinel")); }
+        boolean[] checkpoint = {false};
+        IllegalStateException token = expectFailure(() -> fixture.provision((stage, at) -> {
+            if (stage == resource && at.equals(point)) { checkpoint[0] = true; throw new SQLException("injected storage provisioning outcome"); }
+        }));
+        try {
+            assertTrue(checkpoint[0]); assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            if (point.equals("operation")) {
+                assertEquals(ResourceState.UNKNOWN, fixture.states.get(resource));
+                expectRelatedFailure(token, fixture::close);
+                assertTrue(fixture.exists(resource), "unacknowledged created resource retained");
+                assertTrue(ACTIVE_STORAGE.contains(fixture));
+            } else fixture.close();
+            assertStorageSentinel(unrelated, key);
+        } finally { finishSimulation(token, checkpoint[0], () -> {
+            if (point.equals("operation")) {
+                if (!checkpoint[0]) throw new IllegalStateException("successful operation witness missing");
+                // This probe saw the real operation return successfully before withholding the ACK.
+                // Ordinary cleanup has no such evidence and never promotes UNKNOWN by a name lookup.
+                synchronized (STORAGE_LIFECYCLE) {
+                    fixture.verifyCreated(resource); fixture.states.put(resource, ResourceState.ACKNOWLEDGED);
+                }
+            }
+            fixture.close(); unrelated.close();
+        }); }
+    }
+
+    @Test void realIamCreationFailurePreservesTheUnprovenIdentity() throws Exception {
+        StorageFixture fixture = new StorageFixture(null, "sd02-" + UUID.randomUUID(), secret(password()), "x", "sd02-" + UUID.randomUUID());
+        IllegalStateException token = expectFailure(fixture::provision);
+        boolean checkpoint = fixture.states.get(StorageResource.USER) == ResourceState.UNKNOWN && fixture.settledRejections.contains(StorageResource.USER);
+        try {
+            assertTrue(checkpoint); assertFalse(fixture.exists(StorageResource.USER));
+            expectRelatedFailure(token, fixture::close);
+            assertEquals(ResourceState.UNKNOWN, fixture.states.get(StorageResource.USER));
+        } finally { finishSimulation(token, checkpoint, () -> {
+            // The actual mc error has settled and a separate provider read proves no user exists.
+            if (!checkpoint) throw new IllegalStateException("settled user rejection witness missing");
+            assertFalse(fixture.exists(StorageResource.USER)); fixture.states.put(StorageResource.USER, ResourceState.REMOVED); fixture.close();
+        }); }
+    }
+
+    @Test void realPolicyAttachmentFailurePreservesIndependentStages() throws Exception {
+        StorageFixture fixture = new StorageFixture(); boolean[] checkpoint = {false};
+        IllegalStateException token = expectFailure(() -> fixture.provision((resource, point) -> {
+            if (resource == StorageResource.ATTACHMENT && point.equals("before")) {
+                storageCommand(fixture, "mc admin policy remove local \"$POLICY\" >/dev/null 2>&1"); checkpoint[0] = true;
+            }
+        }));
+        try {
+            assertTrue(checkpoint[0]); assertEquals(ResourceState.UNKNOWN, fixture.states.get(StorageResource.ATTACHMENT));
+            assertTrue(fixture.exists(StorageResource.USER)); assertFalse(fixture.exists(StorageResource.ATTACHMENT));
+            expectRelatedFailure(token, fixture::close);
+            assertTrue(fixture.exists(StorageResource.USER), "unresolved attachment blocks identity deletion");
+        } finally { finishSimulation(token, checkpoint[0], () -> {
+            if (!checkpoint[0] || !fixture.settledRejections.contains(StorageResource.ATTACHMENT))
+                throw new IllegalStateException("settled attachment rejection witness missing");
+            assertFalse(fixture.exists(StorageResource.ATTACHMENT));
+            fixture.states.put(StorageResource.ATTACHMENT, ResourceState.REMOVED);
+            fixture.states.put(StorageResource.POLICY, ResourceState.REMOVED); fixture.close();
+        }); }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"BUCKET", "USER", "POLICY", "ATTACHMENT"})
+    void storageUnknownDeletionRetriesWithoutReplayingCompletedStages(String name) throws Exception {
+        StorageFixture fixture = new StorageFixture(); fixture.provision(); StorageResource resource = StorageResource.valueOf(name);
+        boolean[] checkpoint = {false};
+        IllegalStateException token = expectFailure(() -> fixture.close(() -> { }, (stage, point) -> {
+            if (stage == resource && point.equals("operation")) { checkpoint[0] = true; throw new SQLException("injected deletion acknowledgement loss"); }
+        }));
+        try {
+            assertTrue(checkpoint[0]); assertEquals(ResourceState.DELETE_UNKNOWN, fixture.states.get(resource));
+            assertFalse(fixture.exists(resource));
+            fixture.close(() -> { }, (stage, point) -> {
+                assertNotEquals(resource, stage, "completed deletion must be reconciled without replay");
+            });
+            assertTrue(fixture.closed); fixture.close();
+        } finally { finishSimulation(token, checkpoint[0], fixture::close); }
+    }
+
+    @Test void outerTeardownPreservesFailedContextAndWorkerButCleansHealthyFixtures() throws Exception {
+        ConsumerFixture blocked = ConsumerFixture.open(), healthy = ConsumerFixture.open();
+        var real = blocked.application; String db = blocked.database, healthyDb = healthy.database;
+        String independent = freshDatabase(), role = unprivilegedRole(); long originalOid = CREATED.get(db);
+        var started = new java.util.concurrent.CountDownLatch(1); var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = workers(1, Set.of(db));
+        var worker = pool.submit(() -> {
+            try (Connection connection = connect(db)) { connection.createStatement().execute("SELECT 1"); started.countDown(); release.await(); return connection.createStatement().execute("SELECT 1"); }
+        });
+        boolean[] checkpoint = {false};
+        blocked.application = (org.springframework.context.ConfigurableApplicationContext) java.lang.reflect.Proxy.newProxyInstance(real.getClass().getClassLoader(),
+                new Class<?>[]{org.springframework.context.ConfigurableApplicationContext.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("close")) { checkpoint[0] = true; throw new IllegalStateException("injected context shutdown failure"); }
+                    try { return method.invoke(real, args); } catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                });
+        assertTrue(started.await(15, TimeUnit.SECONDS));
+        IllegalStateException token = expectFailure(blocked::close);
+        try {
+            expectRelatedFailure(token, SampleDataSeedIntegrationTest::dropDisposableDatabases);
+            assertTrue(real.isActive()); assertFalse(worker.isDone()); assertSame(token, isolationLoss());
+            try (Connection admin = connect(POSTGRES.getDatabaseName())) {
+                assertEquals(originalOid, databaseOid(admin, db));
+                assertEquals(-1, databaseOid(admin, healthyDb)); assertEquals(-1, databaseOid(admin, independent));
+            }
+            assertTrue(CREATED_ROLES.containsKey(role)); assertTrue(blocked.storage.exists(StorageResource.BUCKET));
+            assertFalse(healthy.storage.exists(StorageResource.BUCKET)); assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            release.countDown(); assertTrue(worker.get(15, TimeUnit.SECONDS));
+        } finally { finishSimulation(token, checkpoint[0], () -> {
+            release.countDown(); shutdownPool(pool); blocked.application = real; blocked.close(); healthy.close(); dropDisposableDatabases();
+        }); }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"scoped", "unknown", "unregistered"})
+    void outerTeardownWithholdsResourcesUntilTimedOutWorkersTerminate(String attribution) throws Exception {
+        boolean attributed = attribution.equals("scoped");
+        String db = freshDatabase(), other = freshDatabase(), role = unprivilegedRole(); long originalOid = CREATED.get(db), otherOid = CREATED.get(other);
+        var started = new java.util.concurrent.CountDownLatch(1); var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = attribution.equals("unregistered") ? Executors.newSingleThreadExecutor() : workers(1, attributed ? Set.of(db) : null);
+        var worker = pool.submit(() -> {
+            try (Connection connection = connect(db)) {
+                connection.createStatement().execute("SELECT 1"); started.countDown();
+                while (release.getCount() > 0) { try { release.await(); } catch (InterruptedException held) { /* bounded probe controls release */ } }
+                return connection.createStatement().execute("SELECT 1");
+            }
+        });
+        assertTrue(started.await(15, TimeUnit.SECONDS));
+        IllegalStateException token = expectFailure(() -> shutdownPool(pool, 100));
+        try {
+            assertFalse(worker.isDone()); expectRelatedFailure(token, SampleDataSeedIntegrationTest::dropDisposableDatabases);
+            try (Connection admin = connect(POSTGRES.getDatabaseName())) {
+                assertEquals(originalOid, databaseOid(admin, db));
+                assertEquals(attributed ? -1 : otherOid, databaseOid(admin, other));
+            }
+            assertTrue(CREATED_ROLES.containsKey(role)); assertSame(token, isolationLoss());
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+            release.countDown(); assertTrue(worker.get(15, TimeUnit.SECONDS));
+        } finally { finishSimulation(token, true, () -> { release.countDown(); shutdownPool(pool); dropDisposableDatabases(); }); }
+        assertDoesNotThrow(this::requireSharedPostgresqlIsolation);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"before", "during"})
+    void qualificationCannotClearAnUnrelatedFirstFailure(String timing) throws Exception {
+        IllegalStateException unrelated = new IsolationFailure("qualification-owned unrelated sentinel");
+        if (timing.equals("before")) recordIsolationLoss(unrelated);
+        boolean[] checkpoint = {false};
+        IllegalStateException expected = expectFailure(() -> guarded("intended simulation", () -> {
+            checkpoint[0] = true; if (timing.equals("during")) recordIsolationLoss(unrelated);
+            throw new SQLException("intended injected failure");
+        }));
+        try {
+            assertTrue(checkpoint[0]); assertNotSame(unrelated, expected); assertSame(unrelated, isolationLoss());
+            assertThrows(AssertionFailedError.class, () -> finishSimulation(expected, checkpoint[0], () -> { }));
+            assertSame(unrelated, isolationLoss()); assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally {
+            assertTrue(clearSimulatedIsolationLosses(unrelated, Set.of(unrelated, expected)));
+            QUALIFIED_FAILURES.remove(expected);
+        }
+        assertDoesNotThrow(this::requireSharedPostgresqlIsolation);
+    }
+
+
+    @Test void storageAbsenceCannotProveAnUnknownDeletionExecutionHasSettled() throws Exception {
+        StorageFixture fixture = new StorageFixture(); fixture.provision(); boolean[] witness = {false};
+        IllegalStateException token = expectFailure(() -> fixture.close(() -> { }, (resource, point) -> {
+            if (resource == StorageResource.BUCKET && point.equals("dispatch")) {
+                try (S3Client admin = storageAdministrator()) { admin.deleteBucket(r -> r.bucket(fixture.bucket)); }
+                witness[0] = true;
+                throw new java.io.IOException("injected unknown delete execution");
+            }
+        }));
+        try {
+            assertTrue(witness[0]); assertFalse(fixture.exists(StorageResource.BUCKET));
+            assertFalse(fixture.settledDeletions.contains(StorageResource.BUCKET));
+            expectRelatedFailure(token, fixture::close);
+            assertFalse(fixture.closed); assertTrue(ACTIVE_STORAGE.contains(fixture));
+            assertEquals(ResourceState.DELETE_UNKNOWN, fixture.states.get(StorageResource.BUCKET));
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally { finishSimulation(token, witness[0], () -> {
+            if (!witness[0]) throw new IllegalStateException("settled external delete witness missing");
+            // The probe witnessed its own successful provider call; ordinary cleanup cannot infer this from absence.
+            fixture.settledDeletions.add(StorageResource.BUCKET); fixture.close();
+        }); }
+    }
+
+    @Test void qualificationProviderCloseFailureRetainsOnlySafeExactTokens() throws Exception {
+        String db = freshDatabase(), sensitive = secret("provider-close-" + password());
+        var pool = workers(1, Set.of(db)); boolean[] checkpoint = {false};
+        IllegalStateException returned = expectFailure(() -> dropOwnedDatabases(() -> {
+            Connection real = connect(POSTGRES.getDatabaseName());
+            return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                if (method.getName().equals("close")) { real.close(); checkpoint[0] = true; throw new SQLException(sensitive); }
+                try { return method.invoke(real, args); } catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+            });
+        }));
+        Set<Throwable> known = QUALIFIED_FAILURES.get(returned);
+        Throwable first = known.stream().filter(loss -> loss instanceof IsolationFailure safe && safe.refusal).findFirst().orElseThrow();
+        try {
+            assertTrue(checkpoint[0]); assertEquals(2, known.size()); assertSame(first, isolationLoss());
+            for (Throwable token : known) { assertNoDisclosure(token, List.of(sensitive)); assertNull(token.getCause()); assertEquals(0, token.getSuppressed().length); }
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally {
+            shutdownPool(pool); dropDisposableDatabases();
+            assertTrue(checkpoint[0]); assertTrue(clearSimulatedIsolationLosses(first, known)); QUALIFIED_FAILURES.remove(returned);
+        }
+    }
+
+    @Test void qualificationCannotAdoptAProviderFailureInsideAnExpectedTeardownAction() {
+        boolean[] checkpoint = {false};
+        IllegalStateException intended = expectFailure(() -> guarded("intended simulation", () -> {
+            checkpoint[0] = true; throw new SQLException("planned failure");
+        }));
+        IllegalStateException genuine = expectRelatedFailure(intended, () -> guarded("unexpected provider operation", () -> {
+            throw new java.io.IOException("unrelated provider failure");
+        }));
+        try {
+            assertFalse(QUALIFIED_FAILURES.get(intended).contains(genuine));
+            assertThrows(AssertionFailedError.class, () -> finishSimulation(intended, checkpoint[0], () -> { }));
+            assertSame(intended, isolationLoss()); assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally {
+            assertTrue(clearSimulatedIsolationLosses(intended, Set.of(intended, genuine)));
+            QUALIFIED_FAILURES.remove(intended);
+        }
+    }
+
+    @Test void qualificationCannotClearAGenuineLaterFailureBehindItsOwnFirstToken() {
+        boolean[] checkpoint = {false};
+        IllegalStateException expected = expectFailure(() -> guarded("intended first simulation", () -> {
+            checkpoint[0] = true; throw new SQLException("injected first failure");
+        }));
+        Throwable unrelated = new IsolationFailure("qualification-owned later unrelated failure");
+        recordIsolationLoss(unrelated);
+        try {
+            assertSame(expected, isolationLoss(), "first-failure admission remains unchanged");
+            assertThrows(AssertionFailedError.class, () -> finishSimulation(expected, checkpoint[0], () -> { }));
+            assertSame(expected, isolationLoss());
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally {
+            assertTrue(clearSimulatedIsolationLosses(expected, Set.of(expected, unrelated)));
+            QUALIFIED_FAILURES.remove(expected);
+        }
+    }
+
+    @Test void unknownRemotePsqlCompletionOutlivesItsJavaExecutorAndBlocksCleanup() throws Exception {
+        String db = freshDatabase(); long oid = CREATED.get(db); boolean[] checkpoint = {false};
+        IllegalStateException token = expectFailure(() -> databaseProcess(db, () -> {
+            ExecResult settled = POSTGRES.execInContainer("psql", "-X", "-At", "-U", POSTGRES.getUsername(), "-d", db, "-c", "SELECT 1");
+            assertEquals(0, settled.getExitCode()); checkpoint[0] = true;
+            throw new java.io.IOException("injected remote completion acknowledgement loss");
+        }));
+        try {
+            assertTrue(checkpoint[0]); assertTrue(UNKNOWN_DATABASE_PROCESSES.contains(db));
+            expectRelatedFailure(token, SampleDataSeedIntegrationTest::dropDisposableDatabases);
+            try (Connection admin = connect(POSTGRES.getDatabaseName())) { assertEquals(oid, databaseOid(admin, db)); }
+            assertThrows(IllegalStateException.class, this::requireSharedPostgresqlIsolation);
+        } finally { finishSimulation(token, checkpoint[0], () -> {
+            // This probe saw the actual exec exit result before hiding it from the harness.
+            // Ordinary teardown cannot infer that settlement from Java executor termination.
+            if (!checkpoint[0]) throw new IllegalStateException("settled psql witness missing");
+            UNKNOWN_DATABASE_PROCESSES.remove(db); dropDisposableDatabases();
+        }); }
+    }
+
 }

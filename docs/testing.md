@@ -4149,6 +4149,139 @@ README states it.
 - QA13 acceptance, CODEOWNER reviews and protected integration; deployment-target
   seeding stays unauthorized (ADR013 §3).
 
+## SD01–SD03 residual lifecycle remediation — 28 November 2026
+
+### Authority, integration and historical review
+
+The Project Leader's **“Targeted Remediation — SD-F-IR-02 Residual, IR-07–IR-08,
+Outer Teardown Quiescence, Isolation-Loss Preservation and MinIO IAM Ownership”**
+instruction authorizes implementation, focused verification, normal main integration,
+commit, push to PR #310's existing branch and a PR-description update. Codex
+(OpenAI) implements this change with AI assistance. Both parties explicitly consented
+to retaining contributor Git author/committer identity `Nguyen Anh Tai
+<anhtaimh01092006@gmail.com>`; authenticated pusher remains `chi-thanh-nguyen`.
+This is remediation-author verification, **FIXED_AUTHOR_VERIFIED**, not independent
+reviewer acceptance, human CODEOWNER approval, QA05/QA13, protected merge or deployment.
+
+The independent final delta review of `ca17dd9283d70fcdda3eef886b703b2914f06780`
+returned **REQUEST_CHANGES**: IR-02 was partially fixed and IR-07/IR-08 were new P2
+findings. It independently ran 146 seed tests, 512 affected cross-suite tests,
+12 diagnostic tests and a three-test compatibility smoke after main advanced to
+`42efe235f90b6fc3c46853eb2a29d6f172e8c9a2`. Its actual outer-teardown, unrelated-loss
+and forced-IAM-collision probes demonstrated the remaining defects. Historical
+review artifacts `sd-final-independent-review-evidence.json` and
+`sd-final-independent-review-probes.zip` are preserved unchanged outside the repository.
+The earlier six-finding review and its REQUEST_CHANGES verdict remain historical.
+
+This remediation integrates main `42efe235f90b6fc3c46853eb2a29d6f172e8c9a2` in the
+separate normal merge commit `4382de6`; the targeted commit adds no production code,
+API, migration, seed, material or governance change. AD10's integration in main does
+not absorb SD04/AD13 or their acceptance into this work.
+
+### Root causes and bounded fixes
+
+| Finding | Remediation | Disposition |
+| --- | --- | --- |
+| IR-02 residual | Every test executor is registered with its database dependencies; unknown attribution conservatively blocks all database cleanup. `shutdownPool` also enrolls previously unregistered executors. Consumer shutdown confirms context inactivity and termination of its captured Tomcat executors. Storage/database deletion requires quiescence as well as ownership; outer cleanup may clean independent quiescent fixtures but cannot bypass a failed inner shutdown. Unknown remote psql completion remains tracked after its Java caller exits. Roles are conservatively preserved while consumers/workers/processes may use them. Incomplete teardown fails. | FIXED_AUTHOR_VERIFIED |
+| IR-07 | Qualification captures exact sanitized failure tokens only within explicitly asserted fault actions and proves the intended checkpoint. Cleanup must succeed before clearing. A shared immutable CAS ledger retains later failures while admission still reports the original first failure; clearing requires the exact first token and an explicitly identified set covering every recorded loss. No global failure snapshot is treated as proof of simulation ownership. An expected teardown refusal cannot claim a genuine provider failure, even on the same thread; per-stage failures are recorded individually. | FIXED_AUTHOR_VERIFIED |
+| IR-08 | Storage has separate bucket/user/policy/attachment states: unattempted, attempted, acknowledged, verified-owned, unknown, deleting, unknown-deletion and removed. All existing-resource checks precede writes. A JVM lifecycle lock and retained name reservations serialize the exclusively owned MinIO instance. Unknown creation never authorizes deletion by name; each successful stage is tracked independently. Cleanup reconciles absent completed deletions only with execution-settlement evidence, without replay, and keeps unresolved stages registered. | FIXED_AUTHOR_VERIFIED |
+
+`AbstractIntegrationTest` changes only because a first-token CAS alone cannot detect
+an unrelated later loss recorded during a simulation: clearing the first token would
+otherwise erase admission's only evidence. The ledger preserves first-failure
+semantics, the old single-token clearing API and all genuine losses; it adds no reset
+or permissive admission. Existing Assessment persistence qualifications that use the
+shared API are exercised separately as affected callers.
+
+MinIO/mc remain pinned to Compose digests. One JVM-owned mc administrator container
+executes quiet, serialized stage operations; each exec owns a unique config/policy
+directory with an exit trap. Raw mc JSON containing access keys or provider failures
+never reaches reports. The qualified missing-user/policy and intentional invalid-secret/missing-policy rejection codes come from actual
+pinned mc/server responses; an unrelated transport failure cannot impersonate the intended server rejection. No developer/deployed storage or database is contacted.
+No distributed production lock or new API idempotency contract is introduced.
+
+### Durable regressions, negative controls and final verification
+
+Regressions exercise the actual outer teardown with failed context shutdown, an active
+JDBC worker, multiple fixtures, independent cleanup and retained roles; scoped,
+unattributed and initially unregistered non-terminating executors; safe retry after
+termination; and unknown remote psql completion after the caller has returned.
+Token tests cover unrelated failures before, during and after the intended first
+simulation, a provider failure inside an expected teardown action, exact-token cleanup and later shared-admission refusal. MinIO tests use
+the real pinned provider for registered and provider-only bucket/user/policy collisions,
+unchanged original credential access and object bytes, all four provisioning stages
+at pre-operation/lost-ack/acknowledged fault boundaries, actual user-creation and policy-
+attachment rejection, and unknown deletion with non-replayed retry. Resource absence alone cannot prove a remote deletion has settled; a transport-unknown execution retains its reservation and fails cleanup.
+
+The qualification probes may reconcile only resources for which that probe separately
+observed the actual operation settle; ordinary cleanup has no such privilege. Failed
+or unknown provisioning remains a failure until ownership and safe disposition can be
+established, or the owned disposable JVM/container lifecycle is discarded.
+
+Executed with Temurin 25.0.4.1, Docker Engine 29.8.1, Testcontainers 2.0.5,
+PostgreSQL 17.11 and the repository-pinned MinIO/mc digests. From `backend/`:
+
+```bash
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest
+
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest \
+  -Dfailsafe.runOrder=reversealphabetical
+```
+
+- Standalone seed: **181 run, 0 failures, 0 errors, 0 skipped**, before the last two exact-rejection witness guards. Both guards subsequently pass their **2-case focused run**; the final combined run re-executes every seed case at the delivered blobs.
+- Final combined execution on the delivered behavioral blobs: **547 run, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**. Actual order: seed **181** → FileStorage **116** → Enrollment **115** → CourseCatalogue **14** → Authorization **121**.
+- Focused lifecycle/token/provider-close and existing shared-harness qualification:
+  **46 run, 0 failures/errors/skips** (43 seed cases plus 3 existing Assessment
+  nested cases); the later exact server-rejection witnesses are covered by the final seed run.
+- Controlled negative mutations: removing the database quiescence gate fails all
+  **3** scoped/unattributed/unregistered worker cases; restoring unsafe loss clearing
+  fails all **4** unrelated-loss cases; bypassing IAM admission triggers the admission
+  assertion and then shared-admission/outer-teardown refusal (**7 Failsafe completed,
+  1 failure, 4 errors**, including the class teardown). These are intentional failing
+  mutation runs, not passing verification. Both source files are restored byte-for-byte.
+
+The first IAM mutation run exposed a diagnostic-oracle problem: cleanup could mask
+its primary admission assertion. The test now preserves that assertion and attaches
+only safe cleanup failures; the final negative run discriminates the adoption defect.
+An initial Docker-sandbox access failure, earlier focused/development runs and the
+pre-final 178/179-case seed and 545-case cross-suite runs are retained as development
+evidence, not used as final-source qualification. An outer-class method selector did
+not select the nested Assessment callers; the corrected wildcard selector executed
+all three, whose actual testcase counts were checked.
+
+Behavioral blobs qualified by the final runs: seed integration test
+`c6f66508f86655712d56ec0808d77404e3db67b5`; shared base
+`c46b627d25b92a8daa24664448f537573b533761`. No behavioral source changes follow the
+final verification start. Authorization XML's header undercounts nested cases;
+Failsafe completed totals and actual testcase elements establish the reported counts.
+
+A single focused adversarial delta self-audit covered quiescence gates, active and
+unknown resource registries, stage ownership, retries, token attribution, concurrent
+loss preservation, diagnostic safety and the actual regression oracles. It identified
+and addressed the later-loss ledger and remote-process/deletion-settlement, qualification-witness, same-action provider-loss and safe provider-close boundaries before
+final verification. The whole shared/backend/frontend/E2E/release/deployment suites
+were not run; hosted workflows were not manually dispatched, rerun or awaited.
+
+### Preservation and remaining gates
+
+IR-01 and IR-03–IR-06 retain their independent VERIFIED_FIXED dispositions at the
+reviewed baseline; this author verification does not reissue independent approval.
+All seed SQL, PDF, identities, dataset literals, policy and README procedures are
+byte-identical to `ca17dd9`. The final seed suite preserves Interim compatibility,
+Final loading and rerun, graph/profile invariants, password handling, actual client/
+server diagnostic controls, and CT09 upload/publication/protected byte readback.
+
+SD01/SD02/SD03 are code-complete within their owned seed/data scope, author-verified.
+The smallest next independent review is the lifecycle/ledger/ownership micro-delta and
+its targeted regressions, not another comprehensive dataset review. Human CODEOWNER
+acceptance, protected integration, QA05 submitted-Quiz evaluation, QA13 and deployment
+remain separate. The initial PDF upload still requires once-per-database operator
+serialization; PostgreSQL diagnostic qualification remains standard PostgreSQL 17
+without extra audit/tracing extensions. Genuinely unknown ownership or quiescence is
+preserved and reported rather than converted into successful teardown.
+
 ## SD01–SD03 targeted remediation of SD-F-IR-01–IR-06 — 28 November 2026
 
 ### Authority and preserved independent-review baseline

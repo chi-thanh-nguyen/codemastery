@@ -54,30 +54,38 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
-    /** First failure after which committed, FK-safe fixture cleanup could not be established in this JVM. */
-    private static final AtomicReference<Throwable> ISOLATION_LOSS = new AtomicReference<>();
+    /** Immutable identity ledger: admission always reports the first failure; later losses remain retained. */
+    private static final AtomicReference<java.util.List<Throwable>> ISOLATION_LOSSES = new AtomicReference<>(java.util.List.of());
 
-    /**
-     * Fail closed for the shared database. A test whose committed cleanup was withheld or rolled back records
-     * that failure here, so every later integration test in this JVM, in any class, fails instead of running
-     * against a database whose isolation is no longer established. Nothing resets the database.
-     */
+    /** Fail closed across classes; no database reset occurs and the original first cause remains authoritative. */
     protected static void recordIsolationLoss(Throwable cause) {
-        ISOLATION_LOSS.compareAndSet(null, cause);
+        java.util.Objects.requireNonNull(cause);
+        ISOLATION_LOSSES.updateAndGet(previous -> {
+            if (previous.stream().anyMatch(existing -> existing == cause)) return previous;
+            var next = new java.util.ArrayList<>(previous); next.add(cause); return java.util.List.copyOf(next);
+        });
     }
 
-    /** Only for a qualification test that simulated a loss: clears exactly that recorded failure. */
+    /** A qualification may clear exactly its known simulations, never an unobserved concurrent loss. */
     protected static boolean clearSimulatedIsolationLoss(Throwable simulated) {
-        return simulated != null && ISOLATION_LOSS.compareAndSet(simulated, null);
+        return simulated != null && clearSimulatedIsolationLosses(simulated, java.util.Set.of(simulated));
+    }
+
+    protected static boolean clearSimulatedIsolationLosses(Throwable first, java.util.Set<? extends Throwable> simulated) {
+        var current = ISOLATION_LOSSES.get();
+        if (current.isEmpty() || current.getFirst() != first || current.stream()
+                .anyMatch(loss -> simulated.stream().noneMatch(known -> known == loss))) return false;
+        return ISOLATION_LOSSES.compareAndSet(current, java.util.List.of());
     }
 
     protected static Throwable isolationLoss() {
-        return ISOLATION_LOSS.get();
+        var current = ISOLATION_LOSSES.get();
+        return current.isEmpty() ? null : current.getFirst();
     }
 
     @BeforeEach
     protected void requireSharedPostgresqlIsolation() {
-        Throwable loss = ISOLATION_LOSS.get();
+        Throwable loss = isolationLoss();
         if (loss != null) {
             throw new IllegalStateException("Shared PostgreSQL isolation was lost earlier in this JVM; "
                     + "this integration result is invalid", loss);
