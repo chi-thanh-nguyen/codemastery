@@ -64,4 +64,15 @@ public interface LearnerSkillMasteryJpaRepository extends Repository<LearnerSkil
     @Query(value = "SELECT EXISTS (SELECT 1 FROM public.learner_skill_masteries WHERE skill_id IN (:skillIds))",
             nativeQuery = true)
     boolean existsAnyForSkills(@Param("skillIds") Collection<UUID> skillIds);
+
+     /**
+     * Bulk column projection of stored {@code (user_id, skill_id, state)} rows for multiple learners
+     * and skills. Reads only the columns granted by CT17-P6 r8 and loads no managed entity.
+     */
+    @Query(value = "SELECT user_id, skill_id, state FROM public.learner_skill_masteries "
+            + "WHERE user_id IN (:userIds) AND skill_id IN (:skillIds)",
+            nativeQuery = true)
+    List<Object[]> findStatesForLearners(
+            @Param("userIds") Collection<UUID> userIds,
+            @Param("skillIds") Collection<UUID> skillIds);
 }

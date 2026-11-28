@@ -2,6 +2,7 @@ package com.codemastery.modules.adaptive.api.controller;
 
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.adaptive.api.dto.MasteryResponses.AdaptiveGuidance;
+import com.codemastery.modules.adaptive.api.dto.MasteryResponses.MasteryMap;
 import com.codemastery.modules.adaptive.application.mastery.MasteryQueryService;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.CacheControl;
@@ -22,7 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** CT33.rest course guidance: authentication, syntax, CT03 admission, coherent read-only snapshot. */
+/** CT33.rest Mastery Map and course guidance: authentication, syntax, CT03 admission, coherent read-only snapshot. */
 @RestController
 public class MasteryController {
 
@@ -33,6 +34,17 @@ public class MasteryController {
 
     public MasteryController(MasteryQueryService masteries) {
         this.masteries = masteries;
+    }
+
+    @GetMapping("/api/courses/{courseId}/mastery-map")
+    public ResponseEntity<MasteryMap> masteryMap(@PathVariable String courseId,
+            @RequestParam MultiValueMap<String, String> params) {
+        if (!params.isEmpty()) {
+            throw new BusinessRuleException(HttpStatus.BAD_REQUEST, "Invalid query");
+        }
+        UUID course = id(courseId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(MasteryMap.from(masteries.readMasteryMap(course)));
     }
 
     @GetMapping("/api/courses/{courseId}/adaptive-guidance")
@@ -53,11 +65,11 @@ public class MasteryController {
         return UUID.fromString(value);
     }
 
-    /** OpenAPI requires {@code Cache-Control: no-store} on this operation's MVC error responses too. */
+    /** OpenAPI requires {@code Cache-Control: no-store} on these operations' MVC error responses too. */
     @ControllerAdvice
     public static class AdaptiveGuidanceCacheAdvice implements ResponseBodyAdvice<Object> {
 
-        private static final Pattern PATH = Pattern.compile("/api/courses/[^/]+/adaptive-guidance");
+        private static final Pattern PATH = Pattern.compile("/api/courses/[^/]+/(mastery-map|adaptive-guidance)");
 
         @Override
         public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {
