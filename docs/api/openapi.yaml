@@ -1556,7 +1556,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Approved, not implemented.",
+        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -1616,7 +1616,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
       },
       "put": {
@@ -1624,7 +1624,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Approved, not implemented.",
+        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate. Malformed conditional headers follow Course ownership/concealment; missing If-Match requires no stored-policy validation. Repeated wildcard values are malformed. Settings-only finite PostgreSQL deadlines and precommit cancellation checks follow ADR005 section 17.",
         "security": [
           {
             "bearerAuth": []
@@ -1751,7 +1751,7 @@
             }
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
         "requestBody": {
           "required": true,

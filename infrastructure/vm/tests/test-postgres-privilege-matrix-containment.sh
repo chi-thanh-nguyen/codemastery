@@ -232,7 +232,7 @@ probe "refresh_sessions: rewrite the creation time"           42501 "UPDATE publ
 probe "refresh_tokens: rewrite digest, expiry or session"     42501 "UPDATE public.refresh_tokens SET token_digest=token_digest, expires_at=expires_at, session_id=session_id;"
 probe "refresh_sessions/tokens: TRUNCATE"                     42501 "TRUNCATE public.refresh_tokens, public.refresh_sessions;"
 probe "users: delete"                                        42501 "DELETE FROM public.users;"
-probe "courses: rewrite adaptive configuration (no consumer)"  42501 "UPDATE public.courses SET adaptive_enabled=true, adaptive_settings=NULL;"
+probe "courses: AD08 settings pair (r19)" ok "UPDATE public.courses SET adaptive_enabled=true, adaptive_settings='{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":1}'::jsonb;"
 probe "courses: delete"                                       42501 "DELETE FROM public.courses;"
 probe "courses: change instructor ownership"                 42501 "UPDATE public.courses SET instructor_id=instructor_id;"
 probe "courses: re-key a referenced Course (FK NO ACTION)"   23503 "UPDATE public.courses SET id=gen_random_uuid() WHERE id='00000000-0000-0000-0000-0000000000c1';"

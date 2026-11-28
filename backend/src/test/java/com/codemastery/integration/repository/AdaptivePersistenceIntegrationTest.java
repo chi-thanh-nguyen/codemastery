@@ -368,13 +368,53 @@ class AdaptivePersistenceIntegrationTest extends AbstractIntegrationTest {
             masteries.storeState(f.learnerId, f.skillA, MasteryState.LEARNING);
             switchToR8Role();
 
-            assertEquals(Map.of(f.skillA, MasteryState.LEARNING), masteries.findStates(f.learnerId, Set.of(f.skillA, f.skillB)));
+            assertEquals(Map.of(f.skillA, MasteryState.LEARNING),
+                    masteries.findStates(f.learnerId, Set.of(f.skillA, f.skillB)));
             assertFalse(Boolean.TRUE.equals(jdbc.queryForObject(
                     "SELECT rolsuper FROM pg_roles WHERE rolname = current_user", Boolean.class)),
                     "the read above ran as the restricted role");
         });
         assertThrows(IllegalTransactionStateException.class,
                 () -> masteries.findStates(UUID.randomUUID(), Set.of(UUID.randomUUID())));
+    }
+
+    @Test
+    void existsAnyForSkillsChecksAnyLearnerWithOneExistsQueryAndRejectsInvalidInputs() {
+        inRolledBackTransaction(() -> {
+            Fixture f = fixture();
+            assertEquals(List.of(), recording(() -> assertFalse(masteries.existsAnyForSkills(Set.of()))));
+            assertFalse(masteries.existsAnyForSkills(List.of(f.skillA, f.skillB, f.skillA)));
+
+            masteries.storeState(f.otherLearnerId, f.skillB, MasteryState.UNKNOWN);
+
+            assertFalse(masteries.existsAnyForSkills(Set.of(f.skillA)));
+            List<String> statements = recording(() -> assertTrue(masteries.existsAnyForSkills(Set.of(f.skillA, f.skillB))));
+            assertEquals(1, statements.size(), () -> "exactly one statement, got " + statements);
+            String sql = normalized(statements.getFirst());
+            assertTrue(sql.startsWith("select exists (select 1 from public.learner_skill_masteries where skill_id in ("),
+                    sql);
+
+            assertThrows(NullPointerException.class, () -> masteries.existsAnyForSkills(null));
+            assertThrows(InvalidDataAccessApiUsageException.class,
+                    () -> masteries.existsAnyForSkills(Arrays.asList(f.skillA, null)));
+        });
+        assertThrows(IllegalTransactionStateException.class,
+                () -> masteries.existsAnyForSkills(Set.of(UUID.randomUUID())));
+    }
+
+    @Test
+    void existsAnyForSkillsNeedsOnlyTheR8ColumnGrantAndACallerTransaction() {
+        inRolledBackTransaction(() -> {
+            Fixture f = fixture();
+            switchToR8Role();
+
+            assertFalse(masteries.existsAnyForSkills(Set.of(f.skillA, f.skillB)));
+            masteries.storeState(f.learnerId, f.skillA, MasteryState.UNKNOWN);
+            assertTrue(masteries.existsAnyForSkills(Set.of(f.skillA, f.skillB)));
+            assertFalse(Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT rolsuper FROM pg_roles WHERE rolname = current_user", Boolean.class)),
+                    "the check above ran as the restricted role");
+        });
     }
 
     @Test

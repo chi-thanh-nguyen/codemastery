@@ -99,6 +99,20 @@ public class LearnerSkillMasteryRepositoryImpl implements LearnerSkillMasteryRep
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public boolean existsAnyForSkills(Collection<UUID> skillIds) {
+        Objects.requireNonNull(skillIds, "skillIds");
+        if (skillIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("skillIds must not contain null");
+        }
+        Set<UUID> requested = Set.copyOf(skillIds);
+        if (requested.isEmpty()) {
+            return false;
+        }
+        return masteries.existsAnyForSkills(requested);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public Map<UUID, Map<UUID, MasteryState>> findStatesForLearners(
             Collection<UUID> learnerIds, Collection<UUID> skillIds) {
         Objects.requireNonNull(learnerIds, "learnerIds");
