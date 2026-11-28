@@ -1983,6 +1983,71 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /**
+     * SD04 against the real AttemptService start (Course FOR UPDATE guard, READ COMMITTED) on a partial, unused Quiz.
+     * seed-first: the start waits behind the seed's Course lock and then captures the completed six-question Quiz.
+     * application-first: the start holds its guard, captures the five persisted questions and commits; the waiting seed
+     * then refuses to complete the now-used Quiz. Neither order deadlocks or captures a partial definition mid-load.
+     */
+    @ParameterizedTest @ValueSource(strings = {"seed-first", "application-first"})
+    void sd04SerializesWithTheRealAttemptStartInBothOrders(String order) throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            UUID quiz = final5("course/python/quiz/practice/S01");
+            execute(db, "DELETE FROM quiz_questions WHERE quiz_id = '" + quiz + "' AND position = 6");
+            MockMvc mvc = fixture.mvc();
+            String learner = signIn(mvc, "p1@example.test", FINAL_PASSWORDS.get("p1"), final5("user/p1"), "Learner", PROFILE_NAMES.getFirst());
+            String attemptPath = "/api/courses/" + PYTHON + "/quizzes/" + quiz + "/attempts";
+            var pool = workers(2, Set.of(db));
+            try {
+                Future<Run> seed;
+                Future<Integer> start;
+                try (Connection holder = connect(db)) {
+                    holder.setAutoCommit(false);
+                    if (order.equals("seed-first")) {
+                        holder.createStatement().execute("LOCK TABLE public.quiz_questions IN ACCESS EXCLUSIVE MODE");
+                        seed = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                        awaitWaiters(holder, "quiz_questions", 1);
+                        start = pool.submit(() -> mvc.perform(post(attemptPath).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                                .andReturn().getResponse().getStatus());
+                        awaitWaiters(holder, "courses", 1);
+                    } else {
+                        holder.createStatement().execute("SELECT id FROM public.quizzes WHERE id = '" + quiz + "' FOR UPDATE");
+                        start = pool.submit(() -> mvc.perform(post(attemptPath).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                                .andReturn().getResponse().getStatus());
+                        awaitLockWaiter(holder, "transactionid");
+                        seed = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                        awaitWaiters(holder, "courses", 1);
+                    }
+                    holder.rollback();
+                }
+                assertEquals(201, start.get(60, TimeUnit.SECONDS), "the real start succeeds in either order");
+                Run loaded = seed.get(60, TimeUnit.SECONDS);
+                String captured = order.equals("seed-first") ? "6" : "5";
+                if (order.equals("seed-first")) assertSucceeded(loaded);
+                else assertRejected(loaded, "SD04 an Attempt freezes Quiz membership; refusing to complete a used Quiz");
+                assertEquals(List.of(captured + "|" + captured), rows(db, "SELECT (SELECT count(*) FROM quiz_questions WHERE quiz_id = '" + quiz
+                        + "'), (SELECT count(*) FROM attempt_answers a JOIN attempts t ON t.id = a.attempt_id WHERE t.quiz_id = '" + quiz + "')"),
+                        "membership and captured answers agree: " + order);
+            } finally { shutdownPool(pool); }
+        }
+    }
+
+    private static void awaitLockWaiter(Connection holder, String lockType) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+        try (var query = holder.prepareStatement("SELECT count(*) FROM pg_locks WHERE locktype = ? AND NOT granted")) {
+            query.setString(1, lockType);
+            while (System.nanoTime() < deadline) {
+                try (var result = query.executeQuery()) { result.next(); if (result.getInt(1) >= 1) return; }
+                Thread.sleep(50);
+            }
+        }
+        fail("no " + lockType + " lock waiter appeared");
+    }
+
     private static void assertNoAnswerKeys(String body) {
         assertThat(body, allOf(not(containsString("correctOptions")), not(containsString("correct_options"))));
     }

@@ -328,7 +328,9 @@ unset CODEMASTERY_SEED_DATASET CODEMASTERY_SEED_ADMIN_PASSWORD_HASH CODEMASTERY_
 `-e NAME` without a value passes your shell's value to the container without
 placing it on a command line. Each file runs in one READ COMMITTED transaction,
 whatever the database's default isolation level. Transaction-local `search_path`
-and `standard_conforming_strings` prevent inherited settings from replacing
+(`pg_catalog, pg_temp`; `public` is deliberately excluded because an exact-type
+overload there would outrank a polymorphic built-in such as `unnest`) and
+`standard_conforming_strings` prevent inherited settings or objects from replacing
 safety functions or changing literal/attestation-key interpretation. Each file
 prints nothing on success and
 exits with status 0. On any error psql stops with status 3 and the
@@ -843,7 +845,11 @@ regressions and perform the author self-audit on 28 November 2026. Git author an
 committer metadata follow the original contributor's existing identity under the
 Leader/contributor's explicit PR #311 consent; this convention does not mean the
 contributor personally performed the AI-assisted completion or reviewed it.
-Existing contributor work is retained; independent review remains separate. The text
+Existing contributor work is retained; independent review remains separate. On
+28 November 2026 the Leader-assigned independent PR #311 review, assisted by
+Claude Code (Anthropic), found and corrected SD-R-NS-02 (`public` on the seed
+search path) and SD04-CONTENT-03 (four Question stems); that reviewer-authored
+remediation still needs its own independent delta review. The text
 materials were drafted with AI assistance under the Project Leader's delegated
 authorization on 30 October 2026 and are subject to the normal CODEOWNER review.
 They contain no third-party text. The `.test` email addresses use a reserved
