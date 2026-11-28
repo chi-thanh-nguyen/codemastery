@@ -176,4 +176,51 @@ class EnrollmentServiceTest {
         verifyNoInteractions(application);
     }
 
+
+    @Test void joinedLearnerProducerHasOnlyTheBoundedProductionCallers() throws Exception {
+        var root = java.nio.file.Path.of("src/main/java/com/codemastery");
+        var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
+                "modules/interaction/application/service/DeadlineReminderScheduler.java",
+                "modules/interaction/application/service/NotificationEventListener.java");
+        try (var files = java.nio.file.Files.walk(root);
+             var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
+            var paths = files.filter(p -> p.toString().endsWith(".java")).toList();
+            var task = (com.sun.source.util.JavacTask) javax.tools.ToolProvider.getSystemJavaCompiler().getTask(
+                    null, manager, null, java.util.List.of("-proc:none"), null, manager.getJavaFileObjectsFromPaths(paths));
+            for (var unit : task.parse()) {
+                String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath())
+                        .toString().replace('\\', '/');
+                // The Course-private repository has a Collection overload with the same name.
+                // Identify its typed receiver so its pre-existing CT13/CT26 callers are not confused
+                // with the public EnrollmentService(UUID) producer governed by this allowlist.
+                var repositoryReceivers = new java.util.HashSet<String>();
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    @Override public Void visitVariable(com.sun.source.tree.VariableTree node, Void unused) {
+                        if (node.getType() != null && node.getType().toString().equals("EnrollmentRepository"))
+                            repositoryReceivers.add(node.getName().toString());
+                        return super.visitVariable(node, unused);
+                    }
+                }.scan(unit, null);
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    private void check(String name) {
+                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path), () -> "Unapproved CT22 joined-learner caller: " + path);
+                    }
+                    @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
+                        var select = node.getMethodSelect();
+                        if (!(select instanceof com.sun.source.tree.MemberSelectTree member
+                                && path.startsWith("modules/course/")
+                                && repositoryReceivers.contains(member.getExpression().toString()))) {
+                            check(select instanceof com.sun.source.tree.MemberSelectTree member ? member.getIdentifier().toString() : select.toString());
+                        }
+                        return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree node, Void unused) {
+                        if (!(path.startsWith("modules/course/") && repositoryReceivers.contains(node.getQualifierExpression().toString())))
+                            check(node.getName().toString());
+                        return super.visitMemberReference(node, unused);
+                    }
+                }.scan(unit, null);
+            }
+        }
+    }
 }

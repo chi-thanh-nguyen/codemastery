@@ -6368,7 +6368,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6417,7 +6417,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6427,7 +6427,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 submission initialization remains blocked on AD13. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6446,7 +6446,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only REPEATABLE READ snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 initialization remains blocked on AD13; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -6476,7 +6476,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6553,7 +6553,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6612,7 +6612,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6622,7 +6622,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6690,7 +6690,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6700,7 +6700,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6758,7 +6758,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6768,7 +6768,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6826,7 +6826,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6836,7 +6836,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6913,7 +6913,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -6923,7 +6923,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7000,7 +7000,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
       }
     },
@@ -9394,7 +9394,7 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+$",
-            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 \u00a76."
+            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 §6."
           }
         },
         "required": [
