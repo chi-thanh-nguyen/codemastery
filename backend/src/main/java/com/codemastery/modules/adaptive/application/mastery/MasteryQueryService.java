@@ -141,15 +141,12 @@ public class MasteryQueryService {
         }
         // Select the newest history row BEFORE applying visibility. Never fall back to older rows.
         var current = history.findCurrentGuidance(state.enrollmentId());
-        var draft = engine.decide(input).recommendations().stream()
-                .filter(r -> r.type() != RecommendationType.SKIP).findFirst();
-        CurrentRecommendation visible = current.filter(row -> {
+        current.ifPresent(row -> {
             if (!state.enrollmentId().equals(row.enrollmentId())) {
                 throw new IllegalStateException("Recommendation belongs to another Enrollment");
             }
-            return draft.filter(d -> d.type() == row.recommendationType()
-                    && d.targetLessonId().equals(row.lessonId()) && d.reason().equals(row.reason())).isPresent();
-        }).map(row -> currentRecommendation(row, input)).orElse(null);
+        });
+        CurrentRecommendation visible = resolveVisibleRecommendation(true, state.lessons(), input, current.orElse(null));
         return new AdaptiveGuidance(courseId, true, offer.placementOffered(), offer.placementQuizId(), visible,
                 input.lessons().stream().map(l -> new LessonGuidance(l.lessonId(),
                         engine.prerequisiteWarnings(input, l.lessonId()))).toList());
@@ -237,6 +234,7 @@ public class MasteryQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MasteryMapView readMasteryMap(UUID courseId) {
+        requireReportingSnapshot();
         requireId(courseId);
         LearnerCourseState state = learnerStates.readLearnerState(courseId);
         if (state == null || !courseId.equals(state.courseId()) || state.learnerId() == null) {
@@ -251,6 +249,7 @@ public class MasteryQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MasteryMapView readOwnedMasteryMap(UUID courseId, UUID learnerId) {
+        requireReportingSnapshot();
         requireId(courseId);
         requireId(learnerId);
         LearnerCourseState state = learnerStates.readOwnedLearnerState(courseId, learnerId);
@@ -266,6 +265,7 @@ public class MasteryQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<MyRecommendationView> listMyRecommendations(int page, int size) {
+        requireReportingSnapshot();
         PageResponse.validateRequest(page, size);
         PageResponse<LearnerCourseRef> enrollmentsPage = learnerStates.listMyAdaptiveEnrollments(page, size);
         if (enrollmentsPage == null) {
@@ -293,20 +293,30 @@ public class MasteryQueryService {
 
         Map<UUID, CourseGraphData> graphsByCourse = new HashMap<>();
         Set<UUID> allSkillIds = new HashSet<>();
+        Set<UUID> courseIds = adaptiveCourses.stream().map(LearnerCourseRef::courseId)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
         Map<UUID, List<Skill>> skillsByCourse = new HashMap<>();
         Map<UUID, List<SkillPrerequisite>> prereqsByCourse = new HashMap<>();
-
-        for (LearnerCourseRef ref : adaptiveCourses) {
-            if (!latestByEnrollment.containsKey(ref.enrollmentId())) {
-                continue;
+        for (UUID courseId : courseIds) {
+            skillsByCourse.put(courseId, new ArrayList<>());
+            prereqsByCourse.put(courseId, new ArrayList<>());
+        }
+        if (!courseIds.isEmpty()) {
+            for (Skill skill : skills.findSkillsForCourses(courseIds)) {
+                if (skill == null || !courseIds.contains(skill.courseId()) || !allSkillIds.add(skill.id())) {
+                    throw new IllegalStateException("Invalid bulk Course skill graph");
+                }
+                skillsByCourse.get(skill.courseId()).add(skill);
             }
-            List<Skill> courseSkills = requireValidSkills(ref.courseId(), skills.findSkills(ref.courseId()));
-            List<SkillPrerequisite> coursePrereqs = requireValidPrerequisites(
-                    ref.courseId(), courseSkills, skills.findPrerequisites(ref.courseId()));
-            skillsByCourse.put(ref.courseId(), courseSkills);
-            prereqsByCourse.put(ref.courseId(), coursePrereqs);
-            for (Skill skill : courseSkills) {
-                allSkillIds.add(skill.id());
+            for (SkillPrerequisite edge : skills.findPrerequisitesForCourses(courseIds)) {
+                if (edge == null || !courseIds.contains(edge.courseId())) {
+                    throw new IllegalStateException("Invalid bulk Course prerequisite");
+                }
+                prereqsByCourse.get(edge.courseId()).add(edge);
+            }
+            for (UUID courseId : courseIds) {
+                requireValidSkills(courseId, skillsByCourse.get(courseId));
+                requireValidPrerequisites(courseId, skillsByCourse.get(courseId), prereqsByCourse.get(courseId));
             }
         }
 
@@ -334,14 +344,22 @@ public class MasteryQueryService {
             graphsByCourse.put(courseId, toGraphData(courseSkills, prereqsByCourse.get(courseId), courseMappings));
         }
 
+        Map<UUID, Set<UUID>> mappedTargets = new HashMap<>();
+        graphsByCourse.forEach((course, graph) -> mappedTargets.put(course, graph.mappings().stream()
+                .map(LessonSkill::lessonId).collect(java.util.stream.Collectors.toUnmodifiableSet())));
+        structure.requireAdmittedMappedLessonsInCourses(mappedTargets);
+
         List<MyRecommendationView> content = new ArrayList<>(enrollmentsPage.content().size());
         for (LearnerCourseRef ref : enrollmentsPage.content()) {
             PathRecommendation stored = ref.adaptiveEnabled()
                     ? latestByEnrollment.get(ref.enrollmentId())
                     : null;
-            if (stored == null) {
+            if (!ref.adaptiveEnabled()) {
                 content.add(new MyRecommendationView(ref.courseId(), ref.courseTitle(), null, null));
                 continue;
+            }
+            if (stored != null && !ref.enrollmentId().equals(stored.enrollmentId())) {
+                throw new IllegalStateException("Recommendation belongs to another Enrollment");
             }
             CourseGraphData graph = graphsByCourse.get(ref.courseId());
             Map<UUID, MasteryState> courseStates = new HashMap<>(graph.skillsById().size());
@@ -434,9 +452,13 @@ public class MasteryQueryService {
 
         Set<UUID> skillIds = graph.skillsById().keySet();
         Map<UUID, MasteryState> states = loadStatesWithDefault(learnerId, skillIds);
+        buildDecisionContext(courseId, learnerId, state.lessons(), graph, states);
+        structure.requireAdmittedMappedLessonsInCourses(Map.of(courseId, graph.mappings().stream()
+                .map(LessonSkill::lessonId).collect(java.util.stream.Collectors.toUnmodifiableSet())));
         LatestSkillEvidence evidence = evidenceReader.apply(skillIds);
         if (evidence == null || !courseId.equals(evidence.courseId())
-                || !learnerId.equals(evidence.learnerId()) || evidence.bySkill() == null) {
+                || !learnerId.equals(evidence.learnerId()) || evidence.bySkill() == null
+                || !skillIds.containsAll(evidence.bySkill().keySet())) {
             throw new IllegalStateException("Invalid CT33 latest skill evidence result");
         }
 
@@ -470,6 +492,11 @@ public class MasteryQueryService {
                     .toList();
 
             SkillEvidence ev = evidence.bySkill().get(skill.id());
+            if (ev != null && (!skill.id().equals(ev.skillId()) || ev.submittedAt() == null
+                    || ev.scorePercentage() == null || ev.scorePercentage().signum() < 0
+                    || ev.scorePercentage().compareTo(BigDecimal.valueOf(100)) > 0)) {
+                throw new IllegalStateException("Invalid CT33 skill evidence");
+            }
             skillViews.add(new MasterySkillView(
                     skill.id(),
                     skill.name(),
@@ -580,7 +607,7 @@ public class MasteryQueryService {
         Set<UUID> seen = new HashSet<>(raw.size());
         for (Skill skill : raw) {
             if (skill == null || skill.id() == null || !courseId.equals(skill.courseId())
-                    || skill.name() == null || !seen.add(skill.id())) {
+                    || skill.name() == null || skill.name().isBlank() || !seen.add(skill.id())) {
                 throw new IllegalStateException("Invalid stored skill graph");
             }
         }
@@ -615,8 +642,10 @@ public class MasteryQueryService {
         if (mappings == null) {
             throw new IllegalStateException("Invalid stored Lesson mappings");
         }
+        Set<String> pairs = new HashSet<>();
         for (LessonSkill mapping : mappings) {
-            if (mapping == null || mapping.lessonId() == null || !byId.containsKey(mapping.skillId())) {
+            if (mapping == null || mapping.lessonId() == null || !byId.containsKey(mapping.skillId())
+                    || !pairs.add(mapping.lessonId() + "/" + mapping.skillId())) {
                 throw new IllegalStateException("Invalid stored Lesson mapping");
             }
         }

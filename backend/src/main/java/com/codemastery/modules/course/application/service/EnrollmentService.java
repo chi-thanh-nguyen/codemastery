@@ -107,6 +107,17 @@ public class EnrollmentService {
     }
 
     /**
+     * CT22-ACTIVE-LEARNERS-2026-11-15-r2: actorless statement snapshot, no lock.
+     * Only DeadlineReminderScheduler and NotificationEventListener's CT27 handler may consume it.
+     * Missing Courses have no memberships and return an immutable empty set.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public Set<UUID> joinedLearnerIds(UUID courseId) {
+        requireId(courseId);
+        return Set.copyOf(enrollments.joinedLearnerIds(List.of(courseId)).getOrDefault(courseId, Set.of()));
+    }
+
+    /**
      * ADR011 §14 (CT33.insights): ACTIVE/COMPLETED learners of an owning Instructor's Course,
      * ordered by learner UUID ascending, with CT22 progress and display names from
      * {@code UserAccountService.learnerDisplayNames}. Joins the caller's read-only REPEATABLE READ snapshot.

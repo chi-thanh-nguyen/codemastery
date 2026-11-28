@@ -68,11 +68,41 @@ public class PathRecommendationRepositoryImpl implements PathRecommendationRepos
                         Isolation.REPEATABLE_READ.value())) {
             throw new IllegalStateException("Guidance reads require a read-only REPEATABLE READ transaction");
         }
+        return currentGuidance(enrollmentId);
+    }
+
+    private Optional<PathRecommendation> currentGuidance(UUID enrollmentId) {
         var rows = recommendations.findLatestGuidance(enrollmentId);
         if (rows.size() > 1 && rows.get(0).getRecommendedAt().equals(rows.get(1).getRecommendedAt())) {
             throw new IllegalStateException("Current recommendation is not unique");
         }
         return rows.isEmpty() ? Optional.empty() : Optional.of(mapper.toDomain(rows.getFirst()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<PathRecommendation> findExecutionCurrentGuidance(UUID enrollmentId) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        requireExecutionTransaction();
+        return currentGuidance(enrollmentId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Instant> findLatestHistoryInstant(UUID enrollmentId) {
+        Objects.requireNonNull(enrollmentId, "enrollmentId");
+        requireExecutionTransaction();
+        Object value = recommendations.findLatestHistoryInstant(enrollmentId);
+        return value == null ? Optional.empty() : Optional.of(toInstant(value));
+    }
+
+    private static void requireExecutionTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Isolation.READ_COMMITTED.value())) {
+            throw new IllegalStateException("Execution history requires a read-write READ COMMITTED transaction");
+        }
     }
 
     @Override

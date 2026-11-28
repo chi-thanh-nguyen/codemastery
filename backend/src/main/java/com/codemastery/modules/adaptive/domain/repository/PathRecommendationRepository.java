@@ -45,6 +45,16 @@ public interface PathRecommendationRepository {
         throw new UnsupportedOperationException("Reporting read not supported by this repository stub");
     }
 
+    /** Guarded execution-only READ COMMITTED counterpart; reporting preconditions stay unchanged. */
+    default Optional<PathRecommendation> findExecutionCurrentGuidance(UUID enrollmentId) {
+        throw new UnsupportedOperationException("Execution read not supported by this repository stub");
+    }
+
+    /** Latest instant across all history types, including skip-only runs; execution-only. */
+    default Optional<java.time.Instant> findLatestHistoryInstant(UUID enrollmentId) {
+        throw new UnsupportedOperationException("Execution read not supported by this repository stub");
+    }
+
     /** Total stored recommendation history rows (all types) for one Enrollment. */
     default long countHistory(UUID enrollmentId) {
         throw new UnsupportedOperationException("Reporting read not supported by this repository stub");

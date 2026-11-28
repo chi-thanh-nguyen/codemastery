@@ -49,14 +49,16 @@ public interface PathRecommendationJpaRepository extends Repository<PathRecommen
             @Param("reason") String reason,
             @Param("recommendedAt") Instant recommendedAt);
 
-    @Query(value = "SELECT DISTINCT ON (enrollment_id) "
-            + "id, enrollment_id, lesson_id, recommendation_type, reason, recommended_at "
-            + "FROM public.path_recommendations "
-            + "WHERE enrollment_id IN (:enrollmentIds) "
-            + "AND recommendation_type IN ('continue', 'remedial') "
-            + "ORDER BY enrollment_id ASC, recommended_at DESC, lesson_id::text ASC, id::text ASC",
+    @Query(value = "SELECT id, enrollment_id, lesson_id, recommendation_type, reason, recommended_at "
+            + "FROM (SELECT p.*, dense_rank() OVER (PARTITION BY enrollment_id ORDER BY recommended_at DESC) AS rank "
+            + "FROM public.path_recommendations p WHERE enrollment_id IN (:enrollmentIds) "
+            + "AND recommendation_type IN ('continue', 'remedial')) newest WHERE rank = 1",
             nativeQuery = true)
     List<Object[]> findLatestGuidanceForEnrollments(@Param("enrollmentIds") Collection<UUID> enrollmentIds);
+
+    @Query(value = "SELECT max(recommended_at) FROM public.path_recommendations WHERE enrollment_id = :enrollmentId",
+            nativeQuery = true)
+    Object findLatestHistoryInstant(@Param("enrollmentId") UUID enrollmentId);
 
     @Query(value = "SELECT count(*) FROM public.path_recommendations WHERE enrollment_id = :enrollmentId",
             nativeQuery = true)
