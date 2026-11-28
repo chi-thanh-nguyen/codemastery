@@ -1,5 +1,9 @@
 package com.codemastery.integration;
 
+import com.codemastery.modules.adaptive.application.mastery.PlacementDiagnosticService;
+import com.codemastery.modules.adaptive.application.mastery.MasteryQueryService;
+import com.codemastery.modules.course.application.service.LessonProgressService;
+import com.codemastery.modules.course.application.service.LessonProgressService.LearnerCourseState;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.modules.adaptive.application.decision.AdaptiveDecisionEngine;
@@ -208,6 +212,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
     @Autowired RecommendationService recommendationService;
+    @Autowired PlacementDiagnosticService placement;
+    @Autowired MasteryQueryService masteryQueries;
+    @Autowired LessonProgressService learnerStates;
     @Autowired AdaptiveDecisionService adaptiveDecisionService;
     @Autowired RecommendationEventProbe recommendationEvents;
 
@@ -266,17 +273,21 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        for (Connection connection : held) {
-            connection.rollback();
-            connection.close();
+        try {
+            releaseResources(
+                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
+                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
+                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
+                    )).toArray(Runnable[]::new)),
+                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
+        } finally {
+            BEFORE_PREREQUISITES.remove();
+            BEFORE_QUESTION_PAGE.remove();
+            BEFORE_QUIZ_PAGE.remove();
+            BEFORE_MASTERY_READ.remove();
+            RECORDED_SQL.remove();
         }
-        workers.shutdownNow();
-        assertTrue(workers.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS));
-        BEFORE_PREREQUISITES.remove();
-        BEFORE_QUESTION_PAGE.remove();
-        BEFORE_QUIZ_PAGE.remove();
-        BEFORE_MASTERY_READ.remove();
-        RECORDED_SQL.remove();
+        requireSharedPostgresqlIsolation();
         for (UUID course : jdbc.queryForList("SELECT id FROM public.courses WHERE instructor_id IN (?,?)", UUID.class, OWNER, OTHER)) {
             purgeAssessmentAndGraph(course);
         }
@@ -2407,6 +2418,653 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     /** COURSE adaptive with L1 (Loops, Arrays), L2 (Strings), an unmapped L3 and a hidden mapped Lesson; LEARNER active. */
+
+    // AD10/CT25 and the bounded AD16 course-guidance composition, real proxies and PostgreSQL.
+    @Test void ad10GuidanceHasTheCompleteWireShapeAndSkipWritesNothing() throws Exception {
+        var f = guidanceFixture();
+        UUID diagnostic = practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.loops(), "easy"));
+        String token = bearer(LEARNER);
+        String before = mutableState();
+        var first = guidanceJson(COURSE, token);
+        assertEquals(Set.of("courseId", "adaptiveEnabled", "placementOffered", "placementQuizId",
+                "currentRecommendation", "lessons"), fieldNames(first));
+        assertTrue(first.get("adaptiveEnabled").asBoolean());
+        assertTrue(first.get("placementOffered").asBoolean());
+        assertEquals(diagnostic.toString(), first.get("placementQuizId").asString());
+        assertTrue(first.get("currentRecommendation").isNull(), "no fabricated recommendation");
+        assertEquals(List.of(f.l1().toString(), f.l2().toString(), f.unmapped().toString()),
+                first.get("lessons").valueStream().map(l -> l.get("lessonId").asString()).toList());
+        for (var lesson : first.get("lessons")) {
+            assertEquals(Set.of("lessonId", "unmasteredPrerequisiteSkillIds"), fieldNames(lesson));
+        }
+        // Skip is navigation to Course's canonical path, followed by a later revisit.
+        assertEquals(f.l1(), as(LEARNER, Role.LEARNER, () -> learnerStates.progress(COURSE).nextLessonId()));
+        assertEquals(first, guidanceJson(COURSE, token), "offer reappears; no dismissal marker");
+        assertEquals(before.replaceAll("refresh_sessions=\\d+", ""), mutableState().replaceAll("refresh_sessions=\\d+", ""));
+        assertTrue(recommendationEvents.received().isEmpty());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"unknown", "weak", "learning", "mastered"})
+    void ad10EveryStoredStateSuppressesTheOfferIncludingExplicitUnknown(String state) throws Exception {
+        var f = guidanceFixture();
+        practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.loops(), "easy"));
+        mastery(f.arrays(), state);
+        var body = guidanceJson(COURSE, bearer(LEARNER));
+        assertFalse(body.get("placementOffered").asBoolean());
+        assertTrue(body.get("placementQuizId").isNull());
+    }
+
+    @Test void ad10OtherLearnersAndOtherCoursesDoNotSuppressTheOffer() throws Exception {
+        var f = guidanceFixture();
+        UUID diagnostic = practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.loops(), "easy"));
+        UUID foreignSkill = skillRow(SECOND, "Foreign");
+        mastery(foreignSkill, "mastered");
+        jdbc.update("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,'unknown')",
+                UUID.randomUUID(), OWNER, f.loops());
+        assertEquals(diagnostic.toString(), guidanceJson(COURSE, bearer(LEARNER)).get("placementQuizId").asString());
+    }
+
+    @Test void ad10OfferRefusalsAndCompletedMembershipUseStoredConfiguration() throws Exception {
+        var f = guidanceFixture();
+        String token = bearer(LEARNER);
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean(), "no diagnostic");
+        practiceQuiz(COURSE, "Hidden", "diagnostic", "hidden", question(f.loops(), "easy"));
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean(), "hidden diagnostic");
+        UUID diagnostic = practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.arrays(), "easy"));
+        jdbc.update("UPDATE public.enrollments SET status = 'completed' WHERE user_id = ? AND course_id = ?", LEARNER, COURSE);
+        assertEquals(diagnostic.toString(), guidanceJson(COURSE, token).get("placementQuizId").asString());
+        jdbc.update("UPDATE public.courses SET adaptive_enabled = false, adaptive_settings = null WHERE id = ?", COURSE);
+        var disabled = guidanceJson(COURSE, token);
+        assertFalse(disabled.get("adaptiveEnabled").asBoolean());
+        assertFalse(disabled.get("placementOffered").asBoolean());
+        assertTrue(disabled.get("currentRecommendation").isNull());
+        for (var lesson : disabled.get("lessons")) assertEquals(0, lesson.get("unmasteredPrerequisiteSkillIds").size());
+    }
+
+    @Test void ad10ServerSelectionResumesD2AndRefusesOverdueHiddenAndSubmittedAttempts() throws Exception {
+        var f = guidanceFixture();
+        UUID q = question(f.loops(), "easy");
+        UUID d2 = practiceQuiz(COURSE, "Z diagnostic", "diagnostic", "published", q);
+        String token = bearer(LEARNER);
+        String start = "/api/courses/" + COURSE + "/quizzes/" + d2 + "/attempts";
+        var started = json(call(new Operation(HttpMethod.POST, start, null), token), 201);
+        UUID attempt = UUID.fromString(started.get("attemptId").asString());
+        UUID d1 = practiceQuiz(COURSE, "A diagnostic", "diagnostic", "published", q);
+        assertProblem(call(new Operation(HttpMethod.POST, "/api/courses/" + COURSE + "/quizzes/" + d1 + "/attempts", null), token), 409, null);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE user_id = ?", Integer.class, LEARNER));
+        assertEquals(d2.toString(), guidanceJson(COURSE, token).get("placementQuizId").asString());
+        assertEquals(attempt.toString(), json(call(new Operation(HttpMethod.POST, start, null), token), 200).get("attemptId").asString());
+        jdbc.update("UPDATE public.quizzes SET publication_status = 'hidden' WHERE id = ?", d2);
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean());
+        jdbc.update("UPDATE public.quizzes SET publication_status = 'published' WHERE id = ?", d2);
+        jdbc.update("UPDATE public.attempts SET started_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE id = ?", attempt);
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean());
+        jdbc.update("UPDATE public.attempts SET submitted_at = expires_at, score_percentage = 0 WHERE id = ?", attempt);
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean());
+    }
+
+    @Test void ad10ServerSelectsFirstPublishedDiagnosticByAssessmentOrder() throws Exception {
+        var f = guidanceFixture();
+        UUID q = question(f.loops(), "easy");
+        practiceQuiz(COURSE, "A hidden", "diagnostic", "hidden", q);
+        practiceQuiz(COURSE, "A practice", "practice", "published", q);
+        practiceQuiz(COURSE, "Z diagnostic", "diagnostic", "published", q);
+        UUID first = practiceQuiz(COURSE, "B diagnostic", "diagnostic", "published", q);
+        assertEquals(first.toString(), guidanceJson(COURSE, bearer(LEARNER)).get("placementQuizId").asString());
+    }
+
+    @Test void ad10GuidanceAdmissionAndErrorsAreSafeAndNoStore() throws Exception {
+        guidanceFixture();
+        String base = "/api/courses/" + COURSE + "/adaptive-guidance";
+        for (var c : List.of(new Object[]{null, base, 401}, new Object[]{bearer(OWNER), base, 403},
+                new Object[]{bearer(ADMIN), base, 403}, new Object[]{bearer(LEARNER), "/api/courses/" + SECOND + "/adaptive-guidance", 403},
+                new Object[]{bearer(LEARNER), "/api/courses/" + HIDDEN + "/adaptive-guidance", 404},
+                new Object[]{bearer(LEARNER), "/api/courses/1-1-1-1-1/adaptive-guidance", 400},
+                new Object[]{bearer(LEARNER), base + "?learnerId=" + OWNER, 400})) {
+            List<String> sql = new ArrayList<>(); RECORDED_SQL.set(sql);
+            MvcResult result;
+            try { result = call(new Operation(HttpMethod.GET, (String)c[1], null), (String)c[0]); }
+            finally { RECORDED_SQL.remove(); }
+            assertProblem(result, (int)c[2], null);
+            assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+            assertTrue(sql.stream().noneMatch(q -> q.contains("learner_skill_masteries") || q.contains("path_recommendations")), sql.toString());
+        }
+        jdbc.update("UPDATE public.enrollments SET status = 'left' WHERE user_id = ? AND course_id = ?", LEARNER, COURSE);
+        assertProblem(call(new Operation(HttpMethod.GET, base, null), bearer(LEARNER)), 403, null);
+    }
+
+    @Test void ad10BothPlacementEntriesEnforceRealTransactionAdmissionAndRejectUntrustedStatesBeforeMastery() {
+        guidanceFixture();
+        assertTrue(AopUtils.isAopProxy(placement));
+        assertThrows(IllegalTransactionStateException.class, () -> placement.readPlacementOffer((LearnerCourseState)null));
+        for (boolean stateEntry : List.of(false, true)) {
+            for (int isolation : List.of(TransactionDefinition.ISOLATION_READ_COMMITTED, TransactionDefinition.ISOLATION_REPEATABLE_READ)) {
+                for (boolean readOnly : List.of(false, true)) {
+                    if (readOnly && isolation == TransactionDefinition.ISOLATION_REPEATABLE_READ) continue;
+                    assertThrows(IllegalStateException.class, () -> outer(isolation, readOnly).execute(status ->
+                            as(LEARNER, Role.LEARNER, () -> stateEntry ? placement.readPlacementOffer(
+                                    new LearnerCourseState(COURSE, LEARNER, UUID.randomUUID(), "active", true, Map.of(), List.of()))
+                                    : placement.readPlacementOffer(COURSE))));
+                }
+            }
+        }
+        var admitted = outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status ->
+                as(LEARNER, Role.LEARNER, () -> learnerStates.readLearnerState(COURSE)));
+        var foreign = new LearnerCourseState(COURSE, OWNER, admitted.enrollmentId(), "active", true,
+                admitted.adaptiveSettings(), admitted.lessons());
+        List<String> sql = new ArrayList<>(); RECORDED_SQL.set(sql);
+        try {
+            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                    .execute(status -> as(LEARNER, Role.LEARNER, () -> placement.readPlacementOffer(foreign))));
+            jdbc.update("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
+            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                    .execute(status -> as(LEARNER, Role.LEARNER, () -> placement.readPlacementOffer(admitted))));
+        } finally { RECORDED_SQL.remove(); }
+        assertTrue(sql.stream().noneMatch(q -> q.contains("learner_skill_masteries")), sql.toString());
+    }
+
+    @Test void ad10PlacementStateAndGuidanceJoinTheActualPostgresSnapshotWithoutWrites() throws Exception {
+        var f = guidanceFixture();
+        UUID diagnostic = practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.loops(), "easy"));
+        var offer = outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> as(LEARNER, Role.LEARNER, () -> {
+            var state = learnerStates.readLearnerState(COURSE);
+            commitSqlElsewhere("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
+            commitSqlElsewhere("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,'unknown')",
+                    UUID.randomUUID(), LEARNER, f.loops());
+            assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
+            assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
+            assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()", Object.class));
+            assertTrue(masteryQueries.readAdaptiveGuidance(COURSE).placementOffered());
+            return placement.readPlacementOffer(state);
+        }));
+        assertEquals(diagnostic, offer.placementQuizId());
+        assertFalse(guidanceJson(COURSE, bearer(LEARNER)).get("placementOffered").asBoolean());
+    }
+
+    @Test void ad10GuidanceVisibilityUsesTheRealEngineLatestRowAndExactReason() throws Exception {
+        var f = guidanceFixture();
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id = ? AND course_id = ?",
+                UUID.class, LEARNER, COURSE);
+        String reason = "Continue with the next lesson in the course order.";
+        guidanceHistory(enrollmentId, f.l1(), "continue", reason, 0);
+        String token = bearer(LEARNER);
+        var current = guidanceJson(COURSE, token).get("currentRecommendation");
+        assertEquals(Set.of("type", "targetLessonId", "reason", "recommendedAt", "targetCompleted"), fieldNames(current));
+        assertEquals(reason, current.get("reason").asString()); assertFalse(current.get("targetCompleted").asBoolean());
+        guidanceHistory(enrollmentId, f.l2(), "skip", "Skip history must not determine current guidance.", 1);
+        assertEquals(current, guidanceJson(COURSE, token).get("currentRecommendation"));
+        guidanceHistory(enrollmentId, f.l2(), "continue", reason, 2);
+        assertTrue(guidanceJson(COURSE, token).get("currentRecommendation").isNull(), "never fall back to valid older row");
+        jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id = ? AND lesson_id = ?", enrollmentId, f.l2());
+        jdbc.update("UPDATE public.skills SET name = 'Unrelated renamed' WHERE id = ?", f.strings());
+        assertEquals(current, guidanceJson(COURSE, token).get("currentRecommendation"), "unrelated rename preserves draft");
+        jdbc.update("UPDATE public.lessons SET publication_status = 'hidden' WHERE id = ?", f.l1());
+        assertTrue(guidanceJson(COURSE, token).get("currentRecommendation").isNull());
+    }
+
+    @Test void ad10CompletedRemedialReviewRemainsVisibleAndSelectedRenameInvalidatesIt() throws Exception {
+        var f = guidanceFixture();
+        jdbc.update("INSERT INTO public.skill_prerequisites (id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?)",
+                UUID.randomUUID(), COURSE, f.strings(), f.loops());
+        mastery(f.strings(), "weak"); mastery(f.loops(), "learning");
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id = ? AND course_id = ?",
+                UUID.class, LEARNER, COURSE);
+        for (UUID lesson : List.of(f.l1(), f.l2(), f.unmapped())) jdbc.update(
+                "INSERT INTO public.lesson_progress (id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",
+                UUID.randomUUID(), enrollmentId, lesson);
+        jdbc.update("UPDATE public.enrollments SET status = 'completed' WHERE id = ?", enrollmentId);
+        guidanceHistory(enrollmentId, f.l1(), "remedial",
+                com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder.remedial("Strings", "Loops"), 0);
+        String token = bearer(LEARNER);
+        var body = guidanceJson(COURSE, token);
+        assertEquals("remedial", body.get("currentRecommendation").get("type").asString());
+        assertTrue(body.get("currentRecommendation").get("targetCompleted").asBoolean());
+        assertEquals(List.of(f.loops().toString()), body.get("lessons").get(1).get("unmasteredPrerequisiteSkillIds")
+                .valueStream().map(JsonNode::asString).toList());
+        jdbc.update("UPDATE public.skills SET name = 'Selected renamed' WHERE id = ?", f.loops());
+        assertTrue(guidanceJson(COURSE, token).get("currentRecommendation").isNull());
+    }
+
+    @Test void ad10DuplicateLatestGuidanceInstantFailsSafelyRatherThanChoosingRandomUuid() throws Exception {
+        var f = guidanceFixture();
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id = ? AND course_id = ?", UUID.class, LEARNER, COURSE);
+        guidanceHistory(enrollmentId, f.l1(), "continue", "Continue with the next lesson in the course order.", 0);
+        guidanceHistory(enrollmentId, f.l2(), "remedial", "Different guidance at the same instant", 0);
+        MvcResult result = call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/adaptive-guidance", null), bearer(LEARNER));
+        assertProblem(result, 500, null); assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+        assertFalse(result.getResponse().getContentAsString().contains(enrollmentId.toString()));
+    }
+
+    @Test void ad10GuidanceSnapshotRemainsCoherentAcrossACommittedConcurrentWriter() throws Exception {
+        var f = guidanceFixture();
+        UUID diagnostic = practiceQuiz(COURSE, "Placement", "diagnostic", "published", question(f.loops(), "easy"));
+        AtomicInteger hooks = new AtomicInteger();
+        BEFORE_MASTERY_READ.set(() -> {
+            hooks.incrementAndGet();
+            commitSqlElsewhere("UPDATE public.quizzes SET publication_status = 'hidden' WHERE id = ?", diagnostic);
+            commitSqlElsewhere("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,'unknown')",
+                    UUID.randomUUID(), LEARNER, f.loops());
+        });
+        String token = bearer(LEARNER);
+        assertEquals(diagnostic.toString(), guidanceJson(COURSE, token).get("placementQuizId").asString());
+        assertEquals(1, hooks.get());
+        assertFalse(guidanceJson(COURSE, token).get("placementOffered").asBoolean());
+    }
+
+    @Test void ad10GuidanceUsesOnlyTheRuntimeReadGrantsAndActuallyNeedsHistorySelect() throws Exception {
+        var f = guidanceFixture();
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id = ? AND course_id = ?", UUID.class, LEARNER, COURSE);
+        guidanceHistory(enrollmentId, f.l1(), "continue", "Continue with the next lesson in the course order.", 0);
+        String role = "ad10_read_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE ROLE " + role + " NOLOGIN");
+        try {
+            jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+            jdbc.execute("GRANT SELECT ON public.users, public.courses, public.chapters, public.lessons, public.enrollments, "
+                    + "public.lesson_progress, public.skills, public.skill_prerequisites, public.lesson_skills, public.quizzes, "
+                    + "public.attempts, public.path_recommendations TO " + role);
+            jdbc.execute("GRANT SELECT (user_id,skill_id,state) ON public.learner_skill_masteries TO " + role);
+            jdbc.execute("GRANT SELECT (id,lesson_id,publication_status) ON public.learning_materials TO " + role);
+            outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> {
+                jdbc.execute("SET LOCAL ROLE " + role);
+                var result = as(LEARNER, Role.LEARNER, () -> masteryQueries.readAdaptiveGuidance(COURSE));
+                assertEquals(f.l1(), result.currentRecommendation().targetLessonId());
+                assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()", Object.class));
+                return null;
+            });
+            jdbc.execute("REVOKE SELECT ON public.path_recommendations FROM " + role);
+            assertThrows(DataAccessException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> {
+                jdbc.execute("SET LOCAL ROLE " + role);
+                return as(LEARNER, Role.LEARNER, () -> masteryQueries.readAdaptiveGuidance(COURSE));
+            }));
+        } finally {
+            jdbc.execute("DROP OWNED BY " + role);
+            jdbc.execute("DROP ROLE " + role);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"published", "hidden"})
+    void ad10Ir01ForeignMappedLessonFailsClosedBeforePublicationFiltering(String publication) throws Exception {
+        var f = guidanceFixture();
+        UUID foreign = "published".equals(publication) ? lesson(chapter(SECOND, 1), 1)
+                : hiddenLesson(chapter(SECOND, 1), 1);
+        jdbc.update("INSERT INTO public.lesson_skills (id,lesson_id,skill_id) VALUES (?,?,?)",
+                UUID.randomUUID(), foreign, f.loops());
+        String token = bearer(LEARNER), before = mutableState();
+        var result = call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/adaptive-guidance", null), token);
+        assertProblem(result, 500, null);
+        assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+        String body = result.getResponse().getContentAsString();
+        assertFalse(body.contains(foreign.toString()));
+        assertFalse(body.contains(SECOND.toString()));
+        assertFalse(body.contains("Persisted Lesson mapping"));
+        assertEquals(before, mutableState());
+    }
+
+    @Test void ad10Ir01ValidHiddenSameCourseMappingIsAcceptedWithoutBecomingGuidance() throws Exception {
+        var f = guidanceFixture(); // Includes a real hidden Lesson mapped to Loops.
+        UUID enrollmentId = jdbc.queryForObject("SELECT id FROM public.enrollments WHERE user_id=? AND course_id=?",
+                UUID.class, LEARNER, COURSE);
+        guidanceHistory(enrollmentId, f.l1(), "continue", "Continue with the next lesson in the course order.", 0);
+        String token = bearer(LEARNER), before = mutableState();
+        var withHidden = guidanceJson(COURSE, token);
+        assertEquals(List.of(f.l1().toString(), f.l2().toString(), f.unmapped().toString()),
+                withHidden.get("lessons").valueStream().map(l -> l.get("lessonId").asString()).toList());
+        assertEquals(f.l1().toString(), withHidden.get("currentRecommendation").get("targetLessonId").asString());
+        assertFalse(withHidden.toString().contains(f.hidden().toString()));
+        assertEquals(before, mutableState());
+        jdbc.update("DELETE FROM public.lesson_skills WHERE lesson_id=?", f.hidden());
+        assertEquals(withHidden, guidanceJson(COURSE, token), "hidden mappings are valid but never routing inputs");
+    }
+
+    @Test void ad10Ir01CourseAssertionRequiresSnapshotAndLearnerAdmissionEvenForEmptyTargets() {
+        var f = guidanceFixture();
+        assertTrue(AopUtils.isAopProxy(structure));
+        assertThrows(IllegalTransactionStateException.class,
+                () -> structure.requireLearnerMappedLessonsInCourse(COURSE, Set.of(f.hidden())));
+        for (int isolation : List.of(TransactionDefinition.ISOLATION_READ_COMMITTED, TransactionDefinition.ISOLATION_REPEATABLE_READ)) {
+            for (boolean readOnly : List.of(false, true)) {
+                if (readOnly && isolation == TransactionDefinition.ISOLATION_REPEATABLE_READ) continue;
+                assertThrows(IllegalStateException.class, () -> outer(isolation, readOnly).execute(status ->
+                        as(LEARNER, Role.LEARNER, () -> {
+                            // SECOND would be 403 if admission ran before the transaction guard.
+                            structure.requireLearnerMappedLessonsInCourse(SECOND, Set.of());
+                            return null;
+                        })));
+            }
+        }
+        for (var actor : List.of(new Object[]{OWNER, Role.INSTRUCTOR}, new Object[]{ADMIN, Role.ADMIN})) {
+            assertThrows(AccessDeniedException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                    .execute(status -> as((UUID) actor[0], (Role) actor[1], () -> {
+                        structure.requireLearnerMappedLessonsInCourse(COURSE, Set.of(f.hidden())); return null;
+                    })));
+        }
+        assertThrows(AccessDeniedException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                .execute(status -> as(LEARNER, Role.LEARNER, () -> {
+                    structure.requireLearnerMappedLessonsInCourse(SECOND, Set.of()); return null;
+                })));
+        assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                .execute(status -> as(LEARNER, Role.LEARNER, () -> {
+                    structure.requireLearnerMappedLessonsInCourse(COURSE, Set.of(UUID.randomUUID())); return null;
+                })));
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> as(LEARNER, Role.LEARNER, () -> {
+            structure.requireLearnerMappedLessonsInCourse(COURSE, Set.of(f.l1(), f.hidden()));
+            assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
+            assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
+            assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()", Object.class));
+            return null;
+        }));
+    }
+
+    @Test void ad10Ir01MappingAncestryUsesTheEstablishedSnapshotAcrossCommittedLessonMove() throws Exception {
+        var f = guidanceFixture();
+        UUID foreignChapter = chapter(SECOND, 1);
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> as(LEARNER, Role.LEARNER, () -> {
+            learnerStates.readLearnerState(COURSE); // Establish the PostgreSQL snapshot before the writer commits.
+            try (Connection writer = dataSource.getConnection();
+                    PreparedStatement update = writer.prepareStatement("UPDATE public.lessons SET chapter_id=? WHERE id=?")) {
+                writer.setAutoCommit(true);
+                update.setQueryTimeout(Math.toIntExact(WAIT_SECONDS));
+                update.setObject(1, foreignChapter); update.setObject(2, f.hidden());
+                assertEquals(1, update.executeUpdate());
+            } catch (SQLException failure) {
+                throw new AssertionError("Disposable corrupt-writer fixture did not commit", failure);
+            }
+            var during = masteryQueries.readAdaptiveGuidance(COURSE);
+            assertEquals(List.of(f.l1(), f.l2(), f.unmapped()), during.lessons().stream().map(MasteryQueryService.LessonGuidance::lessonId).toList());
+            assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()", Object.class));
+            return null;
+        }));
+        assertEquals(foreignChapter, jdbc.queryForObject("SELECT chapter_id FROM public.lessons WHERE id=?", UUID.class, f.hidden()));
+        var fresh = call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/adaptive-guidance", null), bearer(LEARNER));
+        assertProblem(fresh, 500, null);
+        assertEquals("no-store", fresh.getResponse().getHeader("Cache-Control"));
+    }
+
+    @Test void ad16AllEightCt33OperationsAreReachableWithExactNullFieldsAndNoWrites() throws Exception {
+        var f = guidanceFixture();
+        String self = bearer(LEARNER), owner = bearer(OWNER);
+        String learnerRoot = "/api/courses/" + COURSE;
+        String ownerRoot = "/api/instructor/courses/" + COURSE + "/learners";
+        for (String path : List.of(learnerRoot + "/mastery-map",learnerRoot + "/adaptive-guidance","/api/me/recommendations")) {
+            var result = call(new Operation(HttpMethod.GET,path,null),self);
+            json(result,200); assertEquals("no-store",result.getResponse().getHeader("Cache-Control"));
+        }
+        for (String suffix : List.of("","/"+LEARNER,"/"+LEARNER+"/mastery-map","/"+LEARNER+"/recommendations","/"+LEARNER+"/attempts")) {
+            var result = call(new Operation(HttpMethod.GET,ownerRoot+suffix,null),owner);
+            json(result,200); assertEquals("no-store",result.getResponse().getHeader("Cache-Control"));
+        }
+        var map = json(call(new Operation(HttpMethod.GET,learnerRoot+"/mastery-map",null),self),200);
+        assertEquals(3,map.get("skills").size());
+        for (var skill : map.get("skills")) {
+            assertEquals("unknown",skill.get("state").asString());
+            assertTrue(skill.get("latestScore").isNull()); assertTrue(skill.get("latestAssessedAt").isNull());
+            assertFalse(skill.get("relatedLessonIds").toString().contains(f.hidden().toString()));
+        }
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.learner_skill_masteries",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.path_recommendations",Integer.class));
+    }
+
+    @ParameterizedTest @ValueSource(strings={"/mastery-map","/recommendations","/attempts",""})
+    void ad16OwnerRejectsLeftAbsentForeignAndWrongRolesBeforeProtectedReads(String suffix) throws Exception {
+        guidanceFixture();
+        String path="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+suffix;
+        json(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),200);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OTHER)),403,null);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(ADMIN)),403,null);
+        jdbc.update("UPDATE public.enrollments SET status='left' WHERE course_id=? AND user_id=?",COURSE,LEARNER);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),404,null);
+        jdbc.update("DELETE FROM public.enrollments WHERE course_id=? AND user_id=?",COURSE,LEARNER);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),404,null);
+        jdbc.update("UPDATE public.courses SET publication_status='hidden' WHERE id=?",COURSE);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OTHER)),404,null);
+    }
+
+    @Test void ad16AuthenticationSyntaxRoleAndNoStorePrecedenceAndDefaultDeny() throws Exception {
+        guidanceFixture();
+        for(String path:List.of("/api/courses/bad/mastery-map","/api/instructor/courses/bad/learners",
+                "/api/instructor/courses/"+COURSE+"/learners/bad/attempts","/api/me/recommendations?size=0")) {
+            var operation=new Operation(HttpMethod.GET,path,null);
+            var unauth=call(operation,null); assertProblem(unauth,401,null);
+            assertEquals("no-store",unauth.getResponse().getHeader("Cache-Control"));
+            var malformed=call(operation,bearer(ADMIN)); assertProblem(malformed,400,null);
+            assertEquals("no-store",malformed.getResponse().getHeader("Cache-Control"));
+        }
+        for(String query:List.of("?page=0&page=1","?page=-1","?size=101","?page=2147483648","?unexpected=x"))
+            assertProblem(call(new Operation(HttpMethod.GET,"/api/me/recommendations"+query,null),bearer(LEARNER)),400,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/courses/"+COURSE+"/mastery-map",null),bearer(ADMIN)),403,null);
+        assertProblem(call(new Operation(HttpMethod.POST,"/api/me/recommendations",null),bearer(LEARNER)),403,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/export",null),bearer(OWNER)),403,null);
+    }
+
+    @ParameterizedTest @ValueSource(strings={"hidden","published"})
+    void ad16MapHomeAndOwnerMapRejectForeignAncestryBeforeFiltering(String publication) throws Exception {
+        var f=guidanceFixture();
+        UUID foreign="published".equals(publication)?lesson(chapter(SECOND,1),1):hiddenLesson(chapter(SECOND,1),1);
+        jdbc.update("INSERT INTO public.lesson_skills(id,lesson_id,skill_id) VALUES (?,?,?)",UUID.randomUUID(),foreign,f.loops());
+        for(String path:List.of("/api/courses/"+COURSE+"/mastery-map","/api/me/recommendations"))
+            assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(LEARNER)),500,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/mastery-map",null),bearer(OWNER)),500,null);
+    }
+
+    @Test void ad16BulkAndSingleGuidanceRejectTheSameNewestTieAndHistoryRetainsEveryRow() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Continue with the next lesson in the course order.",0);
+        guidanceHistory(e,f.l2(),"remedial","Second guidance at the same instant",0);
+        for(String path:List.of("/api/me/recommendations","/api/courses/"+COURSE+"/adaptive-guidance"))
+            assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(LEARNER)),500,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners",null),bearer(OWNER)),500,null);
+        var log=json(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/recommendations",null),bearer(OWNER)),200);
+        assertEquals(2,log.get("totalElements").asInt());
+    }
+
+    @Test void ad16HistoryOrdersGuidanceBeforeSkipsAtExactMicrosecondsAndOwnerMarkerIsUnfiltered() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l2(),"skip","Skip",0);
+        guidanceHistory(e,f.l1(),"continue","Old guidance",0);
+        Instant instant=Instant.parse("2026-11-28T00:00:01.123456Z");
+        jdbc.update("INSERT INTO public.path_recommendations(id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at) VALUES (?,?,?,'remedial','Stale but retained',?)",
+                UUID.randomUUID(),e,f.l2(),OffsetDateTime.ofInstant(instant,ZoneOffset.UTC));
+        String root="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER;
+        var detail=json(call(new Operation(HttpMethod.GET,root,null),bearer(OWNER)),200);
+        assertEquals("remedial",detail.get("currentRecommendation").get("type").asString());
+        assertEquals(instant,Instant.parse(detail.get("currentRecommendation").get("recommendedAt").asString()));
+        var log=json(call(new Operation(HttpMethod.GET,root+"/recommendations?size=2",null),bearer(OWNER)),200);
+        assertEquals(3,log.get("totalElements").asInt());
+        assertEquals("remedial",log.get("content").get(0).get("type").asString());
+        assertEquals("continue",log.get("content").get(1).get("type").asString());
+        var last=json(call(new Operation(HttpMethod.GET,root+"/recommendations?size=2&page=1",null),bearer(OWNER)),200);
+        assertEquals("skip",last.get("content").get(0).get("type").asString());
+        assertTrue(json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation").isNull());
+    }
+
+    @Test void ad16HomeAndGuidanceShareValidityAcrossCompletionRenameAndDisabledMode() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Continue with the next lesson in the course order.",0);
+        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
+        jdbc.update("INSERT INTO public.lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",UUID.randomUUID(),e,f.l1());
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?)",UUID.randomUUID(),COURSE,f.strings(),f.loops());
+        mastery(f.strings(),"weak"); mastery(f.loops(),"learning");
+        guidanceHistory(e,f.l1(),"remedial",com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder.remedial("Strings","Loops"),1);
+        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
+        assertTrue(ad16HomeRecommendation().get("targetCompleted").asBoolean());
+        jdbc.update("UPDATE public.skills SET name='Renamed' WHERE id=?",f.loops());
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?",COURSE);
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+    }
+
+    @ParameterizedTest @ValueSource(strings={"completed","left","hidden"})
+    void ad16HomeOmitsExcludedPopulationRatherThanSynthesizingNullRows(String excluded) throws Exception {
+        guidanceFixture();
+        if(excluded.equals("hidden")) jdbc.update("UPDATE public.courses SET publication_status='hidden' WHERE id=?",COURSE);
+        else jdbc.update("UPDATE public.enrollments SET status=? WHERE course_id=? AND user_id=?",excluded,COURSE,LEARNER);
+        var result=json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200);
+        assertEquals(0,result.get("totalElements").asInt()); assertEquals(0,result.get("content").size());
+    }
+
+    @Test void ad16DistributionAndNewCourseReadsUseOneReadOnlySnapshotAndColumnPrivileges() {
+        var f=guidanceFixture(); mastery(f.loops(),"unknown"); mastery(f.arrays(),"mastered"); mastery(f.strings(),"weak");
+        String role="ad16_read_"+UUID.randomUUID().toString().replace("-",""); jdbc.execute("CREATE ROLE "+role+" NOLOGIN");
+        try {
+            jdbc.execute("GRANT USAGE ON SCHEMA public TO "+role);
+            jdbc.execute("GRANT SELECT ON public.users,public.courses,public.chapters,public.lessons,public.enrollments,public.lesson_progress,public.skills,public.skill_prerequisites,public.lesson_skills,public.quizzes,public.attempts,public.attempt_answers,public.quiz_questions,public.questions,public.path_recommendations TO "+role);
+            jdbc.execute("GRANT SELECT(user_id,skill_id,state) ON public.learner_skill_masteries TO "+role);
+            jdbc.execute("GRANT SELECT(id,lesson_id,publication_status) ON public.learning_materials TO "+role);
+            outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+                jdbc.execute("SET LOCAL ROLE "+role);
+                var distribution=masteryQueries.readMasteryDistribution(COURSE,Set.of(LEARNER));
+                assertEquals(List.of("Arrays","Loops","Strings"),distribution.stream().map(MasteryQueryService.SkillMasteryCount::skillName).toList());
+                assertEquals(1,distribution.get(0).mastered()); assertEquals(1,distribution.get(1).unknown()); assertEquals(1,distribution.get(2).weak());
+                assertEquals(1,as(OWNER,Role.INSTRUCTOR,()->enrollment.listJoinedLearners(COURSE,0,20)).totalElements());
+                assertEquals(3,as(OWNER,Role.INSTRUCTOR,()->masteryQueries.readOwnedMasteryMap(COURSE,LEARNER)).skills().size());
+                assertEquals(1,as(LEARNER,Role.LEARNER,()->masteryQueries.listMyRecommendations(0,20)).totalElements());
+                assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()",Object.class));
+                return null;
+            });
+        } finally { jdbc.execute("DROP OWNED BY "+role); jdbc.execute("DROP ROLE "+role); }
+    }
+
+    @Test void ad16MapEstablishedSnapshotKeepsOldGraphAndMasteryAfterConcurrentCommit() {
+        var f=guidanceFixture();
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            var before=as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE));
+            commitSqlElsewhere("UPDATE public.skills SET name='Changed after snapshot' WHERE id=?",f.loops());
+            assertEquals(before,as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE)));
+            return null;
+        });
+        assertTrue(as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE)).skills().stream().anyMatch(s->s.name().equals("Changed after snapshot")));
+    }
+
+    @Test void ad16JoinedLearnerIdsProducerIsImmutableAndExcludesLeftMembership() {
+        guidanceFixture();
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(status->{
+            var result=enrollment.joinedLearnerIds(COURSE); assertEquals(Set.of(LEARNER),result);
+            assertThrows(UnsupportedOperationException.class,()->result.clear());
+            assertEquals(Set.of(),enrollment.joinedLearnerIds(UUID.randomUUID())); return null;
+        });
+        jdbc.update("UPDATE public.enrollments SET status='completed' WHERE course_id=?",COURSE);
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(s->{ assertEquals(Set.of(LEARNER),enrollment.joinedLearnerIds(COURSE));return null; });
+        jdbc.update("UPDATE public.enrollments SET status='left' WHERE course_id=?",COURSE);
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(s->{ assertTrue(enrollment.joinedLearnerIds(COURSE).isEmpty());return null; });
+        assertThrows(IllegalTransactionStateException.class,()->enrollment.joinedLearnerIds(COURSE));
+    }
+
+    @Test void ad16ExecutionHistorySeesSkipOnlyLatestTimeUnderRootAndRejectsReportingReuse() {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Current",0); guidanceHistory(e,f.l2(),"skip","Later skip",1);
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_READ_COMMITTED,false).execute(s->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        var result=as(LEARNER,Role.LEARNER,()->service.withLearnerAssessmentWrite(COURSE,()->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        assertEquals("Current",result.currentGuidance().orElseThrow().reason());
+        assertEquals(Instant.parse("2026-11-28T00:00:01Z"),result.latestHistoryInstant().orElseThrow());
+        jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id=? AND recommendation_type='continue'",e);
+        var skipOnly=as(LEARNER,Role.LEARNER,()->service.withLearnerAssessmentWrite(COURSE,()->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        assertTrue(skipOnly.currentGuidance().isEmpty());assertEquals(result.latestHistoryInstant(),skipOnly.latestHistoryInstant());
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(s->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+    }
+
+    @Test void ad16MapUsesRealAs16EvidenceWithoutRecomputingStoredMasteryAndOwnerAttemptsStaySubmittedOnly() throws Exception {
+        var f=guidanceFixture(); UUID question=question(f.loops(),"easy");
+        UUID quiz=practiceQuiz(COURSE,"Evidence quiz","practice","published",question);
+        UUID attempt=attemptRow(quiz);
+        jdbc.update("INSERT INTO public.attempt_answers(id,attempt_id,question_id,position,selected_options,is_correct) VALUES (?,?,?,1,ARRAY[true,false],true)",UUID.randomUUID(),attempt,question);
+        jdbc.update("UPDATE public.attempts SET submitted_at=started_at+interval '1 second',score_percentage=100 WHERE id=?",attempt);
+        mastery(f.loops(),"weak");
+        String self=bearer(LEARNER),owner=bearer(OWNER);
+        String root="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER;
+        var learner=json(call(new Operation(HttpMethod.GET,"/api/courses/"+COURSE+"/mastery-map",null),self),200);
+        var owned=json(call(new Operation(HttpMethod.GET,root+"/mastery-map",null),owner),200);
+        assertEquals(learner,owned);
+        var skill=learner.get("skills").valueStream().filter(s->s.get("id").asString().equals(f.loops().toString())).findFirst().orElseThrow();
+        assertEquals("weak",skill.get("state").asString()); assertEquals(100,skill.get("latestScore").asInt());
+        assertFalse(skill.get("latestAssessedAt").isNull());
+        assertEquals("weak",jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries WHERE user_id=? AND skill_id=?",String.class,LEARNER,f.loops()));
+        var attempts=json(call(new Operation(HttpMethod.GET,root+"/attempts",null),owner),200);
+        assertEquals(1,attempts.get("totalElements").asInt()); assertEquals(attempt.toString(),attempts.get("content").get(0).get("attemptId").asString());
+        assertEquals(Set.of("attemptId","quizId","quizTitle","quizKind","attemptNumber","submittedAt","scorePercentage"),
+                attempts.get("content").get(0).propertyStream().map(Map.Entry::getKey).collect(Collectors.toSet()));
+    }
+
+    @Test void ad16HomeExecutesOneSetBasedQueryPerAdaptiveDataSetForTwoCoursesAndMatchesProgressPaging() throws Exception {
+        guidanceFixture();
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=true,adaptive_settings='{}'::jsonb WHERE id=?",SECOND);
+        jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES (?,?,?,'active')",UUID.randomUUID(),LEARNER,SECOND);
+        skillRow(SECOND,"Second Course skill");
+        List<String> sql=new ArrayList<>();RECORDED_SQL.set(sql);
+        try { assertEquals(2,as(LEARNER,Role.LEARNER,()->masteryQueries.listMyRecommendations(0,20)).content().size()); }
+        finally {RECORDED_SQL.remove();}
+        for(String table:List.of("skills","skill_prerequisites","lesson_skills","learner_skill_masteries","path_recommendations")) {
+            long queries=sql.stream().map(q->q.toLowerCase(java.util.Locale.ROOT)).filter(q->q.matches("(?s).*\\bfrom (public\\.)?"+table+"\\b.*")).count();
+            assertEquals(1,queries,table+": "+sql);
+        }
+        String token=bearer(LEARNER);
+        for(int page=0;page<3;page++) {
+            var recommendations=json(call(new Operation(HttpMethod.GET,"/api/me/recommendations?size=1&page="+page,null),token),200);
+            var progress=json(call(new Operation(HttpMethod.GET,"/api/me/course-progress?size=1&page="+page,null),token),200);
+            assertEquals(progress.get("totalElements"),recommendations.get("totalElements"));
+            assertEquals(progress.get("content").valueStream().map(row->row.get("courseId").asString()).toList(),
+                    recommendations.get("content").valueStream().map(row->row.get("courseId").asString()).toList());
+        }
+    }
+
+    @Test void ad16InsightsUseJoinedPopulationNamesProgressAndAllFourMasteryCounts() throws Exception {
+        var f=guidanceFixture();UUID e=ad16Enrollment();
+        jdbc.update("INSERT INTO public.lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,true)",UUID.randomUUID(),e,f.l1());
+        jdbc.update("UPDATE public.users SET role='learner' WHERE id=?",OTHER);
+        jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES (?,?,?,'completed')",UUID.randomUUID(),OTHER,COURSE);
+        mastery(f.loops(),"learning");mastery(f.arrays(),"mastered");mastery(f.strings(),"weak");
+        skillRow(COURSE,"Implicit Unknown");
+        String root="/api/instructor/courses/"+COURSE+"/learners";
+        var list=json(call(new Operation(HttpMethod.GET,root+"?size=1",null),bearer(OWNER)),200);
+        assertEquals(2,list.get("totalElements").asInt());assertEquals(1,list.get("content").size());
+        var detail=json(call(new Operation(HttpMethod.GET,root+"/"+LEARNER,null),bearer(OWNER)),200);
+        assertEquals("CO14 user",detail.get("displayName").asString());assertEquals(33,detail.get("progressPercentage").asInt());
+        assertEquals(1,detail.get("completedLessons").asInt());assertEquals(3,detail.get("totalLessons").asInt());
+        for(String state:List.of("unknown","learning","mastered","weak"))assertEquals(1,detail.get("masteryCounts").get(state).asInt());
+    }
+
+    @Test void ad16AdmittedMappingAssertionRejectsMissingTargetsAndIncompatibleTransactions() {
+        var f=guidanceFixture();
+        Map<UUID,Set<UUID>> targets=Map.of(COURSE,Set.of(f.hidden()));
+        assertThrows(IllegalTransactionStateException.class,()->structure.requireAdmittedMappedLessonsInCourses(targets));
+        for(int isolation:List.of(TransactionDefinition.ISOLATION_READ_COMMITTED,TransactionDefinition.ISOLATION_REPEATABLE_READ))
+            for(boolean readOnly:List.of(false,true)) {
+                if(isolation==TransactionDefinition.ISOLATION_REPEATABLE_READ && readOnly) continue;
+                assertThrows(IllegalStateException.class,()->outer(isolation,readOnly).execute(status->{
+                    structure.requireAdmittedMappedLessonsInCourses(targets);return null;
+                }));
+            }
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            as(LEARNER,Role.LEARNER,()->learnerStates.readLearnerState(COURSE));
+            structure.requireAdmittedMappedLessonsInCourses(targets);return null;
+        });
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            as(LEARNER,Role.LEARNER,()->learnerStates.readLearnerState(COURSE));
+            structure.requireAdmittedMappedLessonsInCourses(Map.of(COURSE,Set.of(UUID.randomUUID())));return null;
+        }));
+    }
+
+    private UUID ad16Enrollment() { return jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",UUID.class,COURSE,LEARNER); }
+    private JsonNode ad16HomeRecommendation() throws Exception { return json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation"); }
+    private JsonNode ad16GuidanceRecommendation() throws Exception { return guidanceJson(COURSE,bearer(LEARNER)).get("currentRecommendation"); }
+
+    private PracticeFixture guidanceFixture() {
+        var f = practiceFixture();
+        jdbc.update("UPDATE public.courses SET adaptive_settings = ?::jsonb WHERE id = ?",
+                "{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":6}", COURSE);
+        return f;
+    }
+    private JsonNode guidanceJson(UUID course, String token) throws Exception {
+        var result = call(new Operation(HttpMethod.GET, "/api/courses/" + course + "/adaptive-guidance", null), token);
+        assertEquals("no-store", result.getResponse().getHeader("Cache-Control"));
+        return json(result, 200);
+    }
+    private void guidanceHistory(UUID enrollmentId, UUID lesson, String type, String reason, int second) {
+        jdbc.update("INSERT INTO public.path_recommendations (id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at) "
+                + "VALUES (?,?,?,?,?,?)", UUID.randomUUID(), enrollmentId, lesson, type, reason,
+                OffsetDateTime.parse("2026-11-28T00:00:00Z").plusSeconds(second));
+    }
+
     private record PracticeFixture(UUID l1, UUID l2, UUID unmapped, UUID hidden, UUID loops, UUID arrays, UUID strings) { }
 
     private PracticeFixture practiceFixture() {

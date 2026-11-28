@@ -72,6 +72,16 @@ this branch work is author-verified, with [scope and execution evidence](docs/te
 Independent review, required CI, protected integration, notification consumers,
 frontend screens and release/deployment remain separate gates.
 
+**AD16/Course branch update — 28 November 2026:** [PR #313](https://github.com/chi-thanh-nguyen/codemastery/pull/313)
+implements all eight CT33 read operations, learner/owner Mastery Maps, Instructor
+insights and history, page-level Home recommendations and the CT13 distribution
+producer. It includes Course CT33 reads and the bounded joined-learner producer.
+These APIs read stored mastery and Assessment evidence; AD13's quiz-driven update
+orchestration, AD08 settings, Admin reporting orchestration and frontend delivery
+remain separate. The additional CO06 Administrator admission companion is in
+active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
+Independent review, protected integration and deployment are not claimed.
+
 ### Releases and deployment
 
 The published `v0.1.0-preview.1` is a prerelease. At this snapshot,

@@ -1,12 +1,14 @@
 package com.codemastery.modules.admin.api.dto;
 
-import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationOutcome;
-import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationReportItem;
+import com.codemastery.modules.admin.application.service.AdminCourseService.AdminCourseItem;
+import com.codemastery.modules.admin.application.service.AdminCourseService.AdminCourseOutcome;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
+import java.util.UUID;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
+import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationOutcome;
+import com.codemastery.modules.admin.application.service.ContentModerationService.ModerationReportItem;
 
 /** Response DTOs of the Admin REST boundary. Persistence entities are never exposed. */
 public final class AdminResponses {
@@ -14,6 +16,24 @@ public final class AdminResponses {
     private AdminResponses() {
     }
 
+    /** B7AdminCourse. {@code instructorDisplayName} is always present and null for a missing account. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record AdminCourse(UUID courseId, String title, String publicationStatus, UUID instructorId,
+                              String instructorDisplayName) {
+
+        public static AdminCourse from(AdminCourseItem item) {
+            return new AdminCourse(item.courseId(), item.title(), item.publicationStatus(), item.instructorId(),
+                    item.instructorDisplayName());
+        }
+    }
+
+    /** B7AdminCourseChange. */
+    public record AdminCourseChange(AdminCourse course, boolean changed) {
+
+        public static AdminCourseChange from(AdminCourseOutcome outcome) {
+            return new AdminCourseChange(AdminCourse.from(outcome.course()), outcome.changed());
+        }
+    }
     /**
      * B7ModerationReport. Every property is always present; names and titles are null for a missing account or
      * Lesson, and the post properties are null for a Lesson target.

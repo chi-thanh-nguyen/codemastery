@@ -73,6 +73,25 @@ public class RecommendationService {
     }
 
     /**
+     * AD16 execution read handoff for AD13, never a reporting or REST operation.
+     * Course proves the held root and actual read-write READ COMMITTED transaction first.
+     * Learner and enrollment IDs come only from that persisted, guarded Course state.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ExecutionHistory readExecutionHistory(UUID courseId, UUID learnerId) {
+        var state = learnerStates.readExecutionState(courseId, learnerId);
+        if (state.enrollmentId() == null
+                || !("active".equals(state.membershipStatus()) || "completed".equals(state.membershipStatus()))) {
+            throw new IllegalStateException("Recommendation execution reads require joined membership");
+        }
+        return new ExecutionHistory(history.findExecutionCurrentGuidance(state.enrollmentId()),
+                history.findLatestHistoryInstant(state.enrollmentId()));
+    }
+
+    public record ExecutionHistory(java.util.Optional<PathRecommendation> currentGuidance,
+            java.util.Optional<Instant> latestHistoryInstant) { }
+
+    /**
      * Reads the current Learner's practice recommendation for one Lesson (OpenAPI
      * {@code b8ReadPracticeRecommendation}).
      *

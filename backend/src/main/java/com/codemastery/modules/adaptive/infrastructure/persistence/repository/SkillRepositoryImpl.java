@@ -47,6 +47,20 @@ public class SkillRepositoryImpl implements SkillRepository {
     }
 
     @Override
+    public List<Skill> findSkillsForCourses(Collection<UUID> courseIds) {
+        var ids = java.util.Set.copyOf(courseIds);
+        return ids.isEmpty() ? List.of() : skills.findByCourseIdIn(ids).stream()
+                .map(SkillRepositoryImpl::toDomain).toList();
+    }
+
+    @Override
+    public List<SkillPrerequisite> findPrerequisitesForCourses(Collection<UUID> courseIds) {
+        var ids = java.util.Set.copyOf(courseIds);
+        return ids.isEmpty() ? List.of() : prerequisites.findByCourseIdIn(ids).stream()
+                .map(SkillRepositoryImpl::toDomain).toList();
+    }
+
+    @Override
     public Optional<Skill> findSkill(UUID courseId, UUID skillId) {
         if (courseId == null || skillId == null) {
             return Optional.empty();

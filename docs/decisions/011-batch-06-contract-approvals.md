@@ -969,3 +969,139 @@ application service or database. OpenAPI duplicate-key/reference checks and exac
 semantic comparison passed: all 751 reference occurrences resolve, all 87
 operations remain, and only five Batch 6 descriptions change beyond the inherited
 Batch 5 correction. Real PostgreSQL and quiz-client integration remain NOT_RUN.
+
+## 22. CT33 mapping ancestry assertion — 28 November 2026
+
+**CT33-MAPPING-ANCESTRY-2026-11-28-r1; DELEGATED_APPROVED.** The Project Leader's
+"Targeted Remediation — AD10-IR-01 & AD10-IR-02, Course Mapping Integrity and
+Contract Consistency" instruction explicitly authorizes this smallest necessary
+compatible extension for PR #304. OpenAI Codex selected and implemented it as
+remediation author; this is not independent finding closure or GitHub approval.
+
+AD10-IR-01 reproduced a foreign-Course persisted Lesson mapping returning 200 from
+guidance. ADR005 §§4.1/4.3 and §7 above require integrity failure. The existing
+learner projections deliberately expose published Lessons only, so absence there
+cannot distinguish a valid hidden same-Course target from a foreign or missing one.
+Changing `readStructure` or `LearnerCourseState` to expose hidden identities would
+widen a settled read boundary. Instructor impersonation and cross-module repository
+access remain prohibited.
+
+Add only this assertion in the existing Course application `CourseStructureService`:
+
+```java
+public void requireLearnerMappedLessonsInCourse(UUID courseId, Set<UUID> lessonIds);
+```
+
+Its only production caller is `MasteryQueryService.readAdaptiveGuidance`, after
+`readLearnerState` admission and validation of Adaptive's stored mappings, and
+**before** filtering their targets to published Lessons. IDs come from Adaptive's
+Course-scoped persisted mappings, never a REST selector. The assertion first
+requires the caller's actual read-only REPEATABLE READ transaction (MANDATORY,
+explicit guard; no new transaction), then applies unchanged CT03 current-Learner
+Course admission, including for an empty target set. It internally proves every
+requested Lesson → Chapter → Course path, regardless of publication. Missing or
+foreign ancestry is an integrity failure (safe 500); valid hidden same-Course
+mappings succeed but remain excluded by the caller's published projection.
+Null identifiers are internal argument errors. The method returns no data, hidden
+identity, body, title, role or permission capability; no arbitrary actor is accepted.
+Existing owner/learner projections and their audiences are unchanged.
+
+Reuse Course's existing internal scalar `findLessonCourseId` query; all reads join
+the admitted snapshot and take no write lock. Existing CT17 SELECT on `lessons`
+and `chapters` covers its `lessons.id/chapter_id` and `chapters.id/course_id` columns.
+No repository interface, schema, migration, grant, default privilege, event or
+runtime configuration change is needed. This is one integrity assertion, not
+additional AD08/AD13 or unfinished AD16 functionality.
+
+Verification obligations: foreign published and hidden targets both fail safely;
+valid hidden same-Course targets are accepted without appearing in guidance;
+missing targets, absent/incompatible transactions and unauthorized actors are
+refused; a committed corrupt ancestry change is invisible to an established
+snapshot and fails a fresh read; the restricted-role guidance composition and
+AST caller allowlist remain valid. Source-baseline negative controls must fail.
+Executed evidence is recorded separately in `docs/testing.md`.
+
+CT25.init/AD13, frontend and QA03/QA04 acceptance, eligible Course/Adaptive and
+infrastructure CODEOWNER review, protected checks, actual runtime grants and
+deployment remain separate. This extension accepts no operational risk.
+
+## 23. AD16 completion handoffs — 28 November 2026
+
+**Authority:** the Project Leader's explicit “AD16 Full Implementation Completion,
+CO15 and Course Module Completion” assignment for PR #313 delegates necessary
+technical decisions, narrowly justified contract corrections, implementation,
+tests and publication. OpenAI Codex selects the following compatible extensions
+as remediation author. This is `DELEGATED_APPROVED`, not independent human review,
+acceptance, CODEOWNER approval, integration, operational acceptance or deployment.
+All unaffected contracts and the historical rationale above remain effective.
+
+### 23.1 CT33-ADMITTED-MAPPING-2026-11-28-r1
+
+Section 22's Learner-only assertion is sound for guidance and remains unchanged.
+The two Mastery Maps and page-level Home composition also require proof of every
+persisted Lesson mapping before publication filtering. A published-only projection
+cannot distinguish valid hidden same-Course mappings from missing/foreign targets.
+An owner cannot reuse a Learner-only assertion. Alternatives rejected: expose
+hidden identities; impersonate a Learner; read Course tables from Adaptive; or
+repeat one ancestry query per Lesson/Course.
+
+Add `CourseStructureService.requireAdmittedMappedLessonsInCourses(Map<UUID,
+Set<UUID>> mappedLessons)`, an assertion-only, actorless MANDATORY participant.
+Its only production caller is `MasteryQueryService`, specifically after
+`readLearnerState`, `readOwnedLearnerState` or `listMyAdaptiveEnrollments` admits
+the selected learner/Courses in the same actual read-only REPEATABLE READ snapshot.
+Only Adaptive's persisted Course-scoped mappings supply these IDs; no HTTP actor
+or arbitrary selector is accepted by this participant. It returns no data and
+confers no admission. Course proves Lesson → Chapter → Course ancestry in one
+set-based query over all targets, regardless of publication; missing or foreign
+ancestry is an integrity failure (safe 500). Hidden same-Course mappings remain
+excluded from published outputs. Empty targets do no SQL. Course owns the new
+internal bulk query; existing SELECT grants suffice. No schema/grant change.
+The consumer obligation is enforced by syntax-aware caller tests, admission-order
+unit tests and real owner/learner, corruption, snapshot and restricted-role tests.
+
+### 23.2 AD16-EXECUTION-HISTORY-2026-11-28-r1
+
+AD14 `AdaptiveDecisionService.recordAndPublish` requires the previous current
+guidance and greatest history instant across **all** types, including skip-only
+runs. Reporting `findCurrentGuidance` correctly requires read-only REPEATABLE READ;
+weakening that precondition would conflate two incompatible transaction contracts.
+
+Add `RecommendationService.readExecutionHistory(UUID courseId, UUID learnerId)`
+returning immutable `ExecutionHistory(Optional<PathRecommendation> currentGuidance,
+Optional<Instant> latestHistoryInstant)`. Only future AD13 execution orchestration
+may consume it, with persisted event/Attempt IDs under the Course root. It first
+calls `LessonProgressService.readExecutionState`, which independently verifies this
+Course's held root and actual read-write READ COMMITTED transaction, then requires
+ACTIVE/COMPLETED membership and takes the returned Enrollment ID. This narrowly
+extends §3's caller set to RecommendationService for this read-only execution
+handoff; `applyMasterySkips` callers and lock/write order remain unchanged.
+
+The two new Adaptive-owned repository reads are MANDATORY read-write READ COMMITTED
+participants, called only by this handoff: `findExecutionCurrentGuidance(UUID)`
+and `findLatestHistoryInstant(UUID)`. The former uses the same uniqueness rule as
+the reporting read; the latter uses `max(recommended_at)` across every history type.
+No clock, append, retry, commit, role impersonation or orchestration is introduced.
+The root serializes the two statements against legitimate same-Course producers.
+AD13 remains responsible for calling this handoff, applying updates and invoking
+AD14 in the approved transaction. No REST or scheduler may call it.
+
+Bulk reporting guidance now returns every row at the greatest guidance instant
+per Enrollment and rejects ties, like the single read; neither read selects by
+random UUID. Skip-only later rows affect execution time, never current guidance.
+Home loads skills, prerequisites, mappings, mastery and history with page-level
+set-based reads; its visibility and guidance share one predicate implementation.
+
+### 23.3 Course and verification scope
+
+The retained Course inventory is CO01/03/04/05/06/07/08/09/12/14/15/16 (live Issue
+inventory checked for this assignment). `EnrollmentService.joinedLearnerIds(UUID)`
+completes the existing ADR012 §3.2 actorless MANDATORY producer using Course's
+set-based membership query; its consumer set stays exactly the r2 allowlist.
+CO15's working participant and its lock order remain intact. CO06's additional
+Administrator-context admission companion is already implemented in active PR #312;
+PR #313 does not duplicate it or import that PR's unrelated code/harness changes.
+AD08, AD13, Admin reporting orchestration, notification consumers, frontend screens,
+whole-flow QA and independent acceptance remain separate. Two Windows caller tests
+normalize separators only; their exact allowlists are preserved (with the explicit
+execution handoff extension above in the participant test).

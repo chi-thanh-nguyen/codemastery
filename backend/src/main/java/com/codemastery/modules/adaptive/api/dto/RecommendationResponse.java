@@ -3,6 +3,8 @@ package com.codemastery.modules.adaptive.api.dto;
 import com.codemastery.modules.adaptive.application.decision.PracticeDifficultySelector.PracticeChoice;
 import com.codemastery.modules.adaptive.application.recommendation.RecommendationService;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.codemastery.modules.adaptive.api.dto.MasteryResponses.CurrentRecommendation;
+import com.codemastery.modules.adaptive.application.mastery.MasteryQueryService.MyRecommendationView;
 
 import java.util.UUID;
 
@@ -34,6 +36,22 @@ public final class RecommendationResponse {
             return new RecommendedPractice(choice.quizId(), choice.quizTitle(), choice.difficulty().getCode(),
                     choice.targetDifficulty().getCode(), choice.fallback(), choice.skillId(), choice.skillName(),
                     choice.skillState().getCode(), choice.reason());
+        }
+    }
+
+    /** OpenAPI {@code B6MyRecommendation}; {@code recommendation} and {@code targetLessonTitle} are always present. */
+    public record MyRecommendation(
+            UUID courseId,
+            String courseTitle,
+            @JsonInclude(JsonInclude.Include.ALWAYS) CurrentRecommendation recommendation,
+            @JsonInclude(JsonInclude.Include.ALWAYS) String targetLessonTitle) {
+
+        public static MyRecommendation from(MyRecommendationView view) {
+            return new MyRecommendation(
+                    view.courseId(),
+                    view.courseTitle(),
+                    view.recommendation() == null ? null : CurrentRecommendation.from(view.recommendation()),
+                    view.targetLessonTitle());
         }
     }
 }
