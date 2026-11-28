@@ -13,6 +13,7 @@ import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepos
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -45,6 +46,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ContentReportServiceTest {
 
+    private static final String APPROVED_EXACT_LOOKUP_CALLER =
+            "com/codemastery/modules/admin/application/service/ContentModerationService.java";
     private static final Instant NOW = Instant.parse("2026-11-18T05:06:07.123456789Z");
     private static final UUID LESSON = UUID.fromString("00000000-0000-0000-0000-00000000a001");
     private static final UUID OTHER_LESSON = UUID.fromString("00000000-0000-0000-0000-00000000a002");
@@ -285,7 +288,73 @@ class ContentReportServiceTest {
         }
     }
     @Test void exactLookupHasOnlyItsNormativelyAllowlistedProductionConsumer() throws Exception {
-        var root = java.nio.file.Path.of("src/main/java").toAbsolutePath();
+        assertOnlyApprovedExactLookupCaller(java.nio.file.Path.of("src/main/java"));
+    }
+
+    @Test void exactLookupCallerGuardDetectsAuthorizedDirectCall(@TempDir java.nio.file.Path root) throws Exception {
+        writeApprovedExactLookupCaller(root);
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER), exactLookupCallers(root));
+        assertOnlyApprovedExactLookupCaller(root);
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedDirectCall(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "service.findReportForModeration(id)");
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedBoundReference(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "service::findReportForModeration");
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedUnboundReference(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "ContentReportService::findReportForModeration");
+    }
+
+    @Test void exactLookupCallerGuardIgnoresDeclarationsCommentsAndStrings(@TempDir java.nio.file.Path root) throws Exception {
+        writeExactLookupFixture(root, "interaction/DeclarationOnly.java", """
+                class DeclarationOnly {
+                    // service.findReportForModeration(id); service::findReportForModeration
+                    /* ContentReportService::findReportForModeration */
+                    String example = "service.findReportForModeration(id); service::findReportForModeration";
+                    Object findReportForModeration(Object id) { return null; }
+                }
+                """);
+        assertEquals(java.util.Set.of(), exactLookupCallers(root));
+    }
+
+    private static void assertUnauthorizedExactLookupUsage(java.nio.file.Path root, String expression) throws Exception {
+        writeApprovedExactLookupCaller(root);
+        String unauthorized = "other/UnauthorizedCaller.java";
+        writeExactLookupFixture(root, unauthorized, """
+                class UnauthorizedCaller {
+                    Object call(ContentReportService service, UUID id) { return %s; }
+                }
+                """.formatted(expression));
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER, unauthorized), exactLookupCallers(root));
+        assertThrows(AssertionError.class, () -> assertOnlyApprovedExactLookupCaller(root));
+    }
+
+    private static void writeApprovedExactLookupCaller(java.nio.file.Path root) throws java.io.IOException {
+        writeExactLookupFixture(root, APPROVED_EXACT_LOOKUP_CALLER, """
+                class ContentModerationService {
+                    Object call(ContentReportService service, UUID id) { return service.findReportForModeration(id); }
+                }
+                """);
+    }
+
+    private static void writeExactLookupFixture(java.nio.file.Path root, String relativePath, String source)
+            throws java.io.IOException {
+        var path = root.resolve(relativePath);
+        java.nio.file.Files.createDirectories(path.getParent());
+        java.nio.file.Files.writeString(path, source);
+    }
+
+    private static void assertOnlyApprovedExactLookupCaller(java.nio.file.Path root) throws java.io.IOException {
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER), exactLookupCallers(root));
+    }
+
+    // Parse-only fixtures exercise the production-source scanner without requiring symbol resolution.
+    private static java.util.Set<String> exactLookupCallers(java.nio.file.Path sourceRoot) throws java.io.IOException {
+        var root = sourceRoot.toAbsolutePath().normalize();
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
         var callers = new java.util.HashSet<String>();
         try (var paths = java.nio.file.Files.walk(root); var files = compiler.getStandardFileManager(null, null, null)) {
@@ -293,6 +362,7 @@ class ContentReportServiceTest {
                 try { return java.nio.file.Files.readString(path).contains("findReportForModeration"); }
                 catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
             }).toList();
+            if (candidates.isEmpty()) return callers;
             var task = (com.sun.source.util.JavacTask) compiler.getTask(null, files, null,
                     List.of("-proc:none"), null, files.getJavaFileObjectsFromPaths(candidates));
             for (var unit : task.parse()) new com.sun.source.util.TreeScanner<Void, Void>() {
@@ -300,12 +370,20 @@ class ContentReportServiceTest {
                     var selected = invocation.getMethodSelect();
                     String method = selected instanceof com.sun.source.tree.MemberSelectTree member
                             ? member.getIdentifier().toString() : selected.toString();
-                    if (method.equals("findReportForModeration")) callers.add(root.relativize(
-                            java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath()).toString().replace(java.io.File.separatorChar, '/'));
+                    recordUsage(method);
                     return super.visitMethodInvocation(invocation, unused);
+                }
+                @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree reference, Void unused) {
+                    recordUsage(reference.getName().toString());
+                    return super.visitMemberReference(reference, unused);
+                }
+                private void recordUsage(String method) {
+                    if (method.equals("findReportForModeration")) callers.add(root.relativize(
+                            java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath().normalize())
+                            .toString().replace(java.io.File.separatorChar, '/'));
                 }
             }.scan(unit, null);
         }
-        assertEquals(java.util.Set.of("com/codemastery/modules/admin/application/service/ContentModerationService.java"), callers);
+        return callers;
     }
 }
