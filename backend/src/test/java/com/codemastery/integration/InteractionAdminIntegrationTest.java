@@ -1444,6 +1444,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             registry.add("spring.datasource.hikari.connection-timeout", () -> "300");
         }
         @MockitoSpyBean NotificationEventListener listener;
+        @MockitoSpyBean com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener adaptiveListener;
         @MockitoSpyBean NotificationRepository notificationRows;
         @MockitoSpyBean AssignmentService assignments;
         @MockitoSpyBean com.codemastery.modules.adaptive.application.recommendation.RecommendationService history;
@@ -1466,6 +1467,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         final List<Object> delivered = new ArrayList<>();
         final List<AssertionError> callbackFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<Long> consumerTransactions = new ArrayList<>();
+        final List<Long> adaptiveTransactions = new ArrayList<>();
         Long producerTransaction;
         String consumerRole;
         boolean failAfterInsert;
@@ -1554,6 +1556,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             UUID session = UUID.randomUUID();
             jdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at)VALUES(?,?,now(),now()+interval '1 hour')", session, learner);
             bearer = "Bearer " + tokens.createToken(learner, session);
+            doAnswer(call -> { adaptiveTransactions.add(txid()); return call.callRealMethod(); })
+                    .when(target(adaptiveListener)).onQuizSubmitted(any());
             doAnswer(call -> observed(call, () -> { witness(call.getArgument(0)); beforeContent.run(); }))
                     .when(target(listener)).onContentPublished(any());
             doAnswer(call -> observed(call, () -> {
@@ -1789,6 +1793,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             writable().executeWithoutResult(tx -> {
                 attempts.submit(course, quiz, attempt, answers(true, q1, q2));
                 producerTransaction = txid();
+                assertEquals(List.of(producerTransaction), adaptiveTransactions,
+                        "Adaptive runs in the producer's physical transaction, before commit");
                 assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
                 assertEquals(List.of("f"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
             });

@@ -4970,6 +4970,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             } else {
                 assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
                         org.springframework.transaction.event.TransactionalEventListener.class));
+                assertNull(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(expected, type), "Adaptive must not introduce a transaction boundary");
             }
         }
     }

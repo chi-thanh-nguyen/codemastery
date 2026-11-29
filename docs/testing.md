@@ -19588,6 +19588,16 @@ are `91eb338c6a5810bf649ed5193288626effd20378` and
 `13edb15f9d120000f9353987ffc71eb0cb338428`; a following documentation commit records
 this evidence. A normal fast-forward push preserves the original contributor history.
 
+Final audit strengthening additionally rejects any transaction boundary on the
+Adaptive listener and witnesses its actual `txid_current()` against the producer,
+while both Interaction callbacks have different transaction IDs. The affected
+oracle-only delta passed **36 unit + 84 integration** (47 AD13 + 37 IN15), zero
+failures/errors/skips:
+
+```bash
+./mvnw -B -Dtest=QuizSubmittedEventListenerTest -Dit.test='AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution,InteractionAdminIntegrationTest$NotificationSubscriptions' verify
+```
+
 Earlier exploratory runs are preserved as failures, not reclassified as PASS:
 test fixtures initially assigned a PostgreSQL transaction ID before the mandatory
 Course-root admission, used JDBC boolean text `true/false` instead of `t/f`, and
