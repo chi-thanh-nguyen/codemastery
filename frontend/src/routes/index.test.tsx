@@ -1236,8 +1236,12 @@ describe('FE21 production Administrator Courses route', () => {
 
 it('FE21 Administrator composition admits a future FE22 sibling without another role group or navigation registry', () => {
     const routes: RouteObject[] = WORKSPACE_ROUTES.map(route => route.id === 'administrator' && route.index !== true
-        ? { ...route, children: [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);
+        ? { ...route, children: route.children!.some(child => child.id === 'admin-reports') ? route.children
+            : [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);
     expect(routes.filter(route => route.id === 'administrator')).toHaveLength(1);
+    const adminChildren = routes.find(route => route.id === 'administrator')!.children!;
+    expect(adminChildren.filter(route => route.id === 'admin-reports')).toHaveLength(1);
+    expect(new Set(adminChildren.map(route => route.id)).size).toBe(adminChildren.length);
     expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']);
     expect(currentSection('/admin/reports', 'Administrator', routes)).toBe('/admin/reports');
     for (const role of ['Learner', 'Instructor'] as const) expect(isDestinationLive('/admin/reports', role, routes)).toBe(false);

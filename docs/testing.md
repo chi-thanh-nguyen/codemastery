@@ -16916,3 +16916,133 @@ production code is complete after the two corrections, with no known actionable
 in-scope finding remaining. Local verification, independent delta approval,
 real integrated QA, required exact-head CI, protected integration and deployment
 remain separate. No approval, merge, deployment or Issue/Project write occurred.
+
+## FE21 focused final delta review and authorized remediation — 29 November 2026
+
+This separate OpenAI Codex record preserves both preceding FE21 records verbatim.
+Independent review examined `fae726b0162117a0beb5937f9f7ea5a6f86d9a14`, based on
+main `7a2639dd66cd28d61cad75ab7cadf1401de85e94`: three existing commits, 20 files.
+The delta from comprehensive-review HEAD `6da6e31` was six files, +202/-5.
+The original external findings inventory was available; its SHA-256 matched
+`08d90ade0f7b9f2de1b1a0c6dd3c79c902576bacf18bc6693608263c3e990e7c`.
+Initial disposition was recorded before changing delivery source or tests in the
+read-only external `initial-delta-findings.json`, SHA-256
+`6e72e1a7641b9994edc20eba818d4ab87bef3016a0d10cf4c59a7a35a7bc93f4`.
+
+### Independent disposition before new remediation
+
+Verdict: **REQUEST_CHANGES** for `fae726b`, solely because of the two new findings.
+
+| Finding | Independent disposition / evidence | Authorized correction |
+| --- | --- | --- |
+| FE21-IR-01 | VERIFIED_FIXED for its original idle-refresh and confirmation-instance defects. Four original regressions fail against restored `6da6e31` hook; all six existing remediation cases pass at `fae726b`. Additional same-response-object close/reopen and old-session Confirm/Cancel/selection probes pass. | Prior correction preserved. Broader lifecycle evidence is qualified by IR-03/04 below. |
+| FE21-IR-02 | VERIFIED_FIXED. Existing browser oracle selects the first published fixture, which really is the long unbroken title. Removing only emergency wrapping in a disposable checkout fails that same oracle on Chromium and WebKit. Independent CLI checks exact 180-W titles at 360/1280, Light/Dark, title/paper bounds, consequences/actions, focus and locking. Original-style title scroll width 4195; fixed widths fit. | Existing production styling/oracle preserved. |
+| FE21-IR-03, P2 | `change()` unconditionally revoked the confirmation during an admitted PUT, unlike `reload()`. Deferred search/filter/page counterexamples all produce target=null while busy=true. This is the explicitly requested retained-callback/hook boundary, not an ordinary pointer-through-modal reproduction or duplicate PUT. | Preserve confirmation while the independent write gate is held. Criteria still update; settlement reconciles latest criteria using GET only. |
+| FE21-IR-04, P2 | Retained old-session search/filter/page/reload callbacks could abort a replacement session's read and clear its confirmation; criteria also reset in three variants. Four deterministic failures. The production router's generation key narrows normal UI reachability; the hook's tested generation-replacement contract still requires ownership. | Guard both `change()` and `reload()` using existing `current()`. No auth/HTTP policy change. |
+
+IR-03/04 are now **author-side remediation verified**, not independently closed.
+Nine additional hook cases cover the seven counterexamples plus confirmation reuse
+and old-session confirmation/selection rejection. A page regression drains real
+exit-recovery frames after a newer dialog opens and after page unmount; neither
+loses focus. The synthetic future-Reports route fixture is idempotent and asserts
+unique child IDs, reducing avoidable FE22 test conflict without activating Reports.
+
+### Proportionate executed verification
+
+- Initial unchanged HEAD: FE21 API/hook/page and shared presentation **190/190**.
+- Pre-fix disposable probes: **35 passed, seven expected failures**, no skipped
+  cases. Original-hook negative selection: four expected failures, 38 unselected
+  tests receive no passing credit. Title negative: one expected failure per engine.
+- Final standalone coverage: **536 distinct passing checks**. The first affected
+  selection had 534 passed/one failed because the new page-change mock returned
+  page 0/one total page for a page-1 request, correctly causing last-page recovery.
+  The fixture now returns a real second page. Unchanged suites retain 481 passes;
+  final hook **42/42** and final page **13/13** pass, including exit-focus recovery.
+- Final combined coverage: **845 distinct passing checks**: 790 unaffected passes
+  from the combined selection plus final hook 42/42 and page 13/13 reruns. The
+  earlier selection's sole failure was the same corrected fixture; it is retained
+  as failed evidence, not relabelled as a fully passing run. Routes 218, shared
+  HTTP 136, presentation 90, FE22 moderation 61, FE13 discussion/learning/context
+  and FE18 graph/settings regressions actually executed.
+- Standalone and combined final typechecks **PASS**. Both production builds
+  **PASS**, with the existing >500 kB chunk advisory. Diff whitespace **PASS**;
+  scoped Impeccable detector returned no findings.
+- Installed Playwright CLI 0.1.23: Chromium 153.0.8010.12 and WebKit 26.6;
+  360/1280 x Light/Dark, exact 180-character title, original-style negative controls,
+  full paper/actions, Cancel-first focus, trap/return, held PUT Escape/backdrop and
+  duplicate locking, background search callback while pending, GET reconciliation,
+  removed-trigger focus and no uncaught page errors **PASS**. Finite document and
+  ancestor transitions settle before final unsuppressed screenshots. Early reused
+  fixture and screenshot-timing/precondition attempts are retained, not product
+  findings or passing credit. Combined FE18 banner/account geometry also passes
+  at 360/1280; account target remains at least 44px.
+
+Commands below use the isolated delivery/rehearsal roots; evidence paths are external:
+
+```sh
+npm --prefix frontend test -- src/features/admin/course-management src/shared/components/presentation.test.tsx --maxWorkers=1 --reporter=json --outputFile=<evidence>/baseline-focused.json
+npm --prefix frontend test -- src/features/admin/course-management src/routes/index.test.tsx src/shared/components/presentation.test.tsx src/shared/api/httpClient.test.ts --maxWorkers=1 --testTimeout=15000 --reporter=json --outputFile=<evidence>/remediation-focused.json
+npm --prefix frontend test -- src/features/admin/course-management/hooks/useAdminCourses.test.tsx --maxWorkers=1 --reporter=json --outputFile=<evidence>/remediation-hooks-final.json
+npm --prefix frontend test -- src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=1 --reporter=json --outputFile=<evidence>/remediation-page-final.json
+npm --prefix frontend run typecheck
+VITE_API_BASE_URL=/api npm --prefix frontend run build
+npm --prefix frontend run preview -- --host 127.0.0.1 --port 0
+playwright-cli -s=fe21-delta-ch open about:blank --config=<work>/cli-chromium.json
+playwright-cli -s=fe21-delta-wk open about:blank --browser=webkit
+playwright-cli -s=<owned-session> run-code --filename=<work>/cli-setup.js
+playwright-cli -s=<owned-session> run-code --filename=<work>/cli-focused.js
+```
+
+No complete backend/E2E suite or historical browser matrix was repeated: backend,
+contracts, infrastructure, shared dialog source and unaffected layout are unchanged.
+Focused browser tests are controlled REST against actual production builds; no
+real-backend, formal screen-reader, native zoom or physical-device acceptance is
+claimed. Firefox's unchanged launch failure was not retried. Previous untouched
+CT12 decoding, authorization, preview, producer and transaction evidence remains
+applicable, with integration/acceptance limitations unchanged. Read/write/session
+ownership and test completeness are PRESERVED_WITH_QUALIFICATION and REVERIFIED
+only within these exact scenarios; the new lifecycle delta requires independence.
+
+### Exact sibling synchronization rehearsal
+
+Current remote and accessible clean local trees remain FE13 #271 `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`,
+FE18 #318 `7f3dbde46107691d99cb6119e141bf1b5873dbbc`, FE22 #319
+`3b388c668584175daebffbb1ba62b791b6670143`. This correct mapping supersedes the
+older author record's branch-name-based observations; its historical text remains.
+All three exact frontend patches were applied together to a disposable FE21 clone.
+FE13/FE18 apply cleanly. FE22 conflicts in `routes/index.tsx`, `routePaths.ts` and
+`index.test.tsx` are resolved only in the rehearsal, preserving imports and bindings,
+one Administrator group, unique IDs, Courses -> Reports -> Catalogue, both guarded
+routes, /courses start, inactive Overview/Users/Audit, active highlighting and both
+features' tests. FE13 FE08 slots/editor/QA remain; all FE18 feature/transport/header
+files and all FE22 feature files match their inspected revisions byte-for-byte.
+Only combined route composition differs. FE21 owns only the idempotent future
+fixture change. Concrete combined route patch is external handoff evidence.
+No sibling implementation, backend/contract changes, branch edits or pushes enter
+PR #317. Passing rehearsal does not eliminate remote route/document merge conflicts
+or prove sibling backend acceptance or unpublished future revisions.
+
+### Separate Backend CI gate
+
+At reviewed HEAD all observed checks except Backend succeeded. Backend job
+`141196385004` / run `46214817941` failed in
+`FileStorageIntegrationTest.diagnosticConfidentialityDuringConcurrentLoggingInIsolatedJvm`:
+CONCURRENT_ASSERTIONS, exit 1; 1186 integration tests, one failure, no errors/skips.
+The class ran 123 tests with one failure; its other standalone test invokes the
+same child probe successfully. Main `7a2639d` Backend job `141178963064` succeeded;
+the backend and backend CI configuration are byte-identical between main and FE21.
+An isolated offline test compilation succeeded. Three local direct child invocations
+exit 1 during DEFERRED_DEFAULT, not the hosted CONCURRENT_ASSERTIONS phase, so they
+do not reproduce or explain the hosted assertion. No diagnostic contents are exposed.
+Classification: **unresolved unrelated logging/concurrency failure**; mixed hosted
+probe outcomes are evidenced, but no underlying infrastructure/flakiness diagnosis
+is asserted. Owning scope is SH05/CO09 storage logging test infrastructure, outside
+FE21. It remains an unsuccessful required gate; no backend workaround, hosted
+rerun, CI wait, approving review, merge, deploy or Issue/Project write is performed.
+
+Authorized FE21 production scope is complete, with no known actionable in-scope
+finding left unremediated. The final delivered revision differs materially from
+the independently reviewed revision: IR-03/04 need a new focused independent delta
+closure before Leader approval. Unaffected comprehensive evidence is preserved;
+required exact-head CI, eligible CODEOWNER approval, integrated QA/acceptance and
+protected integration remain separate.

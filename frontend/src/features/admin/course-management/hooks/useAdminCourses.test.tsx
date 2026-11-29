@@ -173,3 +173,36 @@ it('late old-session completion cannot release a newer pending write gate', asyn
     await act(async () => { next.resolve({ course: { ...row, publicationStatus: 'hidden' }, changed: true }); await second; });
     expect(output.busy).toBe(false); expect(output.notice?.message).toBe('Course hidden.');
 });
+
+// FE21-IR-03/04: independent counterexamples preserved before authorized remediation.
+it.each(['search', 'filter', 'page'] as const)('retains admitted confirmation across %s changes', async kind => {
+    await render(); await select(); const confirmation = output.target;
+    const write = deferred<AdminCourseChange>(); vi.mocked(hideAdminCourse).mockReturnValueOnce(write.promise);
+    let operation!: Promise<void>; await act(async () => { operation = output.confirmHide(); });
+    await act(async () => { if (kind === 'search') output.search('next'); else if (kind === 'filter') output.filter('published'); else output.setPage(1); output.cancel(); void output.confirmHide(); });
+    const pending = { target: output.target, busy: output.busy, requests: vi.mocked(listAdminCourses).mock.calls.length, writes: vi.mocked(hideAdminCourse).mock.calls.length, aborted: vi.mocked(hideAdminCourse).mock.calls[0][1]?.signal?.aborted };
+    if (kind === 'page') vi.mocked(listAdminCourses).mockResolvedValueOnce({ ...page(), page: 1, totalElements: 21, totalPages: 2 });
+    await act(async () => { write.resolve({ course: { ...row, publicationStatus: 'hidden' }, changed: true }); await operation; });
+    expect(pending).toEqual({ target: confirmation, busy: true, requests: 1, writes: 1, aborted: false });
+    expect(output.target).toBeNull(); expect(output.busy).toBe(false); expect(output.notice?.message).toBe('Course hidden.');
+    expect(hideAdminCourse).toHaveBeenCalledTimes(1); expect(listAdminCourses).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(listAdminCourses).mock.calls.at(-1)?.[0]).toMatchObject(kind === 'search' ? { query: 'next' } : kind === 'filter' ? { publicationStatus: 'published' } : { page: 1 });
+});
+it.each(['search', 'filter', 'page', 'reload'] as const)('ignores retained old-session %s without revoking a new confirmation', async kind => {
+    await render(); const old = output; generation = 2; await render(); await act(async () => output.search('session B')); await select();
+    const confirmation = output.target; const options = vi.mocked(listAdminCourses).mock.calls.at(-1)![1]!; const reads = vi.mocked(listAdminCourses).mock.calls.length;
+    await act(async () => { if (kind === 'search') old.search('session A'); else if (kind === 'filter') old.filter('hidden'); else if (kind === 'page') old.setPage(2); else old.reload(); });
+    expect(output.criteria).toEqual({ query: 'session B', publicationStatus: 'all', page: 0 }); expect(output.target).toBe(confirmation);
+    expect(options.signal?.aborted).toBe(false); expect(listAdminCourses).toHaveBeenCalledTimes(reads);
+});
+it('same response object reopened after a committed close admits only the fresh confirm', async () => {
+    vi.mocked(listAdminCourses).mockResolvedValue({ ...page(), content: [row] });
+    await render(); await select(); const old = output; await act(async () => output.cancel()); await select();
+    expect(output.target).toBe(row); await act(async () => { old.cancel(); void old.confirmHide(); });
+    expect(output.target).toBe(row); expect(hideAdminCourse).not.toHaveBeenCalled();
+    await act(async () => output.confirmHide()); expect(hideAdminCourse).toHaveBeenCalledTimes(1);
+});
+it('old-session confirm, cancel and select cannot affect the new session', async () => {
+    await render(); await select(); const old = output; generation = 2; await render(); await select(); const target = output.target;
+    await act(async () => { old.cancel(); old.select(id); void old.confirmHide(); }); expect(output.target).toBe(target); expect(hideAdminCourse).not.toHaveBeenCalled();
+});

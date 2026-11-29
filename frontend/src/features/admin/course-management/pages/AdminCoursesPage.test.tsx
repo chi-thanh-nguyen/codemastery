@@ -80,3 +80,18 @@ describe('FE21 S24 production and preview presentation', () => {
         expect(onHide).toHaveBeenCalledWith('sample'); expect(listAdminCourses).not.toHaveBeenCalled(); expect(hideAdminCourse).not.toHaveBeenCalled();
     });
 });
+
+it('an exited dialog recovery frame cannot steal focus from a reopened dialog or a new page', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+    try {
+        await render(); await press('Hide course: A <plain> course'); await press('Cancel');
+        await act(async () => vi.advanceTimersByTime(300)); expect(frames.length).toBeGreaterThan(0);
+        await press('Hide course: A <plain> course'); const cancel = button('Cancel'); expect(document.activeElement).toBe(cancel);
+        await act(async () => { frames.splice(0).forEach(callback => callback(0)); }); expect(document.activeElement).toBe(cancel);
+        await press('Cancel'); await act(async () => vi.advanceTimersByTime(300)); expect(frames.length).toBeGreaterThan(0);
+        await act(async () => root.render(<h1 tabIndex={-1}>Next page</h1>)); const heading = host.querySelector('h1')!; heading.focus();
+        await act(async () => { frames.splice(0).forEach(callback => callback(0)); }); expect(document.activeElement).toBe(heading);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});

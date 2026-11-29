@@ -52,14 +52,17 @@ export function useAdminCourses() {
     }, [generation]);
     function invalidateRead() { ++readSequence.current; readController.current?.abort(); }
     function change(next: Criteria) {
+        if (!current()) return false;
         if (JSON.stringify(next) === JSON.stringify(criteriaRef.current)) return false;
         invalidateRead();
         criteriaRef.current = next;
-        setTarget(null);
+        // Criteria replace only the read; an admitted write still owns its confirmation.
+        if (!writeGate.current) setTarget(null);
         setSelection({ generation, criteria: next });
         return true;
     }
     function reload() {
+        if (!current()) return;
         invalidateRead();
         // A fresh snapshot needs a fresh confirmation. An admitted write retains its own dialog.
         if (!writeGate.current) setTarget(null);
