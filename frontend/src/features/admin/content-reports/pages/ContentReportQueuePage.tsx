@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, MenuItem, TextField } from '@mui/material';
 import { Page } from '../../../../layouts/DashboardLayout';
@@ -17,9 +17,22 @@ const header = <PageHeader title="Content reports" subtitle="Review reported pos
 
 /** S24 production entry. No sample data or local business-state transitions. */
 export function ProductionContentReportQueuePage() {
-    const queue = useReportQueue();
+    const queue = useReportQueue(), heading = useRef<HTMLDivElement>(null), hadSelection = useRef(false);
+    useEffect(() => {
+        const closed = hadSelection.current && !queue.selected;
+        hadSelection.current = !!queue.selected;
+        if (!closed) return;
+        let active = true;
+        // Let the nested overlays restore a surviving trigger first. A removed row needs a stable queue target.
+        queueMicrotask(() => {
+            if (!active || document.activeElement !== document.body) return;
+            const target = heading.current?.querySelector('h1');
+            if (target?.isConnected) { target.tabIndex = -1; target.focus(); }
+        });
+        return () => { active = false; };
+    }, [queue.selectionInstance, !!queue.selected]);
     return <Page>
-        {header}
+        <Box ref={heading}>{header}</Box>
         {queue.feedback && <Alert severity={queue.feedback.severity} role={queue.feedback.severity === 'error' ? 'alert' : 'status'} sx={{ mb: 2 }}>{queue.feedback.message}</Alert>}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 2 }}>
             <SegmentedControl label="Report status" value={queue.query.status} onChange={queue.setStatus} options={statusOptions} />
@@ -32,7 +45,7 @@ export function ProductionContentReportQueuePage() {
             <ReportTable rows={queue.data?.content.map(reportRow) ?? []} onOpen={queue.open} selectedId={queue.selected?.reportId} loading={queue.loading}
                 footer={queue.data && <PaginationBar page={queue.data.page} totalPages={queue.data.totalPages} totalItems={queue.data.totalElements}
                     pageSize={queue.data.size} itemsOnPage={queue.data.content.length} onChange={queue.setPage} noun="reports" nounOne="report" />} />}
-        <ReportDetailDialog key={queue.selected?.reportId ?? 'closed'} report={queue.selected ? reportRow(queue.selected) : null} onClose={queue.close}
+        <ReportDetailDialog key={queue.selectionInstance ?? 'closed'} report={queue.selected ? reportRow(queue.selected) : null} onClose={queue.close}
             onHide={id => { void queue.decide(id, 'hide'); }} onDismiss={id => { void queue.decide(id, 'dismiss'); }} busy={!!queue.pending} />
     </Page>;
 }

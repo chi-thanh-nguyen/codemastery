@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Drawer, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -8,20 +8,36 @@ import { reportStatus } from './ReportTable';
 import type { ReportRow } from '../types/contentReportTypes';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
 
-/** Plain-text side sheet, shared with the network-free preview. The parent keys it by report/session. */
+interface Confirmation { id: string; decision: 'hide' | 'dismiss'; lifetime: object }
+
+/** Plain-text side sheet, shared with the network-free preview. Each selection owns a fresh instance. */
 export function ReportDetailDialog({ report, onClose, onHide, onDismiss, busy = false }: {
     report: ReportRow | null; onClose: () => void; onHide: (id: string) => void; onDismiss: (id: string) => void; busy?: boolean;
 }) {
     const full = useMediaQuery(useTheme().breakpoints.down('md')), titleId = useId();
-    const [confirm, setConfirm] = useState<{ id: string; decision: 'hide' | 'dismiss' } | null>(null);
-    const admitted = useRef(false);
-    const close = () => { if (!busy && !admitted.current) { setConfirm(null); onClose(); } };
+    const [confirm, setConfirm] = useState<Confirmation | null>(null), [owner, setOwner] = useState<object | null>(null);
+    const confirmation = useRef<Confirmation | null>(null), lifetime = useRef<object | null>(null);
+    const admitted = useRef(false), latest = useRef({ report, busy });
+    latest.current = { report, busy };
+    useLayoutEffect(() => {
+        lifetime.current = {}; setOwner(lifetime.current);
+        confirmation.current = null; setConfirm(null);
+        return () => { lifetime.current = null; confirmation.current = null; };
+    }, [report?.id, report?.status]);
+    const current = () => !!owner && lifetime.current === owner && latest.current.report?.id === report?.id && !latest.current.busy && !admitted.current;
+    const cancel = () => { if (current() && confirm && confirmation.current === confirm) { confirmation.current = null; setConfirm(null); } };
+    const close = () => { if (current()) { confirmation.current = null; setConfirm(null); onClose(); } };
+    const begin = (decision: Confirmation['decision']) => {
+        if (!current() || report?.status !== 'open') return;
+        const choice = { id: report.id, decision, lifetime: owner! };
+        confirmation.current = choice; setConfirm(choice);
+    };
     const submit = () => {
-        if (busy || admitted.current || !report || report.status !== 'open' || confirm?.id !== report.id) return;
+        if (!current() || !report || report.status !== 'open' || !confirm || confirmation.current !== confirm || confirm.lifetime !== owner || confirm.id !== report.id) return;
         admitted.current = true;
-        const choice = confirm; setConfirm(null);
+        const choice = confirm; confirmation.current = null; setConfirm(null);
         if (choice.decision === 'hide') onHide(choice.id); else onDismiss(choice.id);
-        // The feature hook owns the durable lock. This also protects isolated preview callbacks in the same event turn.
+        // The feature hook owns the durable write; this gate also protects network-free preview callbacks.
         queueMicrotask(() => { admitted.current = false; });
     };
     return <Drawer anchor="right" open={!!report} onClose={close} slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId,
@@ -51,14 +67,14 @@ export function ReportDetailDialog({ report, onClose, onHide, onDismiss, busy = 
                 ]} />
             </Box>
             {report.status === 'open' ? <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
-                <Button variant="contained" color="error" disabled={busy} onClick={() => setConfirm({ id: report.id, decision: 'hide' })} startIcon={<PresentationIcon name="eye-off" />}>Hide content</Button>
-                <Button variant="outlined" disabled={busy} onClick={() => setConfirm({ id: report.id, decision: 'dismiss' })}>Dismiss report</Button>
+                <Button variant="contained" color="error" disabled={busy} onClick={() => begin('hide')} startIcon={<PresentationIcon name="eye-off" />}>Hide content</Button>
+                <Button variant="outlined" disabled={busy} onClick={() => begin('dismiss')}>Dismiss report</Button>
             </Box> : <Typography sx={{ color: 'text.secondary' }}>This report is closed.</Typography>}
         </Box>}
         {busy && <Typography role="status" sx={{ mt: 2 }}>Saving decision…</Typography>}
         <ConfirmDialog open={!!report && report.status === 'open' && confirm?.id === report.id} isDestructive={confirm?.decision === 'hide'} busy={busy}
             title={confirm?.decision === 'hide' ? 'Hide this content?' : 'Dismiss this report?'}
             message={confirm?.decision === 'hide' ? 'This hides the post (or lesson) from learners and resolves every open report about it.' : 'This closes only this report. It does not hide the content.'}
-            confirmLabel={confirm?.decision === 'hide' ? 'Hide content' : 'Dismiss report'} onCancel={() => { if (!busy) setConfirm(null); }} onConfirm={submit} />
+            confirmLabel={confirm?.decision === 'hide' ? 'Hide content' : 'Dismiss report'} onCancel={cancel} onConfirm={submit} />
     </Drawer>;
 }

@@ -8,6 +8,12 @@ const identifier = (value: unknown): value is string => typeof value === 'string
 const nullableId = (value: unknown) => value === null || identifier(value);
 const nullableText = (value: unknown) => value === null || typeof value === 'string';
 const integer = (value: unknown, minimum: number): value is number => Number.isSafeInteger(value) && (value as number) >= minimum;
+// Match IN06's persisted Unicode scalar text and Java isWhitespace/isSpaceChar/U+0085 predicate.
+// JS trim also removes U+FEFF, which the producer accepts as non-whitespace.
+function reasonText(value: unknown): value is string {
+    return typeof value === 'string' && /[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value) &&
+        !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
+}
 const statuses = ['open', 'resolved', 'dismissed'];
 function object(value: unknown, keys: string[]): Record<string, unknown> {
     if (!isRecord(value) || Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))) throw protocolError();
@@ -29,7 +35,7 @@ function decodeReport(value: unknown): ModerationReport {
     const row = object(value, ['reportId', 'status', 'reason', 'createdAt', 'resolvedAt', 'reporterId', 'reporterDisplayName', 'targetType',
         'postId', 'postContent', 'postAuthorId', 'postAuthorDisplayName', 'postHidden', 'lessonId', 'lessonTitle', 'lessonPublicationStatus', 'courseId', 'courseTitle']);
     if (!identifier(row.reportId) || !identifier(row.reporterId) || !identifier(row.lessonId) || !nullableId(row.courseId) ||
-        typeof row.status !== 'string' || !statuses.includes(row.status) || typeof row.reason !== 'string' || !row.reason.trim() ||
+        typeof row.status !== 'string' || !statuses.includes(row.status) || !reasonText(row.reason) ||
         !timestamp(row.createdAt) || !(row.resolvedAt === null || timestamp(row.resolvedAt)) ||
         (row.status === 'open') !== (row.resolvedAt === null) ||
         !['reporterDisplayName', 'postAuthorDisplayName', 'lessonTitle', 'courseTitle'].every(key => nullableText(row[key])) ||

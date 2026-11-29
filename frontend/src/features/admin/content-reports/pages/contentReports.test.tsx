@@ -222,3 +222,138 @@ describe('S24 presentation and preview containment', () => {
         await click('Hide content', [...document.querySelectorAll('[role="dialog"]')].at(-1)!); expect(hide).toHaveBeenCalledWith(id); expect(fetcher).not.toHaveBeenCalled();
     });
 });
+
+const observed = vi.hoisted(() => ({ confirmation: null as import('../../../../shared/components/ConfirmDialog').ConfirmDialogProps | null }));
+vi.mock('../../../../shared/components/ConfirmDialog', async original => {
+    const actual = await original<typeof import('../../../../shared/components/ConfirmDialog')>();
+    return { ConfirmDialog: (props: import('../../../../shared/components/ConfirmDialog').ConfirmDialogProps) => {
+        observed.confirmation = props;
+        return <actual.ConfirmDialog {...props} />;
+    } };
+});
+const confirmation = () => observed.confirmation!;
+async function openReport() {
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Review report"]')!.click());
+}
+describe('independent retained callback probes', () => {
+    it.each(['hide', 'dismiss'])('cancelled Hide callback cannot authorize reopened %s confirmation', async decision => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content');
+        const obsolete = confirmation(); await act(async () => obsolete.onCancel());
+        await click(decision === 'hide' ? 'Hide content' : 'Dismiss report');
+        await act(async () => obsolete.onConfirm()); expect(writes()).toHaveLength(0);
+    });
+    it('cancelled confirmation callback cannot close its replacement', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content');
+        const obsolete = confirmation(); await act(async () => obsolete.onCancel()); await click('Dismiss report');
+        await act(async () => obsolete.onCancel()); expect(confirmation().open).toBe(true);
+    });
+    it('retained close cannot close a reopened selection of the same report', async () => {
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue.close;
+        await act(async () => queue.close()); await act(async () => queue.open(id));
+        await act(async () => obsolete()); expect(queue.selected?.reportId).toBe(id);
+    });
+    it('retained close cannot close a different report', async () => {
+        fetcher.mockResolvedValueOnce(json(page([row, { ...row, reportId: other }])));
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue.close;
+        await act(async () => queue.open(other)); await act(async () => obsolete()); expect(queue.selected?.reportId).toBe(other);
+    });
+    it('retained mutation callback cannot authorize reopened same-report selection', async () => {
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue.decide;
+        await act(async () => queue.close()); await act(async () => queue.open(id));
+        await act(async () => obsolete(id, 'hide')); expect(writes()).toHaveLength(0);
+    });
+    it('retained close cannot affect a replacement session', async () => {
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue.close;
+        generation++; await mount(); await act(async () => queue.open(id)); await act(async () => obsolete()); expect(queue.selected?.reportId).toBe(id);
+    });
+    it('accepts the producer-valid zero width no-break reason verbatim', async () => {
+        fetcher.mockResolvedValueOnce(json(page([{ ...row, reason: '\uFEFF' }])));
+        expect((await listContentReports()).content[0].reason).toBe('\uFEFF');
+    });
+    it('invalidates confirm synchronously when Cancel and retained Confirm run in one turn', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content');
+        const obsolete = confirmation();
+        await act(async () => { obsolete.onCancel(); obsolete.onConfirm(); });
+        expect(writes()).toHaveLength(0);
+    });
+    it('keeps the newly opened decision when obsolete cancellation runs in the same turn', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content');
+        const obsolete = confirmation(); await act(async () => obsolete.onCancel());
+        await act(async () => {
+            [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Dismiss report')!.click();
+            obsolete.onCancel(); obsolete.onConfirm();
+        });
+        expect(confirmation().open).toBe(true); expect(confirmation().confirmLabel).toBe('Dismiss report'); expect(writes()).toHaveLength(0);
+        fetcher.mockResolvedValueOnce(json(outcome('dismiss'))).mockResolvedValueOnce(json(page([])));
+        await act(async () => confirmation().onConfirm());
+        expect(writes()).toHaveLength(1); expect(writes()[0][1].body).toBe('{"decision":"dismiss"}');
+    });
+    it('retires callbacks across detail unmount and same-report reopen', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content'); const obsolete = confirmation();
+        await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Close report details"]')!.click());
+        await openReport(); await click('Dismiss report');
+        await act(async () => { obsolete.onConfirm(); obsolete.onCancel(); });
+        expect(writes()).toHaveLength(0); expect(confirmation().open).toBe(true);
+    });
+    it('retires nested confirmation when Refresh replaces the authoritative queue snapshot', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content'); const obsolete = confirmation();
+        await click('Refresh'); await openReport(); await click('Dismiss report');
+        await act(async () => { obsolete.onConfirm(); obsolete.onCancel(); });
+        expect(writes()).toHaveLength(0); expect(confirmation().open).toBe(true);
+    });
+    it('rejects retained open/close/decide during same-turn snapshot invalidation', async () => {
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue;
+        await act(async () => { queue.refresh(); obsolete.open(id); obsolete.close(); void obsolete.decide(id, 'hide'); });
+        expect(queue.selected).toBeNull(); expect(writes()).toHaveLength(0);
+        await act(async () => queue.open(id)); await act(async () => obsolete.decide(id, 'hide')); expect(writes()).toHaveLength(0);
+    });
+    it('does not let old-session completion release a newer write reservation', async () => {
+        await mount(); await act(async () => queue.open(id)); const old = deferred<Response>(), next = deferred<Response>();
+        fetcher.mockReturnValueOnce(old.promise); let oldWork!: Promise<void>;
+        await act(async () => { oldWork = queue.decide(id, 'hide'); });
+        generation++; await mount(); await act(async () => queue.open(id)); fetcher.mockReturnValueOnce(next.promise); let nextWork!: Promise<void>;
+        await act(async () => { nextWork = queue.decide(id, 'dismiss'); });
+        await act(async () => { old.resolve(json(outcome())); await oldWork; });
+        expect(queue.pending).toBe(id); expect(queue.feedback).toBeNull();
+        await act(async () => queue.decide(id, 'hide')); expect(writes()).toHaveLength(2);
+        fetcher.mockResolvedValueOnce(json(page([]))); await act(async () => { next.resolve(json(outcome('dismiss'))); await nextWork; });
+        expect(queue.pending).toBeNull(); expect(queue.feedback?.message).toContain('Report dismissed.');
+    });
+    it('preserves an admitted write across refresh/filter/close attempts', async () => {
+        await mount(); await act(async () => queue.open(id)); const response = deferred<Response>(); fetcher.mockReturnValueOnce(response.promise);
+        let work!: Promise<void>; await act(async () => { work = queue.decide(id, 'hide'); queue.refresh(); queue.setStatus('dismissed'); queue.close(); });
+        expect(queue.pending).toBe(id); expect(queue.query.status).toBe('open'); expect(writes()[0][1].signal.aborted).toBe(false);
+        fetcher.mockResolvedValueOnce(json(page([]))); await act(async () => { response.resolve(json(outcome())); await work; });
+        expect(queue.feedback?.severity).toBe('success'); expect(writes()).toHaveLength(1);
+    });
+    it('does not enable follow-up actions after acknowledged success and failed reconciliation', async () => {
+        await mount(); await act(async () => queue.open(id)); const obsolete = queue;
+        fetcher.mockResolvedValueOnce(json(outcome())).mockResolvedValueOnce(json({}, 500));
+        await act(async () => queue.decide(id, 'hide'));
+        expect(queue.feedback?.severity).toBe('success'); expect(queue.error).toBeTruthy(); expect(queue.data).toBeUndefined();
+        await act(async () => { obsolete.open(id); void obsolete.decide(id, 'dismiss'); }); expect(writes()).toHaveLength(1);
+    });
+    it('recovers focus to the queue heading when reconciliation removes the trigger', async () => {
+        await mount(<ProductionContentReportQueuePage />); await openReport(); await click('Hide content');
+        fetcher.mockResolvedValueOnce(json(outcome())).mockResolvedValueOnce(json(page([])));
+        await act(async () => confirmation().onConfirm());
+        expect(document.activeElement?.tagName).toBe('H1'); expect(document.activeElement?.textContent).toBe('Content reports');
+    });
+    it('retains component-instance safety under StrictMode and route unmount', async () => {
+        await mount(<ProductionContentReportQueuePage />, true); await openReport(); await click('Hide content'); const obsolete = confirmation();
+        await act(async () => root.render(null)); await mount(<ProductionContentReportQueuePage />, true); await openReport(); await click('Dismiss report');
+        await act(async () => { obsolete.onConfirm(); obsolete.onCancel(); }); expect(writes()).toHaveLength(0); expect(confirmation().open).toBe(true);
+    });
+    it.each(['\u0085', '\u001c\u001f', '\u2007\u202f', 'text\u0000', '\ud800', '\udc00'])('rejects non-producer reason %j', async reason => {
+        fetcher.mockResolvedValueOnce(json(page([{ ...row, reason }]))); await expect(listContentReports()).rejects.toMatchObject({ kind: 'protocol' });
+    });
+    it.each(['\ufeff', ' \ufeff\n', '\u200b', 'Reported \ud83d\ude00'])('accepts producer scalar reason %j without normalization', async reason => {
+        fetcher.mockResolvedValueOnce(json(page([{ ...row, reason }]))); expect((await listContentReports()).content[0].reason).toBe(reason);
+    });
+    it.each(['00000000-0000-0000-0000-000000000000', 'ABCDEFAB-ABCD-ABCD-ABCD-ABCDEFABCDEF'])('accepts contract-valid UUID %s without version assumptions', async reportId => {
+        fetcher.mockResolvedValueOnce(json(page([{ ...row, reportId }]))); expect((await listContentReports()).content[0].reportId).toBe(reportId);
+    });
+    it.each(['2026-11-29t01:00:00.123456z', '2026-11-29T03:00:00.123456+02:00', '2024-02-29T00:00:00Z'])('accepts valid timestamp %s', async createdAt => {
+        fetcher.mockResolvedValueOnce(json(page([{ ...row, createdAt }]))); expect((await listContentReports()).content[0].createdAt).toBe(createdAt);
+    });
+});

@@ -298,7 +298,10 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             // A full count can need more space than the circle. Use the existing compact lockup
             // on phones rather than abbreviating the count or shrinking neighbouring hit targets.
             '@media (max-width:599.95px)': { '&:has([data-wide-header-badge])': { gap: .5,
-                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } } }}>
+                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } },
+                // Keep Administrator headers usable at 200% text size too (there is no bell utility).
+                '&:has([data-account-menu]) [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' },
+            } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
                 sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
             <Box sx={{ flexShrink: 0, minWidth: 0, display: 'flex' }}>

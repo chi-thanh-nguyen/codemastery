@@ -16777,3 +16777,75 @@ Screen-reader conformance, independent cross-feature QA, full backend/E2E suites
 hosted CI, protected merge and deployment are not asserted. Backend suites were
 not rerun indiscriminately because backend source/contracts are unchanged and the
 actual consumer flow was exercised in the isolated HTTP/browser environment.
+
+
+## FE22 independent review and targeted remediation — 29 November 2026
+
+Refs #207, PR #319. Initial independently reviewed FE22:
+`3b388c668584175daebffbb1ba62b791b6670143`; main/merge-base:
+`7a2639dd66cd28d61cad75ab7cadf1401de85e94`. The actual historical branch is
+`203-fe18-graphmapping-editor-and-settings-ui`. Review covered both FE22 commits,
+all six production files, route changes, shared dependencies, effective CT32/CT31,
+CT16, ADR014, S24/F13/F14, producer seams and prior verification. The initial
+verdict is **REQUEST_CHANGES**. No production source was changed before establishing
+the findings and failing probes. A supplemental unchanged-header finding
+(FE22-IR-04) was confirmed during the final reflow diagnostic before that header
+was modified.
+
+| Finding | Initial evidence | Remediation |
+| --- | --- | --- |
+| FE22-IR-01, P1 | Seven retained-callback probes fail: cancelled Hide still dispatches after same-report reopen, including a replacement Dismiss; old Cancel closes new confirmation; old close affects same/different selections and a replacement session; old decide revives on same-report reopen | Fresh selection/snapshot ownership plus unique nested confirmation/component lifetime; synchronous cancellation and independent write controller retained |
+| FE22-IR-02, P2 | Real IN06 POST accepts U+FEFF reason (201); real IN21 queue preserves it (200); FE22 `trim` rejects the whole page. The eighth failing probe demonstrates the decoder failure | Match the existing Java Unicode/scalar predicate; bounded correction of the two inaccurate OpenAPI reason patterns, authority and rationale in setup FE22-D1 |
+| FE22-IR-04, P2 | Production Administrator header at 360px and 200% root-font scaling makes document scrollWidth 413px, while main and the scrollable status group remain bounded | Reuse the existing compact brand lockup for signed-in phone headers, including Administrator without a bell; accessible home name and hit targets retained |
+| FE22-IR-03, P2 | Real Chrome 360x640, actual baseline backend: Hide removes selected row, focus ends on BODY | Recover the queue heading only when focus has no surviving meaningful target |
+
+Rejected suspicions: all-or-none Lesson/Course context matches producer
+`validateContext`/`item`; exact page cardinality matches status count plus bounded
+rows in the shared REPEATABLE READ transaction; generic UUID syntax does not impose
+a version; RFC3339 calendar/offset/microsecond forms match the producer. Hide may
+resolve many reports, dismissal only one; valid sent-decision capture and S24 table
+order are preserved. No frontend audit request or automatic mutation replay exists.
+
+Prior audit dispositions: synchronous stale-confirmation remediation is
+**PARTIALLY_FIXED** at the reviewed SHA (different-report/query races protected,
+confirmation instances unprotected); mobile body/action separation is
+**VERIFIED_FIXED** in fresh 360x640 and 360x320 Chrome checks with long reason/text
+and 200% root-font scaling; immutable sent decision and table order are
+**VERIFIED_FIXED** by source and original passing tests. Text scaling is not browser
+zoom or screen-reader qualification. Historical 15 width/theme and database audit
+results remain historical until a specifically recorded new execution below.
+
+Independent baseline: the original 61 FE22 tests and 465 route/HTTP/shared/preview
+tests passed (526 total, no enlarged timeout). Eight new probes fail on unchanged
+production source; they are folded into the existing approved test file after
+remediation. The expanded FE22 suite passes 94 tests, including same-turn cancel,
+reopen, decision switching, obsolete close/confirm/cancel, refresh/snapshot replacement,
+session replacement while two writes settle, StrictMode/unmount, acknowledged and
+unknown-outcome failed reconciliation, focus recovery and Unicode/UUID/time forms.
+Two focused mutation probes deliberately remove confirmation-instance and
+selection-instance comparisons; each command fails its corresponding regression.
+Source bytes are restored in `finally`; subsequent normal verification uses the
+restored source. These are oracle-sensitivity failures, not passing test runs.
+
+Execution caveats retained: first invocation from the repository root had no npm
+manifest; a node_modules symlink attempted a sandbox-protected Vite cache write,
+so dependencies were copied into this isolated clone. An intermediate lifetime
+implementation caused four genuine regression failures and was corrected before
+94/94 passed. Initial browser selectors used Email instead of Email address, and
+an oversized synthetic account name violated CT01's 100-character bound; those
+harness/fixture failures were corrected. Initial exact-backend build succeeded;
+a frontend build overlapping a deliberate mutation probe is not final-artifact
+evidence and is rebuilt after source restoration. No assertion or timeout was
+weakened. Only task-owned synthetic resources are used; the database owner login
+is not restricted-runtime-role qualification.
+
+OpenAI Codex performed review, remediation and verification under Leader delegation.
+New Git attribution preserves the existing self-declared fields
+`heizseung <thangle12012006@gmail.com>` by explicit consent; authenticated publication
+uses `chi-thanh-nguyen`. These fields do not prove legal identity or personal review.
+
+Standalone final production Chrome Hide now restores the connected `Content reports`
+H1 instead of BODY. Initial 200% page-overflow measurements were investigated:
+the scrollable status group was bounded; the header wordmark caused the actual
+413px document width at 360px. FE22-IR-04 therefore supplements the initial review,
+and the shared-header correction is within the task's authorized integration seam.

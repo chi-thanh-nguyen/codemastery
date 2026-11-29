@@ -3441,3 +3441,40 @@ it never calls the moderation transport. Both paths consume FE34 semantic roles.
 There is no new API, backend behavior, dependency, session or theme implementation.
 OpenAI Codex assisted this implementation, focused tests and author-side audit;
 this statement conveys no independent review, QA acceptance or release authority.
+
+
+### FE22 independent-review remediation — 29 November 2026
+
+Refs #207, PR #319. The Leader's comprehensive independent-review task authorizes
+FE22 corrections, supporting regression tests and necessary bounded representation
+corrections. The initial independently reviewed revision is `3b388c668584175daebffbb1ba62b791b6670143`.
+Subsequent implementation and tests are Codex author-side remediation verification;
+they do not independently accept the resulting revision.
+
+- Each queue selection owns a fresh instance and exact authoritative page snapshot.
+  Close and decide callbacks must still own that instance. Each nested decision
+  confirmation additionally owns a unique snapshot and mounted-component lifetime;
+  cancellation invalidates it synchronously. Reopening the same report or switching
+  the decision cannot revive an earlier callback. Reads and writes retain separate
+  controllers; an old session's settlement cannot release another write's gate.
+- When a decision removes its row action, the queue heading recovers focus only if
+  overlay cleanup left focus on the document body. Surviving triggers and deliberate
+  user focus retain precedence.
+- The signed-in phone header reuses the existing compact brand lockup, including
+  Administrator without a notification bell, to preserve reflow at large text size.
+- **FE22-D1 — bounded CT30/CT32 Unicode reason representation correction.**
+  Fresh real IN06 POST and IN21 GET demonstrate that U+FEFF is accepted and stored
+  verbatim. The producer requires Unicode scalar text without NUL, and rejects text
+  consisting solely of Java `Character.isWhitespace`, `Character.isSpaceChar` or
+  U+0085. JavaScript `trim` and the OpenAPI shorthand `\S` differ: they reject
+  U+FEFF but omit some producer whitespace. Under the task's explicit necessary
+  technical-correction delegation, the decoder and the two `reason` schema patterns
+  (`B7ContentReportWrite`, `B7ModerationReport`) now spell out the existing producer
+  predicate. This corrects an inaccurate representation constraint; it changes no
+  endpoint, DTO field, backend admission, persisted value, transaction or audit
+  contract. No backend code or sibling implementation is absorbed. The FE13 input
+  control's own stricter invisible-only input admission is outside this FE22 delta.
+
+Detailed independent findings, regression sensitivity and newly executed checks
+are recorded in `docs/testing.md`. CODEOWNER review, independent delta review,
+hosted gates, protected integration, QA and deployment remain separate.
