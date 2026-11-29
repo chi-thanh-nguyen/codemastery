@@ -1128,6 +1128,7 @@ class AssessmentPersistenceIntegrationTest extends AbstractIntegrationTest {
                     jdbc.update("DELETE FROM courses WHERE id=?", courseId);
                     for (UUID id : List.of(owner,learner,foreignLearner,admin)) {
                         jdbc.update("DELETE FROM refresh_sessions WHERE user_id=?", id);
+                        jdbc.update("DELETE FROM notifications WHERE user_id=?", id);
                         jdbc.update("DELETE FROM users WHERE id=?", id);
                     }
                 });

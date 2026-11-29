@@ -1,5 +1,34 @@
 package com.codemastery.integration;
 
+
+import com.codemastery.modules.assessment.application.service.AttemptService;
+import com.codemastery.modules.assessment.application.service.AssignmentService;
+import com.codemastery.modules.assessment.application.service.SubmissionService;
+import com.codemastery.modules.interaction.application.listener.NotificationEventListener;
+import com.codemastery.modules.interaction.application.service.NotificationService;
+import com.codemastery.modules.interaction.domain.repository.NotificationRepository;
+import com.codemastery.modules.course.application.event.ContentPublishedEvent;
+import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
+import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
+import com.codemastery.modules.adaptive.application.event.RecommendationCreatedEvent;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+
 import com.codemastery.modules.admin.application.service.AuditLogService;
 import com.codemastery.modules.admin.domain.model.AuditAction;
 import com.codemastery.modules.admin.domain.model.AuditLog;
@@ -104,6 +133,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         SecurityContextHolder.clearContext();
         cleanupSharedPostgresql(() -> {
             for (UUID id : users) jdbc.update("DELETE FROM public.audit_logs WHERE actor_id = ?", id);
+            for (UUID id : users) jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", id);
+            for (UUID id : users) jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", id);
             for (UUID id : users) jdbc.update("DELETE FROM public.users WHERE id = ?", id);
             users.clear();
         });
@@ -1405,4 +1436,1056 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+
+    static class UnexpectedNotificationSubscriber {
+        public void consume(Object payload) { }
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    static class NotificationDispatchConfiguration {
+        @org.springframework.context.annotation.Bean(name=org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
+        org.springframework.context.event.SimpleApplicationEventMulticaster notificationMulticaster(
+                org.springframework.beans.factory.BeanFactory factory) {
+            // Same concrete class/constructor as AbstractApplicationContext's default multicaster.
+            return new org.springframework.context.event.SimpleApplicationEventMulticaster(factory);
+        }
+    }
+
+    /** IN15: real producers, real production subscriptions and independent committed PostgreSQL reads. */
+    @Nested
+    @org.springframework.context.annotation.Import(NotificationDispatchConfiguration.class)
+    class NotificationSubscriptions {
+        @DynamicPropertySource static void boundedAcquisition(DynamicPropertyRegistry registry) {
+            registry.add("spring.datasource.hikari.connection-timeout", () -> "300");
+        }
+        @MockitoSpyBean(name=org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
+        org.springframework.context.event.SimpleApplicationEventMulticaster publicationMulticaster;
+        @MockitoSpyBean NotificationEventListener listener;
+        @MockitoSpyBean com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener adaptiveListener;
+        @MockitoSpyBean NotificationRepository notificationRows;
+        @MockitoSpyBean AssignmentService assignments;
+        @MockitoSpyBean com.codemastery.modules.adaptive.application.recommendation.RecommendationService history;
+        @Autowired SubmissionService submissions;
+        @Autowired AttemptService attempts;
+        @Autowired org.springframework.context.ApplicationContext application;
+        @Autowired org.springframework.web.context.WebApplicationContext web;
+        @Autowired com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider tokens;
+        @Autowired com.codemastery.modules.assessment.domain.repository.AttemptRepository attemptRows;
+        @Autowired com.codemastery.modules.assessment.domain.repository.QuizRepository quizRows;
+        @Autowired com.codemastery.modules.assessment.application.service.QuizGradingService grading;
+        @Autowired com.codemastery.modules.course.application.service.CourseAccessService access;
+        @Autowired com.codemastery.modules.auth.application.service.UserAccountService identities;
+        @Autowired com.codemastery.modules.course.application.service.CourseManagementService guard;
+        @Autowired com.codemastery.modules.adaptive.application.skillgraph.SkillGraphService graph;
+
+        UUID owner, learner, course, chapter, lesson, secondLesson, hiddenLesson, enrollment;
+        UUID assignment, submission, skill, secondSkill, q1, q2, q3, q4;
+        final Instant submittedAt = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
+        final List<Object> delivered = new ArrayList<>();
+        final List<Throwable> callbackFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
+        // Identity keys distinguish separate publications even when record values compare equal.
+        final java.util.Map<Object, List<Throwable>> publicationOutcomes = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+        final List<Long> consumerTransactions = new ArrayList<>();
+        final List<Long> adaptiveTransactions = new ArrayList<>();
+        Long producerTransaction;
+        String consumerRole;
+        org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter importedContentProbeAdapter;
+        boolean failAfterInsert;
+        final java.util.concurrent.atomic.AtomicInteger insertFaults = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable beforeWitness = () -> { };
+        Runnable beforeContent = () -> { };
+        Runnable beforeGrade = () -> { };
+        Runnable beforeRecommendation = () -> { };
+        org.springframework.test.web.servlet.MockMvc http;
+        String bearer;
+
+        private <T> T target(T bean) { return AopTestUtils.getUltimateTargetObject(bean); }
+        private long txid() { return jdbc.queryForObject("SELECT txid_current()", Long.class); }
+        private int count(String sql, UUID id) { return Integer.parseInt(independentRead(sql, id).getFirst()); }
+        private List<String> messages() {
+            return independentRead("SELECT message FROM notifications WHERE user_id=? ORDER BY message", learner);
+        }
+        private int notificationCount() { return count("SELECT count(*) FROM notifications WHERE user_id=?", learner); }
+        private void witness(Object event) {
+            beforeWitness.run();
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+            if (consumerRole != null) jdbc.execute("SET LOCAL ROLE " + consumerRole);
+            long consumer = txid(); consumerTransactions.add(consumer);
+            if (producerTransaction != null) assertNotEquals(producerTransaction, consumer);
+            delivered.add(event);
+            assertTrue(publicationOutcomes.containsKey(event), "the oracle must observe the actual multicast dispatch");
+            var outcomes = publicationOutcomes.get(event);
+            if (!outcomes.isEmpty()) {
+                Throwable publicationFailure = outcomes.getFirst();
+                if (publicationFailure instanceof Error error) throw error;
+                throw (RuntimeException) publicationFailure;
+            }
+            runtimeSubscription(event);
+        }
+
+        // Spring swallows every callback Throwable, including a failed SQL/reflection witness before
+        // delivery is recorded. Preserve the original causes and check them even when cleanup fails.
+        private Object observed(org.mockito.invocation.InvocationOnMock call, Runnable checks) throws Throwable {
+            try { checks.run(); return call.callRealMethod(); }
+            catch (Throwable failure) { callbackFailures.add(failure); throw failure; }
+        }
+
+        private void assertCallbackWitnesses() {
+            var failures = new ArrayList<>(callbackFailures);
+            synchronized (publicationOutcomes) {
+                // A rollback can prevent every after-commit callback; its dispatch failure still matters.
+                for (var outcomes : publicationOutcomes.values()) for (Throwable failure : outcomes)
+                    if (failures.stream().noneMatch(existing -> existing == failure)) failures.add(failure);
+            }
+            org.junit.jupiter.api.Assertions.assertAll("After-commit witnesses", failures.stream()
+                    .map(failure -> (org.junit.jupiter.api.function.Executable) () -> { throw failure; }));
+        }
+
+        private void verifyCleanupAndWitnesses(Runnable cleanup) {
+            org.junit.jupiter.api.Assertions.assertAll("Notification cleanup and witnesses",
+                    cleanup::run, this::assertCallbackWitnesses);
+        }
+
+        private java.lang.reflect.Method subscriberMethod(Class<?> type, String name, Class<?> event) {
+            try { return type.getMethod(name, event); }
+            catch (NoSuchMethodException failure) { throw new AssertionError(failure); }
+        }
+
+        private org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter importedContentProbeRegistration() {
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application,
+                    new ContentPublishedEvent(course, hiddenLesson, submittedAt, List.of(learner)));
+            Object bus = application.getBean(org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(matching);
+            var probes = matching.stream().filter(member -> member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                    && ContentProbe.class.getName().equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName"))).toList();
+            assertEquals(1, probes.size(), "one imported ContentProbe registration before test mutations");
+            Object member = probes.getFirst();
+            assertEquals(org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class, member.getClass());
+            assertEquals(subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class),
+                    org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod"));
+            assertEquals(ContentProbe.class, org.springframework.aop.support.AopUtils.getTargetClass(contentProbe));
+            assertSame(contentProbe, application.getBean(ContentProbe.class.getName()));
+            return (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) member;
+        }
+
+        private org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter runtimeSubscription(Object payload) {
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            Object bus = application.getBean(org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(matching);
+            assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, bus.getClass());
+            assertEquals(null, org.springframework.test.util.ReflectionTestUtils.getField(bus, "taskExecutor"));
+            assertEquals(null, org.springframework.test.util.ReflectionTestUtils.getField(bus, "errorHandler"));
+            var production = new ArrayList<Object>();
+            int importedProbeMatches = 0;
+            for (Object member : matching) {
+                if (member.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
+                        && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                                .containsValue(member)) {
+                    var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils.getField(member, "listeners");
+                    assertNotNull(delegates);
+                    for (Object delegate : delegates) {
+                        var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
+                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(event.getSource().getClass()),
+                                "Security delegate must not consume the notification event");
+                    }
+                } else if (member == importedContentProbeAdapter) {
+                    // Exempt only the captured framework registration; duplicates and replacements count.
+                    importedProbeMatches++;
+                    assertEquals(org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class, member.getClass());
+                    assertEquals(subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class),
+                            org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod"));
+                    assertEquals(ContentProbe.class, org.springframework.aop.support.AopUtils.getTargetClass(
+                            application.getBean(ContentProbe.class.getName())));
+                    assertSame(contentProbe, application.getBean(ContentProbe.class.getName()));
+                } else production.add(member);
+            }
+            assertEquals(payload instanceof ContentPublishedEvent ? 1 : 0, importedProbeMatches,
+                    "exact imported ContentProbe registration must remain present only for content");
+            assertEquals(payload instanceof QuizSubmittedEvent ? 2 : 1, production.size(),
+                    "complete production subscriber set for " + payload.getClass().getSimpleName());
+            if (payload instanceof QuizSubmittedEvent) {
+                var adaptive = production.stream().filter(member -> member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                        && "quizSubmittedEventListener".equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName"))).toList();
+                assertEquals(1, adaptive.size());
+                Object member = adaptive.getFirst();
+                assertEquals(org.springframework.context.event.ApplicationListenerMethodAdapter.class, member.getClass());
+                var type = com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class;
+                var method = subscriberMethod(type, "onQuizSubmitted", QuizSubmittedEvent.class);
+                assertEquals(method, org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod"));
+                assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(adaptiveListener));
+                assertEquals(null, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(method, type), "Adaptive stays in the producer transaction");
+            }
+            var selected = production.stream().filter(member -> member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                    && "notificationEventListener".equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName"))).toList();
+            assertEquals(1, selected.size(), "one exact Interaction registration for " + payload.getClass().getSimpleName());
+            Object member = selected.getFirst();
+            assertEquals(org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class, member.getClass());
+            var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) member;
+            assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
+            var method = (java.lang.reflect.Method) org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod");
+            assertNotNull(method); assertEquals(NotificationEventListener.class, method.getDeclaringClass());
+            assertEquals(List.of(payload.getClass()), List.of(method.getParameterTypes()));
+            var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(method,
+                    org.springframework.transaction.event.TransactionalEventListener.class);
+            assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
+            var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                    .getTransactionAttribute(method, NotificationEventListener.class);
+            assertNotNull(attribute);
+            assertEquals(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
+            assertFalse(attribute.isReadOnly());
+            return adapter;
+        }
+
+        @BeforeEach void notificationFixtures() throws Exception {
+            owner = user("instructor", "IN15 owner"); learner = user("learner", "IN15 learner");
+            course = UUID.randomUUID(); chapter = UUID.randomUUID(); enrollment = UUID.randomUUID();
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled,adaptive_settings) "
+                    + "VALUES(?,?,'IN15 Course','Notification fixture','published',true,?::jsonb)", course, owner,
+                    "{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":2}");
+            jdbc.update("INSERT INTO chapters(id,course_id,title,position)VALUES(?,?,'Chapter',1)", chapter, course);
+            lesson = lesson(1, "First", "published"); secondLesson = lesson(2, "Second", "published");
+            hiddenLesson = lesson(3, "Hidden", "hidden");
+            skill = skill("Variables"); secondSkill = skill("Loops");
+            jdbc.update("INSERT INTO skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id)VALUES(?,?,?,?)",
+                    UUID.randomUUID(), course, secondSkill, skill);
+            for (UUID[] pair : List.of(new UUID[]{lesson, skill}, new UUID[]{secondLesson, secondSkill}))
+                jdbc.update("INSERT INTO lesson_skills(id,lesson_id,skill_id)VALUES(?,?,?)", UUID.randomUUID(), pair[0], pair[1]);
+            q1 = question(skill); q2 = question(skill); q3 = question(secondSkill); q4 = question(secondSkill);
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status)VALUES(?,?,?,'active')", enrollment, learner, course);
+            assignment = UUID.randomUUID(); submission = UUID.randomUUID();
+            jdbc.update("INSERT INTO assignments(id,course_id,lesson_id,title,instructions,deadline_at,publication_status) "
+                    + "VALUES(?,?,?,'Original lab','Work',now()+interval '1 day','published')", assignment, course, lesson);
+            jdbc.update("INSERT INTO submissions(id,assignment_id,user_id,object_key,original_filename,submitted_at) "
+                    + "VALUES(?,?,?,?,'work.txt',?)", submission, assignment, learner,
+                    "assignments/" + assignment + "/" + learner + "/" + UUID.randomUUID(), java.time.OffsetDateTime.ofInstant(submittedAt, java.time.ZoneOffset.UTC));
+            signIn(owner, Role.INSTRUCTOR);
+            http = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                    .addFilters(new org.springframework.web.filter.DelegatingFilterProxy("springSecurityFilterChain", web)).build();
+            UUID session = UUID.randomUUID();
+            jdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at)VALUES(?,?,now(),now()+interval '1 hour')", session, learner);
+            bearer = "Bearer " + tokens.createToken(learner, session);
+            doAnswer(call -> { adaptiveTransactions.add(txid()); return call.callRealMethod(); })
+                    .when(target(adaptiveListener)).onQuizSubmitted(any());
+            doAnswer(call -> observed(call, () -> { witness(call.getArgument(0)); beforeContent.run(); }))
+                    .when(target(listener)).onContentPublished(any());
+            doAnswer(call -> observed(call, () -> {
+                witness(call.getArgument(0));
+                assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND graded_at IS NOT NULL", submission));
+                beforeGrade.run();
+            })).when(target(listener)).onAssignmentGraded(any());
+            doAnswer(call -> observed(call, () -> {
+                QuizSubmittedEvent event = call.getArgument(0); witness(event);
+                assertEquals(1, count("SELECT count(*) FROM attempts WHERE id=? AND submitted_at IS NOT NULL", event.attemptId()));
+                assertTrue(count("SELECT count(*) FROM learner_skill_masteries WHERE user_id=?", learner) > 0);
+            })).when(target(listener)).onQuizSubmitted(any());
+            doAnswer(call -> observed(call, () -> { witness(call.getArgument(0)); beforeRecommendation.run(); }))
+                    .when(target(listener)).onRecommendationCreated(any());
+            doAnswer(call -> {
+                if (failAfterInsert) {
+                    List<com.codemastery.modules.interaction.domain.model.Notification> rows = call.getArgument(0);
+                    // One real SQL insert succeeds before the synthetic failure, proving transaction rollback.
+                    jdbc.update("INSERT INTO notifications(id,user_id,message,is_read,created_at)VALUES(?,?,?,false,?)",
+                            rows.getFirst().getId(), rows.getFirst().getUserId(), rows.getFirst().getMessage(),
+                            java.time.OffsetDateTime.ofInstant(rows.getFirst().getCreatedAt(), java.time.ZoneOffset.UTC));
+                    insertFaults.incrementAndGet();
+                    throw new IllegalStateException("Synthetic sensitive feedback must never be logged");
+                }
+                return call.callRealMethod();
+            }).when(target(notificationRows)).insertNew(any());
+            importedContentProbeAdapter = importedContentProbeRegistration();
+            doAnswer(call -> {
+                org.springframework.context.ApplicationEvent envelope = call.getArgument(0);
+                if (envelope instanceof org.springframework.context.PayloadApplicationEvent<?> wrapped) {
+                    Object payload = wrapped.getPayload();
+                    if (payload instanceof ContentPublishedEvent || payload instanceof AssignmentGradedEvent
+                            || payload instanceof QuizSubmittedEvent || payload instanceof RecommendationCreatedEvent) {
+                        assertSame(application, envelope.getSource());
+                        assertEquals(wrapped.getResolvableType(), call.getArgument(1));
+                        var outcomes = publicationOutcomes.computeIfAbsent(payload,
+                                ignored -> new java.util.concurrent.CopyOnWriteArrayList<>());
+                        try { runtimeSubscription(payload); }
+                        catch (RuntimeException | Error failure) { outcomes.add(failure); }
+                    }
+                }
+                // Do not abort delivery: controls must prove that the unapproved consumer really runs.
+                return call.callRealMethod();
+            }).when(publicationMulticaster).multicastEvent(any(org.springframework.context.ApplicationEvent.class),
+                    any(org.springframework.core.ResolvableType.class));
+        }
+
+        @AfterEach void notificationCleanup() {
+            SecurityContextHolder.clearContext();
+            verifyCleanupAndWitnesses(() -> cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM attempt_answers WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE q.course_id=?)", course);
+                jdbc.update("DELETE FROM attempts WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM quiz_questions WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM quizzes WHERE course_id=?", course);
+                jdbc.update("DELETE FROM submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM assignments WHERE course_id=?", course);
+                jdbc.update("DELETE FROM path_recommendations WHERE enrollment_id IN (SELECT id FROM enrollments WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM lesson_progress WHERE enrollment_id IN (SELECT id FROM enrollments WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM enrollments WHERE course_id=?", course);
+                jdbc.update("DELETE FROM learner_skill_masteries WHERE skill_id IN (SELECT id FROM skills WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM questions WHERE skill_id IN (SELECT id FROM skills WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM lesson_skills WHERE skill_id IN (SELECT id FROM skills WHERE course_id=?)", course);
+                jdbc.update("DELETE FROM skill_prerequisites WHERE course_id=?", course);
+                jdbc.update("DELETE FROM skills WHERE course_id=?", course);
+                jdbc.update("DELETE FROM lessons WHERE chapter_id=?", chapter);
+                jdbc.update("DELETE FROM chapters WHERE id=?", chapter);
+                jdbc.update("DELETE FROM courses WHERE id=?", course);
+            }));
+        }
+
+        private UUID lesson(int position, String title, String status) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status)VALUES(?,?,?,?,?)", id, chapter, title, position, status);
+            return id;
+        }
+        private UUID skill(String name) {
+            UUID id = UUID.randomUUID(); jdbc.update("INSERT INTO skills(id,course_id,name)VALUES(?,?,?)", id, course, name); return id;
+        }
+        private UUID question(UUID skillId) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO questions(id,skill_id,prompt,kind,difficulty,options,correct_options) "
+                    + "VALUES(?,?,'Choose','true_false','easy',ARRAY['True','False'],ARRAY[true,false])", id, skillId); return id;
+        }
+        private UUID quiz(String kind, UUID... questions) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status)VALUES(?,?,'Quiz',?,60,'published')", id, course, kind);
+            for (int i=0; i<questions.length; i++) jdbc.update("INSERT INTO quiz_questions(id,quiz_id,question_id,position)VALUES(?,?,?,?)", UUID.randomUUID(), id, questions[i], i+1);
+            return id;
+        }
+        private AttemptService.AnswersInput answers(boolean correct, UUID... questions) {
+            return new AttemptService.AnswersInput(java.util.Arrays.stream(questions)
+                    .map(id -> new AttemptService.AnswerInput(id, correct ? List.of(true,false) : List.of(false,true))).toList());
+        }
+        private UUID start(UUID quiz) {
+            signIn(learner, Role.LEARNER); return attempts.start(course, quiz).attempt().attemptId();
+        }
+        private void publish() {
+            signIn(owner, Role.INSTRUCTOR);
+            writable().executeWithoutResult(tx -> {
+                contentStructure.setCourseLessonPublication(course, hiddenLesson,
+                        com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+                producerTransaction = txid();
+                assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
+            });
+        }
+        private SubmissionService.SubmissionSummaryView grade() {
+            signIn(owner, Role.INSTRUCTOR);
+            return submissions.gradeSubmission(course, assignment, submission,
+                    new SubmissionService.GradeInput(new java.math.BigDecimal("80"), "Private feedback", submittedAt));
+        }
+        private void replay(Object event) {
+            writable().executeWithoutResult(tx -> application.publishEvent(event));
+        }
+        private void changeIndependently(String sql) {
+            try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
+                statement.setObject(1, assignment); assertEquals(1, statement.executeUpdate());
+            } catch (SQLException error) { throw new IllegalStateException(error); }
+        }
+
+        @Test void ct26RealPublicationCapturesRecipientsAndDoesNotRecheckConsumerMembership() {
+            beforeContent = () -> jdbc.update("UPDATE enrollments SET status='left' WHERE id=?", enrollment);
+            publish();
+            assertEquals(List.of("New lesson in \"IN15 Course\": \"Hidden\"."), messages());
+            ContentPublishedEvent event = (ContentPublishedEvent) delivered.getFirst();
+            assertEquals(List.of(learner), event.recipientLearnerIds());
+            assertEquals(List.of(NotificationService.derivedId("content-published", hiddenLesson.toString(), event.publishedAt().toString(), learner.toString()).toString()),
+                    independentRead("SELECT id::text FROM notifications WHERE user_id=?", learner));
+            replay(event); assertEquals(1, notificationCount());
+            assertTrue(consumerTransactions.stream().noneMatch(producerTransaction::equals));
+        }
+
+        @ParameterizedTest @ValueSource(strings={"course", "lesson"})
+        void ct26CurrentConsumerVisibilityIsRequired(String hide) {
+            beforeContent = () -> jdbc.update(hide.equals("course") ? "UPDATE courses SET publication_status='hidden' WHERE id=?"
+                    : "UPDATE lessons SET publication_status='hidden' WHERE id=?", hide.equals("course") ? course : hiddenLesson);
+            publish(); assertEquals(0, notificationCount());
+        }
+
+        @Test void ct26ActualProducerRollbackNeverCallsTheProductionListener() {
+            var injected = new IllegalStateException("Synthetic producer rollback");
+            assertSame(injected, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
+                contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+                throw injected;
+            })));
+            assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
+            assertEquals(List.of("hidden"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+        }
+
+        @Test void ct26PartialMultiRecipientFailureRollsBackOnlyNotificationsAndLogsNoContent() {
+            UUID other = user("learner", "Other recipient");
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status)VALUES(?,?,?,'active')", UUID.randomUUID(), other, course);
+            var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(NotificationEventListener.class);
+            var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+            logs.start(); logger.addAppender(logs);
+            try {
+                failAfterInsert = true; publish();
+                assertEquals(1, insertFaults.get(), "the real partial insert must precede the fault");
+                assertEquals(0, notificationCount());
+                assertEquals(0, count("SELECT count(*) FROM notifications WHERE user_id=?", other));
+                assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertEquals(1, logs.list.size());
+                assertTrue(logs.list.getFirst().getFormattedMessage().contains("ContentPublishedEvent"));
+                assertFalse(logs.list.getFirst().getFormattedMessage().contains("sensitive"));
+                assertEquals(null, logs.list.getFirst().getThrowableProxy());
+            } finally { logger.detachAppender(logs); logs.stop(); }
+        }
+
+        @Test void ct27ActualFirstGradeAndRegradeUseDistinctDeterministicIdentities() {
+            var first = grade(); var second = grade();
+            assertEquals(2, notificationCount());
+            assertTrue(messages().contains("Your submission for \"Original lab\" in \"IN15 Course\" has been graded."));
+            assertTrue(messages().contains("The grade for your submission to \"Original lab\" in \"IN15 Course\" was updated."));
+            for (Object payload : delivered) if (payload instanceof AssignmentGradedEvent event) {
+                assertTrue(independentRead("SELECT id::text FROM notifications WHERE user_id=?", learner).contains(
+                        NotificationService.derivedId("assignment-graded", submission.toString(), event.gradedAt().toString()).toString()));
+                replay(event); break;
+            }
+            assertEquals(2, notificationCount()); assertNotNull(first.gradedAt()); assertNotNull(second.gradedAt());
+        }
+
+        @ParameterizedTest @ValueSource(strings={"hidden", "renamed", "rebound", "left", "course", "lesson"})
+        void ct27ChangesCommittedBetweenGradeAndAdmissionUseCurrentLockedState(String change) {
+            beforeGrade = () -> {
+                switch (change) {
+                    case "hidden" -> changeIndependently("UPDATE assignments SET publication_status='hidden' WHERE id=?");
+                    case "renamed" -> changeIndependently("UPDATE assignments SET title='Current lab' WHERE id=?");
+                    case "rebound" -> changeIndependently("UPDATE assignments SET lesson_id='" + hiddenLesson + "' WHERE id=?");
+                    case "left" -> jdbc.update("UPDATE enrollments SET status='left' WHERE id=?", enrollment);
+                    case "course" -> jdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?", course);
+                    case "lesson" -> jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?", lesson);
+                }
+            };
+            grade();
+            assertEquals(change.equals("renamed") ? List.of("Your submission for \"Current lab\" in \"IN15 Course\" has been graded.") : List.of(), messages());
+            assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND graded_at IS NOT NULL", submission));
+        }
+
+        @Test void ct27FailureCannotUndoTheActualGrade() {
+            failAfterInsert = true; grade();
+            assertEquals(1, insertFaults.get(), "the real grade notification insert must reach the fault");
+            assertEquals(0, notificationCount());
+            assertEquals(1, count("SELECT count(*) FROM submissions WHERE id=? AND grade_percentage=80 AND feedback='Private feedback'", submission));
+        }
+
+        @ParameterizedTest @ValueSource(strings={"practice", "test", "diagnostic"})
+        void ct28ManualSubmissionNotifiesOnceForEveryApprovedKind(String kind) {
+            UUID quiz = quiz(kind, q1, q2); UUID attempt = start(quiz);
+            attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+            String word = kind.equals("diagnostic") ? "placement quiz" : kind.equals("practice") ? "practice quiz" : "test";
+            assertTrue(messages().contains("Your " + word + " result in \"IN15 Course\" is ready (attempt 1)."));
+            assertEquals(1, count("SELECT count(*) FROM notifications WHERE id=?", NotificationService.derivedId("quiz-result", attempt.toString())));
+            int before = notificationCount();
+            attempts.submit(course, quiz, attempt, answers(false, q1, q2));
+            assertEquals(before, notificationCount());
+        }
+
+        @Test void ct28AutomaticFinalizationUsesTheSameProductionSubscriptionsOnlyOnce() {
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+            Instant expiry = jdbc.queryForObject("SELECT expires_at FROM attempts WHERE id=?", java.time.OffsetDateTime.class, attempt).toInstant();
+            var automatic = new AttemptService(attemptRows, quizRows, grading, access, identities, guard, graph,
+                    java.time.Clock.fixed(expiry.plusSeconds(1), java.time.ZoneOffset.UTC), application);
+            automatic.finalizeExpired(attempt); automatic.finalizeExpired(attempt);
+            assertTrue(messages().contains("Your practice quiz result in \"IN15 Course\" is ready (attempt 1)."));
+            assertEquals(1, count("SELECT count(*) FROM notifications WHERE id=?", NotificationService.derivedId("quiz-result", attempt.toString())));
+        }
+
+        @Test void b7o14AdaptiveFailureRollsBackHttpSubmissionAndNeverInvokesInteraction() throws Exception {
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+            var reachedFault = new AtomicBoolean();
+            doAnswer(call -> {
+                call.callRealMethod(); reachedFault.set(true);
+                throw new IllegalStateException("Synthetic adaptive failure after history insert");
+            }).when(target(history)).appendSelected(any(), any(), any());
+            submitHttp(quiz, attempt, 500);
+            assertTrue(reachedFault.get(), "the real history insertion must precede the Adaptive fault");
+            assertEquals(List.of("f"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
+            assertEquals(0, count("SELECT count(*) FROM learner_skill_masteries WHERE user_id=?", learner));
+            assertEquals(0, count("SELECT count(*) FROM lesson_progress WHERE enrollment_id=?", enrollment));
+            assertEquals(0, count("SELECT count(*) FROM path_recommendations WHERE enrollment_id=?", enrollment));
+            assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
+            verify(target(listener), never()).onQuizSubmitted(any());
+            verify(target(listener), never()).onRecommendationCreated(any());
+        }
+
+        @Test void b7o14InteractionFailurePreservesHttpSuccessAndAllAdaptiveEffects() throws Exception {
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz); failAfterInsert = true;
+            var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(NotificationEventListener.class);
+            var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+            logs.start(); logger.addAppender(logs);
+            try {
+                submitHttp(quiz, attempt, 200);
+                assertEquals(2, insertFaults.get(), "both quiz and recommendation inserts must reach the fault");
+                var quizWarnings = logs.list.stream().filter(log -> log.getLevel() == ch.qos.logback.classic.Level.WARN
+                        && log.getFormattedMessage().contains("Notification subscription failed")
+                        && log.getFormattedMessage().contains("event=QuizSubmittedEvent")).toList();
+                assertEquals(1, quizWarnings.size(), "B7-O14(b) requires the quiz subscriber failure log");
+                assertTrue(logs.list.stream().noneMatch(log -> log.getFormattedMessage().contains("Synthetic sensitive")));
+                assertTrue(logs.list.stream().allMatch(log -> log.getThrowableProxy() == null));
+            } finally { logger.detachAppender(logs); logs.stop(); }
+            assertEquals(List.of("t"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
+            assertTrue(count("SELECT count(*) FROM learner_skill_masteries WHERE user_id=?", learner) > 0);
+            assertTrue(count("SELECT count(*) FROM lesson_progress WHERE enrollment_id=?", enrollment) > 0);
+            assertTrue(count("SELECT count(*) FROM path_recommendations WHERE enrollment_id=?", enrollment) > 0);
+            assertEquals(0, notificationCount());
+            assertTrue(delivered.stream().anyMatch(QuizSubmittedEvent.class::isInstance));
+            assertTrue(delivered.stream().anyMatch(RecommendationCreatedEvent.class::isInstance));
+        }
+
+        @Test void b7o14SuccessIsVisibleOnlyAfterTheCompleteProducerCommitAndUsesSeparatePhysicalTransactions() {
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+            writable().executeWithoutResult(tx -> {
+                attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+                producerTransaction = txid();
+                assertEquals(List.of(producerTransaction), adaptiveTransactions,
+                        "Adaptive runs in the producer's physical transaction, before commit");
+                assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
+                assertEquals(List.of("f"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
+            });
+            assertTrue(notificationCount() >= 2); assertEquals(2, consumerTransactions.size());
+            assertNotEquals(consumerTransactions.get(0), consumerTransactions.get(1));
+        }
+
+        private void submitHttp(UUID quiz, UUID attempt, int expected) throws Exception {
+            SecurityContextHolder.clearContext();
+            String body = "{\"answers\":[{\"questionId\":\""+q1+"\",\"selectedOptions\":[true,false]},"
+                    + "{\"questionId\":\""+q2+"\",\"selectedOptions\":[true,false]}]}";
+            var response = http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                    "/api/courses/"+course+"/quizzes/"+quiz+"/attempts/"+attempt+"/submission")
+                    .header("Authorization", bearer).contentType("application/json").content(body)).andReturn().getResponse();
+            assertEquals(expected, response.getStatus(), response.getContentAsString());
+            if (expected==500) assertFalse(response.getContentAsString().contains("Synthetic"));
+        }
+
+
+        @ParameterizedTest @ValueSource(strings={"hide", "rename", "rebind", "deadline", "grade"})
+        void b7o15LockedAdmissionBlocksRealAssessmentWritersUntilNotificationCommit(String change) throws Exception {
+            var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var first = new AtomicBoolean(true);
+            var consumerPids = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
+            var writerPids = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
+            doAnswer(call -> {
+                Object result = call.callRealMethod();
+                if (first.compareAndSet(true, false)) {
+                    consumerPids.add(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    locked.countDown();
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
+                }
+                return result;
+            }).when(target(assignments)).lockNotificationState(assignment);
+            try (var workers = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2), java.time.Duration.ofSeconds(15))) {
+                var producer = workers.submit(() -> { try { grade(); } finally { SecurityContextHolder.clearContext(); } });
+                try {
+                    assertTrue(locked.await(10, TimeUnit.SECONDS));
+                    Integer consumerPid = consumerPids.poll(5, TimeUnit.SECONDS); assertNotNull(consumerPid);
+                    var writer = workers.submit(() -> {
+                        signIn(owner, Role.INSTRUCTOR);
+                        try { writable().executeWithoutResult(tx -> {
+                            jdbc.execute("SET LOCAL statement_timeout='8s'");
+                            writerPids.add(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                            if (change.equals("hide")) assignments.setPublication(course, assignment, "hidden");
+                            else if (change.equals("grade")) grade();
+                            else assignments.replace(course, assignment, new AssignmentService.AssignmentInput(
+                                    change.equals("rename") ? "Renamed after lock" : "Original lab", "Work",
+                                    submittedAt.plusSeconds(change.equals("deadline") ? 172800 : 86400),
+                                    change.equals("rebind") ? hiddenLesson : lesson));
+                        }); } finally { SecurityContextHolder.clearContext(); }
+                    });
+                    Integer writerPid = writerPids.poll(5, TimeUnit.SECONDS); assertNotNull(writerPid);
+                    assertNotEquals(consumerPid, writerPid);
+                    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    boolean waiting = false;
+                    while (System.nanoTime() < until && !writer.isDone()) {
+                        waiting = Boolean.TRUE.equals(jdbc.queryForObject(
+                                "SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, consumerPid, writerPid));
+                        if (waiting) break;
+                        java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                    }
+                    assertTrue(waiting, "this writer PID must block behind this notification consumer PID");
+                    assertFalse(jdbc.queryForObject("SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))",
+                            Boolean.class, writerPid), "the observing connection is not the lock owner");
+                    assertFalse(writer.isDone());
+                    release.countDown(); producer.get(10, TimeUnit.SECONDS); writer.get(10, TimeUnit.SECONDS);
+                    assertTrue(messages().contains("Your submission for \"Original lab\" in \"IN15 Course\" has been graded."));
+                    assertEquals(change.equals("grade") ? 2 : 1, notificationCount());
+                } finally { release.countDown(); }
+            }
+        }
+
+        @Test void b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver() throws Exception {
+            var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+            int max = pool.getMaximumPoolSize(), min = pool.getMinimumIdle(); long timeout = pool.getConnectionTimeout();
+            var springLog = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                    org.springframework.transaction.support.TransactionSynchronizationUtils.class);
+            var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+            logs.start(); springLog.addAppender(logs);
+            try {
+                pool.setMinimumIdle(0); pool.setMaximumPoolSize(1); pool.setConnectionTimeout(300);
+                pool.getHikariPoolMXBean().softEvictConnections();
+                // publish() normally performs an independent read inside the producer; with one connection
+                // that read itself would exhaust the pool. Use only the actual producer here.
+                signIn(owner, Role.INSTRUCTOR);
+                long begin = System.nanoTime();
+                contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+                assertTrue(System.nanoTime()-begin < TimeUnit.SECONDS.toNanos(5));
+                assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertTrue(delivered.isEmpty(), "REQUIRES_NEW acquisition failed before the handler body");
+                assertEquals(0, notificationCount());
+                assertEquals(1, logs.list.stream().filter(this::productionContentAcquisitionFailure).count(),
+                        "Spring must log the production subscriber's connection acquisition failure");
+                pool.setMaximumPoolSize(2); pool.getHikariPoolMXBean().softEvictConnections();
+                contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.HIDDEN);
+                contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+                assertEquals(1, notificationCount());
+            } finally {
+                pool.setMaximumPoolSize(max); pool.setMinimumIdle(min); pool.setConnectionTimeout(timeout);
+                springLog.detachAppender(logs); logs.stop();
+            }
+        }
+
+        private boolean productionContentAcquisitionFailure(ch.qos.logback.classic.spi.ILoggingEvent log) {
+            if (log.getLevel() != ch.qos.logback.classic.Level.ERROR || log.getThrowableProxy() == null) return false;
+            boolean productionFrame = false, acquisitionFailure = false;
+            for (var cause = log.getThrowableProxy(); cause != null; cause = cause.getCause()) {
+                if (cause.getClassName().equals(java.sql.SQLTransientConnectionException.class.getName())) acquisitionFailure = true;
+                for (var frame : cause.getStackTraceElementProxyArray()) {
+                    var element = frame.getStackTraceElement();
+                    if ((element.getClassName().equals(NotificationEventListener.class.getName())
+                            || element.getClassName().equals(listener.getClass().getName()))
+                            && element.getMethodName().equals("onContentPublished")) productionFrame = true;
+                }
+            }
+            return productionFrame && acquisitionFailure;
+        }
+
+        @Test void deferredPostgresqlNotificationCommitFailureCannotUndoPublicationOrLeakResources() {
+            String function = "in15_commit_" + course.toString().replace("-", "");
+            jdbc.execute("CREATE FUNCTION " + function + "() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic deferred notification failure''; END'");
+            try {
+                jdbc.execute("CREATE CONSTRAINT TRIGGER " + function + " AFTER INSERT ON notifications DEFERRABLE INITIALLY DEFERRED "
+                        + "FOR EACH ROW EXECUTE FUNCTION " + function + "()");
+                publish();
+                assertEquals(0, notificationCount());
+                assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+            } finally {
+                cleanupSharedPostgresql(
+                        () -> jdbc.execute("DROP TRIGGER IF EXISTS " + function + " ON notifications"),
+                        () -> jdbc.execute("DROP FUNCTION IF EXISTS " + function + "()"));
+            }
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertFalse(TransactionSynchronizationManager.isSynchronizationActive());
+            assertTrue(TransactionSynchronizationManager.getResourceMap().isEmpty());
+            contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.HIDDEN);
+            contentStructure.setCourseLessonPublication(course, hiddenLesson, com.codemastery.modules.course.domain.model.PublishStatus.PUBLISHED);
+            assertEquals(1, notificationCount(), "the same thread and pool remain usable after commit failure");
+        }
+
+
+        @Test void allFourProductionSubscriptionsWorkWithinExistingRuntimePrivilegeRows() {
+            String role = "in15_" + course.toString().replace("-", "");
+            jdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");
+            try {
+                jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+                jdbc.execute("GRANT SELECT ON courses,chapters,lessons,enrollments,assignments,submissions,notifications TO " + role);
+                // PostgreSQL's FOR SHARE also requires UPDATE on any one column. This is a subset
+                // of the already effective AS09 assignments row, not a new privilege or matrix revision.
+                jdbc.execute("GRANT UPDATE(title) ON assignments TO " + role);
+                jdbc.execute("GRANT INSERT ON notifications TO " + role);
+                consumerRole = role;
+                jdbc.update("INSERT INTO lesson_skills(id,lesson_id,skill_id)VALUES(?,?,?)", UUID.randomUUID(), hiddenLesson, secondSkill);
+                publish(); grade();
+                UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+                attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+                assertEquals(4, notificationCount());
+                assertTrue(delivered.stream().anyMatch(ContentPublishedEvent.class::isInstance));
+                assertTrue(delivered.stream().anyMatch(AssignmentGradedEvent.class::isInstance));
+                assertTrue(delivered.stream().anyMatch(QuizSubmittedEvent.class::isInstance));
+                assertTrue(delivered.stream().anyMatch(RecommendationCreatedEvent.class::isInstance));
+                assertEquals(4, count("SELECT count(*) FROM notifications WHERE user_id=? AND NOT is_read "
+                        + "AND created_at=date_trunc('microseconds',created_at)", learner));
+                assertThrows(RuntimeException.class, () -> writable().executeWithoutResult(tx -> {
+                    jdbc.execute("SET LOCAL ROLE " + role);
+                    jdbc.update("UPDATE notifications SET message='Forbidden' WHERE user_id=?", learner);
+                }));
+                assertThrows(RuntimeException.class, () -> writable().executeWithoutResult(tx -> {
+                    jdbc.execute("SET LOCAL ROLE " + role);
+                    jdbc.update("DELETE FROM notifications WHERE user_id=?", learner);
+                }));
+            } finally {
+                consumerRole = null; jdbc.execute("DROP OWNED BY " + role); jdbc.execute("DROP ROLE " + role);
+            }
+        }
+
+
+        @Test void actualGradeAndQuizRecommendationEventsAreDiscardedOnProducerRollback() {
+            var gradeFault = new IllegalStateException("Synthetic grade rollback");
+            assertSame(gradeFault, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
+                grade(); throw gradeFault;
+            })));
+            assertEquals(0, count("SELECT count(*) FROM submissions WHERE id=? AND graded_at IS NOT NULL", submission));
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+            var quizFault = new IllegalStateException("Synthetic rollback after both event registrations");
+            assertSame(quizFault, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
+                attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+                assertTrue(delivered.isEmpty());
+                throw quizFault;
+            })));
+            assertEquals(List.of("f"), independentRead("SELECT submitted_at IS NOT NULL FROM attempts WHERE id=?", attempt));
+            assertEquals(0, count("SELECT count(*) FROM path_recommendations WHERE enrollment_id=?", enrollment));
+            assertTrue(delivered.isEmpty()); assertEquals(0, notificationCount());
+        }
+
+        @ParameterizedTest @ValueSource(strings={"remedial", "single", "course"})
+        void ct29ActualRunRechecksVisibilityOfTheCourseAndEveryNamedLesson(String mode) {
+            beforeRecommendation = () -> jdbc.update(mode.equals("course") ? "UPDATE courses SET publication_status='hidden' WHERE id=?"
+                    : "UPDATE lessons SET publication_status='hidden' WHERE id=?", mode.equals("course") ? course : lesson);
+            UUID[] questions = mode.equals("remedial") ? new UUID[]{q1,q2,q3,q4} : new UUID[]{q1,q2};
+            UUID quiz = quiz("practice", questions); UUID attempt = start(quiz);
+            attempts.submit(course, quiz, attempt, answers(!mode.equals("remedial"), questions));
+            assertTrue(delivered.stream().anyMatch(RecommendationCreatedEvent.class::isInstance));
+            assertTrue(messages().stream().noneMatch(message -> message.startsWith("New review") || message.startsWith("You tested out")));
+            assertTrue(count("SELECT count(*) FROM path_recommendations WHERE enrollment_id=?", enrollment) > 0);
+        }
+
+
+        @Test void actualAdaptersNeverFallbackOutsideATransaction() {
+            jdbc.update("INSERT INTO lesson_skills(id,lesson_id,skill_id)VALUES(?,?,?)", UUID.randomUUID(), hiddenLesson, secondSkill);
+            publish(); grade();
+            UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+            attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+            List<Object> events = List.copyOf(delivered); int rows = notificationCount();
+            assertEquals(Set.of(ContentPublishedEvent.class, AssignmentGradedEvent.class, QuizSubmittedEvent.class,
+                    RecommendationCreatedEvent.class), events.stream().map(Object::getClass).collect(java.util.stream.Collectors.toSet()));
+            for (Object event : events) runtimeSubscription(event).onApplicationEvent(
+                    new org.springframework.context.PayloadApplicationEvent<>(application, event));
+            assertEquals(events, delivered); assertEquals(rows, notificationCount());
+        }
+
+        // The uninitialized adapter is queried, never invoked; all mutations are removed before teardown.
+        @ParameterizedTest @ValueSource(strings={"content-method", "content-generic", "grade-method", "grade-generic", "recommendation-method", "recommendation-generic"})
+        void runtimeCardinalityRejectsOtherBeansAndGenericConsumers(String shape) throws Exception {
+            Object payload = shape.startsWith("content")
+                    ? new ContentPublishedEvent(course, hiddenLesson, submittedAt, List.of(learner))
+                    : shape.startsWith("grade") ? new AssignmentGradedEvent(submission, assignment, course, lesson,
+                            learner, "Original lab", true, false, submittedAt)
+                    : new RecommendationCreatedEvent(course, learner, enrollment, submittedAt, List.of(
+                            new RecommendationCreatedEvent.CreatedRecommendation(UUID.randomUUID(), "skip", lesson, "Fixture")));
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            org.springframework.context.ApplicationListener<?> added = shape.endsWith("method")
+                    ? new org.springframework.context.event.ApplicationListenerMethodAdapter("otherNotificationBean",
+                            UnexpectedNotificationSubscriber.class, UnexpectedNotificationSubscriber.class.getMethod("consume", Object.class))
+                    : (org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent>) ignored -> { };
+            try {
+                bus.addApplicationListener(added);
+                var failure = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(failure.getMessage().contains("complete production subscriber set"));
+            } finally { bus.removeApplicationListener(added); }
+            runtimeSubscription(payload);
+        }
+
+        private Object cardinalityPayload(String kind) {
+            return switch (kind) {
+                case "content" -> new ContentPublishedEvent(course, hiddenLesson, submittedAt, List.of(learner));
+                case "grade" -> new AssignmentGradedEvent(submission, assignment, course, lesson,
+                        learner, "Original lab", true, false, submittedAt);
+                case "quiz" -> new QuizSubmittedEvent(UUID.randomUUID(), learner, course, UUID.randomUUID(),
+                        "practice", 1, submittedAt, submittedAt.plusSeconds(60), submittedAt,
+                        List.of(new QuizSubmittedEvent.AnswerEvidence(q1, 1, skill, true)));
+                case "recommendation" -> new RecommendationCreatedEvent(course, learner, enrollment, submittedAt,
+                        List.of(new RecommendationCreatedEvent.CreatedRecommendation(UUID.randomUUID(), "skip", lesson, "Fixture")));
+                default -> throw new IllegalArgumentException(kind);
+            };
+        }
+
+        @ParameterizedTest @ValueSource(strings={"consumer", "securityDelegate"})
+        void runtimeCardinalityRejectsSelfRemovingConsumersOfActualProducerEvent(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var infrastructure = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                    .values().iterator().next();
+            var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils.getField(infrastructure, "listeners");
+            assertNotNull(delegates);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, ContentPublishedEvent.class).isAssignableFrom(type);
+                }
+                @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) {
+                    return type == org.springframework.context.PayloadApplicationEvent.class;
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource());
+                    assertTrue(((org.springframework.context.PayloadApplicationEvent<?>)event).getPayload() instanceof ContentPublishedEvent);
+                    seen.incrementAndGet();
+                    if (shape.equals("consumer")) bus.removeApplicationListener(this);
+                    else assertTrue(delegates.remove(this));
+                }
+            };
+            try {
+                if (shape.equals("consumer")) bus.addApplicationListener(added); else infrastructure.addListener(added);
+                assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertIntentionalCardinalityCallbackFailure(this::publish, shape.equals("consumer")
+                        ? "complete production subscriber set" : "Security delegate must not consume");
+                assertEquals(1, seen.get(), "the real producer must invoke the self-removing consumer");
+                assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertEquals(0, notificationCount(), "the captured dispatch failure aborts the notification witness");
+                runtimeSubscription(payload); // The clean late registry must not erase the dispatch failure.
+            } finally { bus.removeApplicationListener(added); delegates.remove(added); }
+            runtimeSubscription(payload);
+        }
+
+        @ParameterizedTest @ValueSource(strings={"single", "repeatPayload"})
+        void runtimeCardinalityRejectsDispatchViolationEvenWhenProducerRollsBack(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, ContentPublishedEvent.class).isAssignableFrom(type);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent envelope) {
+                    assertSame(application, envelope.getSource());
+                    seen.incrementAndGet(); publicationMulticaster.removeApplicationListener(this);
+                    if (shape.equals("repeatPayload")) application.publishEvent(
+                            ((org.springframework.context.PayloadApplicationEvent<?>) envelope).getPayload());
+                }
+            };
+            try {
+                publicationMulticaster.addApplicationListener(added);
+                var rollback = new IllegalStateException("Synthetic producer rollback after dispatch");
+                assertSame(rollback, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
+                    publish(); throw rollback;
+                })));
+                assertEquals(1, seen.get()); assertTrue(callbackFailures.isEmpty()); assertTrue(delivered.isEmpty());
+                assertEquals(List.of("hidden"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertEquals(0, notificationCount());
+                var pending = publicationOutcomes.entrySet().stream().filter(entry -> !entry.getValue().isEmpty()).toList();
+                assertEquals(1, pending.size()); assertEquals(1, pending.getFirst().getValue().size());
+                Throwable original = pending.getFirst().getValue().getFirst();
+                assertTrue(original instanceof AssertionError);
+                assertTrue(original.getMessage().contains("complete production subscriber set"));
+                var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertCallbackWitnesses);
+                assertEquals(1, reported.getFailures().size()); assertSame(original, reported.getFailures().getFirst());
+                var cleanupFailure = new IllegalStateException("Synthetic cleanup failure with pending dispatch violation");
+                var combined = assertThrows(org.opentest4j.MultipleFailuresError.class,
+                        () -> verifyCleanupAndWitnesses(() -> { throw cleanupFailure; }));
+                assertEquals(2, combined.getFailures().size()); assertSame(cleanupFailure, combined.getFailures().getFirst());
+                var witnesses = (org.opentest4j.MultipleFailuresError) combined.getFailures().get(1);
+                assertEquals(1, witnesses.getFailures().size()); assertSame(original, witnesses.getFailures().getFirst());
+                assertSame(pending.getFirst().getValue(), publicationOutcomes.remove(pending.getFirst().getKey()));
+                assertCallbackWitnesses(); // Retire only the fully verified simulation, after both aggregations.
+            } finally { publicationMulticaster.removeApplicationListener(added); }
+            runtimeSubscription(payload);
+        }
+
+        private void assertIntentionalCardinalityCallbackFailure(Runnable producer, String reason) {
+            assertTrue(callbackFailures.isEmpty());
+            producer.run();
+            assertEquals(1, callbackFailures.size(), "the real after-commit callback must reject the registration");
+            Throwable original = callbackFailures.getFirst();
+            assertTrue(original instanceof AssertionError);
+            assertTrue(original.getMessage().contains(reason), original::getMessage);
+            var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertCallbackWitnesses);
+            assertEquals(1, reported.getFailures().size());
+            assertSame(original, reported.getFailures().getFirst());
+            synchronized (publicationOutcomes) {
+                var pending = publicationOutcomes.entrySet().stream().filter(entry -> !entry.getValue().isEmpty()).toList();
+                assertEquals(1, pending.size(), "no unrelated dispatch failure may be retired");
+                assertEquals(1, pending.getFirst().getValue().size());
+                assertSame(original, pending.getFirst().getValue().getFirst());
+                publicationOutcomes.remove(pending.getFirst().getKey());
+            }
+            callbackFailures.clear(); // Retire only this exact, independently asserted intentional failure.
+        }
+
+        @ParameterizedTest @ValueSource(strings={"content", "grade", "quiz", "recommendation"})
+        void runtimeCardinalityRejectsSourceRestrictedConsumersOfActualProducerEvents(String kind) {
+            Object payload = cardinalityPayload(kind);
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, payload.getClass()).isAssignableFrom(type);
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource()); seen.incrementAndGet();
+                }
+            };
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            try {
+                bus.addApplicationListener(added);
+                java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                        "getApplicationListeners", event, event.getResolvableType());
+                assertTrue(matching.contains(added), "the added consumer matches the production envelope");
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains("complete production subscriber set"));
+                assertIntentionalCardinalityCallbackFailure(() -> {
+                    if (kind.equals("content")) publish();
+                    else if (kind.equals("grade")) grade();
+                    else {
+                        UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+                        attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+                    }
+                }, "complete production subscriber set");
+                assertEquals(1, seen.get(), "the real producer must invoke this source-restricted consumer");
+            } finally { bus.removeApplicationListener(added); }
+            runtimeSubscription(payload);
+            java.util.Collection<?> restored = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertFalse(restored.contains(added), "removal must invalidate the multicaster cache");
+        }
+
+        @Test void runtimeCardinalityRejectsSourceRestrictedSecurityDelegate() {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var infrastructure = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                    .values().iterator().next();
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.SmartApplicationListener() {
+                @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) {
+                    return type == org.springframework.context.PayloadApplicationEvent.class;
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource()); seen.incrementAndGet();
+                }
+            };
+            try {
+                infrastructure.addListener(added);
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains("Security delegate must not consume"));
+                assertIntentionalCardinalityCallbackFailure(this::publish, "Security delegate must not consume");
+                assertEquals(1, seen.get(), "the real security delegate must consume the production event");
+            } finally {
+                var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils.getField(infrastructure, "listeners");
+                assertNotNull(delegates); assertTrue(delegates.remove(added));
+            }
+            runtimeSubscription(payload);
+        }
+
+        @ParameterizedTest @ValueSource(strings={"duplicate", "subclass", "replacement"})
+        void runtimeCardinalityRejectsAdditionalOrReplacedContentProbeAdapters(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(matching);
+            var original = (org.springframework.context.ApplicationListener<?>) matching.stream().filter(member ->
+                    member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                            && ContentProbe.class.getName().equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName")))
+                    .findFirst().orElseThrow();
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var method = subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class);
+            org.springframework.context.event.ApplicationListenerMethodAdapter added = shape.equals("subclass")
+                    ? new org.springframework.context.event.ApplicationListenerMethodAdapter(ContentProbe.class.getName(), ContentProbe.class, method) {
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent received) { seen.incrementAndGet(); }
+                    }
+                    : new org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter(
+                            ContentProbe.class.getName(), ContentProbe.class, method);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(added, "init", application, null);
+            long before = target(contentProbe).events.stream().filter(e -> e.lessonId().equals(hiddenLesson)).count();
+            String reason = shape.equals("replacement") ? "exact imported ContentProbe registration" : "complete production subscriber set";
+            try {
+                if (shape.equals("replacement")) bus.removeApplicationListener(original);
+                bus.addApplicationListener(added);
+                java.util.Collection<?> withAdded = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                        "getApplicationListeners", event, event.getResolvableType());
+                assertNotNull(withAdded); assertTrue(withAdded.contains(added));
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains(reason), rejected::getMessage);
+                assertIntentionalCardinalityCallbackFailure(this::publish, reason);
+                if (shape.equals("subclass")) assertEquals(1, seen.get());
+                else assertEquals(before + (shape.equals("duplicate") ? 2 : 1),
+                        target(contentProbe).events.stream().filter(e -> e.lessonId().equals(hiddenLesson)).count(),
+                        "the initialized adapter must invoke the actual ContentProbe method");
+            } finally {
+                bus.removeApplicationListener(added);
+                if (shape.equals("replacement")) bus.addApplicationListener(original);
+            }
+            runtimeSubscription(payload);
+            java.util.Collection<?> restored = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(restored); assertTrue(restored.contains(original)); assertFalse(restored.contains(added));
+        }
+
+        @ParameterizedTest @ValueSource(strings={"assertion", "runtime"})
+        void swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness(String kind) {
+            Throwable failure = kind.equals("assertion") ? new AssertionError("Synthetic witness failure")
+                    : new IllegalStateException("Synthetic witness failure");
+            beforeWitness = () -> {
+                if (failure instanceof AssertionError assertion) throw assertion;
+                throw (RuntimeException) failure;
+            };
+            publish();
+            assertEquals(1, callbackFailures.size()); assertSame(failure, callbackFailures.getFirst());
+            assertTrue(delivered.isEmpty(), "the failure precedes the witness recording point");
+            assertEquals(0, notificationCount());
+            assertThrows(AssertionError.class, this::assertCallbackWitnesses);
+            var cleanupFailure = new IllegalStateException("Synthetic cleanup failure");
+            var combined = assertThrows(org.opentest4j.MultipleFailuresError.class,
+                    () -> verifyCleanupAndWitnesses(() -> { throw cleanupFailure; }));
+            assertEquals(2, combined.getFailures().size(), "cleanup must not hide the callback failure");
+            assertSame(cleanupFailure, combined.getFailures().getFirst());
+            callbackFailures.clear(); // Only the intentional, independently asserted control is retired.
+        }
+
+        @Test void ct29ActualRemedialInsertPreservesReasonAndUnchangedRunDoesNotNotifyAgain() {
+            UUID quiz = quiz("practice", q1, q2, q3, q4); UUID attempt = start(quiz);
+            attempts.submit(course, quiz, attempt, answers(false, q1, q2, q3, q4));
+            RecommendationCreatedEvent event = delivered.stream().filter(RecommendationCreatedEvent.class::isInstance)
+                    .map(RecommendationCreatedEvent.class::cast).findFirst().orElseThrow();
+            var remedial = event.recommendations().stream().filter(row -> row.type().equals("remedial")).findFirst().orElseThrow();
+            assertTrue(messages().contains("New review recommendation in \"IN15 Course\": \"First\". " + remedial.reason()));
+            replay(event); assertEquals(2, notificationCount());
+            int eventCount = delivered.size();
+            UUID next = start(quiz); attempts.submit(course, quiz, next, answers(false, q1, q2, q3, q4));
+            assertEquals(eventCount+1, delivered.size(), "unchanged recommendation inserts nothing and publishes no event");
+            assertEquals(3, notificationCount(), "only the new attempt result adds a row");
+        }
+
+        @ParameterizedTest @ValueSource(strings={"single", "aggregate"})
+        void ct29ActualSkipRunUsesTheLowestInsertedUuidAndApprovedWording(String shape) {
+            UUID[] questions = shape.equals("single") ? new UUID[]{q1,q2} : new UUID[]{q1,q2,q3,q4};
+            UUID quiz = quiz("practice", questions); UUID attempt = start(quiz);
+            attempts.submit(course, quiz, attempt, answers(true, questions));
+            RecommendationCreatedEvent event = delivered.stream().filter(RecommendationCreatedEvent.class::isInstance)
+                    .map(RecommendationCreatedEvent.class::cast).findFirst().orElseThrow();
+            var skips = event.recommendations().stream().filter(row -> row.type().equals("skip")).toList();
+            assertEquals(shape.equals("single") ? 1 : 2, skips.size());
+            UUID lowest = skips.stream().map(row -> row.recommendationId()).min(java.util.Comparator.comparing(UUID::toString)).orElseThrow();
+            assertEquals(1, count("SELECT count(*) FROM notifications WHERE id=?", NotificationService.derivedId("test-out", lowest.toString())));
+            assertTrue(messages().contains(shape.equals("single") ? "You tested out of the lesson \"First\" in \"IN15 Course\"."
+                    : "You tested out of 2 lessons in \"IN15 Course\"."));
+            assertEquals(2, notificationCount(), "continue never notifies; one result and one aggregate skip");
+            replay(event); assertEquals(2, notificationCount());
+        }
+    }
 }

@@ -324,6 +324,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.chapters WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.enrollments WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.courses WHERE id IN (?,?,?)", COURSE, SECOND, HIDDEN);
+        jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?)", OWNER, OTHER, LEARNER, ADMIN);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", OWNER, OTHER, LEARNER, ADMIN);
     }
 
@@ -4207,6 +4208,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             String learnerAttempts = "(SELECT id FROM public.attempts WHERE user_id = ?)";
             jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN " + learnerAttempts, LEARNER2);
             jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", LEARNER2);
             jdbc.update("DELETE FROM public.learner_skill_masteries WHERE user_id = ?", LEARNER2);
             jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
             jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
@@ -4295,7 +4297,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         }
 
         // B6-V04: duplicates publish nothing; exactly the approved subscriber set exists in the live context.
-        @Test void v04DuplicateSubmitAndRepeatedFinalizeAddNothingAndOnlyTheAdaptiveListenerSubscribes() throws Exception {
+        @Test void v04DuplicateSubmitAndRepeatedFinalizeAddNothingAndBothApprovedListenersSubscribe() throws Exception {
             org.mockito.Mockito.clearInvocations(spied(quizListener));
             UUID attempt = start(practice, learner);
             String all = answers(practiceQuestions(), true, true, true, true);
@@ -4736,7 +4738,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                             QuizSubscriberOracleProbe.class.getDeclaredMethod(form)));
                 }
                 added.forEach(bus::addApplicationListener);
-                if (form.equals("duplicateIdentity")) assertEquals(3, matchingListeners(event).size(), "do not deduplicate display identities");
+                if (form.equals("duplicateIdentity")) assertEquals(4, matchingListeners(event).size(), "do not deduplicate display identities");
                 assertThrows(AssertionError.class, () -> assertApprovedQuizSubscribers(event), form);
             } finally {
                 added.forEach(bus::removeApplicationListener);
@@ -4929,15 +4931,48 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
         private void assertApprovedQuizSubscribers(Object payload) throws NoSuchMethodException {
             var selected = matchingListeners(payload);
-            var expected = com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class
-                    .getMethod("onQuizSubmitted", com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
-            assertEquals(1, selected.size(), selected::toString);
-            Object listener = selected.getFirst();
-            assertEquals(org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
-            assertEquals("quizSubmittedEventListener", org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"));
+            assertEquals(2, selected.size(), selected::toString);
+            assertQuizSubscriber(selected, "quizSubmittedEventListener",
+                    com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class, false);
+            assertQuizSubscriber(selected, "notificationEventListener",
+                    com.codemastery.modules.interaction.application.listener.NotificationEventListener.class, true);
+        }
+
+        private void assertQuizSubscriber(List<Object> selected, String beanName, Class<?> type,
+                boolean afterCommit) throws NoSuchMethodException {
+            var expected = type.getMethod("onQuizSubmitted",
+                    com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
+            var members = selected.stream().filter(listener -> beanName.equals(
+                    org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"))).toList();
+            assertEquals(1, members.size(), beanName);
+            Object listener = members.getFirst();
+            assertEquals(afterCommit
+                    ? org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class
+                    : org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
             assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
-            // ADR012 §9.3 permits an additional AFTER_COMMIT Interaction consumer, currently absent.
-            // Its future integration needs the two-member oracle and B7-O14; no IN17 completion is claimed here.
+            assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(application.getBean(beanName)));
+            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                    org.springframework.scheduling.annotation.Async.class));
+            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(type,
+                    org.springframework.scheduling.annotation.Async.class));
+            if (afterCommit) {
+                var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) listener;
+                assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
+                var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(expected,
+                        org.springframework.transaction.event.TransactionalEventListener.class);
+                assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
+                var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(expected, type);
+                assertNotNull(attribute);
+                assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
+                assertFalse(attribute.isReadOnly());
+                assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
+            } else {
+                assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                        org.springframework.transaction.event.TransactionalEventListener.class));
+                assertNull(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(expected, type), "Adaptive must not introduce a transaction boundary");
+            }
         }
     }
 }

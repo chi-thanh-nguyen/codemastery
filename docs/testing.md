@@ -19467,3 +19467,843 @@ for this documentation-only remediation; no new application/runtime/CI result is
 claimed. OpenAI Codex authored the merge resolution, attribution correction and
 focused self-review under the explicit assignment. No approval or PR merge is
 performed.
+
+## IN15 full-scope author verification — 29 November 2026
+
+**Scope and authority.** Issue #187 / PR #320, `feature/in15-notification-listener`.
+The Project Leader explicitly authorized all four IN15 slices, bounded supporting
+changes, synchronization with main, author-side remediation, commit and push.
+This grants neither independent approval, merge, Issue closure nor deployment.
+The initial remote HEAD was `394c6fb9997c81dd18950120a5f745bacbe79aa0`, main
+`a57597be91f3fe9c4415bde727e2f65e41ede5d3`, merge base
+`093dfebef814602f53f1817435341e1e453a2115`. Original HEAD is preserved locally.
+The active developer checkout had unrelated AD13 work; all work used an isolated clone.
+
+### Effective contracts and complete coverage
+
+ADR012 §§2–4, 8–9, 15, 19 and 21 govern CT26.event/subscription r1,
+CT27.event r1/subscription r2, CT28.subscription r1, CT29.event/subscription r1,
+CT11.create r2, CT40.notification-context r1, CT22.active-learners r2 and
+CT10.reminder-read r2. ADR011 execution/failure/verification and §24 mapping
+ancestry, plus ADR007 §12 complete submitted evidence, remain effective.
+Historical Pending Issue bodies do not supersede these delegated approvals.
+No contract amendment or new technical decision was necessary: the incoming
+implementation/test-oracle defects are corrected to the existing contracts.
+
+The incoming listener contained all four handlers, but duplicate Course code
+prevented compilation, upstream caller/subscriber oracles were incompatible and
+real consumer integration evidence was absent. Initial slice status was therefore
+PARTIALLY_IMPLEMENTED, not an upstream implementation blocker.
+
+| Slice / criterion | Implementation and final author evidence | Final status |
+| --- | --- | --- |
+| IN15.content: real hidden→published Lesson, published Course, captured recipients after reconciliation | `CourseStructureService.setCourseLessonPublication` → `CourseManagementService.publishLessonPublished` → production `onContentPublished`; CO12 probes retained | IMPLEMENTED |
+| CT26: exact message and deterministic microsecond identity; current Course/named Lesson visibility | Listener unit cases, nanosecond normalization and PostgreSQL current-visibility/identity checks | IMPLEMENTED |
+| CT26: no consumer membership recheck; rollback/nonqualifying silence; duplicate idempotence | Real publication captures recipients, leave during consumer still delivers; rollback, unchanged PUT, hidden Course and empty audience probes; replay of the actual captured event inserts no duplicate | IMPLEMENTED |
+| IN15.graded: first lock is Assignment admission, real FOR SHARE, current publication/title/Lesson/submitters | `onAssignmentGraded` → `AssignmentService.lockNotificationState`, refreshed native locked read then new submitter query; ordered unit test and real concurrent writer barriers | IMPLEMENTED |
+| CT27: current Course/Lesson snapshots and active/completed learner eligibility | Hidden Course/Lesson, left learner and post-grade hide/rename/rebind cases; immutable MANDATORY `EnrollmentService.joinedLearnerIds` restored exactly from main | IMPLEMENTED |
+| CT27: first-grade/regrade wording and timestamp identity, producer failure isolation | Actual `SubmissionService.gradeSubmission`, both messages/identities, real insert failure, producer rollback and duplicate delivery | IMPLEMENTED |
+| CT27 concurrency: hide/title/deadline/rebinding/grading cannot commit during admission | Five real Assessment writer cases observed through `pg_blocking_pids`; no deadlock, locked pre-change message; upstream AS09 submission-lock evidence retained | IMPLEMENTED |
+| IN15.result: manual and automatic submission; diagnostic/practice/test wording | Real `AttemptService.submit`/`finalizeExpired`, attempt-based UUID, repeated submit/finalize add nothing | IMPLEMENTED |
+| CT28: atomic Adaptive failure, isolated Interaction failure, commit visibility | B7-O14 safe HTTP 500 rolls back attempt/mastery/progress/history; HTTP 200 on Interaction failure retains all four; success callback reads committed attempt independently and uses distinct physical transaction IDs | IMPLEMENTED |
+| IN15.recommendation: exactly inserted remedial/skip rows; never continue; no non-inserting event | Actual AD13→AD14 runs, reason verbatim, unchanged guidance only adds next result notification, producer rollback after event registration | IMPLEMENTED |
+| CT29: single versus aggregate wording, PostgreSQL UUID order, at most two per valid run, named-content admission | Real single/aggregate skip runs use lowest inserted UUID; hidden remedial/single target and hidden Course skipped. Engine produces one optional guidance plus skips; no invented malformed-payload behavior | IMPLEMENTED |
+| Shared registration: four exact methods, AFTER_COMMIT, REQUIRES_NEW, no fallback/async | Source guards for all four event types; live adapters/target methods/phase/transaction attributes; actual adapters skip outside a transaction | IMPLEMENTED |
+| B6-V04: exact two-member Quiz subscriber set and distinct semantics | Exact Adaptive synchronous adapter and Interaction transactional adapter/bean/method, composed/explicit/generic/duplicate/security-delegate controls preserved; duplicate probe cardinality is four | IMPLEMENTED |
+| CT11 persistence/failure: database idempotence, atomic multi-recipient rollback, safe application log | Real first insert followed by failure leaves zero notification rows, producer stays committed; IDs/class only, no sensitive exception content; existing IN07 sorted insertion/unique-key tests retained | IMPLEMENTED |
+| Resources and pool: acquisition timeout, commit failure, release usability | Test-only one-connection pool loses notification but producer returns; two connections deliver; real deferred PostgreSQL commit fault rolls back notifications and leaves producer/thread/pool reusable; existing producer connection/rollback/close probes retained | IMPLEMENTED |
+| Runtime privileges and module ownership | All four actual handlers run under a disposable NOLOGIN role with subsets of existing effective rows; forbidden message UPDATE and DELETE fail. No grant/schema/production pool change, cross-module repository/entity access or retry infrastructure | IMPLEMENTED |
+| Issue acceptance: approved recipients, only approved subscriptions, failure isolation, subscription tests | All four rows and shared criteria above; no independent/QA06 acceptance inferred | IMPLEMENTED |
+
+The Course/Lesson/membership guarantee remains the unlocked statement snapshots
+specified in ADR012 §4.1. Only Assignment-owned state is protected until the
+notification transaction finishes. Later Course hiding or leaving does not remove
+existing notifications. Delivery remains best effort and at most once; no retry,
+outbox, queue or broker is introduced.
+
+### Upstream dependency assessment
+
+| Dependency / owner | Actual code and use | Supplemental upstream scope |
+| --- | --- | --- |
+| IN07 #182 / PR #292 | `NotificationService.create` and mandatory repository native `ON CONFLICT`; real listener persistence | 0%: already implemented |
+| CO12 #176 / PR #290 | Guarded Lesson transition, flush/reconciliation and exact recipient event | 0%: already implemented |
+| AS09 #160 / PR #297 | Real grade/regrade producer, native FOR SHARE notification admission, writers take Assignment first | 0%: already implemented |
+| AS12 #161 / PR #302 | Captured fully graded evidence, manual/expiry paths and publication inside guarded unit | 0%: already implemented |
+| AD14 #170 / PR #277 | History append and event only for inserted rows; one optional guidance plus skips from the engine | 0%: already implemented |
+| AD13 #169 / PR #321 | Real synchronous mastery/progress/history orchestration, latest evidence and failure propagation | 0%: already implemented |
+| CT40 #46 | Public Course catalogue context reads; current visibility projections | 0%: already implemented |
+| CT22 #43 | Immutable actorless joined population participates MANDATORY; Course-private Collection overload remains distinct | 0%: redundant PR implementation removed, no new provider responsibility |
+| CT10 #136 | Current Assignment state and submitters under shared lock | 0%: already implemented |
+| PostgreSQL / CT17 | V006 notification primary/FK/check constraints; existing notification/Course/Assessment grants; standard JPA transaction manager | 0%: no migration or new runtime grant required |
+
+No genuinely missing upstream capability required the less-than-30% exception;
+no substantial dependency was split or deferred. Deadline-reminder implementation
+remains IN08, outside this task.
+
+### Findings and audit dispositions
+
+| Finding | Severity / cause | Disposition |
+| --- | --- | --- |
+| IN15-R01/R02 | P1: duplicate method and malformed Javadoc; obsolete REQUIRED/isolation oracle | Removed PR-owned duplicate; main implementation byte-equivalent, MANDATORY/default-isolation assertion, immutable/missing/null/CT13 checks retained |
+| IN15-R03 | P2: stale service-folder caller paths | Exact listener/scheduler paths, native path normalization retained; CT22 listener caller narrowed to `onAssignmentGraded`; invocation/reference/method/file negative controls |
+| IN15-R04/R05 | P2: one-subscriber AD13 oracles reject approved IN15 | Two exact identities and distinct runtime semantics; all original semantic negative probes and V11/V12 witnesses preserved |
+| IN15-R06/R07 | P2: missing actual consumer PostgreSQL evidence, including CT27 | Existing approved `InteractionAdminIntegrationTest.NotificationSubscriptions`; actual producers and independent committed reads, no new test placement |
+| IN15-R08 | P2: inaccurate PR description and delivery claims | Replaced stale missing-file/upstream/caller-limit claims with actual scope, commands, results and retained gates |
+| IN15-A01 | P2: new committed notifications outlive upstream fixture users | FK-safe notification teardown in Flow (including second learner), Enrollment, FileStorage, Assessment and Interaction fixtures; original producer assertions retained |
+| IN15-A02 | P2 test-oracle risk: Spring logs callback AssertionErrors rather than failing producer/test | Test witnesses collect assertion failures and rethrow them from teardown; explicit negative control proves swallowed witness cannot PASS silently |
+
+The final author-side pass reviewed the whole PR-owned diff against synchronized
+main: all criteria, locks/snapshots, transaction callbacks and physical separation,
+recipient/visibility integrity, exact message/UUID rules, idempotence, module
+boundaries, oracle controls, fixture lifecycle, documentation, provenance and scope.
+This is author verification, not an independent approving review.
+
+### Executed verification
+
+PASS, macOS / Java 25.0.4.1 / real PostgreSQL 17.11 built from the repository
+Dockerfile / disposable MinIO where required. One final Maven execution:
+
+```bash
+cd backend
+./mvnw -B -Dtest=NotificationEventListenerTest,NotificationServiceTest,CourseServiceTest,EnrollmentServiceTest,QuizSubmittedEventListenerTest,AttemptServiceTest,SubmissionServiceTest,MasteryUpdateServiceTest,AdaptiveDecisionEngineTest,NextLessonResolverTest -Dit.test=InteractionAdminIntegrationTest,AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,FileStorageIntegrationTest,AssessmentPersistenceIntegrationTest verify
+```
+
+- Unit: **416**, zero failures/errors/skips.
+- PostgreSQL integration: **675**, zero failures/errors/skips: Adaptive Flow **236**
+  (including the 47 AD13 execution cases), Assessment persistence **106**, Enrollment
+  **116**, FileStorage/AS09 **123**, Interaction/Admin **94** (37 IN15, 31 Course
+  administration and 26 moderation). Nested reporting aggregates enclosing cases;
+  do not add enclosing and nested report counts twice.
+- `git diff --check`: PASS. All production/test backend sources are byte-identical
+  across the later main synchronization, so no backend rerun is required for that
+  frontend/documentation-only merge.
+- B7-O01/O02/O03 applicable notification paths, O13, O14's three cases, CT27 portions
+  of O15 and B6-V04: PASS locally. Reminder-specific portions remain outside IN15.
+
+**Final synchronization.** While verification ran, main advanced to
+`73ae4bfa024a9e9644da3169da312101af56f883` (FE22 #319). That change touches only
+frontend and documentation. It was merged without replacing any upstream feature;
+the final merge base is that exact main commit. New integration/remediation commits
+are `91eb338c6a5810bf649ed5193288626effd20378` and
+`13edb15f9d120000f9353987ffc71eb0cb338428`; a following documentation commit records
+this evidence. A normal fast-forward push preserves the original contributor history.
+
+Final audit strengthening additionally rejects any transaction boundary on the
+Adaptive listener and witnesses its actual `txid_current()` against the producer,
+while both Interaction callbacks have different transaction IDs. The affected
+oracle-only delta passed **36 unit + 84 integration** (47 AD13 + 37 IN15), zero
+failures/errors/skips:
+
+```bash
+./mvnw -B -Dtest=QuizSubmittedEventListenerTest -Dit.test='AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution,InteractionAdminIntegrationTest$NotificationSubscriptions' verify
+```
+
+Earlier exploratory runs are preserved as failures, not reclassified as PASS:
+test fixtures initially assigned a PostgreSQL transaction ID before the mandatory
+Course-root admission, used JDBC boolean text `true/false` instead of `t/f`, and
+used a one-skill attempt that cannot create remedial routing. These test defects
+were corrected. A dynamically changed Hikari timeout initially retained the old
+cached 30s value; timeout is now 300ms at nested-test context initialization only.
+A combined producer run had 13 Course HTTP failures while another Maven process
+compiled/packaged the same checkout (a suspected shared-build interference, not a
+proven application defect); an isolated full Course rerun passed 116/116.
+The final confirmation runs one Maven process. No production defect or waiver is
+inferred from that earlier contaminated execution. One build-only `-DskipTests`
+execution skipped Failsafe and is not integration evidence.
+
+Unrelated frontend/E2E/infrastructure/full-backend suites are NOT_RUN: the PR-owned
+production delta is the Interaction subscriber; dependency inspection and focused
+producer/runtime-role tests bound the affected graph. Native Windows, actual
+production pool capacity, catastrophic OS/JDBC resource failures, QA06, independent
+review, hosted CI, protected integration and release/deployment remain separate.
+The bounded pool experiment is local qualification, not a production sizing value.
+No hosted-CI wait/dispatch, approval, merge, Issue closure or deployment occurred.
+
+**Provenance.** Original listener and unit tests were Claude-assisted as disclosed
+by the contributor; OpenAI Codex authored this reconciliation, additional tests,
+documentation and author-side audit under the Leader's explicit instruction.
+New commit author/committer metadata is derived from original contributor commits
+(`tihh647-ui <tihh647@gmail.com>`) by explicit consent. Authenticated pusher is
+separately checked as `chi-thanh-nguyen`; these fields do not prove legal identity,
+human implementation, a signature or independent approval.
+
+
+## IN15 full-scope independent review and bounded remediation — 29 November 2026
+
+### Frozen Phase A and scope
+
+OpenAI Codex independently reviewed the complete incoming PR #320 at
+`6e0a28f3c602f20a1eda415d89e0fcff2eca0600`, main and merge base
+`73ae4bfa024a9e9644da3169da312101af56f883` (seven ahead, zero behind,
+13 PR-owned files). The complete original listener, all nine affected test files,
+three documentation files, actual producers, effective contracts and prior records
+were examined before editing the isolated checkout. The unrelated dirty AD13
+checkout was preserved. The locally available root CLAUDE.md was read completely;
+it is not tracked at this incoming revision. Applicable tracked AGENTS.md and
+CONTRIBUTING.md remain authoritative. The older local Graphify graph was used only
+for navigation; every relevant conclusion was checked against exact source.
+
+**Phase A verdict: REQUEST_CHANGES.** Two P2 verification defects were confirmed;
+no actionable production-listener defect was found. The immutable external review
+archive has SHA-256
+`6681af0d93803222f12e4a2b99c41b8b790cf648a7fc157ecfea5bf735b63d72`.
+It contains the original findings, source hashes, exact Git/API context, raw
+Surefire/Failsafe reports, incoming executions and independent falsification logs.
+This later record does not replace or relabel that independent verdict.
+
+| New finding | Incoming source / independently reproduced behavior | Required correction |
+| --- | --- | --- |
+| IN15-IR-01, P2, CONFIRMED | `test-runtime-real-backend-privileges.sh:603-642` reuses learner A/B after actual IN15 producers. Exact-head hosted job 141315656020 and the independently built local backend both fail: expected two own fixture notifications, actual seven. Five prior notifications are legitimate producer effects; deleting them would erase evidence. | Dedicated non-enrolled IN07 recipients, exact existing read/ownership/idempotency assertions, fixture-ID-scoped final count, and full-row equality of all earlier producer notifications. |
+| IN15-IR-02, P2, CONFIRMED | `InteractionAdminIntegrationTest:1468,1487-1501,1588-1609,1674-1678,1989-1994`: the callback ledger catches AssertionError only. Replacing the visibility hook with an unexpected IllegalStateException lets both visibility negatives PASS while Spring logs the error. Teardown could also throw before checking the ledger. | Preserve every unexpected callback Throwable, including before recording delivery; retain original causes; check cleanup and witnesses independently; retain and extend the explicit swallowed-assertion control. |
+
+### Complete requirement coverage
+
+The effective authority is ADR012 §§2-4, 8-9, 15, 19 and 21, including LD-02's
+all-trigger scope, together with ADR001 boundaries, ADR007 §12, ADR010 locking,
+ADR011 execution/failure/verification and its effective later amendments.
+Historical Pending Issue #187 text is not the approval record. Contract approval,
+implementation authorization, independent technical review, protected integration,
+QA and operational acceptance are separate.
+
+| Requirement / revision | Incoming implementation and independently inspected/executed evidence | Result / boundary |
+| --- | --- | --- |
+| CT26.event/subscription r1 | Real `CourseStructureService.setCourseLessonPublication` -> `CourseManagementService.publishLessonPublished` -> `onContentPublished`; hidden-to-published only, published Course, reconciled captured audience, empty audience/no-op/rollback silence. Current Course and named Lesson visibility, exact recipient/message/UUID and microseconds, replay deduplication. | Production correct. Captured recipients are not rechecked for current membership. |
+| CT27.event r1/subscription r2 | Actual `SubmissionService.gradeSubmission`; listener first calls `lockNotificationState`; native Assignment FOR SHARE, entity refresh, then current submitter query. Locked title/Course/nullable binding override event snapshots; current Course/Lesson and active/completed membership snapshots; first-grade/regrade wording and IDs. Five real competing Assessment writers run behind admission barriers. | Production correct. Assignment state is serialized; Course/Lesson/membership are intentionally unlocked statement snapshots. |
+| CT28.subscription r1 | Actual manual submit and expiry common finalization; all three kinds, one attempt identity, no score/key disclosure, current Course admission without an added membership gate. B7-O14 checks rollback, isolated notification failure and complete commit visibility. | Production correct. Adaptive remains mandatory synchronous execution. |
+| CT29.event/subscription r1 | AD13 engine produces skips plus at most one optional remedial/continue guidance; AD14 publishes exactly successful inserts, no event on unchanged guidance. Verbatim remedial reason, single/aggregate wording, lowercase UUID text ordering including signedness boundary unit case, no continue notification. | At most two notifications. At most two named Lesson IDs reach CT40 (one remedial plus one single skip), below its 100-ID cap. Aggregate skip names no Lesson. |
+| CT11.create r2 / IN07 | Deterministic MD5 name UUID, PostgreSQL byte-order insert sorting, real native ON CONFLICT, per-call clock, immutable ownership-scoped rows; partial insert failure rolls back all notifications while producer remains committed. | Preserved. Fresh eight-case PostgreSQL repository qualification also passes after remediation. |
+| CT40.notification-context r1 | Course-owned bounded scalar projection omits missing/foreign Lessons; no module-internal access. Named Lessons must be published. | Preserved, no provider expansion. |
+| CT22.active-learners r2 | Public immutable active/completed population is exactly main's MANDATORY/default-isolation implementation; CT13 and Course-private collection overload preserved. AST invocation/reference/file/method/native-path controls execute. | R01-R03 closure retained; only CT27 is allowlisted in the listener. |
+| CT10.reminder-read r2 | Assignment first-lock/read-write precondition, actual native FOR SHARE, refreshed state and new submitter query; no Submission/Course/Lesson row lock introduced. | Preserved. Reminder-only candidate/window behavior remains IN08 scope. |
+| Registration / ADR012 §8 | Exact live bean/target methods, transactional adapters, phase, attributes and proxy; no async/default-multicaster executor; actual adapters skip without a transaction and callbacks do not run after rollback. | Physical read-write REQUIRES_NEW transactions witnessed. |
+| B6-V04 / AD13 | Exact two registrations: Adaptive plain synchronous adapter with no transaction attribute; Interaction transactional adapter. Real multicaster rejects explicit, qualified, composed, generic, duplicate-display and security-delegate additions. Adaptive txid equals producer; Interaction callback txids differ from producer and each other. | Compatible extension; no weakening of V11/V12, no Adaptive production change. |
+| Issue #187 acceptance | All four approved recipient contracts implemented; no unapproved subscription; producer failure isolation and tests for every subscription. | Code scope complete. Independent oracle closure and required gates remain distinct. |
+
+### Earlier findings and prior independent evidence
+
+R01/R02: independently closed by compilation, exact main EnrollmentService bytes,
+MANDATORY/default-isolation and immutable/missing/null/CT13 tests. R03: exact caller
+paths and method-reference/method/file negative controls pass. R04/R05: exact
+two-member source and live registration oracles and all retained semantic controls
+pass. R06/R07: the real-producer PostgreSQL implementation is present and all 37
+incoming cases execute, but IR02 reduces confidence in negative callback witnesses.
+R08: the full author record/PR accurately distinguishes its 416/675 and 36/84 runs
+from independent review; those historical runs were not independently recounted as
+fresh success. A01: the five Java fixture families remove only their fixture users'
+notifications in FK-safe order after assertions; the additional runtime-harness
+residual is IR01. A02: AssertionError preservation works, but closure was partial
+because unexpected runtime witness failures were omitted (IR02).
+
+All six upstream merge commits are verified ancestors of incoming HEAD:
+IN07 #292 `34d5803266cc4b6b7e4253bb085ce6fdd0cedf63`, CO12 #290
+`87344dfffbf7e6d1fec4d9affb464b4d3b4648f4`, AS09 #297
+`85a3fadbb3cf172d2c03f6a104f586e4875aab12`, AS12 #302
+`fe3160d535b33652587e14e2fc55ca267f6a5222`, AD14 #277
+`670383b92f428e2219f36f615e4dcc79f2febe48`, AD13 #321
+`a57597be91f3fe9c4415bde727e2f65e41ede5d3`.
+
+| Prior guarantee | Preservation classification and evidence |
+| --- | --- |
+| IN07 identity, native insertion, ownership and atomicity | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: production unchanged from main, listener integration plus fresh 14 unit/eight repository cases. Runtime harness required IR01 requalification; final consumer/upgrade pass. No original independent-report archive was available for IN07, so none is invented. |
+| CO12 qualification, captured recipients and guarded publication | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: production unchanged from main, qualifying call path inspected and actual producer/rollback/visibility/replay exercised. Earlier producer-side test listener is not misreported as prior IN15 completion. |
+| AS09 locks, grading and storage lifecycle | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: production unchanged, actual grade/regrade/admission writers and runtime-role operations exercised; storage-specific prior evidence is carried only within its unchanged source scope, not relabelled newly executed MinIO verification. |
+| AS12 complete immutable evidence and guarded submit/finalize | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: producer/event bytes unchanged from main; both actual paths exercised with approved second subscriber. Prior independent producer record remains historical at its reviewed SHA. |
+| AD14 history/event and transaction semantics | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: append/publish and engine invariants inspected and exercised through AD13; older independent evidence remains bounded to its original revision. |
+| AD13 synchronous atomicity, B6-V04, V11, V12 | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: all 47 execution cases pass before and after remediation. Old literal one-subscriber expectation is superseded by ADR012, not evidence that all prior AD13 review is invalid. Existing broader AD13 author-side oracle/runtime closure obligations are not silently approved here. |
+| AS18 execution reads and caller guards | PRESERVED_UNCHANGED for production and retained existing guards; affected caller tests execute. No new Assessment provider/capability is implemented or claimed. |
+| Java fixture cleanup and shared lifecycle fence | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION: notification deletions are fixture-user scoped and follow producer assertions; second-learner cleanup retires outer resources first. New witness aggregation preserves the existing fail-closed fence. |
+
+### Phase B remediation and actual execution
+
+Both findings are **FIXED_AUTHOR_VERIFIED**, not independently VERIFIED_FIXED.
+Only `InteractionAdminIntegrationTest.java`,
+`infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` and this
+append-only testing record change. The production listener remains blob
+`dc8101f53abbb2c7c60f7f462698dc5de19dff6c`; all production/build bytes remain equal
+to incoming HEAD. No contract, API, schema, grant, dependency, production pool value,
+retry/outbox/queue/broker, Adaptive execution or earlier evidence is changed.
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16,
+Spring Boot 4.1.1 / resolved Spring transaction infrastructure 7.0.9,
+Docker Desktop 29.8.1, disposable repository-built PostgreSQL 17.11.
+Spring's resolved source/bytecode confirms AFTER_COMMIT dispatch from
+`afterCompletion(STATUS_COMMITTED)`, catch-Throwable callback logging, JPA
+suspension/new EntityManager/JDBC binding, commit/rollback and cleanup/resume.
+The missing local spring-orm sources jar was handled by inspecting the resolved
+binary with javap, not by pretending it was available.
+
+From backend, incoming independent verification:
+
+```bash
+./mvnw -o -B -Dtest=NotificationEventListenerTest,QuizSubmittedEventListenerTest,CourseServiceTest,EnrollmentServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution,InteractionAdminIntegrationTest$NotificationSubscriptions' verify
+```
+
+PASS: **181 unit + 84 PostgreSQL** (47 AD13 + 37 IN15), zero failures/errors/skips.
+The external unexpected-runtime-witness mutation ran two visibility cases and
+incorrectly passed both, with both exceptions in Spring's log: IR02 reproduction.
+
+From backend, final author verification:
+
+```bash
+./mvnw -o -B -Dtest=NotificationEventListenerTest,NotificationServiceTest,QuizSubmittedEventListenerTest,CourseServiceTest,EnrollmentServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution,InteractionAdminIntegrationTest$NotificationSubscriptions,NotificationRepositoryIntegrationTest' verify
+```
+
+PASS: **195 unit + 93 PostgreSQL** (47 AD13 + 38 IN15 + eight repository), zero
+failures/errors/skips. IN15 gains one case because the original swallowed-assertion
+control now runs for both AssertionError and RuntimeException before witness
+recording; it also verifies cleanup cannot hide the callback cause. Raw XML proves
+actual selectors and counts; enclosing zero-test reports add nothing. Incoming and
+final runs overlap and are not added together as distinct coverage.
+
+The identical external mutation against the corrected oracle now fails with the
+original IllegalStateException preserved in teardown. Its next parameterized case
+is refused by the existing shared-isolation fence (one expected assertion failure,
+one fenced error), not counted as a second direct witness failure or passing test.
+
+From repository root:
+
+```bash
+docker build -t codemastery-backend:in15-ir-6e0a28f backend
+BACKEND_IMAGE=codemastery-backend:in15-ir-6e0a28f BACKEND_PORT=18162 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+bash -n infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+git diff --check
+```
+
+The incoming runtime script independently reproduces IR01. The corrected script
+passes both RUNTIME_CONSUMER_TESTS_PASS and RUNTIME_UPGRADE_TESTS_PASS using the
+same unchanged production image. Application sessions are actually cm_runtime;
+setup/inspection use separate disposable bootstrap/migrator identities. All prior
+producer notifications remain byte-for-byte equivalent as complete JSON rows;
+existing IN07 read/foreign ownership/mark-read assertions remain exact. Runtime
+containment and the V008/r3 -> V009/r4 upgrade require no new grant. Build, syntax
+and whitespace checks pass. Image identity and final Git publication are recorded
+in the task's delivery evidence, outside this self-referential commit.
+
+### Integrity conclusions and retained gates
+
+B7-O14's three outcomes and actual transaction IDs pass; body/read/partial-insert
+faults roll back only notifications, acquisition failure occurs before body entry,
+and deferred PostgreSQL commit failure also preserves producer success. One versus
+two connections qualifies the bounded B7-O13 scenario, not production capacity.
+Restored pool settings, resource-map/synchronization emptiness and subsequent
+same-thread/same-pool notification success are checked. Normal temporary DDL/role
+cleanup is inspected; catastrophic OS/JDBC cleanup/rollback failures are not
+blanket-qualified. Application failure logs contain event IDs/class only; the
+framework's expected callback exception log is part of ADR012 §8, not suppressed.
+No supported production path exposing answer/score/feedback payload through the
+notification messages or failure logger was found; injected test exception text
+in framework diagnostics is not evidence of universal log redaction.
+
+The five CT27 competing-writer cases, source lock order and refreshed reads support
+locked Assignment admission. The existing test's broad waiter count is supplemented
+by a disposable review probe identifying the consumer and writer backend PIDs and
+requiring that exact consumer in pg_blocking_pids(writer). Course/Lesson/membership
+race remains the explicitly approved statement-snapshot guarantee.
+
+**Final delivery: IN15_INDEPENDENT_FINDINGS_REMEDIATED_AUTHOR_VERIFIED.** All four
+production subscriptions are implemented and independently supported at unchanged
+incoming production bytes. The two material verification corrections require a
+focused independent delta review of the changed test, runtime script and this
+record. No new full-module production review is required solely because these
+oracles changed. Do not submit approval on the strength of this author-side
+remediation alone. Preserve existing independent/CODEOWNER/module and LD-11 review
+obligations, exact-final-head CI/protected integration, QA06 and relevant QA03/04/05,
+ADR011 §5 risk decisions, production concurrency/pool/runtime qualification and
+separate release/deployment authorization. No hosted CI was awaited or dispatched;
+no approving review, merge, Issue closure, Project update or deployment occurred.
+
+**Provenance.** Codex independently discovered/froze the incoming findings, then
+switched to the remediation-author role. Original contributor author/committer
+`tihh647-ui <tihh647@gmail.com>` is taken from verified original Git metadata under
+the explicit Leader/contributor consent; authenticated pusher is separately checked
+as chi-thanh-nguyen. These self-declared metadata fields do not establish legal
+identity, human implementation, a signature or independent approval of these fixes.
+
+
+## IN15 targeted CodeRabbit remediation — 29 November 2026
+
+### Scope, authority and preserved evidence
+
+This is author-side remediation of the six unresolved CodeRabbit threads on PR
+#320, incoming HEAD `4e373fc73b58a6734d95d19377aa41a382fc41e7`, main
+`41db49afbb00fb1058d40650caa984e65e982f4d` (already an ancestor). Root local
+CLAUDE.md, tracked AGENTS.md/CONTRIBUTING.md and effective ADR012 §§8, 9 and 15
+(B7-O02/O13/O14/O15) were inspected. No contract amendment is needed.
+
+The independent final-delta receipt at `c5939fcf1c46d10a7de717ee77070979c107e5a4`
+records **APPROVE_AFTER_GATES** and **VERIFIED_FIXED** for IN15-IR-01/IR-02.
+Its retained archive has SHA-256
+`f67246a45e7c0b4634642d8805963a749cf1ea5fcd42d77ac9bc2773231aa3e4`.
+That historical independent disposition is preserved; it does not independently
+approve the new corrections below. The preceding Phase A/author records remain
+verbatim, including the earlier verdict and exact execution limits.
+
+Only `InteractionAdminIntegrationTest.java` and this appended record change.
+Production/build files, runtime fixture script, CT26-CT29 contracts, original
+AD13 source/live registration controls, V11/V12 and the shared lifecycle remain
+unchanged. The runtime script is byte-identical to the independently reviewed
+IR01 revision. IR02's catch-Throwable ledger, original-cause retention,
+independent cleanup/witness aggregation and both swallowed-failure controls are
+preserved. No runtime image rebuild or full-scope review was repeated.
+
+### Exact runtime subscriber cardinality — CR01, confirmed P2
+
+Thread `discussion_r4731212775`: filtering to `notificationEventListener` before
+counting concealed an additional bean. The oracle now counts the entire matching
+runtime set, including generic listeners; only the exact imported CO12 ContentProbe
+and verified non-consuming security infrastructure are exempt. It requires one
+production member for CT26/CT27/CT29 and exactly two for CT28. Existing Interaction
+adapter/method/phase/fallback/REQUIRES_NEW assertions remain, and Adaptive's exact
+plain synchronous method has no transaction attribute. Default multicaster executor
+and error-handler absence are checked. Six real-multicaster negative controls
+(other-bean method adapters and generic consumers for each single-subscriber event)
+are rejected, removed in finally and followed by a successful baseline check.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Rollback fault reachability — CR02, confirmed P2
+
+Thread `discussion_r4731212779`: a matching exception type or HTTP 500 could arise
+before the intended fault. All three direct producer rollback injections now require
+the exact injected Throwable instance. The HTTP Adaptive-failure test records the
+fault only after real `appendSelected` returns and requires that witness, retaining
+safe 500, active Attempt, no committed adaptive rows and zero Interaction invocation.
+An external earlier-Adaptive-failure probe returns the same safe 500 and is rejected
+by the new reachability assertion. All affected positive rollback cases pass.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Insert fault and B7-O14 logging — CR03, confirmed P2
+
+Thread `discussion_r4731212781`: callback entry did not prove insertion or failure.
+The insertion spy now increments a witness only after its actual first SQL insert,
+immediately before throwing. CT26 partial delivery and CT27 grade isolation require
+one fault; B7-O14(b) requires both quiz and recommendation faults. The latter also
+requires exactly one production WARN containing `Notification subscription failed`
+and `event=QuizSubmittedEvent`, no synthetic sensitive text and no Throwable payload
+on the application logger. Existing 200/committed Attempt/mastery/progress/history
+and zero-notification assertions remain. External silent-skip probes for grade and
+quiz/recommendation handlers are rejected by the new assertions.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Exact PostgreSQL lock ownership — CR04, confirmed P2
+
+Thread `discussion_r4731212784`: the database-wide waiter count could observe an
+unrelated transaction. The existing historical independent exact-PID probe remains
+valid at its original revision. The committed five-writer test now captures both
+PIDs from their actual transaction-bound connections and requires the notification
+PID in `pg_blocking_pids(writerPid)` before release. The observer PID is explicitly
+rejected as owner. Hide, rename, rebind, deadline and grade all pass; writer futures,
+bounded shutdown, original-message and row-count assertions remain. Only Assignment
+is locked; approved unlocked Course/Lesson/membership snapshot guarantees remain.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Pool-exhaustion log attribution — CR05, confirmed P2
+
+Thread `discussion_r4731212787`: ContentProbe can independently produce a Spring
+callback error when the pool is exhausted. The oracle now requires an ERROR whose
+cause chain includes SQLTransientConnectionException and the exact production
+listener/proxy `onContentPublished` stack frame. Bounded producer success, no body
+entry, lost notification, two-connection delivery and pool restoration remain.
+An external probe removes only production-attributed entries while retaining the
+competing ContentProbe error; the new assertion correctly rejects that log set.
+This remains local bounded qualification, not production pool sizing.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Deferred trigger cleanup and shared isolation — CR06, confirmed P2
+
+Thread `discussion_r4731212789`: inline drops could skip function cleanup and bypass
+the shared isolation fence; trigger creation could fail after the function existed.
+Trigger creation now sits inside the cleanup-protected try; both IF EXISTS drops
+run through `cleanupSharedPostgresql`. An external real PostgreSQL missing-table
+creation fault (42P01) leaves no function. A real trigger-drop failure (42P01) still
+attempts function deletion (2BP01 dependency failure), retains the first and
+suppressed causes and refuses later test admission. The disposable probe physically
+removes its objects before clearing only its known simulated isolation loss. No
+production reset, fence bypass or catastrophic-failure guarantee is introduced.
+The normal deferred commit failure and same-thread/pool reuse control pass.
+
+The embedded generic SQL-injection hint is **not actionable**: DDL identifiers are
+a fixed prefix plus fixture UUID hex, with no untrusted input. SQL value parameters
+do not replace SQL identifiers. No identifier or schema contract was changed.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Executed targeted verification and limits
+
+From `backend/`, on the final Java bytes:
+
+```bash
+./mvnw -o -B -Dtest=QuizSubmittedEventListenerTest '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#ct26ActualProducerRollbackNeverCallsTheProductionListener+ct26PartialMultiRecipientFailureRollsBackOnlyNotificationsAndLogsNoContent+ct27FailureCannotUndoTheActualGrade+b7o14*+b7o15LockedAdmissionBlocksRealAssessmentWritersUntilNotificationCommit+b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver+deferredPostgresqlNotificationCommitFailureCannotUndoPublicationOrLeakResources+actualGradeAndQuizRecommendationEventsAreDiscardedOnProducerRollback+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+runtimeCardinalityRejectsOtherBeansAndGenericConsumers' verify
+```
+
+**PASS: 36 unit + 23 PostgreSQL**, zero failures/errors/skips. This is a method-
+selected IN15 execution, including six committed subscriber controls; it is not
+another full-scope/backend run. All three B7-O14 outcomes and physical producer/
+consumer transaction separation pass. The unchanged AD13 unit suite retains its
+registration-form negative controls and exact approved two-subscriber semantics.
+
+Six additional disposable PostgreSQL adversarial probes pass in a separate run:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#externalProbe*' verify
+```
+
+The six cases are earlier Adaptive failure, silent grade skip, silent quiz plus
+recommendation skip, probe-only pool logs, trigger creation failure and trigger
+drop failure with shared isolation refusal. Temporary probe source is restored
+byte-for-byte to the targeted-run Java snapshot before publication. Raw XML,
+commands, patches and logs are retained in the task evidence archive. No exploratory
+validation failures occurred. `git diff --check` passes. Environment remains
+Temurin 25.0.4.1, Maven Wrapper 3.9.16, Spring Boot 4.1.1, JUnit 6.0.3,
+Docker Desktop 29.8.1 and disposable repository-built PostgreSQL 17.11.
+
+All six findings are addressed; no additional confirmed P0-P2 documentation defect
+was found in the affected evidence. This append-only record and PR update identify
+the current author-side status without replacing earlier independent conclusions.
+Independent review of this two-file delta remains required. Existing final-head
+CI, eligible CODEOWNER/module/LD-11 review, QA06, protected integration, measured
+production pool/concurrency qualification and release/deployment gates remain.
+No hosted CI was awaited or dispatched; no approval, merge, Issue closure, Project
+mutation or deployment was performed.
+
+OpenAI Codex verified and authored these corrections under the explicit Leader
+instruction. Consented original-contributor author/committer metadata is
+`tihh647-ui <tihh647@gmail.com>`; authenticated publication uses `chi-thanh-nguyen`.
+Git metadata does not establish human implementation, legal identity or independent
+approval of this remediation.
+
+
+## IN15 focused final micro-delta independent review — 29 November 2026
+
+### Frozen revisions and independent disposition
+
+The incoming technical revision is PR #320 HEAD
+`e7425dccf369ea477f7f9570eee03b17d0de66a2`, branch
+`feature/in15-notification-listener`. Remote main and merge base are
+`41db49afbb00fb1058d40650caa984e65e982f4d`; the branch is 11 ahead / 0 behind.
+The complete PR-owned diff contains 14 files. Relative to the previous independent
+revision `6019cb3525ea903a4790458797ae368eedba4076`, the micro-delta changes only
+`InteractionAdminIntegrationTest.java`, +178/-6. No production listener change is
+part of this correction.
+
+The previous independent verdict at `6019cb3` remains **REQUEST_CHANGES**:
+CR01 was **PARTIALLY_FIXED**, CR02–CR06 were independently **VERIFIED_FIXED**,
+and IN15-CRDELTA-01/02 were confirmed P2 verification findings. Its 20 unit + 23
+PostgreSQL execution and six successful false-acceptance counterexamples were
+inspected with their raw reports, logs and patches. The four cardinality probes
+and two exemption probes demonstrated the old oracle's defect; their passing
+probe results did not close CR01. The three supplemental attribution/IR02 probes
+remain valid evidence. These historical outcomes are not rewritten.
+
+The independent incoming verdict, frozen before this evidence append, is
+**APPROVE_AFTER_GATES**. IN15-CRDELTA-01 and IN15-CRDELTA-02 are now independently
+**VERIFIED_FIXED**; overall CR01 is independently **VERIFIED_FIXED**. No new
+confirmed actionable source-code or CodeRabbit finding was established. All six
+existing CodeRabbit threads remain resolved; resolution alone was not used as
+proof. The incoming SonarCloud check succeeds and its posted summary reports no
+new issues; no check annotation was present in the incoming check-run snapshot.
+
+### Production-equivalent matching and exact probe identity
+
+Locally resolved Spring Context 7.0.9 bytecode confirms that publication of a plain
+payload constructs `PayloadApplicationEvent` with the publishing ApplicationContext
+as source. The multicaster matches the envelope's ResolvableType and the source's
+actual class, and includes both in its cache key. Security Core 7.1.1's genuine
+`DelegatingApplicationListener` tests each delegate's event class and source class
+before invoking it. All four producer event records and their publication sites
+were checked: ContentPublished, AssignmentGraded, QuizSubmitted and
+RecommendationCreated use this plain-payload path.
+
+The correction uses `application` in `runtimeSubscription`, probe discovery and
+the no-transaction adapter control; Security delegate matching uses
+`event.getSource().getClass()`. All matching registrations count before the
+approved members are selected. The genuine Security bean instance is exempted
+only after every delegate is proven non-consuming. The exact Interaction adapter,
+method, bean resolution, AFTER_COMMIT, REQUIRES_NEW, writable transaction and
+fallback-disabled checks remain. CT26/CT27/CT29 require one approved production
+member each; CT28 requires exactly Adaptive's synchronous member and Interaction's
+after-commit member. AD13's original `matchingListeners` already uses the same
+ApplicationContext source and is byte-identical to its accepted baseline.
+
+`importedContentProbeRegistration` captures the unique framework-created imported
+registration in fixture setup before the test body can mutate registrations. It
+requires the exact transactional adapter class, imported bean name, delivered
+method, target class and actual injected bean identity. A pre-existing additional
+matching probe registration is rejected during capture rather than adopted into
+the exemption. Only the captured object is exempted thereafter, with exactly one
+content exemption and zero exemptions for the other three events. Exact duplicates,
+metadata-bearing subclasses and replacements cannot reuse that object's exemption.
+The fixture and framework registration lifecycle were inspected; no earlier setup
+mutation substitutes a probe registration.
+
+### Eight real-producer controls and callback lifecycle
+
+The committed controls start from a passing runtime baseline, prove the injected
+registration matches, require rejection by the intended invariant, execute a real
+producer, verify invocation and restore the baseline:
+
+| Control | Real-producer witness and intended rejection |
+| --- | --- |
+| Source-restricted Content consumer | One invocation, exact ApplicationContext source; complete subscriber-set rejection in onContentPublished |
+| Source-restricted Grade consumer | One invocation, exact source; complete subscriber-set rejection in onAssignmentGraded |
+| Source-restricted Quiz consumer | One invocation from actual submission; complete subscriber-set rejection in onQuizSubmitted |
+| Source-restricted Recommendation consumer | One invocation from the actual Adaptive recommendation producer; rejection in onRecommendationCreated |
+| Source-restricted Security delegate | One invocation through the genuine Security infrastructure; non-consuming-delegate invariant rejects it |
+| Initialized exact-class probe duplicate | Real ContentProbe method invoked twice for this lesson; complete subscriber-set rejection |
+| Metadata-bearing probe adapter subclass | Injected adapter invoked once; complete subscriber-set rejection |
+| Replacement probe adapter | Real ContentProbe method invoked once; captured-original-presence invariant rejects it |
+
+Raw successful-run XML attributes each intentional after-commit failure to the
+corresponding production handler above. Quiz and recommendation cases do not pass
+on the other callback's failure: their listener matches the target payload type,
+exactly one target invocation is required, and only that target's runtime set is
+invalid. The positive quiz/recommendation control retains synchronous Adaptive
+execution in the producer's physical transaction and two distinct committed
+Interaction transactions.
+
+`assertIntentionalCardinalityCallbackFailure` requires an initially empty ledger,
+a normally returning producer, exactly one captured AssertionError, the intended
+invariant message and the same original Throwable object in `assertAll`'s reported
+failure before retirement. An extra/unexpected failure, wrong failure kind, failed
+producer or failed assertion prevents clearing; teardown still observes the ledger.
+There is no executor or multicaster error handler and these callbacks complete
+synchronously. The original catch-Throwable boundary encloses both checks and the
+real method; independent cleanup/witness aggregation is unchanged. Both existing
+AssertionError/RuntimeException controls and their cleanup-failure aggregation pass.
+No real unexplained isolation loss was cleared.
+
+Listeners are removed in finally blocks, replacement restores the original object,
+and the Security delegate is removed from the genuine delegate list. Post-removal
+queries requalify the complete target baseline and prove added registrations are
+absent; the replacement additionally proves the original is present. Resolved
+multicaster add/remove bytecode clears its retriever cache. Per-lesson probe counts
+isolate retained historical probe events. Shared fail-closed lifecycle source and
+its cleanup interception remain unchanged.
+
+### Fresh independent execution and sensitivity
+
+From the isolated incoming worktree's `backend/`:
+
+```bash
+./mvnw -o -B -Dtest=NotificationEventListenerTest '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejects*+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+ct26RealPublicationCapturesRecipientsAndDoesNotRecheckConsumerMembership+ct27ActualFirstGradeAndRegradeUseDistinctDeterministicIdentities+b7o14SuccessIsVisibleOnlyAfterTheCompleteProducerCommitAndUsesSeparatePhysicalTransactions' verify
+```
+
+**PASS: 20 unit + 20 PostgreSQL**, zero failures/errors/skips, confirmed from raw
+Surefire/Failsafe XML. The integration count is eight new controls, six previous
+cardinality controls, two IR02 controls, one no-transaction control and three
+positive producer controls covering all four event types. This is independent
+execution of incoming code, not author-side verification of a correction authored
+by this reviewer. Environment: Temurin 25.0.4.1, Maven Wrapper 3.9.16, Spring Boot
+4.1.1, Spring Context 7.0.9, Security Core 7.1.1, JUnit 6.0.3, Failsafe 3.5.6,
+Docker Desktop 29.8.1 and repository-built disposable PostgreSQL 17.11.
+
+Two bounded independent sensitivity runs used another disposable worktree:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejectsSourceRestricted*' verify
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejectsAdditionalOrReplacedContentProbeAdapters' verify
+```
+
+Reverting only source-envelope/delegate matching produces **5 expected failures**,
+0 errors/skips. Restoring that correction and reverting only exact probe exemption
+produces **3 expected failures**, 0 errors/skips. Every failure is the control's
+"Expected AssertionError ... but nothing was thrown", not reflection, producer,
+fixture or teardown failure. These intentional Maven exit-1 results prove control
+sensitivity; they are not qualification PASS runs. All temporary mutations were
+restored byte-for-byte, and both technical worktrees were clean before publication.
+
+### Preservation, omissions and remaining gates
+
+The independently accepted `c5939fc` archive's SHA-256 was verified as
+`f67246a45e7c0b4634642d8805963a749cf1ea5fcd42d77ac9bc2773231aa3e4`.
+The previous CR review archive is
+`65b62e5f76b1a5d9a48c5d334d0accaa978767b9cbdbb19ae409916a9d8fbc8f`;
+all 24 internal manifest entries verify. The CR author-evidence archive is
+`f951ff2ffa05e536d8872fcfb1141001309357ec9831b2a02aeb85c2c18a9db4`;
+all 28 internal entries verify. Its six adversarial and 36 unit + 23 PostgreSQL
+reports were inspected without reclassifying author execution as independent work.
+All 257 previously qualified production/build manifest entries match this HEAD;
+the listener blob remains `dc8101f53abbb2c7c60f7f462698dc5de19dff6c`.
+
+| Prior guarantee | Disposition in this review |
+| --- | --- |
+| CR02–CR06, including reachability, event-specific logging, exact PostgreSQL blocker PID, pool log attribution and deferred DDL isolation | PRESERVED_UNCHANGED; previous independent VERIFIED_FIXED remains valid |
+| IN15-IR-01 runtime fixture isolation and earlier producer notification preservation | PRESERVED_UNCHANGED; independent VERIFIED_FIXED and raw consumer/upgrade PASS logs retained |
+| IN15-IR-02 original Throwable and independent cleanup aggregation | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION; both controls REQUALIFIED_INDEPENDENTLY |
+| CT26–CT29 production semantics | PRESERVED_UNCHANGED; selected positive real-producer paths REQUALIFIED_INDEPENDENTLY |
+| CT11 persistence/idempotency and CT40/CT22 caller restrictions | PRESERVED_UNCHANGED |
+| AD13 exact two members and B6-V04/V11/V12 | PRESERVED_UNCHANGED; archived 36 unit/47 PostgreSQL evidence and unchanged source inspected |
+| B7-O13/O15 and non-success B7-O14 paths | PRESERVED_UNCHANGED; previous independent raw reports retained |
+| B7-O14 successful transaction separation | REQUALIFIED_INDEPENDENTLY |
+| Runtime privilege consumer and V008-to-V009 upgrade qualification | PRESERVED_UNCHANGED; exact manifest and archived raw PASS logs inspected |
+| Historical original IN07 independent-report archive | UNAVAILABLE as previously recorded; not substituted with an invented artifact |
+| Production capacity, residual-risk acceptance, QA and deployment | REQUIRES_FURTHER_REQUALIFICATION; outside this local review |
+
+No unaffected historical 416/675 or 195/93 execution, full backend, entire AD13,
+CR02–CR06 adversarial suite, runtime image/harness, frontend, E2E or unrelated VM
+suite was repeated: their material inputs and assertions are unchanged and the
+relevant raw prior evidence was available. The unchanged 20-case listener unit
+suite was inexpensive and did run. Hosted CI was read without waiting or dispatch.
+
+This publication appends evidence only; source, build and test inputs remain those
+independently reviewed at `e7425dcc`. Another technical independent review is not
+required merely for this accurate evidence append. Final remote SHA, body/thread
+readback and gate snapshot are retained in the task receipt. Existing GitHub
+approval is at historical `4e373fc`, with stale dismissal disabled; that stored
+approval is distinct from this exact technical-revision assessment.
+
+The Project Leader may submit or retain an Approve Review for the exact reviewed
+revision. No additional independent review is necessary. Approval is conditional
+on required final-head CI, eligible CODEOWNER/module review and LD-11 joint-owner
+review, QA06 and applicable QA03/QA04/QA05 acceptance, protected authorized squash
+integration and separate operational/release/deployment gates. Production pool and
+concurrency qualification and ADR011 residual-risk acceptance remain distinct.
+No approval was submitted, no merge/protection bypass was performed, Issue #187
+and Project status were not changed, and no deployment was attempted.
+
+OpenAI Codex performed this independent review and subsequent evidence-only
+publication under explicit Project Leader authorization. No material technical
+correction was authored in this review. Publication preserves the explicitly
+consented original contributor metadata `tihh647-ui <tihh647@gmail.com>`, verified
+from original commit `46f52c6`; the authenticated pusher is `chi-thanh-nguyen`.
+These self-declared Git fields and authenticated login do not establish legal
+identity, human implementation, a signature or a GitHub approving review.
+
+
+## IN15 late CodeRabbit dispatch finding and bounded author remediation — 29 November 2026
+
+### Superseding disposition and independently frozen finding
+
+The preceding micro-delta assessment was frozen before a concurrent new CodeRabbit
+thread became visible in final readback. Its **APPROVE_AFTER_GATES** recommendation
+is superseded for overall CR01; the earlier entry remains an honest historical
+snapshot, not the current approval recommendation. Its independent closure of
+IN15-CRDELTA-01/02 remains valid. Publication `879169dd86f9592f705cbcf693cd2d39a3bef428`
+changed evidence only; its technical inputs were still `e7425dcc`.
+
+New thread [discussion_r4731520668](https://github.com/chi-thanh-nguyen/codemastery/pull/320#discussion_r4731520668)
+on technical revision `e7425dccf369ea477f7f9570eee03b17d0de66a2` was independently
+confirmed as **IN15-CRDELTA-03, P2** before corrective source editing. The frozen
+addendum verdict is **REQUEST_CHANGES**, overall CR01 **PARTIALLY_FIXED**.
+
+`witness` called `runtimeSubscription` only after producer commit. A plain listener
+could consume ContentPublishedEvent and remove itself during synchronous dispatch;
+the later registry was clean, so the oracle missed an actual unauthorized consumer
+(ADR012 §8/B7-O02). The same hole existed for a delegate that removed itself from
+the genuine Security infrastructure. Two bounded independent real-producer probes
+confirmed both false-acceptance paths: each consumer ran exactly once, then the
+late cardinality check and callback ledger passed and the notification committed.
+Raw two-case XML/logs and the probe patch are retained in the task archive. These
+are successful counterexamples, not successful closure.
+
+An earlier exploratory probe had one ordinary-consumer counterexample PASS and one
+Security-fixture assertion failure before producer execution. That Generic listener
+initially implemented only ResolvableType matching; the genuine Security delegator
+uses SmartApplicationListener's event-Class overload. Adding the correct Class
+overload produced the final two-case counterexample run (2/2, zero failures/errors/
+skips). The exploratory failure is retained and is not counted as qualification.
+
+### Smallest bounded correction and ownership
+
+Only `InteractionAdminIntegrationTest.java` and this append change. No production,
+contract, dependency, build, grant or runtime-harness change is made. The correction
+is **FIXED_AUTHOR_VERIFIED**, not independently approved by its author:
+
+- A nested test-only configuration supplies the same exact
+  SimpleApplicationEventMulticaster class and BeanFactory constructor used by
+  AbstractApplicationContext's default. A Mockito spy observes the real two-argument
+  multicast call. Existing exact-class, no-executor/no-error-handler checks remain.
+  The spy is reset through the existing MockitoSpyBean lifecycle; it is scoped to
+  NotificationSubscriptions, rather than replacing another suite's configuration.
+- After the imported ContentProbe registration is captured, the spy checks each
+  of the four real payload types immediately before actual dispatch. It verifies
+  the real source and ResolvableType, evaluates the unchanged complete subscriber
+  oracle and retains every failure by payload object identity. It still calls the
+  real multicaster so invalid consumers demonstrably execute.
+- Outcomes accumulate for repeated publication of the same object; a later valid
+  dispatch cannot overwrite an earlier failure. The after-commit witness rethrows
+  the original dispatch Throwable and still validates the live set on valid paths.
+- Teardown aggregates pending publication failures even if a producer rollback
+  prevents every after-commit callback. A failure already retained in the callback
+  ledger is not duplicated merely because it is also a publication outcome;
+  distinct failures and repeated callback observations remain retained.
+- Intentional retirement requires exactly one reported callback failure, one
+  pending publication identity, one pending Throwable and the exact same original
+  object. Any unrelated/additional failure prevents retirement. No shared isolation
+  loss is cleared to continue testing.
+- Two real-producer controls cover a self-removing generic consumer and Security
+  delegate. They prove one invocation, a committed publication, the intended
+  cardinality failure, original Throwable identity and clean restored registry.
+  Two further controls prove pending dispatch failure survives producer rollback,
+  nested cleanup/witness aggregation and re-publication of the same payload object.
+  All temporary consumers/delegates are removed in finally blocks.
+
+The original eight real-producer controls and six earlier registration controls
+remain. Their exemptions, approved identities, phases, fallback and transaction
+semantics are not weakened. All eight now retain the exact pre-dispatch failure
+rather than allowing a consumer to change the registry before observation.
+
+### Author-side verification on the final source bytes
+
+The first author-side correction run passed **20 unit + 22 PostgreSQL**. A later
+36-case PostgreSQL run passed; after adding repeated-payload retention and its
+specific rollback control, the final selected run passed **37 PostgreSQL**, zero
+failures/errors/skips, verified from raw Failsafe XML. These overlapping executions
+are not added. The unchanged 20-case unit suite's PASS remains applicable; the
+final integration selector intentionally did not rerun units:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejects*+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+ct26RealPublicationCapturesRecipientsAndDoesNotRecheckConsumerMembership+ct27ActualFirstGradeAndRegradeUseDistinctDeterministicIdentities+b7o14*+ct26ActualProducerRollbackNeverCallsTheProductionListener+ct26PartialMultiRecipientFailureRollsBackOnlyNotificationsAndLogsNoContent+ct27FailureCannotUndoTheActualGrade+b7o15LockedAdmissionBlocksRealAssessmentWritersUntilNotificationCommit+b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver+deferredPostgresqlNotificationCommitFailureCannotUndoPublicationOrLeakResources+actualGradeAndQuizRecommendationEventsAreDiscardedOnProducerRollback' verify
+```
+
+The 37 cases comprise the previous independently selected 20, four new dispatch/
+rollback controls and 13 additional affected rollback, insert-fault, B7-O14,
+exact-PID B7-O15, pool-exhaustion and deferred-DDL paths. The latter were rerun
+because their shared witness now observes real dispatch; they were not repeated
+solely because HEAD changed. All use fresh disposable PostgreSQL infrastructure.
+Final Java SHA-256:
+`23725cc7fcdf4269e726415652c75d1200f695fb5b74802529ce13e7ecd30210`.
+
+`git diff --check` passes. All 257 production/build manifest entries remain equal
+to the prior independent baseline. Listener blob remains
+`dc8101f53abbb2c7c60f7f462698dc5de19dff6c`. AD13 source/live oracles, V11/V12,
+runtime fixture isolation, runtime consumer/upgrade harness and shared lifecycle
+source remain unchanged. The full documentation prefix through `879169d` is
+preserved byte-for-byte. The independent scratch worktree is restored before
+publication; only the bounded authorized source/evidence correction is published.
+
+### Final review boundary and remaining gates
+
+**Final delivery: IN15_MICRO_DELTA_FINDINGS_REMEDIATED_AUTHOR_VERIFIED.**
+IN15-CRDELTA-01/02 remain independently **VERIFIED_FIXED**. CR02–CR06 and IN15-IR-01/
+IR-02 retain their valid historical independent closure; the new compatible
+multicast/ledger extension has author-side verification and still needs focused
+independent closure. CT26–CT29 production correctness, CT11 persistence/idempotency,
+CT40/CT22 restrictions, AD13 B6-V04/V11/V12 and unchanged runtime qualification
+remain preserved. Nothing here reverses earlier valid production conclusions.
+
+Overall CR01 is **not independently closed** for this authored extension.
+IN15-CRDELTA-03 is **FIXED_AUTHOR_VERIFIED**; the residual review is precisely the
+test-only multicaster configuration/spy, pre-dispatch observation, identity-keyed
+accumulating outcomes, callback/teardown aggregation, intentional retirement and
+four new controls. Another full-scope IN15 or unchanged production review is not
+required. Do not treat a resolved CodeRabbit thread as independent acceptance.
+
+The Project Leader should obtain independent closure of this bounded delta before
+submitting or relying on an Approve Review for final HEAD. The historical GitHub
+approval at `4e373fc` does not supply that closure. Required final-head CI, eligible
+CODEOWNER/module and LD-11 joint-owner review, QA06/applicable QA03/QA04/QA05,
+protected authorized squash integration, production pool/concurrency qualification,
+ADR011 residual-risk acceptance and operational/release/deployment gates remain.
+Hosted CI is read without waiting or dispatch; no approval, merge, Issue closure,
+Project mutation or deployment is performed.
+
+OpenAI Codex independently confirmed and froze the late finding, then authored
+this correction under the same explicit Leader authorization. Consented original
+contributor author/committer metadata and authenticated Leader publication do not
+constitute human implementation, legal-identity proof, a signature or independent
+approval of this new material correction.
