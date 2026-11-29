@@ -267,7 +267,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
                 const lockup = word.parentElement!;
                 const home = getComputedStyle(lockup.parentElement!);
                 const required = mark.getBoundingClientRect().width + parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + parseFloat(home.paddingLeft) + parseFloat(home.paddingRight);
-                setCompactBrand(host.querySelector('[data-account-menu]') !== null && getComputedStyle(host).getPropertyValue('--cm-mobile-header').trim() === '1' && required > slot.getBoundingClientRect().width + .5);
+                setCompactBrand(getComputedStyle(host).getPropertyValue('--cm-mobile-header').trim() === '1' && required > slot.getBoundingClientRect().width + .5);
             }
         }
         if (!host || !frame || !active || active.offsetParent === null) { setReach(null); return; }

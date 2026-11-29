@@ -219,6 +219,11 @@ async function main() {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
             const result = args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            if (!result.launchError && result.passed.length + result.failed.length === 0) {
+                result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
+            }
+            // Error collection is a runner-wide gate even when --case excludes its named error check.
+            if (result.pageErrors?.length) result.failed.push({ name: 'uncaught page errors', error: JSON.stringify(result.pageErrors) });
             report.engines.push(result); failed += result.failed.length;
         }
     } finally {
@@ -2365,7 +2370,7 @@ async function runFE17Engine(playwright, engine, baseUrl) {
 
 // FE22-IR-04/05: real text geometry and hit targets in the production shell.
 async function runFE22TargetedEngine(playwright, engine, baseUrl) {
-    const result = { engine, passed: [], failed: [], measurements: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
     result.version = browser.version();
@@ -2379,11 +2384,16 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 try {
                     const api = createApi(); api.state.role = role; api.state.restore = !!role;
                     const page = await context.newPage();
+                    page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
                     await page.route('**/api/**', route => new URL(route.request().url()).pathname === '/api/me/notifications/unread-count'
                         ? route.fulfill(ok({ unreadCount: count })) : api.handle(route));
                     await page.goto(new URL('/courses', baseUrl).href);
                     if (role) await page.locator('[data-account-menu]').waitFor(); else await page.locator('header').first().getByText('Sign in', { exact: true }).waitFor();
-                    await page.evaluate(async scale => { await document.fonts.ready; document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                    await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                    // Initial React/theme insertion can follow the first visible action. Verify the text actually scaled.
+                    await page.waitForFunction(({ size, scale }) => Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('header [data-wordmark]')).fontSize) - size * scale) < .1,
+                        { size: width < 390 ? 20 : width < 600 ? 22.5 : 25, scale });
+                    await page.evaluate(() => document.fonts.ready);
                     // ResizeObserver/layout and the asynchronous badge settle before the geometry oracle.
                     if (count) await page.locator('[data-wide-header-badge]').waitFor();
                     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -2404,13 +2414,14 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         assert(c.x >= -0.5 && c.right <= width + 0.5 && c.y >= 0 && c.bottom <= data.header.bottom + 0.5, `${c.name} fully contained`);
                         if (c.name.startsWith('Account menu')) assert(c.width >= 52 && c.height >= 52, 'mobile account >=52');
                     }
-                    if (width >= 390 && scale === 1 && !count || !role && width >= 360) assert(data.wordmark.visible, 'required wordmark actually visible');
+                    if (scale === 1 && !count && (width >= 390 || !role && width >= 360)) assert(data.wordmark.visible, 'required wordmark actually visible');
+                    if (!role && width === 360 && scale === 2) assert(!data.wordmark.visible, 'large anonymous text compacts only when the complete lockup cannot fit');
                     if (width < 360 || count) assert(!data.wordmark.visible, 'existing compact lockup retained');
                     if (args.includes('--fe18-composed') && role && role !== 'Administrator' && width < 390) assert(!data.wordmark.visible, 'FE18 bounded utility amendment retained');
                     if (data.badge) { assert(data.badge.x >= 0 && data.badge.right <= width && data.badge.y >= 0, 'wide badge contained');
                         for (const c of data.controls.filter(c => !c.name.startsWith('Notifications'))) assert(data.badge.right <= c.x || data.badge.x >= c.right || data.badge.bottom <= c.y || data.badge.y >= c.bottom, 'badge avoids neighboring targets'); }
                     if ([360, 390, 599].includes(width) && role === 'Administrator') await page.locator('header').first().screenshot({ path: path.join(dir, `header-${width}-${scale}.png`) });
-                    if (role === 'Administrator' && width === 360 && scale === 2) {
+                    if ((!role || role === 'Administrator') && width === 360 && scale === 2) {
                         await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
                         await page.setViewportSize({ width: 390, height: 844 });
                         await page.waitForFunction(() => { const n = document.querySelector('header [data-wordmark]'), s = getComputedStyle(n); return s.clip === 'auto' && s.clipPath === 'none' && n.getBoundingClientRect().width > 44; });
@@ -2426,13 +2437,17 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
             const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
             try {
                 const page = await context.newPage();
+                page.on('pageerror', error => result.pageErrors.push({ name: callerName, error: String(error) }));
                 await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
                 const skills = page.getByRole('button', { name: 'Skills', exact: true });
                 await skills.click();
+                await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Course editor sections"] button')].some(n => n.textContent === 'Skills' && n.getAttribute('aria-pressed') === 'true'));
                 assert.equal(await skills.getAttribute('aria-pressed'), 'true', 'Skills never dispatches the neighboring Assessments action');
                 for (const label of ['Skill graph', 'Lesson mapping', 'Adaptive mode']) {
                     const button = page.getByRole('button', { name: label, exact: true });
-                    await button.click(); assert.equal(await button.getAttribute('aria-pressed'), 'true', `${label} selects itself`);
+                    await button.click();
+                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label="Skill editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), label);
+                    assert.equal(await button.getAttribute('aria-pressed'), 'true', `${label} selects itself`);
                     const data = await button.evaluate(n => { const r = n.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(n); const text = range.getBoundingClientRect(); return { width: r.width, height: r.height, textInside: text.left >= r.left && text.right <= r.right, centerOwned: n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), pageWidth: document.documentElement.scrollWidth, viewport: innerWidth }; });
                     assert(data.width >= 44 && data.height >= 44 && data.textInside && data.centerOwned && data.pageWidth <= data.viewport + 1, 'intrinsic segment width and contained track scrolling');
                     result.measurements.push({ name: callerName, label, ...data });

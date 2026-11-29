@@ -1,7 +1,7 @@
 import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
-import { control, radius, roles, shadow } from '../../app/theme/theme';
+import { control, focusRing, radius, roles, shadow } from '../../app/theme/theme';
 import { CircleAction } from './Tile';
 
 export interface SegmentOption<T extends string> { value: T; label: string; count?: number; icon?: PresentationIconName }
@@ -25,6 +25,9 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
                 '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: `${radius.pill}px` },
                 '&:hover': { bgcolor: 'transparent', '&::before': { bgcolor: roles.bg.hover } },
                 '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent', boxShadow: 'none', '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
+                // Frame the inset visible pill so the scroll track contains the entire focus ring.
+                '&.Mui-focusVisible, &:focus-visible': { outline: 'none', '&::before': focusRing,
+                    '@media (forced-colors: active)': { '&::before': { outlineColor: 'Highlight' } } },
                 '& svg': { fontSize: 18 } }}>
             {option.icon && <PresentationIcon name={option.icon} />}
             {option.label}

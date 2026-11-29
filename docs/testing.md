@@ -2707,7 +2707,9 @@ and absence of API requests; Learner home and My courses tile membership actions
 and the Mastery Map's 220 × 72 nodes, initial viewport and keyboard operation. It writes
 screenshots, accessibility snapshots and `browser-report.json` to `--out`
 (default: a new directory under the OS temporary directory), and exits non-zero
-on any failed check or browser that cannot launch. A scenario that cannot run in an
+on any failed check, browser that cannot launch, or case filter that selects no
+scenarios. Collected uncaught page errors fail the run even when `--case` excludes
+a runner's named error check. A scenario that cannot run in an
 engine because of a verified browser-emulation limitation is reported as
 `NOT EXERCISED [engine] <scenario>: <reason>`, listed under `notExercised` in the
 report and counted separately in the summary (`N passed, N failed, N scenario(s) not
@@ -18149,6 +18151,52 @@ Full backend/E2E/historical feature suites were unnecessary: their production
 sources/contracts are preserved, direct Unicode comparison and narrow component,
 route, production-build and rendered caller evidence address this delta. Native
 zoom, physical devices, screen readers, real-backend QA and release remain separate.
+
+### FE22-IR-06/07 authorized follow-up — 29 November 2026
+
+Under the Project Leader's follow-up instruction, OpenAI Codex implemented and
+verified this bounded PR #319 remediation. This is author-side verification,
+not independent acceptance or authorization to merge/deploy.
+
+- **IR-06:** retain the 44px interactive target and contained scrolling; paint the
+  shared 2px/2px focus ring around the inset 36px pill, with system `Highlight` in
+  forced colours. Pixel checks cover all four edges, selected/unselected controls
+  and the first/last segment; computed outline properties alone are insufficient.
+- **IR-07:** every runner fails an empty case selection. Two subprocess regressions
+  for FE21/FE22 fail with exit 0 on the original harness and pass after correction.
+  Collected page errors are an unconditional runner gate, including filtered runs;
+  the targeted header runner now collects them.
+- Newly executable browser checks exposed anonymous 360px/200% overflow (375px),
+  independently reproduced with the original header in both engines. Apply the
+  existing remaining-space condition to anonymous mobile bars too; normal-sized
+  anonymous wordmarks remain visible and same-instance recovery is checked.
+- Strengthen the browser oracles: wait for the requested computed text size and
+  font/layout settlement, await actual Skills/inner-section selection, and measure
+  each FE21 edge after its alternate-filter response. Each edge must produce a
+  fresh authoritative request; old coordinates and an already-selected state do
+  not establish event ownership.
+
+Executed from `frontend/`, Node 24.21.0, on the integrated `c06865f` baseline plus
+this correction (Chromium 153.0.8010.12 and WebKit 26.6):
+
+| Command / probe | Result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 113/113 in three files |
+| `npm run test:browser -- --fe21 --case VQA --engine chromium,webkit --out <evidence>` | Chromium 10/10; WebKit 8/8, including pixel focus checks (Chromium also forced colours) and six layout/filter/dialog journeys per engine |
+| `npm run test:browser -- --fe22-targeted --fe18-composed --engine chromium,webkit --out <evidence>` | 31/31 per engine; actual text scaling, all header variants, FE18 amendment, wide badge, restoration and scrolling caller selection |
+| `VITE_API_BASE_URL=/api npm run build` | Pass including typecheck; existing chunk-size advisory |
+| Original ViewRail negative control with the final pixel oracle | Four Chromium and two WebKit cases fail; normal-scheme top/bottom paint absent while both sides remain visible |
+| Original AppHeader negative control at anonymous 360px/200% | One containment failure per engine; fixed source restored byte-for-byte afterwards |
+
+The earlier sandbox launch failures remain historical evidence. Browser execution
+now succeeds with the environment's updated permissions; no browser protection was
+disabled. Initial oracle-authoring failures are retained in local evidence:
+pre-paint style sampling and translucent system Highlight needed settled geometry
+and actual colour compositing; desktop filter counts invalidated reused edge
+coordinates; immediate selection samples preceded React settlement. Final oracles
+retain all four painted-edge, target, containment and fresh-request assertions.
+No production negative control is retained. Real-backend acceptance, native zoom,
+physical devices, screen readers and protected integration remain separate.
 
 ## FE21 independent review and authorized remediation — 29 November 2026
 

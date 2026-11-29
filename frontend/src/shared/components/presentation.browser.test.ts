@@ -37,6 +37,20 @@ function child(code = 'setInterval(() => {}, 1000)') {
 }
 
 describe('browser harness readiness', () => {
+    it.each(['--fe22-targeted', '--fe21'])('fails when %s selects no scenarios', (mode) => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-harness-selection-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence');
+        // Only launch/close are available: zero selected cases must fail before any page is created.
+        writeFileSync(modulePath, 'module.exports = { chromium: { launch: async () => ({ version: () => "selection-stub", close: async () => {} }) } };');
+        const result = spawnSync(process.execPath, [harnessPath, mode, '--case', '__NO_MATCH__', '--engine', 'chromium',
+            '--url', 'http://127.0.0.1/', '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8'));
+        expect(report.engines[0].passed).toEqual([]);
+        expect(report.engines[0].failed).toContainEqual({ name: 'case selection', error: 'No scenarios matched --case "__NO_MATCH__".' });
+        expect(report.engines[0].launchError).toBeUndefined();
+    });
     it('marks the temporary build and is ready only for the server that serves it', async () => {
         const dist = mkdtempSync(join(tmpdir(), 'codemastery-harness-dist-')); cleanups.push(() => rmSync(dist, { recursive: true, force: true }));
         writeFileSync(join(dist, 'index.html'), '<!doctype html><html><head><title>CodeMastery</title></head><body></body></html>');

@@ -56,7 +56,65 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
         result.measurements.push(data); assert(data.scroll <= data.width + 1, 'no horizontal page overflow'); assert.deepEqual(data.clipped, [], 'controls and headings remain in viewport'); return data;
     };
     const hide = async page => { await page.getByRole('button', { name: /^Hide course:/ }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Hide course', exact: true }).click(); };
+    // Read painted pixels, not just computed outline properties: an ancestor can clip a valid outline.
+    const focusPaint = async (page, screenshotPath) => {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const focus = await page.evaluate(() => {
+            const n = document.activeElement, r = n.getBoundingClientRect(), own = getComputedStyle(n), pill = getComputedStyle(n, '::before');
+            const ring = own.outlineStyle !== 'none' && Number.parseFloat(own.outlineWidth) > 0 ? own : pill;
+            return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
+                width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
+                color: ring.outlineColor, style: ring.outlineStyle, ground: getComputedStyle(n.parentElement).backgroundColor };
+        });
+        assert(focus.keyboard && focus.style === 'solid', 'a real keyboard focus indicator is active');
+        assert(focus.width >= 44 && focus.height >= 44, 'focus painting preserves the interactive target');
+        const png = (await page.screenshot({ path: screenshotPath, animations: 'disabled' })).toString('base64');
+        const painted = await page.evaluate(async ({ png, focus }) => {
+            const img = new Image(); img.src = `data:image/png;base64,${png}`; await img.decode();
+            const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+            const scale = img.naturalWidth / innerWidth;
+            const swatch = document.createElement('canvas'); swatch.width = swatch.height = 1;
+            const color = swatch.getContext('2d');
+            // System Highlight can be translucent; compare its painted composite on the track.
+            color.fillStyle = focus.ground; color.fillRect(0, 0, 1, 1);
+            color.fillStyle = focus.color; color.fillRect(0, 0, 1, 1);
+            const rgb = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
+            const cx = (focus.x + focus.right) / 2, cy = (focus.y + focus.bottom) / 2;
+            const bands = { top: [cx - 1, focus.y, cx + 1, focus.y + 3], bottom: [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
+                left: [focus.x - 4, cy - 1, focus.x - 1, cy + 1], right: [focus.right + 1, cy - 1, focus.right + 3, cy + 1] };
+            return Object.fromEntries(Object.entries(bands).map(([edge, [left, top, right, bottom]]) => {
+                let found = false;
+                for (let y = Math.floor(top * scale); y <= Math.ceil(bottom * scale); y++) for (let x = Math.floor(left * scale); x <= Math.ceil(right * scale); x++) {
+                    const pixel = ctx.getImageData(x, y, 1, 1).data;
+                    if (rgb.every((channel, index) => Math.abs(channel - pixel[index]) <= 24)) found = true;
+                }
+                return [edge, found];
+            }));
+        }, { png, focus });
+        assert(Object.values(painted).every(Boolean), `${focus.label} has painted focus on all four edges: ${JSON.stringify({ focus, painted })}`);
+        return { ...focus, painted };
+    };
     try {
+        for (const preference of ['light', 'dark']) for (const forcedColors of engine === 'chromium' ? [false, true] : [false]) {
+            await check(`VQA Focus ring painting ${preference}${forcedColors ? ' forced colours' : ''}`, async () => {
+                const x = await open(390, preference, 'Administrator', 844), { page } = x;
+                try {
+                    if (forcedColors) await page.emulateMedia({ forcedColors: 'active' });
+                    await ready(page); await page.evaluate(() => document.fonts.ready);
+                    await page.getByRole('button', { name: 'Search', exact: true }).focus(); await page.keyboard.press('Tab');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'All');
+                    for (const [label, selected] of [['All', true], ['Published', false], ['Published', true], ['Hidden', false], ['Hidden', true]]) {
+                        if (label !== await page.evaluate(() => document.activeElement.textContent)) await page.keyboard.press('ArrowRight');
+                        if (selected && label !== 'All') await page.keyboard.press('Enter');
+                        await page.waitForFunction(({ label, selected }) => document.activeElement.textContent === label &&
+                            document.activeElement.getAttribute('aria-pressed') === String(selected), { label, selected });
+                        result.measurements.push({ preference, forcedColors, focus: await focusPaint(page,
+                            path.join(dir, `focus-${preference}-${forcedColors}-${label}-${selected}.png`)) });
+                    }
+                } finally { await x.context.close(); }
+            });
+        }
         for (const [width, height] of [[1280, 720], [390, 844]]) for (const preference of ['light', 'dark', 'system']) await check(`VQA targets and first viewport ${width}x${height} ${preference}`, async () => {
             const x = await open(width, preference, 'Administrator', height), { page, state } = x;
             try {
@@ -68,10 +126,29 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
                     const button = page.getByRole('button', { name: label, exact: true });
                     const box = await button.boundingBox(); assert(box.width >= 44 && box.height >= 44, `${label} target >=44x44`);
                     result.measurements.push({ width, height, preference, label, target: box });
-                    for (const [dx, dy] of [[box.width / 2, 1], [box.width / 2, box.height - 1], [1, box.height / 2], [box.width - 1, box.height / 2]]) {
-                        assert(await button.evaluate((n, p) => n.contains(document.elementFromPoint(p.x, p.y)), { x: box.x + dx, y: box.y + dy }), 'boundary belongs to intended segment');
-                        await page.mouse.click(box.x + dx, box.y + dy);
+                    const response = expected => page.waitForResponse(reply => {
+                        const url = new URL(reply.url());
+                        return reply.request().method() === 'GET' && url.pathname === '/api/admin/courses' &&
+                            url.searchParams.get('publicationStatus') === (expected === 'All' ? null : expected.toLowerCase());
+                    });
+                    for (const edge of ['top', 'bottom', 'left', 'right']) {
+                        // Every edge must cause a fresh transition/request; a repeated selected click proves neither.
+                        const alternate = label === 'Published' ? 'Hidden' : 'Published';
+                        const other = page.getByRole('button', { name: alternate, exact: true });
+                        if (await other.getAttribute('aria-pressed') !== 'true') {
+                            const next = response(alternate); await other.click(); await next;
+                        }
+                        await page.waitForFunction(label => document.querySelector('[aria-label="Publication"] button[aria-pressed="true"]')?.textContent === label, alternate);
+                        // The authoritative count can move this right-aligned toolbar after each response.
+                        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                        const current = await button.boundingBox();
+                        const x = edge === 'left' ? current.x + 1 : edge === 'right' ? current.x + current.width - 1 : current.x + current.width / 2;
+                        const y = edge === 'top' ? current.y + 1 : edge === 'bottom' ? current.y + current.height - 1 : current.y + current.height / 2;
+                        assert(await button.evaluate((n, p) => n.contains(document.elementFromPoint(p.x, p.y)), { x, y }), `${label} ${edge} belongs to intended segment`);
+                        const before = state.requests.length, next = response(label);
+                        await page.mouse.click(x, y); await next;
                         await page.waitForFunction(label => document.querySelector('[aria-label="Publication"] button[aria-pressed="true"]')?.textContent === label, label);
+                        assert(state.requests.slice(before).some(r => r.startsWith('GET /api/admin/courses')), 'the edge dispatched a new authoritative request');
                     }
                     const request = state.requests.filter(r => r.startsWith('GET /api/admin/courses')).at(-1);
                     assert(label === 'All' ? !request.includes('publicationStatus=') : request.includes(`publicationStatus=${label.toLowerCase()}`), 'authoritative filter request');
