@@ -38,7 +38,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', 
             // Let MUI record the original trigger before advancing surface focus.
             if (event.target === event.currentTarget) queueMicrotask(focusInitialAction);
         } } }}>
-        <DialogTitle id={`${id}-title`}>{title}</DialogTitle>
+        <DialogTitle id={`${id}-title`} sx={{ overflowWrap: 'anywhere' }}>{title}</DialogTitle>
         <DialogContent sx={sheet ? { flex: '1 1 auto' } : undefined}><DialogContentText id={`${id}-message`}>{message}</DialogContentText>{children}</DialogContent>
         <DialogActions sx={sheet ? { flexDirection: 'column', alignItems: 'stretch', gap: 1.5, '& > :not(style) ~ :not(style)': { ml: 0 }, '& .MuiButton-root': { width: '100%' } } : undefined}>
             <Button ref={isDestructive ? initialAction : undefined} onClick={onCancel} disabled={cancelDisabled} variant="outlined" autoFocus={isDestructive}>{cancelLabel}</Button>

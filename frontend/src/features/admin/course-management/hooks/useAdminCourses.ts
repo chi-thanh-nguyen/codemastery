@@ -59,7 +59,12 @@ export function useAdminCourses() {
         setSelection({ generation, criteria: next });
         return true;
     }
-    function reload() { invalidateRead(); setRevision(value => value + 1); }
+    function reload() {
+        invalidateRead();
+        // A fresh snapshot needs a fresh confirmation. An admitted write retains its own dialog.
+        if (!writeGate.current) setTarget(null);
+        setRevision(value => value + 1);
+    }
     useEffect(() => {
         if (!admitted || writeGate.current) return;
         const controller = new AbortController(), sequence = ++readSequence.current;
@@ -91,7 +96,7 @@ export function useAdminCourses() {
         if (row?.publicationStatus === 'published') setTarget(row);
     }
     async function confirmHide() {
-        if (!target || targetRef.current?.generation !== generation || targetRef.current.course !== target || !current() || denied || writeGate.current) return;
+        if (!target || targetRef.current !== confirmation || !current() || denied || writeGate.current) return;
         // Synchronous admission closes the double-click window before React commits busy=true.
         writeGate.current = true;
         const controller = new AbortController();
@@ -123,5 +128,8 @@ export function useAdminCourses() {
         search: (query: string) => { if (!change({ ...criteriaRef.current, query, page: 0 })) reload(); },
         filter: (publicationStatus: PublicationFilter) => change({ ...criteriaRef.current, publicationStatus, page: 0 }),
         setPage: (page: number) => change({ ...criteriaRef.current, page }),
-        reload, select, confirmHide, cancel: () => { if (!writeGate.current) setTarget(null); } };
+        reload, select, confirmHide, cancel: () => {
+            // A callback retained from an exited dialog cannot dismiss a newer confirmation.
+            if (current() && targetRef.current === confirmation && !writeGate.current) setTarget(null);
+        } };
 }

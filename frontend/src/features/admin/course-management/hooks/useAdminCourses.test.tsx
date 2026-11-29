@@ -131,3 +131,45 @@ it('an explicit repeated search refreshes the authoritative list instead of reta
     await render(); vi.mocked(listAdminCourses).mockResolvedValueOnce(page('Fresh server course'));
     await act(async () => output.search('')); expect(listAdminCourses).toHaveBeenCalledTimes(2); expect(output.data?.content[0].title).toBe('Fresh server course');
 });
+
+// FE21-IR-01: each confirmation owns its callback and the authoritative read snapshot.
+it.each(['reload', 'repeated search'])('revokes confirmation on %s before commit', async action => {
+    await render(); await select(); const oldConfirm = output.confirmHide;
+    const load = deferred<AdminCoursePage>(); vi.mocked(listAdminCourses).mockReturnValueOnce(load.promise);
+    await act(async () => { if (action === 'reload') output.reload(); else output.search(''); void oldConfirm(); });
+    expect(hideAdminCourse).not.toHaveBeenCalled(); expect(output.target).toBeNull();
+    await act(async () => load.resolve(page()));
+});
+it('cancel/reopen of the same row does not revive the previous confirmation callback', async () => {
+    await render(); await select(); const oldConfirm = output.confirmHide;
+    await act(async () => { output.cancel(); output.select(id); });
+    await act(async () => oldConfirm()); expect(hideAdminCourse).not.toHaveBeenCalled();
+});
+it('an old cancel callback cannot dismiss a newer row selection', async () => {
+    const other = { ...row, courseId: '00000000-0000-4000-8000-000000000002', title: 'Other' };
+    vi.mocked(listAdminCourses).mockResolvedValue({ ...page(), content: [row, other], totalElements: 2 });
+    await render(); await select(); const oldCancel = output.cancel;
+    await act(async () => { output.cancel(); output.select(other.courseId); });
+    await act(async () => oldCancel()); expect(output.target?.courseId).toBe(other.courseId);
+});
+
+it('refresh during an admitted PUT preserves its dialog and independent write gate', async () => {
+    await render(); await select(); const write = deferred<AdminCourseChange>(); vi.mocked(hideAdminCourse).mockReturnValueOnce(write.promise);
+    let operation!: Promise<void>; await act(async () => { operation = output.confirmHide(); });
+    await act(async () => { output.reload(); void output.confirmHide(); output.cancel(); });
+    expect(output.target?.courseId).toBe(id); expect(output.busy).toBe(true); expect(hideAdminCourse).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(hideAdminCourse).mock.calls[0][1]?.signal?.aborted).toBe(false);
+    await act(async () => { write.resolve({ course: { ...row, publicationStatus: 'hidden' }, changed: true }); await operation; });
+    expect(output.busy).toBe(false); expect(output.target).toBeNull();
+});
+it('late old-session completion cannot release a newer pending write gate', async () => {
+    await render(); await select(); const old = deferred<AdminCourseChange>(), next = deferred<AdminCourseChange>();
+    vi.mocked(hideAdminCourse).mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    let first!: Promise<void>, second!: Promise<void>; await act(async () => { first = output.confirmHide(); });
+    generation = 2; await render(); await select(); await act(async () => { second = output.confirmHide(); });
+    await act(async () => { old.resolve({ course: { ...row, publicationStatus: 'hidden' }, changed: true }); await first; });
+    expect(output.busy).toBe(true); expect(output.target?.courseId).toBe(id); expect(output.notice).toBeNull();
+    await act(async () => { void output.confirmHide(); output.cancel(); }); expect(hideAdminCourse).toHaveBeenCalledTimes(2);
+    await act(async () => { next.resolve({ course: { ...row, publicationStatus: 'hidden' }, changed: true }); await second; });
+    expect(output.busy).toBe(false); expect(output.notice?.message).toBe('Course hidden.');
+});

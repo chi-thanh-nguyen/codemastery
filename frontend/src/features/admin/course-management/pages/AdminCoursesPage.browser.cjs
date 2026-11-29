@@ -67,7 +67,10 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
                 await page.getByRole('button', { name: /^Hide course:/ }).first().focus(); await page.keyboard.press('Enter');
                 const dialog = page.getByRole('dialog'); await dialog.waitFor(); await page.getByText('Learners will no longer see this course. Only its instructor can publish it again.', { exact: true }).waitFor();
                 assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel'); await geometry(page);
-                await page.screenshot({ path: path.join(dir, `s24-${width}-${preference}-dialog.png`) });
+                // Text can clip inside a bounded paper even when the page and buttons fit.
+                const title = await dialog.locator('h2').evaluate(node => ({ client: node.clientWidth, scroll: node.scrollWidth }));
+                assert(title.scroll <= title.client + 1, 'complete target title wraps inside the dialog');
+                await page.screenshot({ path: path.join(dir, `s24-${width}-${preference}-dialog.png`), animations: 'disabled' });
                 await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' }); assert.equal(x.state.writes.length, 0);
                 assert(await page.getByRole('button', { name: /^Hide course:/ }).first().evaluate(n => n === document.activeElement), 'Cancel returns focus to trigger');
                 await page.screenshot({ path: path.join(dir, `s24-${width}-${preference}.png`), fullPage: true });
