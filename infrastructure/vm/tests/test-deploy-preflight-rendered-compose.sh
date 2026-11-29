@@ -110,7 +110,7 @@ bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \
   infrastructure/release/release.sh "$origin" "$work/env/.env"
 # Prove the actual generated inputs pass, then each omission/invalid value fails.
 # Start every negative case from a newly generated file, never a populated fixture.
-for key in APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE; do
+for key in APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE; do
   for mutation in missing invalid; do
     bash -c 'source "$1"; write_smoke_env "$2" "$3"' _ \
       infrastructure/release/release.sh "$origin" "$work/env/.env"

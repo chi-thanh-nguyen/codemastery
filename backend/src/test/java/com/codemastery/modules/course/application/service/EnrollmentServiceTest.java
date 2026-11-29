@@ -181,7 +181,7 @@ class EnrollmentServiceTest {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
                 "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
-                "modules/interaction/application/service/NotificationEventListener.java");
+                "modules/interaction/application/listener/NotificationEventListener.java");
         try (var files = java.nio.file.Files.walk(root);
              var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
             var paths = files.filter(p -> p.toString().endsWith(".java")).toList();

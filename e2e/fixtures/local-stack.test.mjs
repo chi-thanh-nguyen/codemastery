@@ -37,8 +37,11 @@ const counter = path.join(dir, 'inspects');
 if (args[0] === 'context' && args[1] === 'show') console.log('stub-context');
 else if (args[0] === 'context') console.log('unix:///var/run/docker.sock');
 else if (args[0] === 'compose') {
-    for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE'])
-        if (!process.env[key]) fail('missing CT38 compose input ' + key);
+    const expected = { APP_QUIZ_AUTO_SUBMIT_ENABLED: 'false', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000',
+        APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2', APP_DEADLINE_REMINDER_ENABLED: 'false',
+        APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2' };
+    for (const [key, value] of Object.entries(expected))
+        if (process.env[key] !== value) fail('missing or invalid CT38 compose fixture input ' + key);
     console.log(JSON.stringify({ services: {
     minio: { image: 'fixture/minio@sha256:' + '1'.repeat(64), command: ['server', '/data'] },
     'minio-init': { image: 'fixture/mc@sha256:' + '2'.repeat(64), entrypoint: ['/bin/sh', '-ec'], command: ['echo "$$STORAGE_BUCKET"'] },
@@ -133,6 +136,9 @@ before(() => {
     process.env.PATH = `${stub}:${saved.PATH}`; process.env.STUB_DIR = stub;
 });
 beforeEach(() => {
+    // Inherited operator values cannot hide an omitted synthetic fixture input.
+    for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE',
+        'APP_DEADLINE_REMINDER_ENABLED', 'APP_DEADLINE_REMINDER_DELAY_MS', 'APP_DEADLINE_REMINDER_LEAD_MINUTES', 'APP_DEADLINE_REMINDER_BATCH_SIZE']) delete process.env[key];
     writeFileSync(join(stub, 'calls.log'), '');
     for (const name of ['inspects', 'preview-stopped', 'resources.json', 'secret', 'hosts.log', 'build-progress', 'storage-secret']) rmSync(join(stub, name), { force: true });
 });

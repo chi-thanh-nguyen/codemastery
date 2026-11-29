@@ -19467,3 +19467,189 @@ for this documentation-only remediation; no new application/runtime/CI result is
 claimed. OpenAI Codex authored the merge resolution, attribution correction and
 focused self-review under the explicit assignment. No approval or PR merge is
 performed.
+
+## IN08 PR #323 author verification — 29 November 2026
+
+### Authority, baseline and attribution
+
+The Project Leader's explicit full-scope IN08 implementation/remediation task
+allows necessary supporting files, bounded upstream remediation, delegated
+technical implementation choices, tests, commit/push and the existing PR body.
+It authorizes no merge, deployment, independent acceptance or Issue closure.
+All evidence here is author-side; no self-audit is an independent review.
+
+Initial remote main: `41db49afbb00fb1058d40650caa984e65e982f4d`.
+Initial PR head: `3ed99d115e7193b68af2bc94860e89ab703d72b5`.
+Actual merge base: `d7518c4f980c213498dc6694b53d0e8c27e40aac` (PR one ahead,
+three behind main). The PR API's initial base SHA `73ae4bfa...` was an older
+comparison reference; the branch API and Git refs agreed on `41db49a...`.
+An ordinary merge integrated main without rewriting the original contributor's
+commit. The occupied primary checkout and all its uncommitted work were preserved;
+implementation used a separate clone. There is no applicable root `CLAUDE.md` in
+this PR/main tree and no nested instruction file. Root AGENTS, CONTRIBUTING,
+CODEOWNERS and the task-relevant source/decision records were inspected.
+
+The existing commit records both Git author and committer as
+`tihh647-ui <tihh647@gmail.com>`. The task explicitly authorizes the same
+commit-scoped metadata for new commits. Authenticated GitHub access is through
+`chi-thanh-nguyen`; this is distinct from self-declared Git metadata and establishes
+neither a legal identity nor a verified signature. AI assistance: the original PR
+records Claude (Anthropic); this continuation uses Codex (OpenAI).
+
+### Effective contract to implementation and oracle matrix
+
+Final status for each implemented checkpoint below is
+`IMPLEMENTED_AND_VERIFIED` by the stated local evidence. This is code/test coverage,
+not a workflow approval/readiness status. The initial status uses the required
+implementation assessment vocabulary, including existing upstream evidence where
+available. The revisions were reconciled with live Issues and ADR012 §§1–5,
+15–21; r1 drafts superseded by §21 are not treated as effective.
+
+| Checkpoint / effective revision | Initial status | Final production path and concrete oracle |
+|---|---|---|
+| CT38 `CT38-DEADLINE-REMINDERS-2026-11-15-r1`, all four inputs | MISSING | `AppConfig.deadlineReminderSettings`, `DeadlineReminderSettings`, production YAML: eager startup admission for missing/invalid boolean and each integer, including disabled mode, maximum int, overflow and unresolved placeholders; `AppConfigTest.deadlineReminderInputsAreExplicitAndEagerIncludingDisabledMode` and `reminderEnvironmentInputsBindThroughTheProductionYaml`. |
+| CT38 runtime producers and removal of obsolete keys | MISSING | `.env.example`, base Compose, VM preflight/closed environment inventory, release smoke generator and startup fixtures; actual Compose/preflight, MinIO, E2E lifecycle and real-backend qualification described below. No production defaults selected. |
+| CT11 reminders r2: fixed-delay activation and no intra-process overlap | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | `AppConfig` feature-local scheduler configurations and both tasks' explicit scheduler qualifiers; all four flag combinations execute real registered tasks, a blocked reminder allows two quiz passes, closed contexts terminate both one-thread executors. |
+| CT11 reminders r2: local UTC Clock and microsecond window | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | `DeadlineReminderScheduler.runPass/remind`; 17 scheduler unit cases plus PostgreSQL `deadlineReminderWindowPagesUseMicrosecondsAndUnsignedUuidCursorOrdering`, elapsed-admission case. Lower equality excluded, upper equality included, next microsecond excluded, deadlines after admission checked with a fresh sample. CT39 shared binding remains empty. |
+| CT10 `CT10-REMINDER-READ-2026-11-15-r2`: discovery | PARTIALLY_IMPLEMENTED | `AssignmentService.findReminderCandidates`, Assessment native strict `(deadline_at,id)` keyset SQL; discovery-only IDs/cursor, short-page termination, batch 2 across five eligible Assignments including UUIDs across the signed-long boundary. Discovery read-only READ COMMITTED is observed in PostgreSQL, not inferred from an annotation. |
+| CT10 reminder-read r2 / R02: first shared admission lock and fresh state | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Assessment `lockNotificationState`, native `FOR SHARE` then refresh/current submissions; seven before-admission edit/submission/elapsed schedules and four held-admission writer schedules observe `pg_blocking_pids` and waiting SQL. Instructor hide/deadline/rebinding calls use the real application service. |
+| CT11 reminders r2: transaction ownership/isolation | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Production manager/Clock constructor uses the same `REQUIRES_NEW`, read-write READ COMMITTED policy as Spring construction. `deadlineReminderOwnsReadCommittedUnitsAndSuspendsItsCallingTransaction` observes two distinct committed candidate txids, outside a suspended read-only REPEATABLE READ parent that rolls back. |
+| CT40 `CT40-NOTIFICATION-CONTEXT-2026-11-15-r1`: visibility, identity/ancestry, current titles | PARTIALLY_IMPLEMENTED | Course public context seam only; scheduler checks returned Course/Lesson IDs and publication. Unit foreign/mismatched projections and PostgreSQL cross-Course FK-valid corrupt binding are rejected; current locked title/deadline/Lesson changes are re-read. Missing/hidden context suppresses reminders. |
+| CT22 `CT22-ACTIVE-LEARNERS-2026-11-15-r2`: exact recipients | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Course-owned immutable joined population (`active`/`completed`) minus all Assessment submitters; PostgreSQL excludes left/nonmember/ungraded/graded submitters and includes a locked account. Newly joined learner adds only its own derived reminder. |
+| CT11 create `CT11-CREATE-2026-11-15-r2`: identity, content, cardinality | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | `NotificationService.derivedId/create`: correct purpose/IDs/normalized deadline, exact English template, plain text and unread rows. Actual changed-deadline execution creates new IDs; repeated and concurrent full scheduler runs persist each ID once. |
+| CT11 create r2 / §5 one-statement fan-out | PARTIALLY_IMPLEMENTED | `NotificationRepositoryImpl.insertNew`: one array-bound ordered INSERT, four parameters independent of audience size, exact affected count, conflict-ignore and caller transaction. Existing IN07 regression suite plus a 2,048-row first-wins batch and pending-JPA parent test. |
+| CT11 reminders r2: rollback, continuation and retry | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | `deadlineReminderFailedCandidateRollsBackSuccessfulPartialWriteThenContinuesAndRetries`: first real INSERT succeeds and is observed in its transaction, independent reader sees zero, deterministic application failure rolls it back, the next candidate commits, later pass retries only the failed candidate. |
+| CT11 create r2: retained unlocked snapshots | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Three deterministic schedules pause after context/population reads; Course hide, Lesson hide and leave commit before reminder release. The previously admitted reminder still commits. No Course-root locking is introduced or claimed. |
+| CT17 effective r19, including notification r13 and AS09 r16 | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Real backend starts disabled and enabled using disposable restricted runtime/migrator/bootstrap identities; scheduled recipient/ID/new-member/deadline cases pass with zero permission failures and exact unchanged grants. No migration/matrix extension. |
+| CT14 integration placement r1 / B7-O01, O03, O15 portions | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | Existing `InteractionAdminIntegrationTest` and approved IN07 repository suite; shared `AbstractIntegrationTest`, bounded workers/barriers, independent committed reads and FK-safe cleanup. Existing AS09 provider/storage regressions remain separate. |
+| Approved seam/caller allowlists | PARTIALLY_IMPLEMENTED | Course and Enrollment source AST guards retain invocation and method-reference scanning and exact approved callers. Correct only scheduler/listener paths; no package exemptions or removed assertions. |
+| New API/type/schema/channel, whole QA06 and production operations | NOT_APPLICABLE | No API, OpenAPI/frontend type, notification type/link, schema or external delivery change. No whole-QA06 completion, independent review, merge or production acceptance claim. |
+
+The reminder row shorthand denotes `CT11-REMINDERS-2026-11-15-r2`;
+notification creation denotes `CT11-CREATE-2026-11-15-r2`. Test placement is
+`CT14-INTEGRATION-PLACEMENT-2026-11-15-r1`; the CT17 ceiling remains
+`CT17-P6-PLAN-2026-11-15-r2` and the executable matrix is r19. CT39's negative
+shared-Clock selection is ADR008 §6; ADR012 §5 supplies this feature's local seam.
+
+### Upstream inventory and bounded changes
+
+- **IN07 #182:** create/persist/read/mark-read and REST already exist. The one-statement
+  insertion/flush correction is 10–15% of complete IN07 scope by responsibilities:
+  one persistence mechanism within creation, preserving identity, application seams,
+  owner-scoped reads/paging, REST, mark-read and all other producers. Exact changed
+  files are the adapter and its existing PostgreSQL regression suite. The prior
+  native one-row query is not used by fan-out. IN07 acceptance/closure is unchanged.
+- **AS09 #160:** discovery, current submitter reads and shared admission already exist;
+  correct only discovery isolation to §3's READ COMMITTED (below 2% of its full
+  authoring/storage/submission/grading/event/REST scope). Preserve every writer lock
+  and the approved application boundary. Existing AS09 PostgreSQL/MinIO cases cover
+  actual provider updates and submissions, in addition to IN08 lock schedules.
+- **AS08 #159:** preserve all timed-attempt behavior; route its scheduled method to
+  its own executor (below 5% of the full assessment lifecycle). The shared-scheduler
+  regression and independent activation are tested without inventing run budgets.
+- **Course CO03 #41 / CT22 #43 / CT40 #46:** existing repositories, ancestry/publication
+  projections and joined populations are consumed unchanged; only two caller-guard
+  path entries are corrected. No Course-owned persistence bypass.
+- **CT38 #21 / CT17:** necessary runtime support is explicitly authorized by this task.
+  Operator inputs remain unspecified. No grants are applied outside disposable tests.
+- No necessary upstream gap at or above the approximately 30% threshold was found.
+  The empty notification event-listener scaffold is downstream IN15 scope, unrelated
+  to running reminders; it is not manufactured as a fake provider or implemented here.
+  QA06 #218 remains a wider verification/acceptance assignment.
+
+Implementation decisions, alternatives and authority are in ADR012 §24 (D01–D04).
+No effective technical contract needed amendment or supersession.
+
+### Configuration consumer ledger
+
+| Consumer | Disposition and evidence |
+|---|---|
+| AppConfig / application YAML / operator template | FIXED: four mandatory inputs; obsolete duration defaults removed. Validation remains eager when disabled; feature flags independent. |
+| Local Compose | FIXED: four required interpolations forwarded only to backend. |
+| VM and effective release composition | FIXED: inherit base backend values; deploy validator requires/validates all four and its exact environment allowlist admits only those additional names. |
+| Release builder/qualification smoke generator | FIXED: explicit synthetic false/1000/90/2; generator tests clear ambient values, assert unique exact definitions and private mode. Build-only Maven does not launch the app. |
+| MinIO qualification (including Compose placeholder backends) | FIXED: generator unsets inherited inputs; exact generated definitions and backend propagation checked in all local/VM models, absent from MinIO/initializer environments. Existing six-variable initializer inventory unchanged. |
+| E2E owned local stack | FIXED: the same explicit scheduler fixture feeds Compose rendering and backend launch; lifecycle stub verifies exact values with inherited keys cleared. No browser behavior changed. |
+| Backend CI and Spring/Testcontainers contexts | FIXED: `application-test.yml` provides explicit disabled values; AppConfig tests supply their own exact property sets. CI invokes the shared test profile through Maven. |
+| Seed consumer child Spring context | ALREADY_SYNCHRONIZED through its explicit `test` profile and the shared test YAML; no redundant application default or child override. |
+| VM real-backend privilege / ingress fixtures | FIXED: both privilege bootstrap/upgrade phases and ingress backend env generators include explicit values. Runtime suite additionally enables reminders on a dedicated fixture Course. |
+| Env custody / DP01 ingress preflight fixtures | FIXED: explicit generated values; exercised under the Linux operator/platform prerequisites. |
+| Standalone image/archive/CA-store, PostgreSQL-only, recovery stand-in backend and SSH gate fixtures | NOT_APPLICABLE: do not launch a Spring backend or render the shared Compose model with missing scheduler environment. No broad fixture changes. |
+| Real operator environment and production qualification | UNVERIFIED: no real `.env`, secrets, production host, timing SLO/pool capacity or deployment was accessed. |
+
+### Executed checks, failed attempts and limits
+
+Commands run from `backend/` unless a repository-root path is shown. Host Java is
+Temurin 25.0.4.1; Spring Boot 4.1.1 / Spring Framework 7.0.9; Docker Desktop Engine
+29.8.1. PostgreSQL is the repository's disposable DP01-hardened Testcontainers
+build; storage regressions use the pinned real MinIO/mc provider. Local runtime
+images are built from this tree, not pulled as substitutes. The final published
+commit and exact-head rerun are identified in PR #323's Validation section.
+
+| Actual command / scope | Author-side result |
+|---|---|
+| `./mvnw -o test -Dtest=DeadlineReminderSchedulerTest,AppConfigTest,com.codemastery.modules.course.application.service.CourseServiceTest,com.codemastery.modules.course.application.service.EnrollmentServiceTest` on the integrated baseline | 178 tests, zero failures/errors/skips. The initial sandbox attempt failed Mockito self-attach (137 errors); an authorized execution outside that restriction passed. A transient automatic approval-review failure due to workspace credits did not execute a command. |
+| `./mvnw -o test` | 1,503 unit tests, zero failures/errors/skips. This broad regression is justified by shared startup configuration and common scheduling impact. |
+| `./mvnw -o verify -Dtest=AppConfigTest,DeadlineReminderSchedulerTest,NotificationServiceTest,AttemptServiceTest,SubmissionServiceTest,com.codemastery.modules.course.application.service.CourseServiceTest,com.codemastery.modules.course.application.service.EnrollmentServiceTest '-Dit.test=InteractionAdminIntegrationTest#deadlineReminder*,NotificationRepositoryIntegrationTest,FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission+as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock+as09RestrictedRuntimeConsumerUsesTheExecutableMatrix'` | Restored implementation: 329 unit plus 35 real integration tests (23 IN08, 9 notification repository, 3 AS09), zero failures/errors/skips. JaCoCo reporting succeeds. |
+| Root: `python3 -m unittest discover -s infrastructure/release/tests -p 'test_*.py'` | 98 pass, including unique explicit private smoke environment and removal of inherited scheduler inputs. |
+| Root: `node --test e2e/fixtures/local-stack.test.mjs` | 26 pass, zero skips; exact synthetic scheduler values are checked after clearing ambient inputs. The first sandbox attempt failed process-lifecycle operations; the authorized rerun passed. No browser suite is included in this count. |
+| Root: `infrastructure/minio/test-minio-init.sh` | All 30 checks pass against the pinned golithus server, including four effective Compose models, no scheduler env propagation to MinIO services, initializer failure propagation and byte-boundary oracles. |
+| Root: `BACKEND_IMAGE=codemastery-backend:in08-author-verification bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | Real backend runtime consumer and V008→V009 upgrade markers both pass. IN08 enabled creates exactly 2 initial rows, 3 after a new learner, 6 after a changed deadline; exact derived IDs, unread state, exclusion of left/submitted learners, zero permission errors and unchanged full r19 grants. Final source image ID: `sha256:60cc384456c8173431cd90b4ea683eafebba99bc3547876e6aeb30a8ed132463` (`linux/arm64`). |
+| Root: `bash infrastructure/vm/tests/test-deploy-preflight-rendered-compose.sh` in the existing Linux/amd64 Ubuntu harness | PASS. The new four-input missing/invalid matrix is exercised along with the retained effective-Compose/certificate guards. Native macOS first failed BSD `stat`; an arm64 harness failed the existing platform guard; no guard was weakened. |
+| Root: `bash infrastructure/vm/tests/test-deploy-env-file-custody.sh` in the Linux operator harness | All custody cases pass with explicit fixture inputs; no host `/etc` or real operator file is changed. |
+| Root: `bash infrastructure/vm/tests/test-deploy-syntax-and-authorization-gates.sh`; `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh`; `git diff --check` | PASS; all 27 effective matrix relations retain r19 consistency and authorization gates remain enforced. |
+
+Four temporary negative controls were restored byte-for-byte before the positive
+rerun. Making settings lazy fails the missing-input startup oracle; routing both
+enabled tasks onto the reminder executor fails the blocked-reminder scheduling
+oracle; swallowing candidate failure inside its transaction commits a third row
+instead of the expected two and fails the rollback oracle; omitting the JPA flush
+fails the pending-parent batch with `fk_notifications_user_id`. The last control's
+first log classifier expected a numeric SQLSTATE, but the JDBC diagnostic printed
+the FK name; the actual failing test and restored positive result establish the
+intended defect. No mutant is committed.
+
+Other non-passing development attempts were remediated, not hidden: the first
+strict-whitespace input fixture used `TestPropertyValues` (which trims input), so
+it was replaced by a raw property source; the first ancestry fixture closed its
+foreign Lesson before the referencing Assignment (one cleanup failure fenced later
+cases), so resource declaration order was corrected; the scheduling negative
+control exposed an assertion of live pool size rather than configured core size,
+so the oracle now checks core capacity before proving actual scheduling isolation.
+
+The full unrelated integration corpus, frontend unit/build/browser/E2E suites,
+alternate MinIO server candidates, offline archive/containerd, recovery/SSH,
+CA-store, packet-filter and real VM deployment suites are omitted: no relevant
+behavior/schema/image definition or control changed. Targeted PostgreSQL/MinIO,
+shared startup, runtime privilege, fixture lifecycle and Compose checks cover the
+actual delta. No production timing SLO, resource capacity, operator values,
+production image/release admission, deployed state or full QA06 acceptance is
+established. Hosted CI is never awaited; its final-head snapshot is reported in
+the PR. Required checks, CODEOWNERS, independent review and protected merge remain
+separate gates.
+
+### Post-implementation adversarial self-audit and finding dispositions
+
+| Finding | Severity / cause | Remediation and falsification evidence | Disposition |
+|---|---|---|---|
+| IN08-F01 / CodeRabbit configuration | HIGH: enabled-only `@Value` consumers and obsolete defaults omitted eager CT38 admission/runtime producers | Eager four-input settings and full consumer inventory; startup matrix, production YAML binding, Compose, real runtime and lazy-settings negative control | FIXED_AUTHOR_VERIFIED |
+| IN08-F02 / CodeRabbit contention | HIGH: default single-thread scheduler can block quiz expiry behind full reminder passes | Separately qualified one-thread managed executors; all four flag combinations, two quiz passes during a blocked reminder, shutdown and shared-executor negative control | FIXED_AUTHOR_VERIFIED |
+| IN08-F03 / CodeRabbit fan-out | MEDIUM: one native insert per recipient conflicts with §5's one-statement duration model | Fixed-size array-bound ordered INSERT; exact counts, 2,048-row duplicate collapse, concurrent opposite-order IN07 calls and actual runtime grants | FIXED_AUTHOR_VERIFIED |
+| IN08-F04 / CodeRabbit integration and changed-deadline oracle | MEDIUM verification gap: mocks/withoutTransaction do not prove rollback/lock lifetime, changed ID was calculated without a changed-state run | Actual changed-state execution; 23 PostgreSQL scheduler cases including successful partial write, independent reader, continuation/retry, simultaneous shared admissions and actual blockers; partial-commit negative control | FIXED_AUTHOR_VERIFIED |
+| IN08-F05 | MEDIUM: independently valid FKs can bind an Assignment to a foreign published Lesson/Course | Context identity checks plus unit and real-database counterexamples | FIXED_AUTHOR_VERIFIED |
+| IN08-F06 | LOW: stale approved listener path in two AST allowlists | Exact `application/listener` path; all invocation/method-reference scanning and approved seam lists retained | FIXED_AUTHOR_VERIFIED |
+| IN08-F07 | LOW: AS09 discovery used REPEATABLE READ contrary to ADR012 §3's standalone prerequisite isolation | Only discovery changed to read-only READ COMMITTED; actual transaction observations and provider regressions | FIXED_AUTHOR_VERIFIED |
+| IN08-F08 | MEDIUM, found in this remediation: moving from JPA native inserts to JDBC initially omitted the old automatic flush | Restore `EntityManager.flush`; pending JPA recipient/batch positive and missing-flush negative control | FIXED_AUTHOR_VERIFIED |
+| IN08-F09 | LOW, test-only: cross-Course fixture destruction order and live-pool-size assertion could misstate evidence | FK-safe reverse closure; configured core capacity plus blocked-work assertion; clean restored reruns | FIXED_AUTHOR_VERIFIED |
+
+The separate self-audit inspected all eighteen requested areas: full contract and
+configuration completeness, startup consumers, feature isolation, clock/keyset
+boundaries, caller transaction ownership/isolation, first lock and lifetime,
+stale discovery/current state, visibility/population and retained snapshots,
+identity/deduplication/fan-out, rollback/continuation, runtime grants, architecture
+source guards, oracle/negative-control quality, managed resources/FK cleanup,
+main integration/regressions, documentation/traceability, and authority/attribution.
+No actionable in-scope finding remains after remediation. The initial PR had
+zero available review-thread nodes; no unrelated discussion or thread state is
+changed. The PR placeholder is replaced by actual results, while the original
+AI disclosure and historical test limitations remain identifiable.

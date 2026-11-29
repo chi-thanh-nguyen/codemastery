@@ -9,12 +9,11 @@ import com.codemastery.modules.course.application.service.CourseCatalogueService
 import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.interaction.application.service.NotificationService;
 import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
+import com.codemastery.common.config.AppConfig.DeadlineReminderSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -49,7 +48,6 @@ import java.util.UUID;
  */
 @Component
 @ConditionalOnProperty(name = "app.deadline-reminder.enabled", havingValue = "true")
-@EnableScheduling
 public class DeadlineReminderScheduler {
 
     private static final Logger LOG = LoggerFactory.getLogger(DeadlineReminderScheduler.class);
@@ -68,10 +66,18 @@ public class DeadlineReminderScheduler {
     public DeadlineReminderScheduler(AssignmentService assignments, EnrollmentService enrollments,
                                      CourseCatalogueService catalogue, NotificationService notifications,
                                      PlatformTransactionManager transactionManager,
-                                     @Value("${app.deadline-reminder.lead-minutes}") int leadMinutes,
-                                     @Value("${app.deadline-reminder.batch-size}") int batchSize) {
+                                     DeadlineReminderSettings settings) {
+        this(assignments, enrollments, catalogue, notifications, transactionManager,
+                settings.leadMinutes(), settings.batchSize(), Clock.systemUTC());
+    }
+
+    /** Real transaction policy with a local clock seam; also used by PostgreSQL verification. */
+    public DeadlineReminderScheduler(AssignmentService assignments, EnrollmentService enrollments,
+                                     CourseCatalogueService catalogue, NotificationService notifications,
+                                     PlatformTransactionManager transactionManager, int leadMinutes, int batchSize,
+                                     Clock clock) {
         this(assignments, enrollments, catalogue, notifications, perCandidateTransaction(transactionManager),
-                leadMinutes, batchSize, Clock.systemUTC());
+                leadMinutes, batchSize, clock);
     }
 
     /** Explicit seams for deterministic tests: a controllable UTC clock and the per-candidate transaction. */
@@ -103,7 +109,7 @@ public class DeadlineReminderScheduler {
         return template;
     }
 
-    @Scheduled(fixedDelayString = "${app.deadline-reminder.delay-ms}")
+    @Scheduled(fixedDelayString = "${app.deadline-reminder.delay-ms}", scheduler = "deadlineReminderTaskScheduler")
     public void scheduledRun() {
         runPass();
     }
@@ -178,7 +184,9 @@ public class DeadlineReminderScheduler {
     private String publishedCourseTitle(ReminderCandidate state) {
         if (state.lessonId() != null) {
             Optional<LessonContext> lesson = catalogue.readLessonContext(state.lessonId());
-            if (lesson.isEmpty() || !PUBLISHED.equals(lesson.get().coursePublicationStatus())
+            if (lesson.isEmpty() || !state.courseId().equals(lesson.get().courseId())
+                    || !state.lessonId().equals(lesson.get().lessonId())
+                    || !PUBLISHED.equals(lesson.get().coursePublicationStatus())
                     || !PUBLISHED.equals(lesson.get().lessonPublicationStatus())) {
                 LOG.debug("Reminder skipped: Course or Lesson of Assignment {} is missing or not published",
                         state.assignmentId());
@@ -187,7 +195,8 @@ public class DeadlineReminderScheduler {
             return lesson.get().courseTitle();
         }
         Optional<CourseContext> course = catalogue.readCourseContext(state.courseId(), Set.of());
-        if (course.isEmpty() || !PUBLISHED.equals(course.get().coursePublicationStatus())) {
+        if (course.isEmpty() || !state.courseId().equals(course.get().courseId())
+                || !PUBLISHED.equals(course.get().coursePublicationStatus())) {
             LOG.debug("Reminder skipped: Course of Assignment {} is missing or not published", state.assignmentId());
             return null;
         }

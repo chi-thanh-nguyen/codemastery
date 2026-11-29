@@ -63,6 +63,27 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private NotificationService service;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    @Test
+    void bulkCreationFlushesPendingJpaParentsAndPreservesExactLargeBatchCounts() {
+        inRolledBackTransaction(() -> {
+            UUID recipient=UUID.randomUUID();
+            entityManager.persist(new com.codemastery.modules.auth.infrastructure.persistence.entity.UserEntity(
+                    recipient,"in08-"+recipient+"@example.test","not-a-login-hash","Pending recipient","learner","active"));
+            var requests=java.util.stream.IntStream.range(0,2048).mapToObj(index ->
+                    new NewNotification(NotificationService.derivedId("bulk-regression",recipient.toString(),Integer.toString(index)),
+                            recipient,"Bulk "+index)).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+            requests.add(new NewNotification(requests.getFirst().id(),recipient,"Duplicate must not replace the first message"));
+            assertEquals(2048,service.create(requests));
+            assertEquals(0,service.create(requests));
+            assertEquals(2048L,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=?",Long.class,recipient));
+            assertEquals("Bulk 0",jdbc.queryForObject("SELECT message FROM notifications WHERE id=?",String.class,requests.getFirst().id()));
+            assertEquals(1,jdbc.queryForObject("SELECT count(DISTINCT created_at) FROM notifications WHERE user_id=?",Integer.class,recipient));
+        });
+    }
+
     @Test
     void insertIsIdempotentAndStartsUnread() {
         inRolledBackTransaction(() -> {

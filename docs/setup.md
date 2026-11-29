@@ -841,7 +841,7 @@ The approved Option A contract uses these names:
 | Backend object storage | `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PATH_STYLE_ACCESS` | Referenced by backend storage configuration. |
 | Backend security/CORS | `JWT_SECRET`, `JWT_EXPIRATION`, `CORS_ALLOWED_ORIGINS` | Required/validated by backend security configuration. |
 | Password recovery (optional) | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `PASSWORD_RESET_EMAIL_FROM`, `PASSWORD_RESET_FRONTEND_ORIGIN`, `PASSWORD_RESET_TOKEN_TTL` | Read by the backend for AU07 delivery. If any value is missing, a placeholder or invalid, recovery stays inactive and the rest of the backend starts normally. SMTP uses port 587 with required STARTTLS; TTL defaults to and must equal `PT30M`. SMTP authentication is mandatory: a server that does not offer AUTH after STARTTLS receives no message. AUTH mechanisms are fixed to `LOGIN PLAIN` over verified TLS; SASL is disabled. NTLM, DIGEST-MD5, XOAUTH2 and unknown-only offers fail closed. Angus SMTP/wire/socket and authentication-helper JUL diagnostics are source-filtered JVM-wide; Session debug is disabled with a discarded output stream. Synthetic DEBUG/TRACE coverage includes actual Spring Boot startup, encoded authentication material and a test-only NTLM override; see the SMTP coverage in `docs/testing.md`. Recovery failures retain only aggregate metrics. Local Compose and the VM release do not pass these values. No real credentials are supplied. Names and validation: `CT38-PASSWORD-RESET-2026-11-13-r1` ([ADR006 §10.5.1](decisions/006-batch-02-contract-approvals.md#1051-ct38-password-reset-2026-11-13-r1--ct38featurepassword-reset)). |
-| Backend runtime/operations | `SERVER_PORT`, `MAX_UPLOAD_SIZE`, `LOG_LEVEL_ROOT`, `LOG_LEVEL_APP`, `SCHEDULING_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_DELAY_MS`, `APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`, `DEADLINE_REMINDER_DELAY`, `DEADLINE_REMINDER_LEAD_TIME` | Referenced by backend runtime configuration. |
+| Backend runtime/operations | `SERVER_PORT`, `MAX_UPLOAD_SIZE`, `LOG_LEVEL_ROOT`, `LOG_LEVEL_APP`, `SCHEDULING_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_DELAY_MS`, `APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`, `APP_DEADLINE_REMINDER_ENABLED`, `APP_DEADLINE_REMINDER_DELAY_MS`, `APP_DEADLINE_REMINDER_LEAD_MINUTES`, `APP_DEADLINE_REMINDER_BATCH_SIZE` | Referenced by backend runtime configuration. |
 | Spring profile selection | `SPRING_PROFILES_ACTIVE` | Supported through Spring profile selection, rather than a `${...}` placeholder in `application.yml`. |
 | Frontend | `VITE_API_BASE_URL` | Public build-time API address read by the shared HTTP client; Compose passes a build ARG defaulting to http://localhost:8080. Required for any API request. |
 | VM deployment only | `SPRING_FLYWAY_URL`, `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` | Separate Flyway migrator identity required by `deploy.sh` and the VM override. Local Compose ignores them; see [deployment.md](deployment.md#current-status-and-reproduction-summary). |
@@ -2847,10 +2847,20 @@ approves four backend-only inputs for the Interaction deadline-reminder schedule
 following the CT38 quiz-expiry pattern: `APP_DEADLINE_REMINDER_ENABLED`,
 `APP_DEADLINE_REMINDER_DELAY_MS`, `APP_DEADLINE_REMINDER_LEAD_MINUTES` and
 `APP_DEADLINE_REMINDER_BATCH_SIZE` (properties under `app.deadline-reminder.*`).
-They have no defaults and no approved production values; missing or invalid values
-will fail startup once implemented, and a deployed reminder capability needs
-operator-recorded values. They are **not implemented**; `.env.example` and
-`application.yml` are unchanged by this record. They are never `VITE_*` inputs.
+Implemented by IN08 / PR #323: all four inputs are mandatory and eagerly validated,
+including when reminders are disabled. Enablement must be exactly `true` or `false`;
+delay (milliseconds), lead time (minutes), and batch size must be integers in
+1..2147483647. They have no application defaults or approved production values;
+operators must record their choices before starting an updated backend. The former
+`DEADLINE_REMINDER_DELAY` / `DEADLINE_REMINDER_LEAD_TIME` duration keys are removed.
+They are never `VITE_*` inputs. Disabling reminders suppresses only their task;
+quiz expiry has independent enablement and a separate scheduling executor.
+
+`.env.example`, local/VM/release Compose consumers, preflight, and committed test
+fixtures carry the same four names. Synthetic fixtures explicitly use disabled
+reminders with delay 1000, lead 90 and batch 2; these are test inputs only. The
+runtime qualification separately enables a disposable scheduler. No real operator
+environment was read or changed. See the [IN08 verification ledger](testing.md#in08-pr-323-author-verification--29-november-2026).
 
 The notification client (FE28) uses the ADR012 §4.2 operations. No polling interval,
 push channel, WebSocket or server-sent events are approved: the unread count is

@@ -152,18 +152,23 @@ class DeadlineReminderSchedulerTest {
         locks(A1, state(A1, LESSON, "Loops lab", DEADLINE));
         publishedLesson();
         when(enrollments.joinedLearnerIds(COURSE)).thenReturn(Set.of(LEARNER_A));
-        when(notifications.create(anyCollection())).thenReturn(1, 0);
+        when(notifications.create(anyCollection())).thenReturn(1, 0, 1);
 
         scheduler.runPass();
         scheduler.runPass();
 
-        verify(notifications, times(2)).create(created.capture());
+        Instant moved = DEADLINE.plus(Duration.ofMinutes(5));
+        locks(A1, state(A1, LESSON, "Loops lab", moved));
+        assertEquals(1, scheduler.runPass());
+
+        verify(notifications, times(3)).create(created.capture());
         List<Collection<NewNotification>> calls = created.getAllValues();
         UUID first = calls.get(0).iterator().next().id();
         assertEquals(first, calls.get(1).iterator().next().id(), "a repeated run must not create a second reminder");
-        Instant moved = DEADLINE.plus(Duration.ofMinutes(5));
-        assertNotEquals(first, NotificationService.derivedId("deadline-reminder", A1.toString(),
-                LEARNER_A.toString(), moved.toString()), "a changed deadline is a new reminder");
+        UUID changed = calls.get(2).iterator().next().id();
+        assertEquals(NotificationService.derivedId("deadline-reminder", A1.toString(),
+                LEARNER_A.toString(), moved.toString()), changed);
+        assertNotEquals(first, changed, "executing against the changed locked deadline produces a new ID");
     }
 
     @Test
@@ -279,6 +284,29 @@ class DeadlineReminderSchedulerTest {
         assertEquals(0, scheduler.runPass());
         assertEquals(0, scheduler.runPass());
 
+        verifyNoInteractions(enrollments, notifications);
+    }
+
+    @Test
+    void aForeignCourseOrLessonProjectionCannotNameAnotherCourse() {
+        discovers(null, state(A1, LESSON, "Lab", DEADLINE));
+        locks(A1, state(A1, LESSON, "Lab", DEADLINE));
+        when(catalogue.readLessonContext(LESSON)).thenReturn(Optional.of(
+                new LessonContext(A2, "Foreign", "published", LESSON, "Loops", "published")),
+                Optional.of(new LessonContext(COURSE, "Python", "published", A2, "Other", "published")));
+        assertEquals(0, scheduler.runPass());
+        assertEquals(0, scheduler.runPass());
+        verifyNoInteractions(enrollments, notifications);
+    }
+
+    @Test
+    void lockedLessonBindingReplacesTheDiscoveryBinding() {
+        discovers(null, state(A1, LESSON, "Old", DEADLINE));
+        locks(A1, state(A1, A2, "Moved", DEADLINE));
+        when(catalogue.readLessonContext(A2)).thenReturn(Optional.of(
+                new LessonContext(COURSE, "Python", "published", A2, "Hidden", "hidden")));
+        assertEquals(0, scheduler.runPass());
+        verify(catalogue, never()).readLessonContext(LESSON);
         verifyNoInteractions(enrollments, notifications);
     }
 

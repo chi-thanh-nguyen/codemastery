@@ -5900,3 +5900,31 @@ execution history read (r18) and the Course root (r19's retained `id` UPDATE). T
 ADR011 §24 mapping-ancestry assertion reuses the existing `lessons`/`chapters`
 SELECT, like §22. The effective matrix is unchanged; no grant is applied to a
 shared or production database. Executed evidence and limits are in `docs/testing.md`.
+
+### IN08 runtime configuration and privilege compatibility — 29 November 2026
+
+PR #323 implements `CT38-DEADLINE-REMINDERS-2026-11-15-r1`. Every backend launch
+must supply explicit `APP_DEADLINE_REMINDER_ENABLED`,
+`APP_DEADLINE_REMINDER_DELAY_MS`, `APP_DEADLINE_REMINDER_LEAD_MINUTES` and
+`APP_DEADLINE_REMINDER_BATCH_SIZE`, even when disabled. Enablement is exactly
+`true`/`false`; numeric inputs are 1..2147483647 (milliseconds, minutes, rows).
+No production values/defaults are selected. The two obsolete duration inputs are
+removed. Existing operator files must be updated before starting this revision;
+no real environment, credential or deployment was accessed by this task.
+
+Reminders and quiz expiry use separate one-thread Spring-managed schedulers.
+Fixed-delay runs do not overlap within a process; each Assignment owns a separate
+read-write READ COMMITTED transaction, with Assignment `FOR SHARE` admission first.
+Course/Lesson/membership reads remain unlocked snapshots. IN07 fan-out uses one
+fixed-size SQL statement with bound arrays, ordered UUID insertion and conflict
+ignore, retaining caller atomicity and the previous JPA flush semantics.
+
+No migration or privilege extension is necessary: the effective CT17-P6 r19 matrix
+already permits the Assessment/Course reads, Assignment row lock, and notification
+INSERT/SELECT used here (r13 notifications, r16 AS09, subsequent extensions retained).
+The committed real-backend privilege suite enables reminders on an isolated fixture
+Course and checks recipient eligibility, exact derived IDs, newly joined learners,
+a changed deadline, absence of permission failures and unchanged complete grants.
+The [IN08 ledger](testing.md#in08-pr-323-author-verification--29-november-2026)
+records actual author-side results; this is no production scheduler timing/pool
+qualification, deployment authorization, independent acceptance, or QA06 completion.
