@@ -1218,7 +1218,7 @@ describe('FE22 production Administrator moderation activation', () => {
     });
 });
 
-// FE21 binds the existing FE32 Administrator group; no other Administrator screen is activated.
+// FE21 and FE22 bind one Administrator group; unfinished Administrator screens stay inactive.
 describe('FE21 production Administrator Courses route', () => {
     const adminCourse = { courseId: id, title: 'Server administration row', publicationStatus: 'published', instructorId: id, instructorDisplayName: null };
     function coursesResponse() {
@@ -1260,7 +1260,7 @@ describe('FE21 production Administrator Courses route', () => {
     });
 });
 
-it('FE21 Administrator composition admits a future FE22 sibling without another role group or navigation registry', () => {
+it('FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
     const routes: RouteObject[] = WORKSPACE_ROUTES.map(route => route.id === 'administrator' && route.index !== true
         ? { ...route, children: route.children!.some(child => child.id === 'admin-reports') ? route.children
             : [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);

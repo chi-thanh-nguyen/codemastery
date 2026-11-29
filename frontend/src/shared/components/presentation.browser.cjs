@@ -2391,7 +2391,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                         const rect = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
                         const word = header.querySelector('[data-wordmark]'), style = getComputedStyle(word), w = rect(word);
                         const range = document.createRange(); range.selectNodeContents(word); const ink = range.getBoundingClientRect();
-                        const visible = w.width > 1 && w.height > 1 && style.clip === 'auto' && style.clipPath === 'none' && ink.width <= w.width + 1;
+                        const visible = w.width > 1 && w.height > 1 && style.clip === 'auto' && style.clipPath === 'none' && ink.width <= w.width + 1 && word.contains(document.elementFromPoint(ink.x + ink.width / 2, ink.y + ink.height / 2));
                         const controls = [...header.querySelectorAll('a,button')].filter(n => n.getClientRects().length && n.getBoundingClientRect().width > 0).map(n => ({ name: n.getAttribute('aria-label') || n.textContent, ...rect(n) }));
                         const badge = header.querySelector('[data-wide-header-badge] > span[aria-hidden]');
                         return { viewport: innerWidth, document: document.documentElement.scrollWidth, header: rect(header), headerScroll: header.scrollWidth, wordmark: { visible, ...w }, controls, badge: badge ? rect(badge) : null };
@@ -2420,6 +2420,26 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
                 finally { await context.close(); }
             }
+        }
+        const callerName = 'shared scrolling segments retain distinct caller hit areas';
+        if (!flag('case') || callerName.includes(flag('case'))) {
+            const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const page = await context.newPage();
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                const skills = page.getByRole('button', { name: 'Skills', exact: true });
+                await skills.click();
+                assert.equal(await skills.getAttribute('aria-pressed'), 'true', 'Skills never dispatches the neighboring Assessments action');
+                for (const label of ['Skill graph', 'Lesson mapping', 'Adaptive mode']) {
+                    const button = page.getByRole('button', { name: label, exact: true });
+                    await button.click(); assert.equal(await button.getAttribute('aria-pressed'), 'true', `${label} selects itself`);
+                    const data = await button.evaluate(n => { const r = n.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(n); const text = range.getBoundingClientRect(); return { width: r.width, height: r.height, textInside: text.left >= r.left && text.right <= r.right, centerOwned: n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), pageWidth: document.documentElement.scrollWidth, viewport: innerWidth }; });
+                    assert(data.width >= 44 && data.height >= 44 && data.textInside && data.centerOwned && data.pageWidth <= data.viewport + 1, 'intrinsic segment width and contained track scrolling');
+                    result.measurements.push({ name: callerName, label, ...data });
+                }
+                result.passed.push(callerName); console.log(`PASS [${engine}] ${callerName}`);
+            } catch (error) { result.failed.push({ name: callerName, error: String(error) }); console.log(`FAIL [${engine}] ${callerName}: ${error}`); }
+            finally { await context.close(); }
         }
     } finally { await browser.close(); }
     return result;
