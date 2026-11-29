@@ -55,7 +55,7 @@ publication and deployment are separate states.
 | Assessment | Question-bank and quiz authoring/publication APIs; internal quiz grading service | Learner attempt/submission flow, assignments and grading UI. |
 | Adaptive | Skill-graph APIs, mastery calculation and mastery/history write persistence | End-to-end quiz-to-mastery execution, routing, placement, insights and learner Mastery Map. |
 | Interaction and admin | Domain representations; service/API scaffolds | Q&A, notifications, reports and administration features. |
-| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home and My courses; Light, Dark and System themes | Lesson, assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
+| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home, My courses, Course workspace and Lesson reader with protected materials/progress/resume; Light, Dark and System themes | Assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
 | Data and storage | Flyway V001–V009; synthetic Users, Courses, Lessons and text materials; local MinIO provisioning | Backend file adapter/delivery and final skill/question/learner-profile datasets. The [sample slides](sample-data/README.md#sample-materials) are repository-only. |
 
 The [OpenAPI document](docs/api/openapi.yaml) contains both implemented and future

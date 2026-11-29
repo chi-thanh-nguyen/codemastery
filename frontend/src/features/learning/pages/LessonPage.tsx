@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
@@ -9,21 +9,36 @@ import { MasteryTag } from '../../../shared/components/StatusPill';
 import { GuidanceEntry } from '../../../shared/components/GuidanceStack';
 import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack';
 import { CourseOutline, LessonProgressPill, MarkerTag } from '../components/CourseOutline';
-import { LessonContent, MaterialList } from '../components/LessonContent';
-import type { LessonBlock, LessonMaterialView, LessonProgressState, OutlineChapterView, SkillTagView, LessonAdaptiveMarker } from '../types/learningTypes';
+import { LiveLessonContent, LessonContent, MaterialList } from '../components/LessonContent';
+import type { LessonBlock, LessonMaterialView, LessonProgressState, OutlineChapterView, SkillTagView, LessonAdaptiveMarker, LearnerLesson } from '../types/learningTypes';
 import { control, presentationTokens, radius, shadow, roles } from '../../../app/theme/theme';
-
+import { b5DownloadMaterialFile, getLearnerLesson } from '../api/learningApi';
+import { useAuth } from '../../auth/hooks/useAuth';
+import type { LearningReaders } from '../hooks/useCourseLearning';
+import { useCourseLearning } from '../hooks/useCourseLearning';
+import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
+import { Link, useNavigate } from 'react-router';
+import { ApiError } from '../../../shared/types/apiTypes';
 export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; onReview?: () => void }
 export interface LessonPageProps {
     courseTitle: string;
+    liveContent?: ReactNode;
+    skillFeedback?: ReactNode;
+    lessonHref?: (id:string)=>string;
+    prerequisiteNames?: string[];
     chapterTitle: string;
-    lesson: { id: string; title: string; position: number; progress: LessonProgressState; markers?: LessonAdaptiveMarker[]; blocks: LessonBlock[]; materials: LessonMaterialView[]; skills: SkillTagView[]; video?: { title: string; url: string } };
+    lesson: { id: string; title: string; position: number; progress: LessonProgressState; markers?: LessonAdaptiveMarker[]; blocks?: LessonBlock[]; materials?: LessonMaterialView[]; skills: SkillTagView[]; video?: { title: string; url: string } };
     chapters: OutlineChapterView[];
     onOpenLesson: (lessonId: string) => void;
     onMarkComplete: () => void;
     completion: 'idle' | 'saving' | 'error';
     onPrevious?: () => void;
     onNext?: () => void;
+    hasPrevious?: boolean;
+    hasNext?: boolean;
+    completing?: boolean;
+    completionError?: string | null;
+    onRefreshProgress?: ()=>void;
     /** US-06: an unmastered prerequisite warns but never blocks. */
     prerequisiteWarning?: PrerequisiteWarningView;
     /** Shown when this lesson is the target of a remedial recommendation. */
@@ -36,32 +51,50 @@ export interface LessonPageProps {
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, back }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, back, liveContent, skillFeedback, lessonHref, prerequisiteNames, completionError, onRefreshProgress }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
+    const [warningsDismissed,setWarningsDismissed]=useState(false);
+    const reader=useRef<HTMLElement>(null);
+    const actions=useRef<HTMLElement>(null);
+    const [bar,setBar]=useState({left:0,width:0,height:0});
+    const production=!!liveContent;
+    // Reserve the recovery bar's height before paint; also observe later wrapping/font changes.
+    useLayoutEffect(()=>{
+        if(!production)return;
+        const el=reader.current; if(!el)return;
+        const measure=()=>{const r=el.getBoundingClientRect();setBar({left:r.left,width:r.width,height:actions.current?.getBoundingClientRect().height??0});};
+        measure();const observer=new ResizeObserver(measure);observer.observe(el);if(actions.current)observer.observe(actions.current);window.addEventListener('resize',measure);
+        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
+    },[production,completion,completionError]);
     const done = lesson.progress !== 'not-started';
-    const outline = <CourseOutline compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
+    const completionStatus=useRef<HTMLElement>(null), restoreCompletionFocus=useRef(false);
+    useEffect(()=>{
+        if(done && restoreCompletionFocus.current){restoreCompletionFocus.current=false;if(document.activeElement===document.body)completionStatus.current?.focus();}
+    },[done]);
+    const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
     const aside = <Box sx={{ display: 'grid', gap: 3 }}>
-        <Box component="section" aria-labelledby="lesson-skills">
+        {(lesson.skills.length>0 || skillFeedback) && <Box component="section" aria-labelledby="lesson-skills">
             <Typography id="lesson-skills" component="h2" variant="h4" sx={{ mb: 1.5 }}>Skills in this lesson</Typography>
+            {skillFeedback}
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
                 {lesson.skills.map((skill) => <Box component="li" key={skill.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                     <Typography sx={{ fontWeight: 600 }}>{skill.name}</Typography><MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
             <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Quizzes do.</Typography>
-        </Box>
+        </Box>}
         {recommendation && <Box><Typography component="h2" variant="h4" sx={{ mb: 1.5 }}>Recommended next</Typography><GuidanceEntry component="div" entry={recommendation} /></Box>}
-        <Box component="section" aria-labelledby="lesson-materials">
+        {!liveContent && <Box component="section" aria-labelledby="lesson-materials">
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
-            <MaterialList materials={lesson.materials} onDownload={onDownload} />
-        </Box>
+            <MaterialList materials={lesson.materials??[]} onDownload={onDownload} />
+        </Box>}
     </Box>;
     return <Page aside={aside} asideLabel="Lesson details" stickyAside>
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
             {wide && <Box sx={{ position: 'sticky', top: 104, maxHeight: 'calc(100dvh - 140px)', overflowY: 'auto', pr: 1 }}>{outline}</Box>}
-            <Box component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720 }}>
+            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720, pb:production?`${bar.height+48}px`:12 }}>
                 <PageHeader title={lesson.title} titleId="lesson-title" back={back}
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
@@ -73,7 +106,8 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
-                <LessonContent blocks={lesson.blocks} />
+                {prerequisiteNames && prerequisiteNames.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteNames.join(', ')} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
                         <Box><PresentationIcon name="video" sx={{ fontSize: 32, mb: 1 }} /><Typography>External video embed</Typography>
@@ -84,17 +118,24 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     </Typography>
                 </Box>}
                 {discussion && <Box sx={{ mt: 6 }}>{discussion}</Box>}
-                <Box role="region" aria-label="Lesson actions" sx={{ position: 'sticky', bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, maxWidth: 720, bgcolor: roles.bg.raised, borderRadius: `${radius.pill}px`,
-            boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}`, p: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={control.secondary}><PresentationIcon name="arrow-left" /></IconButton>
-            <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                {completion === 'error' && <Typography role="alert" variant="body2" sx={{ color: roles.tone.rose.strong, display: { xs: 'none', sm: 'block' } }}>Couldn't save. Try again.</Typography>}
-                {done ? <Typography role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} />{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</Typography>
-                    : <Button variant="contained" onClick={onMarkComplete} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : completion === 'error' ? 'Try again' : 'Mark as complete'}</Button>}
-            </Box>
-            {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Next lesson</Button> : null}
-            <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, display: { sm: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
-        </Box>
+                <Box ref={actions} role="region" aria-label="Lesson actions" sx={{
+                    ...(production?{position:'fixed',left:bar.left,width:bar.width,boxSizing:'border-box',visibility:bar.width?'visible':'hidden'}:{position:'sticky'}), bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, maxWidth: 720, bgcolor: roles.bg.raised, borderRadius: `${completion==='error'?radius.md:radius.pill}px`,
+                    boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}`, p: 1, display: 'grid', gap: 1
+                }}>
+                    {completion === 'error' && <Box sx={{ px:1, display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'center', gap:1 }}>
+                        <Typography role="alert" variant="body2" sx={{ color: roles.tone.rose.strong, flex:'1 1 240px' }}>{completionError ?? "Couldn't save. Try again."}</Typography>
+                        {done && onRefreshProgress && <Button onClick={onRefreshProgress}>Refresh progress</Button>}
+                    </Box>}
+                    <Box sx={{ display:'flex', alignItems:'center', gap:1, minWidth:0 }}>
+                        <IconButton aria-label="Previous lesson" onClick={onPrevious} disabled={!onPrevious} sx={control.secondary}><PresentationIcon name="arrow-left" /></IconButton>
+                        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                            {done ? <Typography ref={completionStatus} tabIndex={-1} role="status" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} />{lesson.progress === 'completed' ? 'Lesson completed' : 'Counted as complete'}</Typography>
+                                : <Button variant="contained" onClick={(event)=>{restoreCompletionFocus.current=document.activeElement===event.currentTarget;onMarkComplete();}} disabled={completion === 'saving'} aria-busy={completion === 'saving' || undefined}>{completion === 'saving' ? 'Saving…' : 'Mark as complete'}</Button>}
+                        </Box>
+                        {onNext ? <Button variant={done ? 'contained' : 'outlined'} onClick={onNext} endIcon={<PresentationIcon name="arrow-right" />} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Next lesson</Button> : null}
+                        <IconButton aria-label="Next lesson" onClick={onNext} disabled={!onNext} sx={{ ...control.secondary, display: { sm: 'none' } }}><PresentationIcon name="arrow-right" /></IconButton>
+                    </Box>
+                </Box>
             </Box>
         </Box>
         <Drawer anchor="left" open={outlineOpen && !wide} onClose={() => setOutlineOpen(false)}
@@ -106,4 +147,57 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
             {outline}
         </Drawer>
     </Page>;
+}
+
+/** One committed reader visit, including StrictMode's effect probe. A real route remount is a new visit. */
+function RenderedVisit({record,lessonId,attempted}:{record:(id:string)=>Promise<void>;lessonId:string;attempted:{current:boolean}}) {
+    useEffect(()=>{ if(!attempted.current){attempted.current=true;void record(lessonId);} },[record,lessonId]);
+    return null;
+}
+export function LiveLessonPage({courseId,lessonId,readers}:{courseId:string;lessonId:string;readers:LearningReaders}) {
+    const auth=useAuth(),generation=auth.generation,navigate=useNavigate();
+    const learning=useCourseLearning(courseId,readers);
+    const [state,setState]=useState<{data:LearnerLesson|null;loading:boolean;error:unknown}>({data:null,loading:true,error:null});
+    const [revision,retry]=useState(0);
+    const visited=useRef(false);
+    const owner=useRef({courseId,lessonId,generation}); owner.current={courseId,lessonId,generation};
+    useEffect(()=>{
+        const c=new AbortController();
+        const current=()=>!c.signal.aborted && auth.isCurrent(generation) && owner.current.courseId===courseId && owner.current.lessonId===lessonId && owner.current.generation===generation;
+        setState({data:null,loading:true,error:null});
+        void getLearnerLesson(courseId,lessonId,{signal:c.signal,isCurrent:current}).then(data=>{if(current())setState({data,loading:false,error:null});})
+            .catch(error=>{if(current())setState({data:null,loading:false,error});});
+        return ()=>c.abort();
+    },[courseId,lessonId,generation,revision]);
+    const {course,progress}=learning,lesson=state.data;
+    if(learning.loading||state.loading) return <Page><LoadingView message="Loading lesson…"/></Page>;
+    const status=state.error instanceof ApiError?state.error.status:learning.errorStatus;
+    if(status===403)return <Page><SystemStateView icon="lock" title="Rejoin the course to continue." message="Your membership is required to access this lesson." actions={<Button component={Link} to={`/courses/${courseId}`} variant="contained">View course details</Button>}/></Page>;
+    if(status===404)return <Page><SystemStateView icon="search" title="Lesson not available" message="It may have been hidden by the instructor." actions={<Button component={Link} to={`/courses/${courseId}/learn`} variant="contained">Back to course</Button>}/></Page>;
+    if(state.error||learning.errorMessage||!course||!progress||!lesson)return <Page><ErrorView title="Couldn't load lesson" message="Please try again." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
+    const byProgress=new Map(progress.lessons.map(l=>[l.lessonId.toLowerCase(),l]));
+    const chapters:OutlineChapterView[]=[...course.syllabus].sort((a,b)=>a.position-b.position).map(ch=>({...ch,lessons:[...ch.lessons].sort((a,b)=>a.position-b.position).map(l=>{
+        const p=byProgress.get(l.id.toLowerCase());return {...l,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started'};
+    })}));
+    const flat=chapters.flatMap(ch=>ch.lessons.map(l=>({...l,chapterId:ch.id,chapterTitle:ch.title})));
+    const index=flat.findIndex(l=>l.id.toLowerCase()===lesson.id.toLowerCase()),meta=flat[index];
+    if(!meta||meta.chapterId.toLowerCase()!==lesson.chapterId.toLowerCase())return <Page><ErrorView title="Course content changed" message="Reload the course to continue with its current lessons." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
+    const href=(id:string)=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`;
+    const open=(id:string)=>navigate(href(id));
+    const p=byProgress.get(lesson.id.toLowerCase());
+    const projection=learning.projection;
+    const warningIds=projection?.adaptiveEnabled?projection.lessons.find(l=>l.lessonId.toLowerCase()===lesson.id.toLowerCase())?.unmasteredPrerequisiteSkillIds??[]:[];
+    const names=warningIds.map(id=>projection?.skills.find(s=>s.id.toLowerCase()===id.toLowerCase())?.name).filter((name):name is string=>!!name);
+    const skills=projection?.skills.filter(s=>s.relatedLessonIds.some(id=>id.toLowerCase()===lesson.id.toLowerCase()))??[];
+    // Next follows the server's canonical first incomplete Lesson, never the next array index.
+    const next=progress.nextLessonId && progress.nextLessonId.toLowerCase()!==lesson.id.toLowerCase()?progress.nextLessonId:null;
+    return <><LessonPage courseTitle={course.title} chapterTitle={meta.chapterTitle}
+        lesson={{id:lesson.id,title:lesson.title,position:meta.position,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started',skills}}
+        liveContent={<LiveLessonContent isCurrent={learning.isCurrent} markdown={lesson.contentMarkdown} materials={lesson.materials} download={(id,signal)=>b5DownloadMaterialFile(courseId,lessonId,id,{signal,isCurrent:learning.isCurrent})}/>}
+        skillFeedback={learning.projectionError?<Alert severity="warning" action={<Button onClick={learning.refreshProjection}>Try again</Button>}>Couldn't load lesson skills and prerequisite advice.</Alert>:undefined}
+        prerequisiteNames={names} chapters={chapters} lessonHref={href} onOpenLesson={open}
+        onPrevious={index>0?()=>open(flat[index-1].id):undefined} onNext={next?()=>open(next):undefined}
+        completionError={learning.completionError} onRefreshProgress={learning.refresh} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}
+        back={{label:course.title,href:`/courses/${courseId}/learn`}}/>
+        <RenderedVisit record={learning.recordVisit} lessonId={lesson.id} attempted={visited}/></>;
 }

@@ -1,4 +1,5 @@
 import { Box, ButtonBase, Typography } from '@mui/material';
+import { isPlainClick } from '../../../shared/components/SidebarNav';
 import { PathSpine } from '../../../shared/components/PathSpine';
 import type { SpineNode } from '../../../shared/components/PathSpine';
 import { StatusPill, MasteryTag } from '../../../shared/components/StatusPill';
@@ -46,13 +47,13 @@ export function CourseOutline({ chapters, view, onOpenLesson, lessonHref = (id) 
                 {chapter.lessons.map((lesson) => {
                     const current = lesson.id === currentLessonId;
                     return <Box component="li" key={lesson.id} sx={{ borderBottom: compact ? 0 : `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 } }}>
-                        <ButtonBase component="a" href={lessonHref(lesson.id)} aria-current={current ? 'page' : undefined} onClick={(event) => { event.preventDefault(); onOpenLesson(lesson.id); }}
-                            sx={{ width: '100%', justifyContent: 'flex-start', gap: 1.5, px: compact ? 1.25 : 2, py: compact ? 1 : 1.5, minHeight: 44, textAlign: 'left', borderRadius: compact ? `${radius.sm}px` : 0,
+                        <ButtonBase component="a" href={lessonHref(lesson.id)} aria-current={current ? 'page' : undefined} onClick={(event) => { if(isPlainClick(event)){event.preventDefault(); onOpenLesson(lesson.id);} }}
+                            sx={{ width: '100%', justifyContent: 'flex-start', gap: 1.5, flexWrap:'wrap', px: compact ? 1.25 : 2, py: compact ? 1 : 1.5, minHeight: 44, textAlign: 'left', borderRadius: compact ? `${radius.sm}px` : 0,
                                 bgcolor: current ? roles.bg.selected : 'transparent', '&:hover': { bgcolor: current ? roles.bg.selected : compact ? roles.bg.fill : roles.bg.rowHover } }}>
                             <OutlineDot progress={lesson.progress} current={current || !!lesson.isResume} />
                             <Typography component="span" className="cm-tabular" sx={{ color: 'text.secondary', fontSize: '0.8125rem', fontWeight: 600, minWidth: 20 }}>{lesson.position}</Typography>
                             <Typography component="span" sx={{ flex: 1, minWidth: 0, fontWeight: current ? 600 : 500, fontSize: compact ? '0.9375rem' : '1rem', overflowWrap: 'anywhere' }}>{lesson.title}</Typography>
-                            {!compact && <Box sx={{ display: { xs: 'none', sm: 'flex' }, gap: .75, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            {!compact && <Box sx={{ display: 'flex', flexBasis:{xs:'100%',sm:'auto'}, gap: .75, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                 {lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}
                                 <LessonProgressPill progress={lesson.progress} />
                             </Box>}

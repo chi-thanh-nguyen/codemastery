@@ -156,6 +156,31 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     }
     private String enrollmentStatus() { return jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id=?", String.class, ENROLLMENT); }
 
+    @Test void progressCourseFilterIntersectsSelfActivePublishedBeforePagingWithoutChangingDefault() throws Exception {
+        row("active");
+        String path = "/api/me/course-progress";
+        mvc.perform(as(get(path).param("courseId", COURSE.toString(), SECOND.toString(), HIDDEN.toString(), id("missing").toString()), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].courseId").value(COURSE.toString()));
+        mvc.perform(as(get(path).param("courseId", SECOND.toString()), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("page", "1").param("size", "1"), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(0)).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(get(path), LEARNER)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()), OTHER)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        for (String state : List.of("completed", "left")) {
+            jdbc.update("UPDATE public.enrollments SET status=? WHERE id=?", state, ENROLLMENT);
+            mvc.perform(as(get(path).param("courseId", COURSE.toString()), LEARNER))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        }
+        for (String[] ids : List.of(new String[]{"bad"}, new String[]{COURSE.toString(), COURSE.toString().toUpperCase()})) {
+            mvc.perform(as(get(path).param("courseId", ids), LEARNER)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("page", "0", "1"), LEARNER)).andExpect(status().isBadRequest());
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("unknown", "x"), LEARNER)).andExpect(status().isBadRequest());
+        mvc.perform(as(get(path).param("courseId", java.util.stream.IntStream.range(0, 101).mapToObj(i -> id("filter"+i).toString()).toArray(String[]::new)), LEARNER)).andExpect(status().isBadRequest());
+    }
+
     @Test void masterySkipInsertsSkippedProgressAndCompletesMembershipUnderTheHeldRoot() {
         row("active");
         var before = underHeldRoot(() -> progress.readExecutionState(COURSE, LEARNER));
