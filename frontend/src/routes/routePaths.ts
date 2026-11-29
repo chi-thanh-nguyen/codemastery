@@ -59,11 +59,16 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { id: 'learner', handle: { roles: ['Learner'] }, children: [
         { id: 'learner-home', path: ROUTE_PATHS.LEARNER_HOME },
         { id: 'my-courses', path: ROUTE_PATHS.MY_COURSES },
+        { id: 'learner-course', path: ROUTE_PATHS.COURSE_LEARN },
+        { id: 'learner-lesson', path: ROUTE_PATHS.COURSE_LESSON },
         { id: 'learner-assessments', path: ROUTE_PATHS.COURSE_ASSESSMENTS },
         { id: 'learner-assignment', path: ROUTE_PATHS.COURSE_ASSIGNMENT },
     ] },
     { id: 'notifications', path: ROUTE_PATHS.NOTIFICATIONS, handle: { roles: ['Learner', 'Instructor'] } },
     { id: 'profile', path: ROUTE_PATHS.PROFILE, handle: { protected: true } },
+    { id: 'administrator', handle: { roles: ['Administrator'] }, children: [
+        { id: 'admin-courses', path: ROUTE_PATHS.ADMIN_COURSES },
+    ] },
     { id: 'instructor', handle: { roles: ['Instructor'] }, children: [
         { id: 'teaching', path: ROUTE_PATHS.TEACH },
         { id: 'grading', path: ROUTE_PATHS.TEACH_GRADING },

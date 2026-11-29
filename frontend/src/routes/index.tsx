@@ -1,3 +1,9 @@
+import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
+import { LiveLessonPage } from '../features/learning/pages/LessonPage';
+import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
+import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/api/masteryApi';
+import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
+import { protocolError } from '../shared/types/apiTypes';
 import { LiveAssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { LiveCourseAssessmentsPage } from '../features/assessment/pages/CourseAssessmentsPage';
 import { ProductionSubmissionListPage } from '../features/instructor/grading/pages/SubmissionListPage';
@@ -34,6 +40,7 @@ import { QuizEditor } from '../features/instructor/course-management/pages/QuizE
 import { AssignmentEditor } from '../features/instructor/course-management/pages/AssignmentEditorPage';
 import { useCourseEditorContext } from '../features/instructor/course-management/hooks/useCourseEditor';
 import { CourseSkillsSection } from '../features/instructor/skill-graph-editor/pages/SkillGraphEditorPage';
+import { ProductionAdminCoursesPage } from '../features/admin/course-management/pages/AdminCoursesPage';
 
 import { NotificationBell } from '../features/interaction/components/NotificationBell';
 import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
@@ -179,6 +186,22 @@ function CourseDetail() {
     const { courseId } = useParams(), navigate = useNavigate(), auth = useAuth();
     return <CourseDetailPage key={courseId} courseId={courseId!} onBack={() => navigate('/courses')} membershipActions={<CourseMembershipActions key={`${courseId}:${auth.generation}`} courseId={courseId!} />} />;
 }
+/** CT16 F1: route owner composes the existing catalogue and mastery clients. */
+function LearningRoute({lesson=false}:{lesson?:boolean}) {
+    const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation();
+    const learnerId=auth.user!.id;
+    const readers=useMemo<LearningReaders>(()=>({
+        readCourse:getPublishedCourseById,
+        readProjection:async (id,options)=>{
+            const [map,guidance]=await Promise.all([b6ReadMasteryMap(id,learnerId,options),b6ReadAdaptiveGuidance(id,options)]);
+            const known=new Set(map.skills.map(s=>s.id.toLowerCase()));
+            if(map.adaptiveEnabled!==guidance.adaptiveEnabled || guidance.lessons.some(l=>l.unmasteredPrerequisiteSkillIds.some(s=>!known.has(s.toLowerCase()))))throw protocolError();
+            return {adaptiveEnabled:guidance.adaptiveEnabled,skills:map.skills,lessons:guidance.lessons};
+        },
+    }),[learnerId]);
+    const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
+    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
+}
 /** Consume only after commit, so a render (including StrictMode) cannot discard the one-use return. */
 function StartPage() {
     const auth = useAuth(), navigate = useNavigate();
@@ -254,9 +277,12 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-detail': <CourseDetail />,
         'learner-home': <LearnerHome key={auth.generation} />,
         'my-courses': <MyCoursesPage key={auth.generation} />,
+        'learner-course': <LearningRoute />,
+        'learner-lesson': <LearningRoute lesson />,
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
         profile: <ProfilePage />,
+        'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,
         teaching: <TeachingHomePage key={auth.generation} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,

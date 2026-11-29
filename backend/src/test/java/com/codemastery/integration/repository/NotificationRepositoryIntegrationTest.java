@@ -127,7 +127,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
         var b = new NewNotification(second, recipient, "Second notice");
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
-        try (var executor = Executors.newFixedThreadPool(2)) {
+        try (var executor = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var forward = executor.submit(() -> concurrentCreate(List.of(a, b), ready, start));
             var reverse = executor.submit(() -> concurrentCreate(List.of(b, a), ready, start));
             try {
@@ -142,8 +142,10 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                 start.countDown();
             }
         } finally {
-            jdbc.update("DELETE FROM public.notifications WHERE id IN (?, ?)", first, second);
-            jdbc.update("DELETE FROM public.users WHERE id = ?", recipient);
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM public.notifications WHERE id IN (?, ?)", first, second);
+                jdbc.update("DELETE FROM public.users WHERE id = ?", recipient);
+            });
         }
     }
 

@@ -1,5 +1,6 @@
 package com.codemastery.integration;
 
+import com.codemastery.modules.adaptive.application.mastery.AdaptiveSettingsService;
 import com.codemastery.modules.adaptive.application.mastery.PlacementDiagnosticService;
 import com.codemastery.modules.adaptive.application.mastery.MasteryQueryService;
 import com.codemastery.modules.course.application.service.LessonProgressService;
@@ -38,6 +39,7 @@ import com.codemastery.modules.assessment.application.service.QuestionBankServic
 import com.codemastery.modules.assessment.application.service.QuestionBankService.QuestionInput;
 import com.codemastery.modules.assessment.application.service.QuestionBankService.QuestionView;
 import com.codemastery.common.api.PageResponse;
+import com.codemastery.common.config.AppConfig;
 import com.codemastery.modules.course.application.service.CourseStructureService;
 import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.course.domain.model.LearningMaterial;
@@ -67,6 +69,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -97,6 +100,7 @@ import tools.jackson.databind.json.JsonMapper;
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -143,14 +147,18 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /**
  * CO14 B1-O14/B1-O15 guard and storage evidence on real Spring transactions and PostgreSQL
  * (ADR005 §§5, 7.1, 13.1–13.3; CT14-B1-COVERAGE r2). Concurrency uses latches and observed
- * pg_stat_activity lock waits, never sleeps. Adaptive's AD08 orchestration, ETags and the
- * readiness/history providers are not implemented and are not exercised here.
+ * pg_stat_activity lock waits, never sleeps. AD08 adaptive settings and enablement
+ * (B1-O04/O05/O08/O09/O10/O12/O13/O15/O17/O18b/O18c, ETags, If-Match/If-None-Match, NOWAIT
+ * contention and submitted-attempt/mastery barriers) are exercised over the production security
+ * chain and real Course/Adaptive/Assessment providers; CT08 post-history reclassification and
+ * AD13 listener orchestration remain separate.
  *
  * <p>AD07 B1-O01/O03/O04/O11 (ADR005 §§3.2, 4, 5, 8): the skill graph through the production
  * security chain, real Course ownership/ancestry, the Course-root guard, PostgreSQL foreign keys
@@ -217,6 +225,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     @Autowired LessonProgressService learnerStates;
     @Autowired AdaptiveDecisionService adaptiveDecisionService;
     @Autowired RecommendationEventProbe recommendationEvents;
+    @Autowired AdaptiveSettingsService adaptiveSettings;
+    @Autowired com.codemastery.modules.assessment.application.service.AttemptService attemptService;
+    @Autowired com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository masteryWrites;
+    @Autowired AppConfig.CorsSettings corsSettings;
 
     private final ExecutorService workers = Executors.newFixedThreadPool(4);
     private MockMvc mvc;
@@ -273,17 +285,21 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        for (Connection connection : held) {
-            connection.rollback();
-            connection.close();
+        try {
+            releaseResources(
+                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
+                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
+                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
+                    )).toArray(Runnable[]::new)),
+                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
+        } finally {
+            BEFORE_PREREQUISITES.remove();
+            BEFORE_QUESTION_PAGE.remove();
+            BEFORE_QUIZ_PAGE.remove();
+            BEFORE_MASTERY_READ.remove();
+            RECORDED_SQL.remove();
         }
-        workers.shutdownNow();
-        assertTrue(workers.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS));
-        BEFORE_PREREQUISITES.remove();
-        BEFORE_QUESTION_PAGE.remove();
-        BEFORE_QUIZ_PAGE.remove();
-        BEFORE_MASTERY_READ.remove();
-        RECORDED_SQL.remove();
+        requireSharedPostgresqlIsolation();
         for (UUID course : jdbc.queryForList("SELECT id FROM public.courses WHERE instructor_id IN (?,?)", UUID.class, OWNER, OTHER)) {
             purgeAssessmentAndGraph(course);
         }
@@ -2776,6 +2792,274 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals("no-store", fresh.getResponse().getHeader("Cache-Control"));
     }
 
+    @Test void ad16AllEightCt33OperationsAreReachableWithExactNullFieldsAndNoWrites() throws Exception {
+        var f = guidanceFixture();
+        String self = bearer(LEARNER), owner = bearer(OWNER);
+        String learnerRoot = "/api/courses/" + COURSE;
+        String ownerRoot = "/api/instructor/courses/" + COURSE + "/learners";
+        for (String path : List.of(learnerRoot + "/mastery-map",learnerRoot + "/adaptive-guidance","/api/me/recommendations")) {
+            var result = call(new Operation(HttpMethod.GET,path,null),self);
+            json(result,200); assertEquals("no-store",result.getResponse().getHeader("Cache-Control"));
+        }
+        for (String suffix : List.of("","/"+LEARNER,"/"+LEARNER+"/mastery-map","/"+LEARNER+"/recommendations","/"+LEARNER+"/attempts")) {
+            var result = call(new Operation(HttpMethod.GET,ownerRoot+suffix,null),owner);
+            json(result,200); assertEquals("no-store",result.getResponse().getHeader("Cache-Control"));
+        }
+        var map = json(call(new Operation(HttpMethod.GET,learnerRoot+"/mastery-map",null),self),200);
+        assertEquals(3,map.get("skills").size());
+        for (var skill : map.get("skills")) {
+            assertEquals("unknown",skill.get("state").asString());
+            assertTrue(skill.get("latestScore").isNull()); assertTrue(skill.get("latestAssessedAt").isNull());
+            assertFalse(skill.get("relatedLessonIds").toString().contains(f.hidden().toString()));
+        }
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.learner_skill_masteries",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.path_recommendations",Integer.class));
+    }
+
+    @ParameterizedTest @ValueSource(strings={"/mastery-map","/recommendations","/attempts",""})
+    void ad16OwnerRejectsLeftAbsentForeignAndWrongRolesBeforeProtectedReads(String suffix) throws Exception {
+        guidanceFixture();
+        String path="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+suffix;
+        json(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),200);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OTHER)),403,null);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(ADMIN)),403,null);
+        jdbc.update("UPDATE public.enrollments SET status='left' WHERE course_id=? AND user_id=?",COURSE,LEARNER);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),404,null);
+        jdbc.update("DELETE FROM public.enrollments WHERE course_id=? AND user_id=?",COURSE,LEARNER);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OWNER)),404,null);
+        jdbc.update("UPDATE public.courses SET publication_status='hidden' WHERE id=?",COURSE);
+        assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(OTHER)),404,null);
+    }
+
+    @Test void ad16AuthenticationSyntaxRoleAndNoStorePrecedenceAndDefaultDeny() throws Exception {
+        guidanceFixture();
+        for(String path:List.of("/api/courses/bad/mastery-map","/api/instructor/courses/bad/learners",
+                "/api/instructor/courses/"+COURSE+"/learners/bad/attempts","/api/me/recommendations?size=0")) {
+            var operation=new Operation(HttpMethod.GET,path,null);
+            var unauth=call(operation,null); assertProblem(unauth,401,null);
+            assertEquals("no-store",unauth.getResponse().getHeader("Cache-Control"));
+            var malformed=call(operation,bearer(ADMIN)); assertProblem(malformed,400,null);
+            assertEquals("no-store",malformed.getResponse().getHeader("Cache-Control"));
+        }
+        for(String query:List.of("?page=0&page=1","?page=-1","?size=101","?page=2147483648","?unexpected=x"))
+            assertProblem(call(new Operation(HttpMethod.GET,"/api/me/recommendations"+query,null),bearer(LEARNER)),400,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/courses/"+COURSE+"/mastery-map",null),bearer(ADMIN)),403,null);
+        assertProblem(call(new Operation(HttpMethod.POST,"/api/me/recommendations",null),bearer(LEARNER)),403,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/export",null),bearer(OWNER)),403,null);
+    }
+
+    @ParameterizedTest @ValueSource(strings={"hidden","published"})
+    void ad16MapHomeAndOwnerMapRejectForeignAncestryBeforeFiltering(String publication) throws Exception {
+        var f=guidanceFixture();
+        UUID foreign="published".equals(publication)?lesson(chapter(SECOND,1),1):hiddenLesson(chapter(SECOND,1),1);
+        jdbc.update("INSERT INTO public.lesson_skills(id,lesson_id,skill_id) VALUES (?,?,?)",UUID.randomUUID(),foreign,f.loops());
+        for(String path:List.of("/api/courses/"+COURSE+"/mastery-map","/api/me/recommendations"))
+            assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(LEARNER)),500,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/mastery-map",null),bearer(OWNER)),500,null);
+    }
+
+    @Test void ad16BulkAndSingleGuidanceRejectTheSameNewestTieAndHistoryRetainsEveryRow() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Continue with the next lesson in the course order.",0);
+        guidanceHistory(e,f.l2(),"remedial","Second guidance at the same instant",0);
+        for(String path:List.of("/api/me/recommendations","/api/courses/"+COURSE+"/adaptive-guidance"))
+            assertProblem(call(new Operation(HttpMethod.GET,path,null),bearer(LEARNER)),500,null);
+        assertProblem(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners",null),bearer(OWNER)),500,null);
+        var log=json(call(new Operation(HttpMethod.GET,"/api/instructor/courses/"+COURSE+"/learners/"+LEARNER+"/recommendations",null),bearer(OWNER)),200);
+        assertEquals(2,log.get("totalElements").asInt());
+    }
+
+    @Test void ad16HistoryOrdersGuidanceBeforeSkipsAtExactMicrosecondsAndOwnerMarkerIsUnfiltered() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l2(),"skip","Skip",0);
+        guidanceHistory(e,f.l1(),"continue","Old guidance",0);
+        Instant instant=Instant.parse("2026-11-28T00:00:01.123456Z");
+        jdbc.update("INSERT INTO public.path_recommendations(id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at) VALUES (?,?,?,'remedial','Stale but retained',?)",
+                UUID.randomUUID(),e,f.l2(),OffsetDateTime.ofInstant(instant,ZoneOffset.UTC));
+        String root="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER;
+        var detail=json(call(new Operation(HttpMethod.GET,root,null),bearer(OWNER)),200);
+        assertEquals("remedial",detail.get("currentRecommendation").get("type").asString());
+        assertEquals(instant,Instant.parse(detail.get("currentRecommendation").get("recommendedAt").asString()));
+        var log=json(call(new Operation(HttpMethod.GET,root+"/recommendations?size=2",null),bearer(OWNER)),200);
+        assertEquals(3,log.get("totalElements").asInt());
+        assertEquals("remedial",log.get("content").get(0).get("type").asString());
+        assertEquals("continue",log.get("content").get(1).get("type").asString());
+        var last=json(call(new Operation(HttpMethod.GET,root+"/recommendations?size=2&page=1",null),bearer(OWNER)),200);
+        assertEquals("skip",last.get("content").get(0).get("type").asString());
+        assertTrue(json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation").isNull());
+    }
+
+    @Test void ad16HomeAndGuidanceShareValidityAcrossCompletionRenameAndDisabledMode() throws Exception {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Continue with the next lesson in the course order.",0);
+        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
+        jdbc.update("INSERT INTO public.lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",UUID.randomUUID(),e,f.l1());
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?)",UUID.randomUUID(),COURSE,f.strings(),f.loops());
+        mastery(f.strings(),"weak"); mastery(f.loops(),"learning");
+        guidanceHistory(e,f.l1(),"remedial",com.codemastery.modules.adaptive.application.recommendation.RecommendationReasonBuilder.remedial("Strings","Loops"),1);
+        assertEquals(ad16GuidanceRecommendation(),ad16HomeRecommendation());
+        assertTrue(ad16HomeRecommendation().get("targetCompleted").asBoolean());
+        jdbc.update("UPDATE public.skills SET name='Renamed' WHERE id=?",f.loops());
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=false WHERE id=?",COURSE);
+        assertTrue(ad16GuidanceRecommendation().isNull()); assertTrue(ad16HomeRecommendation().isNull());
+    }
+
+    @ParameterizedTest @ValueSource(strings={"completed","left","hidden"})
+    void ad16HomeOmitsExcludedPopulationRatherThanSynthesizingNullRows(String excluded) throws Exception {
+        guidanceFixture();
+        if(excluded.equals("hidden")) jdbc.update("UPDATE public.courses SET publication_status='hidden' WHERE id=?",COURSE);
+        else jdbc.update("UPDATE public.enrollments SET status=? WHERE course_id=? AND user_id=?",excluded,COURSE,LEARNER);
+        var result=json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200);
+        assertEquals(0,result.get("totalElements").asInt()); assertEquals(0,result.get("content").size());
+    }
+
+    @Test void ad16DistributionAndNewCourseReadsUseOneReadOnlySnapshotAndColumnPrivileges() {
+        var f=guidanceFixture(); mastery(f.loops(),"unknown"); mastery(f.arrays(),"mastered"); mastery(f.strings(),"weak");
+        String role="ad16_read_"+UUID.randomUUID().toString().replace("-",""); jdbc.execute("CREATE ROLE "+role+" NOLOGIN");
+        try {
+            jdbc.execute("GRANT USAGE ON SCHEMA public TO "+role);
+            jdbc.execute("GRANT SELECT ON public.users,public.courses,public.chapters,public.lessons,public.enrollments,public.lesson_progress,public.skills,public.skill_prerequisites,public.lesson_skills,public.quizzes,public.attempts,public.attempt_answers,public.quiz_questions,public.questions,public.path_recommendations TO "+role);
+            jdbc.execute("GRANT SELECT(user_id,skill_id,state) ON public.learner_skill_masteries TO "+role);
+            jdbc.execute("GRANT SELECT(id,lesson_id,publication_status) ON public.learning_materials TO "+role);
+            outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+                jdbc.execute("SET LOCAL ROLE "+role);
+                var distribution=masteryQueries.readMasteryDistribution(COURSE,Set.of(LEARNER));
+                assertEquals(List.of("Arrays","Loops","Strings"),distribution.stream().map(MasteryQueryService.SkillMasteryCount::skillName).toList());
+                assertEquals(1,distribution.get(0).mastered()); assertEquals(1,distribution.get(1).unknown()); assertEquals(1,distribution.get(2).weak());
+                assertEquals(1,as(OWNER,Role.INSTRUCTOR,()->enrollment.listJoinedLearners(COURSE,0,20)).totalElements());
+                assertEquals(3,as(OWNER,Role.INSTRUCTOR,()->masteryQueries.readOwnedMasteryMap(COURSE,LEARNER)).skills().size());
+                assertEquals(1,as(LEARNER,Role.LEARNER,()->masteryQueries.listMyRecommendations(0,20)).totalElements());
+                assertNull(jdbc.queryForObject("SELECT pg_current_xact_id_if_assigned()",Object.class));
+                return null;
+            });
+        } finally { jdbc.execute("DROP OWNED BY "+role); jdbc.execute("DROP ROLE "+role); }
+    }
+
+    @Test void ad16MapEstablishedSnapshotKeepsOldGraphAndMasteryAfterConcurrentCommit() {
+        var f=guidanceFixture();
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            var before=as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE));
+            commitSqlElsewhere("UPDATE public.skills SET name='Changed after snapshot' WHERE id=?",f.loops());
+            assertEquals(before,as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE)));
+            return null;
+        });
+        assertTrue(as(LEARNER,Role.LEARNER,()->masteryQueries.readMasteryMap(COURSE)).skills().stream().anyMatch(s->s.name().equals("Changed after snapshot")));
+    }
+
+    @Test void ad16JoinedLearnerIdsProducerIsImmutableAndExcludesLeftMembership() {
+        guidanceFixture();
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(status->{
+            var result=enrollment.joinedLearnerIds(COURSE); assertEquals(Set.of(LEARNER),result);
+            assertThrows(UnsupportedOperationException.class,()->result.clear());
+            assertEquals(Set.of(),enrollment.joinedLearnerIds(UUID.randomUUID())); return null;
+        });
+        jdbc.update("UPDATE public.enrollments SET status='completed' WHERE course_id=?",COURSE);
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(s->{ assertEquals(Set.of(LEARNER),enrollment.joinedLearnerIds(COURSE));return null; });
+        jdbc.update("UPDATE public.enrollments SET status='left' WHERE course_id=?",COURSE);
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED,true).execute(s->{ assertTrue(enrollment.joinedLearnerIds(COURSE).isEmpty());return null; });
+        assertThrows(IllegalTransactionStateException.class,()->enrollment.joinedLearnerIds(COURSE));
+    }
+
+    @Test void ad16ExecutionHistorySeesSkipOnlyLatestTimeUnderRootAndRejectsReportingReuse() {
+        var f=guidanceFixture(); UUID e=ad16Enrollment();
+        guidanceHistory(e,f.l1(),"continue","Current",0); guidanceHistory(e,f.l2(),"skip","Later skip",1);
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_READ_COMMITTED,false).execute(s->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        var result=as(LEARNER,Role.LEARNER,()->service.withLearnerAssessmentWrite(COURSE,()->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        assertEquals("Current",result.currentGuidance().orElseThrow().reason());
+        assertEquals(Instant.parse("2026-11-28T00:00:01Z"),result.latestHistoryInstant().orElseThrow());
+        jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id=? AND recommendation_type='continue'",e);
+        var skipOnly=as(LEARNER,Role.LEARNER,()->service.withLearnerAssessmentWrite(COURSE,()->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+        assertTrue(skipOnly.currentGuidance().isEmpty());assertEquals(result.latestHistoryInstant(),skipOnly.latestHistoryInstant());
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(s->recommendationService.readExecutionHistory(COURSE,LEARNER)));
+    }
+
+    @Test void ad16MapUsesRealAs16EvidenceWithoutRecomputingStoredMasteryAndOwnerAttemptsStaySubmittedOnly() throws Exception {
+        var f=guidanceFixture(); UUID question=question(f.loops(),"easy");
+        UUID quiz=practiceQuiz(COURSE,"Evidence quiz","practice","published",question);
+        UUID attempt=attemptRow(quiz);
+        jdbc.update("INSERT INTO public.attempt_answers(id,attempt_id,question_id,position,selected_options,is_correct) VALUES (?,?,?,1,ARRAY[true,false],true)",UUID.randomUUID(),attempt,question);
+        jdbc.update("UPDATE public.attempts SET submitted_at=started_at+interval '1 second',score_percentage=100 WHERE id=?",attempt);
+        mastery(f.loops(),"weak");
+        String self=bearer(LEARNER),owner=bearer(OWNER);
+        String root="/api/instructor/courses/"+COURSE+"/learners/"+LEARNER;
+        var learner=json(call(new Operation(HttpMethod.GET,"/api/courses/"+COURSE+"/mastery-map",null),self),200);
+        var owned=json(call(new Operation(HttpMethod.GET,root+"/mastery-map",null),owner),200);
+        assertEquals(learner,owned);
+        var skill=learner.get("skills").valueStream().filter(s->s.get("id").asString().equals(f.loops().toString())).findFirst().orElseThrow();
+        assertEquals("weak",skill.get("state").asString()); assertEquals(100,skill.get("latestScore").asInt());
+        assertFalse(skill.get("latestAssessedAt").isNull());
+        assertEquals("weak",jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries WHERE user_id=? AND skill_id=?",String.class,LEARNER,f.loops()));
+        var attempts=json(call(new Operation(HttpMethod.GET,root+"/attempts",null),owner),200);
+        assertEquals(1,attempts.get("totalElements").asInt()); assertEquals(attempt.toString(),attempts.get("content").get(0).get("attemptId").asString());
+        assertEquals(Set.of("attemptId","quizId","quizTitle","quizKind","attemptNumber","submittedAt","scorePercentage"),
+                attempts.get("content").get(0).propertyStream().map(Map.Entry::getKey).collect(Collectors.toSet()));
+    }
+
+    @Test void ad16HomeExecutesOneSetBasedQueryPerAdaptiveDataSetForTwoCoursesAndMatchesProgressPaging() throws Exception {
+        guidanceFixture();
+        jdbc.update("UPDATE public.courses SET adaptive_enabled=true,adaptive_settings='{}'::jsonb WHERE id=?",SECOND);
+        jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES (?,?,?,'active')",UUID.randomUUID(),LEARNER,SECOND);
+        skillRow(SECOND,"Second Course skill");
+        List<String> sql=new ArrayList<>();RECORDED_SQL.set(sql);
+        try { assertEquals(2,as(LEARNER,Role.LEARNER,()->masteryQueries.listMyRecommendations(0,20)).content().size()); }
+        finally {RECORDED_SQL.remove();}
+        for(String table:List.of("skills","skill_prerequisites","lesson_skills","learner_skill_masteries","path_recommendations")) {
+            long queries=sql.stream().map(q->q.toLowerCase(java.util.Locale.ROOT)).filter(q->q.matches("(?s).*\\bfrom (public\\.)?"+table+"\\b.*")).count();
+            assertEquals(1,queries,table+": "+sql);
+        }
+        String token=bearer(LEARNER);
+        for(int page=0;page<3;page++) {
+            var recommendations=json(call(new Operation(HttpMethod.GET,"/api/me/recommendations?size=1&page="+page,null),token),200);
+            var progress=json(call(new Operation(HttpMethod.GET,"/api/me/course-progress?size=1&page="+page,null),token),200);
+            assertEquals(progress.get("totalElements"),recommendations.get("totalElements"));
+            assertEquals(progress.get("content").valueStream().map(row->row.get("courseId").asString()).toList(),
+                    recommendations.get("content").valueStream().map(row->row.get("courseId").asString()).toList());
+        }
+    }
+
+    @Test void ad16InsightsUseJoinedPopulationNamesProgressAndAllFourMasteryCounts() throws Exception {
+        var f=guidanceFixture();UUID e=ad16Enrollment();
+        jdbc.update("INSERT INTO public.lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,true)",UUID.randomUUID(),e,f.l1());
+        jdbc.update("UPDATE public.users SET role='learner' WHERE id=?",OTHER);
+        jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES (?,?,?,'completed')",UUID.randomUUID(),OTHER,COURSE);
+        mastery(f.loops(),"learning");mastery(f.arrays(),"mastered");mastery(f.strings(),"weak");
+        skillRow(COURSE,"Implicit Unknown");
+        String root="/api/instructor/courses/"+COURSE+"/learners";
+        var list=json(call(new Operation(HttpMethod.GET,root+"?size=1",null),bearer(OWNER)),200);
+        assertEquals(2,list.get("totalElements").asInt());assertEquals(1,list.get("content").size());
+        var detail=json(call(new Operation(HttpMethod.GET,root+"/"+LEARNER,null),bearer(OWNER)),200);
+        assertEquals("CO14 user",detail.get("displayName").asString());assertEquals(33,detail.get("progressPercentage").asInt());
+        assertEquals(1,detail.get("completedLessons").asInt());assertEquals(3,detail.get("totalLessons").asInt());
+        for(String state:List.of("unknown","learning","mastered","weak"))assertEquals(1,detail.get("masteryCounts").get(state).asInt());
+    }
+
+    @Test void ad16AdmittedMappingAssertionRejectsMissingTargetsAndIncompatibleTransactions() {
+        var f=guidanceFixture();
+        Map<UUID,Set<UUID>> targets=Map.of(COURSE,Set.of(f.hidden()));
+        assertThrows(IllegalTransactionStateException.class,()->structure.requireAdmittedMappedLessonsInCourses(targets));
+        for(int isolation:List.of(TransactionDefinition.ISOLATION_READ_COMMITTED,TransactionDefinition.ISOLATION_REPEATABLE_READ))
+            for(boolean readOnly:List.of(false,true)) {
+                if(isolation==TransactionDefinition.ISOLATION_REPEATABLE_READ && readOnly) continue;
+                assertThrows(IllegalStateException.class,()->outer(isolation,readOnly).execute(status->{
+                    structure.requireAdmittedMappedLessonsInCourses(targets);return null;
+                }));
+            }
+        outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            as(LEARNER,Role.LEARNER,()->learnerStates.readLearnerState(COURSE));
+            structure.requireAdmittedMappedLessonsInCourses(targets);return null;
+        });
+        assertThrows(IllegalStateException.class,()->outer(TransactionDefinition.ISOLATION_REPEATABLE_READ,true).execute(status->{
+            as(LEARNER,Role.LEARNER,()->learnerStates.readLearnerState(COURSE));
+            structure.requireAdmittedMappedLessonsInCourses(Map.of(COURSE,Set.of(UUID.randomUUID())));return null;
+        }));
+    }
+
+    private UUID ad16Enrollment() { return jdbc.queryForObject("SELECT id FROM public.enrollments WHERE course_id=? AND user_id=?",UUID.class,COURSE,LEARNER); }
+    private JsonNode ad16HomeRecommendation() throws Exception { return json(call(new Operation(HttpMethod.GET,"/api/me/recommendations",null),bearer(LEARNER)),200).get("content").get(0).get("recommendation"); }
+    private JsonNode ad16GuidanceRecommendation() throws Exception { return guidanceJson(COURSE,bearer(LEARNER)).get("currentRecommendation"); }
+
     private PracticeFixture guidanceFixture() {
         var f = practiceFixture();
         jdbc.update("UPDATE public.courses SET adaptive_settings = ?::jsonb WHERE id = ?",
@@ -3043,6 +3327,710 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 + "FROM public.learning_materials m JOIN public.lessons l ON l.id = m.lesson_id "
                 + "JOIN public.chapters ch ON ch.id = l.chapter_id WHERE ch.course_id = ?))",
                 String.class, COURSE, COURSE, COURSE, COURSE);
+    }
+
+    // AD08 CT06.enablement (ADR005 §§3.3, 7, 13, 15, 16.1; B1-O04/O05/O08/O09/O10/O12/O13/O15/O17/O18b/O18c).
+
+    @Test void ad08AdaptiveSettingsAdmitsOnlyOwningInstructorAndEnforces428PrecedenceAndSyntax() throws Exception {
+        String getPath = "/api/courses/" + COURSE + "/adaptive-settings";
+        String hiddenPath = "/api/courses/" + HIDDEN + "/adaptive-settings";
+        String validBody = settingsBody(false, 1, 2, 3, 4, 2);
+
+        // 401 and role 403 before MVC / ownership
+        for (String path : List.of(getPath, hiddenPath)) {
+            assertProblem(call(new Operation(HttpMethod.GET, path, null), null), 401, null);
+            assertProblem(putSettings(path, null, validBody, "\"sha256-a\"", null), 401, null);
+            for (UUID deniedRole : List.of(LEARNER, ADMIN)) {
+                String token = bearer(deniedRole);
+                assertProblem(call(new Operation(HttpMethod.GET, path, null), token), 403, null);
+                assertProblem(putSettings(path, token, validBody, "\"sha256-a\"", null), 403, null);
+            }
+        }
+
+        // Published non-owner -> 403; hidden non-owner / missing course -> 404 (including missing If-Match!)
+        String other = bearer(OTHER);
+        assertProblem(call(new Operation(HttpMethod.GET, getPath, null), other), 403, null);
+        assertProblem(putSettings(getPath, other, validBody, null, null), 403, null);
+        assertProblem(call(new Operation(HttpMethod.GET, hiddenPath, null), other), 404, null);
+        assertProblem(putSettings(hiddenPath, other, validBody, null, null), 404, null);
+        assertProblem(call(new Operation(HttpMethod.GET, "/api/courses/" + UUID.randomUUID() + "/adaptive-settings", null),
+                bearer(OWNER)), 404, null);
+
+        // Owning Instructor missing If-Match -> 428 with no-store
+        String owner = bearer(OWNER);
+        MvcResult missingIfMatch = putSettings(getPath, owner, validBody, null, null);
+        assertProblem(missingIfMatch, 428, "Fetch the current settings and supply If-Match.");
+        assertEquals("no-store", missingIfMatch.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+
+        // Malformed path/query, malformed headers, malformed closed bodies -> 400
+        assertProblem(call(new Operation(HttpMethod.GET, "/api/courses/not-a-uuid/adaptive-settings", null), owner), 400, null);
+        assertProblem(call(new Operation(HttpMethod.GET, getPath + "?extra=1", null), owner), 400, null);
+        for (String badIfMatch : List.of("", "   ", ",", "*", "*, \"sha256-a\"", "sha256-unquoted", "w/\"a\"", "\"bad space\"")) {
+            assertProblem(putSettings(getPath, owner, validBody, badIfMatch, null), 400, null);
+        }
+        for (String badIfNoneMatch : List.of("*, \"sha256-a\"", "*, ", "unquoted", "w/\"a\"", "\"a\" \"b\"")) {
+            assertProblem(putSettings(getPath, owner, validBody, "\"sha256-a\"", badIfNoneMatch), 400, null);
+        }
+        for (String badBody : List.of(
+                "{}",
+                "{\"adaptiveEnabled\":true,\"policy\":null}",
+                "{\"adaptiveEnabled\":\"true\",\"policy\":{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":2}}",
+                "{\"adaptiveEnabled\":false,\"policy\":{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":2},\"extra\":1}",
+                "{\"adaptiveEnabled\":false,\"adaptiveEnabled\":true,\"policy\":{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":2}}",
+                "{\"adaptiveEnabled\":false,\"policy\":{\"weak\":{\"numerator\":1.0,\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":2}}",
+                "{\"adaptiveEnabled\":false,\"policy\":{\"weak\":{\"numerator\":\"1\",\"denominator\":2},\"mastered\":{\"numerator\":3,\"denominator\":4},\"minimumQuestionsPerSkill\":2}}",
+                settingsBody(false, 0, 2, 3, 4, 2),
+                settingsBody(false, 3, 2, 3, 4, 2),
+                settingsBody(false, 1, 2, 1, 2, 2),
+                settingsBody(false, 3, 4, 1, 2, 2),
+                settingsBody(false, 1, 2, 3, 4, 0))) {
+            assertProblem(putSettings(getPath, owner, badBody, "\"sha256-a\"", null), 400, null);
+        }
+
+        // Weak-only If-Match -> 412 with no-store and exact ADR005 §16.1 detail
+        MvcResult weakOnly = putSettings(getPath, owner, validBody, "W/\"sha256-00\"", null);
+        assertProblem(weakOnly, 412,
+                "The request preconditions are not satisfied. Fetch the current settings and review the request conditions before resubmitting.");
+        assertEquals("no-store", weakOnly.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+    }
+
+    @Test void ad08MalformedBodyAndConditionalSyntaxKeepTheirActualAdmissionPrecedence() throws Exception {
+        String published = "/api/courses/" + COURSE + "/adaptive-settings";
+        String hidden = "/api/courses/" + HIDDEN + "/adaptive-settings";
+        String owner = bearer(OWNER), other = bearer(OTHER);
+        // Security authenticates/role-checks before MVC; ordinary JSON decoding precedes the controller.
+        for (String bad : List.of("{", "{}", settingsBody(false,1,2,3,4,1) + " {}")) {
+            assertProblem(putSettings(published, null, bad, null, "unquoted"), 401, null);
+            assertProblem(putSettings(published, bearer(LEARNER), bad, null, "unquoted"), 403, null);
+            assertProblem(putSettings(published, other, bad, null, "unquoted"), 400, null);
+            assertProblem(putSettings(hidden, other, bad, null, "unquoted"), 400, null);
+            assertProblem(putSettings(published, owner, bad, null, "unquoted"), 400, null);
+        }
+        // With a decoded request, ownership/concealment still precedes conditional syntax and semantic policy.
+        String invalidPolicy = settingsBody(false, 3, 4, 1, 2, 1);
+        assertProblem(putSettings(published, other, invalidPolicy, null, "unquoted"), 403, null);
+        assertProblem(putSettings(hidden, other, invalidPolicy, null, "unquoted"), 404, null);
+        assertProblem(putSettings(published, owner, invalidPolicy, null, "unquoted"), 400, null);
+    }
+
+    @Test void ad08CanonicalizesPutOmitsPutValidatorsAndPairsFollowUpGetEtag() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String owner = bearer(OWNER);
+
+        // N1-03 / F1: legacy disabled GET emits canonical null policy + exact SHA-256 ETag + no-store
+        MvcResult initialGet = call(new Operation(HttpMethod.GET, path, null), owner);
+        JsonNode initialJson = json(initialGet, 200);
+        assertEquals("no-store", initialGet.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+        String etag1 = initialGet.getResponse().getHeader(HttpHeaders.ETAG);
+        assertNotNull(etag1);
+        assertEquals(sha256Etag(initialGet.getResponse().getContentAsByteArray()), etag1);
+        assertFalse(initialJson.get("adaptiveEnabled").asBoolean());
+        assertTrue(initialJson.get("policy").isNull());
+
+        // N1-01: unreduced fractions 2/4 and 6/8 normalize to 1/2 and 3/4; PUT omits ETag/Last-Modified
+        MvcResult put1 = putSettings(path, owner, settingsBody(false, 2, 4, 6, 8, 2), etag1, null);
+        JsonNode put1Json = json(put1, 200);
+        assertEquals("no-store", put1.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+        assertNull(put1.getResponse().getHeader(HttpHeaders.ETAG), "N1: successful PUT must not emit ETag");
+        assertNull(put1.getResponse().getHeader(HttpHeaders.LAST_MODIFIED), "N1: successful PUT must not emit Last-Modified");
+        assertEquals(1, put1Json.get("policy").get("weak").get("numerator").asInt());
+        assertEquals(2, put1Json.get("policy").get("weak").get("denominator").asInt());
+        assertEquals(3, put1Json.get("policy").get("mastered").get("numerator").asInt());
+        assertEquals(4, put1Json.get("policy").get("mastered").get("denominator").asInt());
+
+        // N1-04: stale etag1 fails 412 without changing state or leaking new ETag/settings
+        MvcResult stale = putSettings(path, owner, settingsBody(false, 1, 3, 2, 3, 2), etag1, null);
+        assertProblem(stale, 412,
+                "The request preconditions are not satisfied. Fetch the current settings and review the request conditions before resubmitting.");
+        assertEquals("no-store", stale.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+        assertNull(stale.getResponse().getHeader(HttpHeaders.ETAG));
+        assertFalse(stale.getResponse().getContentAsString().contains("\"numerator\""));
+
+        // N1-02 / N1-03: follow-up GET provides next paired ETag; already-reduced no-op PUT also omits validators
+        MvcResult get2 = call(new Operation(HttpMethod.GET, path, null), owner);
+        assertEquals(200, get2.getResponse().getStatus());
+        String etag2 = get2.getResponse().getHeader(HttpHeaders.ETAG);
+        assertEquals(sha256Etag(get2.getResponse().getContentAsByteArray()), etag2);
+        assertNotEquals(etag1, etag2);
+
+        MvcResult putNoop = putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 2), etag2, null);
+        assertEquals(200, putNoop.getResponse().getStatus());
+        assertNull(putNoop.getResponse().getHeader(HttpHeaders.ETAG));
+        assertNull(putNoop.getResponse().getHeader(HttpHeaders.LAST_MODIFIED));
+    }
+
+    @Test void ad08CombinedIfMatchAndIfNoneMatchEvaluatedAtomicallyAndIgnoreDateAndRangeHeaders() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String owner = bearer(OWNER);
+
+        String etagA = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        // Writer transitions A -> B
+        assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 2), etagA, null).getResponse().getStatus());
+        String etagB = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+
+        // B1-O18b: If-Match {A, B} passes against B, but If-None-Match B (or weak W/B, or *) rejects 412
+        for (String exclusion : List.of(etagB, "W/" + etagB, "*")) {
+            MvcResult blocked = putSettings(path, owner, settingsBody(false, 1, 3, 4, 5, 2),
+                    etagA + ", " + etagB, exclusion);
+            assertProblem(blocked, 412,
+                    "The request preconditions are not satisfied. Fetch the current settings and review the request conditions before resubmitting.");
+        }
+        assertEquals(1, as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).policy().weak().numerator()));
+
+        // B1-O18b/c: reverse exclusion to A + ignored date/range headers -> 200 (never 304/400), N1 preserved
+        MockHttpServletRequestBuilder req = request(HttpMethod.PUT, java.net.URI.create(path))
+                .header(HttpHeaders.AUTHORIZATION, owner)
+                .header(HttpHeaders.IF_MATCH, etagA + ", " + etagB)
+                .header(HttpHeaders.IF_NONE_MATCH, etagA)
+                .header(HttpHeaders.IF_UNMODIFIED_SINCE, "not-a-valid-http-date")
+                .header(HttpHeaders.IF_MODIFIED_SINCE, "Wed, 21 Oct 2015 07:28:00 GMT")
+                .header(HttpHeaders.RANGE, "bytes=0-1")
+                .header(HttpHeaders.IF_RANGE, "\"stale\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(settingsBody(false, 1, 3, 4, 5, 2));
+        MvcResult allowed = mvc.perform(req).andReturn();
+        JsonNode updated = json(allowed, 200);
+        assertNull(allowed.getResponse().getHeader(HttpHeaders.ETAG));
+        assertNull(allowed.getResponse().getHeader(HttpHeaders.LAST_MODIFIED));
+        assertEquals(3, updated.get("policy").get("weak").get("denominator").asInt());
+    }
+
+    @Test void ad08EnablementValidatesMappingsQuestionReuseAndRollsBackOnWriteFault() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String owner = bearer(OWNER);
+        String bodyEnableMin2 = settingsBody(true, 1, 2, 3, 4, 2);
+
+        // Empty Course -> 409
+        String etag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(path, owner, bodyEnableMin2, etag, null), 409, null);
+
+        // Add published lesson + hidden unmapped lesson + skill, but published lesson unmapped -> 409
+        UUID chap = chapter(COURSE, 1);
+        UUID pubLesson = lesson(chap, 1);
+        hiddenLesson(chap, 2);
+        UUID skill = skillRow(COURSE, "Loops");
+        assertProblem(putSettings(path, owner, bodyEnableMin2, etag, null), 409, null);
+
+        // Map published lesson, add 1 question reused in 2 quizzes -> counts once (< 2) -> still 409
+        as(OWNER, Role.INSTRUCTOR, () -> {
+            graph.mapLesson(COURSE, pubLesson, skill);
+            return null;
+        });
+        UUID q1 = questionRow(skill);
+        UUID quiz1 = quizRow(COURSE);
+        UUID quiz2 = quizRow(COURSE);
+        memberRow(quiz1, q1, 1);
+        memberRow(quiz2, q1, 1);
+        assertProblem(putSettings(path, owner, bodyEnableMin2, etag, null), 409, null);
+
+        // Add 2nd distinct question -> readiness met -> 200 enabled (hidden unmapped lesson ignored)
+        questionRow(skill);
+        MvcResult enabled = putSettings(path, owner, bodyEnableMin2, etag, null);
+        assertTrue(json(enabled, 200).get("adaptiveEnabled").asBoolean());
+
+        // B1-O04: fault inside Course write rolls back completely with 500 and no committed change
+        String etagAfterEnable = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        jdbc.execute("CREATE FUNCTION public.ad08_injected_fault() RETURNS trigger LANGUAGE plpgsql AS "
+                + "$$ BEGIN RAISE EXCEPTION 'ad08 injected fault'; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER ad08_injected_fault BEFORE UPDATE ON public.courses FOR EACH ROW "
+                    + "WHEN (OLD.id = '" + COURSE + "'::uuid) EXECUTE FUNCTION public.ad08_injected_fault()");
+            MvcResult faulted = putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 2), etagAfterEnable, null);
+            assertProblem(faulted, 500, "An unexpected error occurred.");
+            assertEquals("no-store", faulted.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+            assertFalse(faulted.getResponse().getContentAsString().contains("injected"));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS ad08_injected_fault ON public.courses");
+            jdbc.execute("DROP FUNCTION IF EXISTS public.ad08_injected_fault()");
+        }
+        assertTrue(as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).adaptiveEnabled()));
+        assertFalse(rootLockedElsewhere(COURSE));
+    }
+
+    @Test void ad08ThresholdHistoryBarrierNowaitContentionAndCorsHeaders() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String secondPath = "/api/courses/" + SECOND + "/adaptive-settings";
+        String owner = bearer(OWNER);
+
+        // Course 1: submitted attempt freezes thresholds (409), while toggle/n/GCD-equivalent pass
+        String etag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 3, 4, 2), etag, null).getResponse().getStatus());
+        UUID quiz = quizRow(COURSE);
+        jdbc.update("INSERT INTO public.attempts (id,user_id,quiz_id,attempt_number,started_at,submitted_at,expires_at,score_percentage) "
+                + "VALUES (?,?,?,1,now(),now(),now() + interval '5 minutes',100.00)", UUID.randomUUID(), LEARNER, quiz);
+
+        etag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(path, owner, settingsBody(false, 1, 3, 4, 5, 2), etag, null), 409, null);
+        // Same GCD threshold + changed n -> 200
+        JsonNode changedN = json(putSettings(path, owner, settingsBody(false, 2, 4, 6, 8, 5), etag, null), 200);
+        assertEquals(5, changedN.get("policy").get("minimumQuestionsPerSkill").asInt());
+
+        // Course 2: zero attempts, one stored mastery row (even unknown) also freezes thresholds (409)
+        String etagSecond = call(new Operation(HttpMethod.GET, secondPath, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertEquals(200, putSettings(secondPath, owner, settingsBody(false, 1, 2, 3, 4, 2), etagSecond, null).getResponse().getStatus());
+        UUID skillSecond = skillRow(SECOND, "S2");
+        jdbc.update("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,'unknown')",
+                UUID.randomUUID(), LEARNER, skillSecond);
+        etagSecond = call(new Operation(HttpMethod.GET, secondPath, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(secondPath, owner, settingsBody(false, 1, 3, 4, 5, 2), etagSecond, null), 409, null);
+
+        // B1-O15: NOWAIT returns 409 ConfigurationBusy when Course root is held elsewhere
+        holdRootElsewhere(SECOND);
+        MvcResult busy = putSettings(secondPath, owner, settingsBody(false, 1, 2, 3, 4, 3), etagSecond, null);
+        assertProblem(busy, 409, null);
+        assertEquals("no-store", busy.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
+
+        // CORS preflight & ETag exposure (ADR005 §§13.5, 16.1)
+        String origin = corsSettings.allowedOrigins().getFirst();
+        MvcResult preflight = mvc.perform(options(path)
+                        .header(HttpHeaders.ORIGIN, origin)
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type,If-Match,If-None-Match"))
+                .andReturn();
+        assertEquals(200, preflight.getResponse().getStatus());
+        String allowedHeaders = preflight.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS);
+        assertNotNull(allowedHeaders);
+        String lowerAllowed = allowedHeaders.toLowerCase(java.util.Locale.ROOT);
+        assertTrue(lowerAllowed.contains("if-match") && lowerAllowed.contains("if-none-match"), allowedHeaders);
+
+        MvcResult corsGet = mvc.perform(request(HttpMethod.GET, java.net.URI.create(path))
+                        .header(HttpHeaders.ORIGIN, origin)
+                        .header(HttpHeaders.AUTHORIZATION, owner))
+                .andReturn();
+        assertEquals(200, corsGet.getResponse().getStatus());
+        String exposedHeaders = corsGet.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS);
+        assertNotNull(exposedHeaders);
+        assertTrue(exposedHeaders.toLowerCase(java.util.Locale.ROOT).contains("etag"), exposedHeaders);
+    }
+
+    @Test void ad08RejectsRepeatedWildcardsAndPreservesOwnershipBeforeConditionalSyntax() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String body = settingsBody(false, 1, 2, 3, 4, 1);
+        String owner = bearer(OWNER);
+        String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        for (String[] values : List.of(new String[]{"*", "*"}, new String[]{"*,*"}, new String[]{"*", ","})) {
+            MvcResult result = mvc.perform(request(HttpMethod.PUT, java.net.URI.create(path))
+                    .header(HttpHeaders.AUTHORIZATION, owner).header(HttpHeaders.IF_MATCH, tag)
+                    .header(HttpHeaders.IF_NONE_MATCH, (Object[]) values)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+            assertProblem(result, 400, null);
+        }
+        assertProblem(putSettings(path, bearer(OTHER), body, "bad", "bad"), 403, null);
+        assertProblem(putSettings("/api/courses/" + HIDDEN + "/adaptive-settings", bearer(OTHER), body, "bad", "bad"), 404, null);
+        // Missing If-Match does not need a readable valid policy or any provider query.
+        jdbc.update("UPDATE public.courses SET adaptive_settings='{}'::jsonb WHERE id=?", COURSE);
+        assertProblem(putSettings(path, owner, body, null, null), 428, "Fetch the current settings and supply If-Match.");
+        assertProblem(call(new Operation(HttpMethod.GET, path, null), owner), 500, "An unexpected error occurred.");
+    }
+
+    @Test void ad08ParsesMultipleLinesEmptyElementsQuotedCommasAndRetainsAbaSemantics() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings";
+        String owner = bearer(OWNER);
+        String a = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        String bodyA = settingsBody(false, 1, 2, 3, 4, 1), bodyB = settingsBody(false, 1, 3, 4, 5, 2);
+        json(putSettings(path, owner, bodyA, a, null), 200);
+        a = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        json(putSettings(path, owner, bodyB, a, null), 200);
+        String b = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        json(putSettings(path, owner, bodyA, b, null), 200);
+        assertEquals(a, call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG));
+        MvcResult result = mvc.perform(request(HttpMethod.PUT, java.net.URI.create(path))
+                .header(HttpHeaders.AUTHORIZATION, owner)
+                .header(HttpHeaders.IF_MATCH, ", W/\"weak\", \"opaque,comma\",", a)
+                .header(HttpHeaders.IF_NONE_MATCH, ",", "W/\"opaque,comma\",,")
+                .contentType(MediaType.APPLICATION_JSON).content(bodyB)).andReturn();
+        json(result, 200);
+        assertNull(result.getResponse().getHeader(HttpHeaders.ETAG));
+    }
+
+    private AdaptiveSettingsService.Configuration configureAd08(int weakDenominator) {
+        return as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.update(COURSE,
+                new AdaptiveSettingsService.WritePreconditions(Set.of(adaptiveSettings.read(COURSE).etag()), Optional.empty()),
+                false, new AdaptiveSettingsService.Policy(
+                        new com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold(1, weakDenominator),
+                        new com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold(4, 5), 1)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"submission", "mastery"})
+    void ad08FirstHistoryCommitsBeforeThresholdEditAndSettingsFailsFastWhileHeld(String producer) throws Exception {
+        configureAd08(2);
+        UUID skill = skillRow(COURSE, "History");
+        Supplier<?> production = ad08HistoryProducer(producer, skill);
+        CountDownLatch produced = new CountDownLatch(1), release = new CountDownLatch(1);
+        Future<?> history = workers.submit(() -> as(LEARNER, Role.LEARNER,
+                () -> service.withLearnerAssessmentWrite(COURSE, () -> {
+                    production.get(); produced.countDown(); await(release); return null;
+                })));
+        try {
+            await(produced);
+            assertThrows(ConfigurationBusy.class, () -> configureAd08(3));
+        } finally { release.countDown(); }
+        history.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        BusinessRuleException frozen = assertThrows(BusinessRuleException.class, () -> configureAd08(3));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, frozen.getStatus());
+        assertEquals(2, as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).policy().weak().denominator()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"submission", "mastery"})
+    void ad08ThresholdEditCommitsBeforeFirstHistoryAndProducerReadsNewPolicy(String producer) throws Exception {
+        configureAd08(2);
+        UUID skill = skillRow(COURSE, "History");
+        Supplier<?> production = ad08HistoryProducer(producer, skill);
+        CountDownLatch edited = new CountDownLatch(1), release = new CountDownLatch(1);
+        Future<?> settings = workers.submit(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                    configureAd08(3); edited.countDown(); await(release); return null;
+                })));
+        await(edited);
+        Future<?> history = workers.submit(() -> as(LEARNER, Role.LEARNER,
+                () -> service.withLearnerAssessmentWrite(COURSE, () -> {
+                    assertTrue(jdbc.queryForObject("SELECT adaptive_settings->'weak'->>'denominator'='3' FROM public.courses WHERE id=?",
+                            Boolean.class, COURSE));
+                    return production.get();
+                })));
+        try { awaitLockWaiters(1); assertFalse(history.isDone()); }
+        finally { release.countDown(); }
+        settings.get(WAIT_SECONDS, TimeUnit.SECONDS); history.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThrows(BusinessRuleException.class, () -> configureAd08(2));
+    }
+
+    /** Actual AS08 submit, or AD06's available producer boundary under the approved Course mutex. */
+    private Supplier<?> ad08HistoryProducer(String producer, UUID skill) {
+        as(LEARNER, Role.LEARNER, () -> enrollment.enroll(COURSE));
+        if (producer.equals("mastery")) return () -> {
+            masteryWrites.storeState(LEARNER, skill, MasteryState.UNKNOWN); return null;
+        };
+        UUID question = questionRow(skill), quiz = quizRow(COURSE);
+        memberRow(quiz, question, 1);
+        jdbc.update("UPDATE public.quizzes SET publication_status='published' WHERE id=?", quiz);
+        UUID attempt = as(LEARNER, Role.LEARNER, () -> attemptService.start(COURSE, quiz).attempt().attemptId());
+        return () -> attemptService.submit(COURSE, quiz, attempt,
+                new com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput(List.of(
+                        new com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput(question, List.of(true, false)))));
+    }
+
+    @Test void ad08PostgresSavepointRollbackDisablesTheNativeTransactionTimer() {
+        // Mechanism probe only: Spring's settings synchronization is exercised separately below.
+        outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).executeWithoutResult(status -> {
+            int pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            jdbc.execute("SAVEPOINT before_native_timer");
+            jdbc.execute("SET LOCAL transaction_timeout='250ms'");
+            assertEquals("250ms", jdbc.queryForObject("SELECT current_setting('transaction_timeout')", String.class));
+            jdbc.execute("ROLLBACK TO SAVEPOINT before_native_timer");
+            assertEquals("0/0", settingsTimeouts());
+            // A SQL wait longer than the former timer proves it was disabled, rather than merely hidden by SHOW.
+            jdbc.execute("SELECT pg_sleep(0.5)");
+            assertEquals(pid, jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+            status.setRollbackOnly();
+        });
+        assertEquals("0/0", settingsTimeouts());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void ad08SavepointBeforeBudgetCannotReuseOrCommitAnUnboundedSettingsUnit(
+            boolean rootBeforeSavepoint, boolean reenter) {
+        AtomicInteger calls = new AtomicInteger();
+        assertCommitRefused(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                    if (rootBeforeSavepoint) service.withCourseConfigurationWrite(COURSE, () -> null);
+                    jdbc.execute("SAVEPOINT before_settings_budget");
+                    service.tryWithCourseConfigurationWrite(COURSE, () -> null);
+                    assertEquals("2s/10s", settingsTimeouts());
+                    jdbc.execute("ROLLBACK TO SAVEPOINT before_settings_budget");
+                    assertEquals("0/0", settingsTimeouts());
+                    assertEquals(rootBeforeSavepoint, rootLockedElsewhere(COURSE));
+                    if (reenter) assertThrows(IllegalStateException.class,
+                            () -> service.tryWithCourseConfigurationWrite(COURSE, calls::incrementAndGet));
+                    jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", SECOND);
+                    return null;
+                })));
+        assertEquals(0, calls.get());
+        assertEquals("Beta", titleElsewhere(SECOND));
+        assertFalse(rootLockedElsewhere(COURSE));
+    }
+
+    @Test void ad08SavepointAfterBudgetPreservesLimitsAndNestedEntry() {
+        as(OWNER, Role.INSTRUCTOR, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+            service.tryWithCourseConfigurationWrite(COURSE, () -> null);
+            jdbc.execute("SAVEPOINT after_settings_budget");
+            jdbc.update("UPDATE public.courses SET title='Savepoint only' WHERE id=?", COURSE);
+            jdbc.execute("ROLLBACK TO SAVEPOINT after_settings_budget");
+            assertEquals("2s/10s", settingsTimeouts());
+            service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                assertEquals("2s/10s", settingsTimeouts());
+                jdbc.update("UPDATE public.courses SET title='Budget retained' WHERE id=?", COURSE);
+                return null;
+            });
+            return null;
+        }));
+        assertEquals("Budget retained", titleElsewhere(COURSE));
+        assertFalse(rootLockedElsewhere(COURSE));
+        assertEquals("0/0", settingsTimeouts());
+    }
+
+    private String settingsTimeouts() {
+        return jdbc.queryForObject("SELECT current_setting('statement_timeout') || '/' || current_setting('transaction_timeout')", String.class);
+    }
+
+    @Test void ad08StatementDeadlineCancelsRollsBackReleasesRootAndRestoresConnectionSettings() {
+        AtomicReference<Integer> pid = new AtomicReference<>();
+        Object oldStatement = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsStatementMillis");
+        Object oldTransaction = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsTransactionMillis");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", 150);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", 3000);
+        try {
+            RuntimeException failure = assertThrows(RuntimeException.class, () -> as(OWNER, Role.INSTRUCTOR,
+                    () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                        pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        assertEquals("150ms/3s", settingsTimeouts());
+                        jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", COURSE);
+                        jdbc.execute("SELECT pg_sleep(10)"); return null;
+                    })));
+            assertEquals("57014", sqlState(failure));
+            assertEquals("Alpha", titleElsewhere(COURSE));
+            assertFalse(rootLockedElsewhere(COURSE));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, pid.get()));
+            assertEquals("0/0", settingsTimeouts());
+            assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", oldStatement);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", oldTransaction);
+        }
+    }
+
+    @Test void ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements() throws Exception {
+        Object oldStatement = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsStatementMillis");
+        Object oldTransaction = org.springframework.test.util.ReflectionTestUtils.getField(service, "settingsTransactionMillis");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", 100);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", 500);
+        CountDownLatch entered = new CountDownLatch(1), finish = new CountDownLatch(1);
+        AtomicReference<Integer> pid = new AtomicReference<>();
+        Future<?> request = workers.submit(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                    pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    String installation = jdbc.queryForObject("SELECT current_setting('codemastery.settings_budget')", String.class);
+                    jdbc.execute("SAVEPOINT after_budget");
+                    jdbc.update("UPDATE public.courses SET title='Savepoint only' WHERE id=?", COURSE);
+                    jdbc.execute("ROLLBACK TO SAVEPOINT after_budget");
+                    service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                        assertEquals(installation, jdbc.queryForObject("SELECT current_setting('codemastery.settings_budget')", String.class));
+                        assertEquals("100ms/500ms", settingsTimeouts());
+                        return null;
+                    });
+                    jdbc.update("UPDATE public.courses SET title='Must roll back' WHERE id=?", COURSE);
+                    entered.countDown(); await(finish); return null;
+                })));
+        try {
+            await(entered);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?", Integer.class, pid.get()) != 0) {
+                if (System.nanoTime() > deadline) fail("PostgreSQL transaction deadline did not terminate its backend");
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+            }
+            assertEquals("Alpha", titleElsewhere(COURSE));
+            assertFalse(rootLockedElsewhere(COURSE));
+        } finally {
+            finish.countDown();
+            try { assertNotNull(failureOf(request)); }
+            finally {
+                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsStatementMillis", oldStatement);
+                org.springframework.test.util.ReflectionTestUtils.setField(service, "settingsTransactionMillis", oldTransaction);
+            }
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));
+        // Fresh pool resource remains usable, without an implicit retry of the failed write.
+        configureAd08(2);
+    }
+
+    @Test void ad08ObservedCancellationBeforeOuterCommitRollsBackButResponseLossAfterCommitDoesNot() {
+        try {
+            assertThrows(RuntimeException.class, () -> as(OWNER, Role.INSTRUCTOR,
+                    () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                        configureAd08(2);
+                        Thread.currentThread().interrupt(); return null;
+                    })));
+        } finally { Thread.interrupted(); }
+        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?", String.class, COURSE));
+        assertFalse(rootLockedElsewhere(COURSE));
+        // Simulated response loss after confirmed commit is categorically different from rollback.
+        assertThrows(IllegalStateException.class, () -> { configureAd08(2); throw new IllegalStateException("response lost"); });
+        assertNotNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?", String.class, COURSE));
+        assertEquals("0/0", jdbc.queryForObject("SELECT current_setting('statement_timeout') || '/' || current_setting('transaction_timeout')", String.class));
+    }
+
+    @Test void ad08CompleteSettingsWriteRunsWithOnlyConsumerRuntimeGrants() {
+        UUID chapter = chapter(COURSE, 1), lesson = lesson(chapter, 1), skill = skillRow(COURSE, "Ready");
+        as(OWNER, Role.INSTRUCTOR, () -> { graph.mapLesson(COURSE, lesson, skill); return null; });
+        questionRow(skill);
+        String role = "ad08_runtime_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE ROLE " + role + " NOLOGIN");
+        try {
+            jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+            jdbc.execute("GRANT SELECT ON public.users,public.courses,public.chapters,public.lessons,public.enrollments,"
+                    + "public.skills,public.skill_prerequisites,public.lesson_skills,public.quizzes,public.attempts,public.questions TO " + role);
+            jdbc.execute("GRANT SELECT(user_id,skill_id,state) ON public.learner_skill_masteries TO " + role);
+            jdbc.execute("GRANT SELECT(id,lesson_id,publication_status) ON public.learning_materials TO " + role);
+            jdbc.execute("GRANT UPDATE(id,adaptive_enabled,adaptive_settings) ON public.courses TO " + role);
+            as(OWNER, Role.INSTRUCTOR, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                jdbc.execute("SET LOCAL ROLE " + role);
+                assertEquals(role, jdbc.queryForObject("SELECT current_user", String.class));
+                AdaptiveSettingsService.Configuration current = adaptiveSettings.read(COURSE);
+                return adaptiveSettings.update(COURSE, new AdaptiveSettingsService.WritePreconditions(Set.of(current.etag()), Optional.empty()),
+                        true, new AdaptiveSettingsService.Policy(
+                                new com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold(1,2),
+                                new com.codemastery.modules.adaptive.application.mastery.MasteryStateClassifier.RationalThreshold(3,4), 1));
+            }));
+            assertTrue(as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).adaptiveEnabled()));
+            assertThrows(DataAccessException.class, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                jdbc.execute("SET LOCAL ROLE " + role); jdbc.update("UPDATE public.courses SET instructor_id=instructor_id WHERE id=?", COURSE); return null;
+            }));
+        } finally { jdbc.execute("DROP OWNED BY " + role); jdbc.execute("DROP ROLE " + role); }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"graph,true", "question,true", "publication,true", "graph,false", "question,false", "publication,false"})
+    void ad08EnablementAndReadinessWritersObserveOneGuardedOrdering(String kind, boolean authoringFirst) throws Exception {
+        configureAd08(2);
+        UUID chapter = chapter(COURSE, 1), lesson = lesson(chapter, 1), skill = skillRow(COURSE, "Ready");
+        as(OWNER, Role.INSTRUCTOR, () -> { graph.mapLesson(COURSE, lesson, skill); return null; });
+        UUID question = questionRow(skill);
+        Supplier<?> change = switch (kind) {
+            case "graph" -> () -> graph.createSkill(COURSE, "No questions", null);
+            case "question" -> () -> questionBank.delete(COURSE, question);
+            case "publication" -> () -> structure.setCourseLessonPublication(COURSE, lesson, PublishStatus.HIDDEN);
+            default -> throw new AssertionError();
+        };
+        Supplier<?> enable = () -> {
+            var current = adaptiveSettings.read(COURSE);
+            return adaptiveSettings.update(COURSE,
+                    new AdaptiveSettingsService.WritePreconditions(Set.of(current.etag()), Optional.empty()), true, current.policy());
+        };
+        CountDownLatch firstDone = new CountDownLatch(1), release = new CountDownLatch(1);
+        Future<?> first = workers.submit(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> service.withCourseConfigurationWrite(COURSE, () -> {
+                    Object result = (authoringFirst ? change : enable).get();
+                    firstDone.countDown(); await(release); return result;
+                })));
+        await(firstDone);
+        if (authoringFirst) {
+            try {
+                assertThrows(ConfigurationBusy.class, () -> as(OWNER, Role.INSTRUCTOR, enable));
+            } finally { release.countDown(); }
+            first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertThrows(BusinessRuleException.class, () -> as(OWNER, Role.INSTRUCTOR, enable));
+            assertFalse(as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).adaptiveEnabled()));
+        } else {
+            Future<?> second = workers.submit(() -> as(OWNER, Role.INSTRUCTOR, change));
+            try { awaitLockWaiters(1); assertFalse(second.isDone()); }
+            finally { release.countDown(); }
+            first.get(WAIT_SECONDS, TimeUnit.SECONDS); second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            // Stored intent survives a later readiness loss; a fresh true request must refuse.
+            assertTrue(as(OWNER, Role.INSTRUCTOR, () -> adaptiveSettings.read(COURSE).adaptiveEnabled()));
+            assertThrows(BusinessRuleException.class, () -> as(OWNER, Role.INSTRUCTOR, enable));
+        }
+    }
+
+    @Test void ad08CompetingWriterSeesFreshCombinedConditionsAfterInterveningCommit() throws Exception {
+        var a = configureAd08(2);
+        CountDownLatch changed = new CountDownLatch(1), release = new CountDownLatch(1);
+        Future<?> first = workers.submit(() -> as(OWNER, Role.INSTRUCTOR,
+                () -> service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                    var b = configureAd08(3); changed.countDown(); await(release); return b;
+                })));
+        try { await(changed); assertThrows(ConfigurationBusy.class, () -> configureAd08(4)); }
+        finally { release.countDown(); }
+        var b = (AdaptiveSettingsService.Configuration) first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        as(OWNER, Role.INSTRUCTOR, () -> {
+            assertThrows(AdaptiveSettingsService.ConfigurationPreconditionFailed.class, () -> adaptiveSettings.update(COURSE,
+                    new AdaptiveSettingsService.WritePreconditions(Set.of(a.etag(), b.etag()), Optional.of(
+                            new AdaptiveSettingsService.IfNoneMatch(false, Set.of(b.etag())))), false, a.policy()));
+            assertEquals(b.etag(), adaptiveSettings.read(COURSE).etag());
+            return null;
+        });
+    }
+
+    @Test void ad08ExplainableReadinessCorruptGraphAndClosedNumericPolicyReachHttp() throws Exception {
+        String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
+        String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+        MvcResult empty = putSettings(path, owner, settingsBody(true,1,2,3,4,1), tag, null);
+        assertProblem(empty, 409, "Adaptive mode cannot be enabled: Course has no skills; Course has no published lessons.");
+        String valid = settingsBody(false,1,2,3,4,1);
+        for (String bad : List.of(
+                valid.replace("\"numerator\":1", "\"numerator\":1,\"numerator\":1"),
+                valid.replace("\"weak\":", "\"extra\":0,\"weak\":"),
+                valid.replace("\"numerator\":1", "\"numerator\":true"),
+                valid.replace("\"numerator\":1", "\"numerator\":1e0"),
+                valid.replace("\"numerator\":1", "\"numerator\":2147483648"),
+                valid.replace("\"numerator\":1", "\"numerator\":[]"))) {
+            assertProblem(putSettings(path, owner, bad, tag, null),400,null);
+        }
+        UUID s1=skillRow(COURSE,"A"),s2=skillRow(COURSE,"B");
+        jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?),(?,?,?,?)",
+                UUID.randomUUID(),COURSE,s1,s2,UUID.randomUUID(),COURSE,s2,s1);
+        assertProblem(putSettings(path,owner,settingsBody(true,1,2,3,4,1),tag,null),500,"An unexpected error occurred.");
+    }
+
+    @Test void ad08RefusesAnExistingLongerTransactionTimerAndPreservesAStricterOne() {
+        assertThrows(RuntimeException.class, () -> as(OWNER,Role.INSTRUCTOR,
+                () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED,false).execute(status -> {
+                    jdbc.execute("SET LOCAL transaction_timeout='20s'");
+                    return service.tryWithCourseConfigurationWrite(COURSE, () -> null);
+                })));
+        as(OWNER,Role.INSTRUCTOR, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED,false).execute(status -> {
+            jdbc.execute("SET LOCAL statement_timeout='500ms'");
+            jdbc.execute("SET LOCAL transaction_timeout='5s'");
+            return service.tryWithCourseConfigurationWrite(COURSE, () -> {
+                assertEquals("500ms/5s", jdbc.queryForObject("SELECT current_setting('statement_timeout') || '/' || current_setting('transaction_timeout')",String.class));
+                return null;
+            });
+        }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"diagnostic","practice","test"})
+    void ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable(String kind) throws Exception {
+        UUID quiz=quizRow(COURSE);
+        jdbc.update("UPDATE public.quizzes SET kind=? WHERE id=?",kind,quiz);
+        // A submitted score with no captured answers/members is malformed evidence,
+        // while still satisfying the schema's terminal-field pairing constraint.
+        jdbc.update("INSERT INTO public.attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
+                + "VALUES (?,?,?,1,now(),now()+interval '1 minute',now(),0)",UUID.randomUUID(),LEARNER,quiz);
+        String path="/api/courses/"+COURSE+"/adaptive-settings",owner=bearer(OWNER);
+        String tag=call(new Operation(HttpMethod.GET,path,null),owner).getResponse().getHeader(HttpHeaders.ETAG);
+        assertProblem(putSettings(path,owner,settingsBody(false,1,2,3,4,1),tag,null),409,
+                "Adaptive thresholds cannot be changed after attempts have been submitted.");
+        assertNull(jdbc.queryForObject("SELECT adaptive_settings::text FROM public.courses WHERE id=?",String.class,COURSE));
+    }
+
+    private MvcResult putSettings(String path, String authorization, String body, String ifMatch, String ifNoneMatch)
+            throws Exception {
+        MockHttpServletRequestBuilder builder = request(HttpMethod.PUT, java.net.URI.create(path));
+        if (authorization != null) {
+            builder.header(HttpHeaders.AUTHORIZATION, authorization);
+        }
+        if (ifMatch != null) {
+            builder.header(HttpHeaders.IF_MATCH, ifMatch);
+        }
+        if (ifNoneMatch != null) {
+            builder.header(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+        }
+        builder.contentType(MediaType.APPLICATION_JSON).content(body);
+        return mvc.perform(builder).andReturn();
+    }
+
+    private static String settingsBody(boolean enabled, int weakNum, int weakDen, int masteredNum, int masteredDen, int minQ) {
+        return "{\"adaptiveEnabled\":" + enabled
+                + ",\"policy\":{\"weak\":{\"numerator\":" + weakNum + ",\"denominator\":" + weakDen
+                + "},\"mastered\":{\"numerator\":" + masteredNum + ",\"denominator\":" + masteredDen
+                + "},\"minimumQuestionsPerSkill\":" + minQ + "}}";
+    }
+
+    private static String sha256Etag(byte[] utf8JsonBytes) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(utf8JsonBytes);
+        return "\"sha256-" + HexFormat.of().formatHex(digest) + "\"";
     }
 
 }

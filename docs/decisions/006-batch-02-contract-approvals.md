@@ -808,3 +808,20 @@ build containing it starts against a database and the remaining operational gate
 the [CT17 r2 record](../deployment.md#ct17-p6-privileges-2026-11-13-r2--au07-extension-leader_approved-13-november-2026).
 Starting any such build against a shared or production database executes V007. That
 execution remains Leader-reserved under §10.2 item 2 and is not authorized.
+
+## FE08 task amendment — CT22-PROGRESS-FILTER-2026-11-29-r1
+
+Under the Project Leader's explicit PR #286 implementation and contract-correction
+delegation, `listMyCourseProgress` additionally accepts optional repeated `courseId`
+UUID query values (1–100, unique). It intersects the existing self ACTIVE/published
+population before count/order/paging, in the same read-only REPEATABLE READ snapshot.
+Malformed/duplicate IDs, duplicate paging keys or unknown keys return 400. Absence
+preserves r1 exactly; unrelated/hidden/Left/Completed IDs disclose no row.
+
+Reason: membership and progress pages have different populations, so identical page
+indices cannot join S5 correctly. One filtered aggregate read for the visible Active
+IDs preserves page limits and avoids per-Course fan-out. Traversing all progress
+pages costs unnecessary reads and permits inter-page drift; widening the closed
+membership DTO would affect existing consumers. No schema, grants, mutation, resume
+or adaptive change. Verify filtered counts/admission, paging validation and legacy
+consumers. This task decision claims no independent review or operational acceptance.

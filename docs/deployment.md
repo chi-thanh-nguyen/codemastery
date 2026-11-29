@@ -5865,3 +5865,28 @@ query over `lessons` and `chapters` inside the admitted snapshot. Its required
 SELECT columns are already granted by the effective matrix; r18 and every other
 privilege row remain unchanged. Restricted-role regression evidence belongs to
 the remediation record in `docs/testing.md`, not to actual VM provisioning.
+
+
+### CT17-P6-PRIVILEGES-2026-11-29-r19 — AD08 adaptive settings (29 November 2026)
+
+**DELEGATED_APPROVED.** OpenAI Codex selected this consumer revision under the
+Project Leader/Owner's explicit PR #314 full AD08 completion instruction, including
+runtime-privilege changes and delegated technical decisions. It supersedes only
+r12's `courses` row, adding UPDATE on exactly the two fields written by AD08's
+Course-owned compare-and-set. ADR012 §19.2 expressly includes both columns.
+The existing `id` UPDATE supports Course-root locking; ownership and deletion
+restrictions remain unchanged. This is delegated technical approval, not personal
+Leader review, independent acceptance, production provisioning or deployment.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `courses` (course) | SELECT, INSERT; UPDATE (id, title, description, prerequisite_description, publication_status, adaptive_enabled, adaptive_settings) | CO14 guarded atomic settings replacement for AD08; existing CO06/root operations retained |
+
+The exact matrix, deployment allow/deny probes, contract check, PostgreSQL
+containment suite and real-backend HTTP qualification change together. No new
+relation, migration, ownership transfer, DELETE, DDL, grant option or future-object
+grant is added. No grant is applied to a shared or production database by this PR.
+Settings use transaction-local statement and transaction deadlines as recorded
+in ADR005 §17; a hard transaction deadline terminates its PostgreSQL connection,
+which the pool must discard. Reconciliation after uncertain commit remains required.
+Executed local qualification and unexecuted VM obligations are in `docs/testing.md`.

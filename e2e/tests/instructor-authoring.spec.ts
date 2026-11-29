@@ -283,16 +283,30 @@ test('FE16-IR boundary deadlines retain exact UTC instants and allow deliberate 
 });
 
 
-test('FE14 real Course, Lesson, mappings and three material types', async ({ page }, testInfo) => {
+test('FE14 real Course, Lesson, mappings and three material types', { tag: '@catalogue-writer' }, async ({ page, catalogue }, testInfo) => {
     test.skip(!target.fixture, 'Mutates only this run’s disposable environment.');
     test.setTimeout(120_000);
     page.setDefaultTimeout(15_000);
+    const client = await playwrightRequest.newContext();
+    let cleanupHeaders: Record<string, string>;
+    try {
+        const response = await client.post(new URL('/api/auth/login', target.api).href, { data: { email: target.instructor!.email, password: target.instructor!.password } });
+        expect(response.status()).toBe(200);
+        cleanupHeaders = { Authorization: `Bearer ${(await response.json()).accessToken}` };
+    } finally { await client.dispose(); }
     await signIn(page, target.instructor!, 'teach');
     await page.getByRole('link', { name: 'Create course', exact: true }).first().click();
     const title = `FE14 ${randomUUID()}`;
     await page.getByRole('textbox', { name: 'Course title' }).fill(title);
     await page.getByRole('textbox', { name: 'Description' }).fill('Disposable FE14 authoring qualification.');
-    await page.getByRole('button', { name: 'Create course', exact: true }).click();
+    const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/instructor/courses')
+        .then(async response => {
+            expect(response.status()).toBe(201);
+            catalogue.track((await response.json()).id, cleanupHeaders!);
+        });
+    // Capture the created identity even if click/navigation subsequently fails.
+    const creation = await Promise.allSettled([page.getByRole('button', { name: 'Create course', exact: true }).click(), created]);
+    for (const result of creation) if (result.status === 'rejected') throw result.reason;
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     const coursePath = new URL(page.url()).pathname;
     await page.getByRole('button', { name: 'Add chapter', exact: true }).first().click();
@@ -444,6 +458,7 @@ test('FE14 real Course, Lesson, mappings and three material types', async ({ pag
     await page.getByRole('button', { name: 'Publish course', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish course', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Hide course', exact: true })).toBeEnabled();
+    await catalogue.recordPopulation();
     await page.getByRole('button', { name: 'Hide course', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Hide course', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Publish course', exact: true })).toBeEnabled();

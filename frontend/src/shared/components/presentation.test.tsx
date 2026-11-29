@@ -245,6 +245,31 @@ describe('FE01 presentation contracts', () => {
         await click([...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Cancel')!);
         expect(confirm).toHaveBeenCalledTimes(1); expect(cancel).toHaveBeenCalledTimes(1);
     });
+    it('keeps non-destructive focus and cancellable busy defaults for existing dialog callers', async () => {
+        const cancel = vi.fn();
+        const props = { open: true, title: 'Save grade?', message: 'Review this grade.', onConfirm: vi.fn(), onCancel: cancel };
+        await render(<ConfirmDialog {...props} />);
+        expect(document.activeElement?.textContent).toBe('Confirm');
+        await render(<ConfirmDialog {...props} busy />);
+        const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+        expect(actions[0].disabled).toBe(false); expect(actions[1].disabled).toBe(true);
+        await key(actions[0], 'Escape'); expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    it('locks explicit non-cancellable dialogs and calls exit only after closure', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const cancel = vi.fn(), exited = vi.fn();
+            const props = { title: 'Hide course?', message: 'Review the consequences.', isDestructive: true, onConfirm: vi.fn(), onCancel: cancel, onExited: exited };
+            await render(<ConfirmDialog {...props} open busy cancelDisabled />);
+            const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+            expect(actions.every(action => action.disabled)).toBe(true);
+            await key(document.querySelector('[role="dialog"]')!, 'Escape'); expect(cancel).not.toHaveBeenCalled();
+            expect(exited).not.toHaveBeenCalled();
+            await render(<ConfirmDialog {...props} open={false} />);
+            await act(async () => vi.advanceTimersByTime(300));
+            expect(exited).toHaveBeenCalledTimes(1); expect(document.querySelector('[role="dialog"]')).toBeNull();
+        } finally { vi.useRealTimers(); }
+    });
     it('names/describes the dialog and focuses cancel after destructive-dialog entry', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         try {

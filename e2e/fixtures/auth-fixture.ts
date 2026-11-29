@@ -6,6 +6,7 @@
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Response } from '@playwright/test';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { acquireCatalogueLock, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
 
 export interface Account { email: string; password: string; displayName: string }
 
@@ -136,14 +137,75 @@ export function watchAuthorization(page: Page) {
     return seen;
 }
 
+export function expectLearningAuthorization(seen: ReturnType<typeof watchAuthorization>, expected: { method: string; path: string }[]) {
+    const relevant = seen.filter(entry => entry.path.startsWith('/api/courses')
+        || ['/api/me/courses', '/api/me/course-progress', '/api/me/resume'].includes(entry.path));
+    expect(relevant.filter(entry => learningRequestAccess(entry) === null), 'every observed learning operation has a method/path contract').toEqual([]);
+    const publicCalls = relevant.filter(entry => learningRequestAccess(entry) === 'public');
+    const privateCalls = relevant.filter(entry => learningRequestAccess(entry) === 'private');
+    expect(publicCalls.length, 'public Course reads occurred').toBeGreaterThan(0);
+    expect(privateCalls.length, 'protected learning operations occurred').toBeGreaterThan(0);
+    expect(publicCalls.every(entry => !entry.bearer), 'catalogue and public Course Detail reads stay anonymous').toBe(true);
+    expect(privateCalls.every(entry => entry.bearer), 'protected learning operations carry bearer credentials').toBe(true);
+    for (const operation of expected) expect(relevant.some(entry => entry.method === operation.method && entry.path === operation.path),
+        `${operation.method} ${operation.path} occurred`).toBe(true);
+}
+
 /** Page-level horizontal overflow (tables may scroll inside their own surface). */
 export async function expectNoPageOverflow(page: Page) {
     const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
     expect(size.scroll, JSON.stringify(size)).toBeLessThanOrEqual(size.client);
 }
 
-export const test = base.extend<{ learner: Account }>({
+interface CatalogueFixture {
+    track: (id: string, headers: Record<string, string>) => void;
+    recordPopulation: () => Promise<void>;
+}
+
+export const test = base.extend<{ learner: Account; catalogue: CatalogueFixture }>({
     baseURL: async ({}, use) => { await use(target.base); },
+    catalogue: [async ({ request }, use, info) => {
+        const mode = info.tags.includes('@catalogue-writer') ? 'write'
+            : info.tags.includes('@catalogue-reader') ? 'read' : null;
+        const owned = new OwnedCourses();
+        const populations: { phase: string; totalElements: number }[] = [];
+        const measure = async (phase: string) => {
+            const response = await request.get(new URL('/api/courses?size=100', target.api).href);
+            expect(response.status()).toBe(200);
+            const { totalElements } = await response.json();
+            populations.push({ phase, totalElements });
+            return totalElements;
+        };
+        const release = mode && target.fixture ? await acquireCatalogueLock(process.env.E2E_CATALOGUE_LOCK, mode) : async () => {};
+        await runWithCleanup(
+            async () => {
+                if (mode && target.fixture) expect(await measure('before')).toBe(fixture.publishedCount);
+                await use({
+                    track(id, headers) {
+                        if (!target.fixture || mode !== 'write') throw new Error('Course cleanup requires disposable catalogue writer ownership');
+                        owned.track(id, headers);
+                    },
+                    async recordPopulation() {
+                        if (!target.fixture || mode !== 'write') throw new Error('Population measurement requires disposable writer ownership');
+                        expect(await measure('published')).toBe(fixture.publishedCount + owned.size);
+                    },
+                });
+            },
+            async () => {
+                if (target.fixture && mode === 'write') {
+                    const failures = await owned.cleanup(request, target.api);
+                    try { expect(await measure('after cleanup')).toBe(fixture.publishedCount); }
+                    catch { failures.push('Catalogue population was not restored to the deterministic fixture'); }
+                    // Playwright retains the test's original error and adds fixture teardown errors.
+                    if (failures.length) throw new Error(`Catalogue cleanup failed:\n${failures.join('\n')}`);
+                }
+            },
+            async () => {
+                if (target.fixture && mode === 'write') await info.attach('catalogue-population', { body: JSON.stringify(populations), contentType: 'application/json' });
+            },
+            release,
+        );
+    }, { auto: true, timeout: 300_000 }],
     learner: async ({ request }, use) => {
         const account = newAccount();
         await registerThroughApi(request, account);

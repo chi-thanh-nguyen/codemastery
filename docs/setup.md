@@ -1,5 +1,59 @@
 # Development Setup
 
+
+## FE21 Administrator course administration — 29 November 2026
+
+Refs #206; implementation and author verification in PR #317. The Project Leader's
+explicit FE21 full-implementation instruction authorizes the existing branch's
+replacement, supporting shared-file/test changes, synchronization and publication.
+It grants no merge, deployment, independent acceptance or Issue/Project completion.
+
+- `/admin/courses` uses the existing FE32 `WORKSPACE_ROUTES` Administrator role
+  group, element binding, guard and navigation model. Only Courses is activated;
+  `/admin`, Users, Reports and Audit log remain unavailable. Administrator start
+  navigation stays `/courses`. FE22 adds its eventual Reports entry to this same
+  group; no second role group or navigation registry is needed.
+- `adminCourseApi` consumes only CT12.course/rest's existing GET list and PUT hide
+  through the shared authenticated transport. Query text is transmitted verbatim;
+  Enter/Search submits, Clear submits an empty query, filters reset to page zero,
+  and size is 20. Server ordering, counts and pagination remain authoritative.
+  Runtime decoding rejects expanded/malformed shapes and inconsistent identities,
+  publication values and page envelopes. Instructor names come only from the
+  response, with the exact null fallback `Name unavailable`.
+- The only mutation is Hide course, with S24's exact consequence sentence and
+  Cancel-first focus. Hidden rows expose no action. A synchronous write gate
+  prevents pre-render duplicates; read and write controllers have separate owners.
+  Session replacement/unmount invalidates callbacks. Every settled hide refreshes
+  the latest selected server page and recovers a shrunken last page. A lost or
+  unusable response remains explicitly unconfirmed; the client refreshes by GET,
+  never infers success from a missing filtered row and never replays the PUT.
+  A later hide requires a currently loaded published row and new confirmation.
+- `ConfirmDialog` adds optional dismissal locking and an exit callback. FE21 locks
+  dismissal only during an admitted PUT and restores focus after MUI removes its
+  portal if the removed row trigger left focus on the document body. Other callers
+  retain their defaults and MUI's existing trap/return behavior.
+- Production owns no fixture import, theme preference or global administration
+  store. The preview-only adapter retains sample filtering/writes; the Courses
+  fixture drops Enrolments and Publish, and moderation remains unchanged. Light,
+  Dark and System consume the existing FE34 semantic theme.
+- IN20 (#188), CT31 audit, CT01 user summaries, CT16/ADR014, FE32 (#224) and FE34
+  (#255) already provide the required upstream capabilities on baseline
+  `7a2639dd66cd28d61cad75ab7cadf1401de85e94`. No supplemental upstream feature,
+  backend change, OpenAPI amendment, normative decision or dependency is required.
+  Shared dialog options are ordinary FE21 supporting composition, not a new
+  authentication, transport, authorization or cancellation policy.
+- OpenAI Codex implemented and performed the author self-audit, with Graphify for
+  orientation, Impeccable for design checks and Playwright for controlled browser
+  verification. Author/Committer metadata uses the original PR's verified Git
+  Author name/email under explicit confirmed-consent delegation; publication uses
+  `chi-thanh-nguyen`. This is metadata attribution, not proof of legal identity or
+  a claim that heizseung personally implemented or independently reviewed the work.
+
+No environment variable, setup step, backend schema or runtime privilege changes.
+See the FE21 record in `docs/testing.md` for actual execution, sibling snapshot
+identities, limitations and the separate review, CI, QA and protected-integration gates.
+
+
 ## FE16 refusal persistence and exact deadline remediation — 27 November 2026
 
 Refs #201, PR #270. Authority: the Project Leader's explicit targeted instruction
@@ -3396,3 +3450,15 @@ whole-Issue acceptance, CODEOWNER/QA, hosted checks and protected integration ar
 separate. The existing consent-based metadata arrangement above remains applicable:
 Codex performed the corrections and checks, Git author/committer fields retain the
 original contributor, and authenticated publication uses `chi-thanh-nguyen`.
+
+
+### AD08 settings execution budgets — 29 November 2026
+
+`ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS` (default `2000`) and
+`ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS` (default `10000`) bound only AD08's
+fail-fast Course settings write transaction. Both are positive integer milliseconds;
+the transaction budget must exceed the statement budget. Compose forwards them to
+the backend. ADR005 §17 records the engineering basis, compatible outer-transaction
+rules, PostgreSQL cancellation and pool cleanup obligations. These are failure
+bounds, not a production capacity guarantee or mastery policy defaults. Changing
+values requires workload qualification; timeout failures are never retried implicitly.

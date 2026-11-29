@@ -85,6 +85,19 @@ public class CourseContentRepositoryImpl implements CourseContentRepository {
                 (row, index) -> row.getObject(1, UUID.class), Objects.requireNonNull(lessonId)).stream().findFirst();
     }
 
+    @Override
+    public java.util.Map<UUID, UUID> findLessonCourseIds(Collection<UUID> lessonIds) {
+        var ids = java.util.Set.copyOf(lessonIds);
+        if (ids.isEmpty()) return java.util.Map.of();
+        var result = new java.util.HashMap<UUID, UUID>();
+        jdbc.query("SELECT l.id, ch.course_id FROM public.lessons l "
+                        + "JOIN public.chapters ch ON ch.id=l.chapter_id WHERE l.id IN ("
+                        + String.join(",", java.util.Collections.nCopies(ids.size(), "?")) + ")",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> result.put(
+                        row.getObject("id", UUID.class), row.getObject("course_id", UUID.class)), ids.toArray());
+        return java.util.Map.copyOf(result);
+    }
+
     // CO03.content reads. Direct statements never return pre-lock managed entities.
 
     @Override

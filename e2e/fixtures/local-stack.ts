@@ -503,6 +503,7 @@ export default async function globalSetup() {
             E2E_STACK: 'disposable', E2E_BASE_URL: baseUrl, E2E_API_URL: apiUrl,
             E2E_USERNAME: instructor.email, E2E_PASSWORD: instructor.password, E2E_FIXTURE: 'catalogue-fixture.sql',
             E2E_MATERIAL_FILES: '1',
+            E2E_CATALOGUE_LOCK: join(work, 'catalogue.lock'),
         });
         updateInventory(inventoryFile, (record) => observe(record, 'disposable stack ready; fixtures applied'));
         return () => teardown('playwright teardown', preview);

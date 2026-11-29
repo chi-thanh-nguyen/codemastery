@@ -81,6 +81,24 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/{notificationId}/read"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/read-all"));
 
+    private static final RequestMatcher ADMIN_COURSE_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/courses"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/courses/{courseId}/publication"));
+
+    private static final RequestMatcher MODERATION_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/content-reports"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/content-reports/{reportId}/decision"));
+
+    private static final RequestMatcher CT33_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/mastery-map"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-guidance"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/recommendations"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/instructor/courses/{courseId}/learners/{learnerId}/attempts"));
+
     private static final RequestMatcher ATTEMPT_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/quizzes/{quizId}/attempts"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/courses/{courseId}/quizzes/{quizId}/attempts"),
@@ -89,6 +107,10 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/answers"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/submission"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/quizzes/{quizId}/owned-attempts/{attemptId}/result"));
+
+    private static final RequestMatcher ADAPTIVE_SETTINGS_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-settings"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/courses/{courseId}/adaptive-settings"));
 
     /** Adapts only Auth's validated principal, keeping infrastructure out of application consumers. */
     @Bean
@@ -129,7 +151,10 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(corsSettings)))
                 .headers(headers -> headers.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
-                        new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS), (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
+                        new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS,
+                                ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
+                                ADAPTIVE_SETTINGS_OPERATIONS, CT33_OPERATIONS),
+                        (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(restSecurityErrorHandler)
                         .accessDeniedHandler(restSecurityErrorHandler))
@@ -137,6 +162,8 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_OPERATIONS).permitAll()
                         // CT11.read: all active account roles, with authentication before MVC validation.
                         .requestMatchers(NOTIFICATION_OPERATIONS).authenticated()
+                        // CT33: authenticate, validate request syntax, then apply Course admission.
+                        .requestMatchers(CT33_OPERATIONS).authenticated()
                         // CT17 P4: nondetailed health for the private operator probe only. Ingress does not
                         // proxy /actuator; probe groups and other Actuator endpoints retain default-deny.
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
@@ -152,6 +179,9 @@ public class SecurityConfig {
                         // authentication here: malformed query values are 400 (stage 2) before the role 403
                         // (stage 3), which AuditLogService decides before any lookup. Other methods stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/admin/audit-logs").authenticated()
+                        // ADR012 §12: authentication before input validation; Admin owns stage-3 role checks.
+                        .requestMatchers(ADMIN_COURSE_OPERATIONS).authenticated()
+                        .requestMatchers(MODERATION_OPERATIONS).authenticated()
                         // CT21.authoring (ADR006 §5): self Instructor; the Learner Lesson read is self Learner.
                         // Material, file and learner-monitoring routes under the same prefix stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/instructor/courses", "/api/instructor/courses/{courseId}",
@@ -177,6 +207,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/courses/{courseId}/skills/{skillId}",
                                 "/api/courses/{courseId}/skills/{skillId}/prerequisites/{prerequisiteSkillId}",
                                 "/api/courses/{courseId}/lessons/{lessonId}/skills/{skillId}").hasRole("INSTRUCTOR")
+                        // CT06.enablement (ADR005 §§8.1, 13.1): Instructor only; Course ownership and
+                        // concealment remain CT03's decision in the handler.
+                        .requestMatchers(ADAPTIVE_SETTINGS_OPERATIONS).hasRole("INSTRUCTOR")
                         // CT23.questions/bindings (ADR007 §§4, 7): Instructor only; Course ownership is
                         // CT03's decision in the handler. Administrator has no Instructor inheritance.
                         .requestMatchers(HttpMethod.GET, "/api/courses/{courseId}/questions",
@@ -237,8 +270,14 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(corsSettings.allowedOrigins());
         configuration.setAllowedMethods(List.of(HttpMethod.GET.name(), HttpMethod.POST.name(), HttpMethod.PUT.name(), HttpMethod.DELETE.name(), HttpMethod.OPTIONS.name()));
-        configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE));
-        configuration.setExposedHeaders(List.of(HttpHeaders.CONTENT_DISPOSITION));
+        configuration.setAllowedHeaders(List.of(
+                HttpHeaders.AUTHORIZATION,
+                HttpHeaders.CONTENT_TYPE,
+                HttpHeaders.IF_MATCH,
+                HttpHeaders.IF_NONE_MATCH));
+        configuration.setExposedHeaders(List.of(
+                HttpHeaders.CONTENT_DISPOSITION,
+                HttpHeaders.ETAG));
         configuration.setAllowCredentials(false);
         source.registerCorsConfiguration("/**", configuration);
         return source;
@@ -249,7 +288,8 @@ public class SecurityConfig {
     org.springframework.boot.servlet.filter.OrderedFormContentFilter formContentFilter() {
         return new org.springframework.boot.servlet.filter.OrderedFormContentFilter() {
             @Override protected boolean shouldNotFilter(jakarta.servlet.http.HttpServletRequest request) {
-                return MATERIAL_OPERATIONS.matches(request) || ASSIGNMENT_OPERATIONS.matches(request);
+                return MATERIAL_OPERATIONS.matches(request) || ASSIGNMENT_OPERATIONS.matches(request)
+                        || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
             }
         };
     }

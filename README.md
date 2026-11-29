@@ -55,7 +55,7 @@ publication and deployment are separate states.
 | Assessment | Question-bank and quiz authoring/publication APIs; internal quiz grading service | Learner attempt/submission flow, assignments and grading UI. |
 | Adaptive | Skill-graph APIs, mastery calculation and mastery/history write persistence | End-to-end quiz-to-mastery execution, routing, placement, insights and learner Mastery Map. |
 | Interaction and admin | Domain representations; service/API scaffolds | Q&A, notifications, reports and administration features. |
-| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home and My courses; Light, Dark and System themes | Lesson, assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
+| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home, My courses, Course workspace and Lesson reader with protected materials/progress/resume; Light, Dark and System themes | Assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
 | Data and storage | Flyway V001–V009; synthetic Users, Courses, Lessons and text materials; local MinIO provisioning | Backend file adapter/delivery and final skill/question/learner-profile datasets. The [sample slides](sample-data/README.md#sample-materials) are repository-only. |
 
 The [OpenAPI document](docs/api/openapi.yaml) contains both implemented and future
@@ -71,6 +71,16 @@ lookups and the CT17 r15 runtime matrix. The dated snapshot above is historical;
 this branch work is author-verified, with [scope and execution evidence](docs/testing.md#as09-full-scope-author-verification--27-november-2026).
 Independent review, required CI, protected integration, notification consumers,
 frontend screens and release/deployment remain separate gates.
+
+**AD16/Course branch update — 28 November 2026:** [PR #313](https://github.com/chi-thanh-nguyen/codemastery/pull/313)
+implements all eight CT33 read operations, learner/owner Mastery Maps, Instructor
+insights and history, page-level Home recommendations and the CT13 distribution
+producer. It includes Course CT33 reads and the bounded joined-learner producer.
+These APIs read stored mastery and Assessment evidence; AD13's quiz-driven update
+orchestration, AD08 settings, Admin reporting orchestration and frontend delivery
+remain separate. The additional CO06 Administrator admission companion is in
+active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
+Independent review, protected integration and deployment are not claimed.
 
 ### Releases and deployment
 

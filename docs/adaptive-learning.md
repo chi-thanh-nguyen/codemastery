@@ -20,6 +20,21 @@
 > publication filtering (ADR011 §22). Valid hidden same-Course mappings stay
 > excluded from guidance; foreign or missing targets fail integrity validation.
 
+> **PR #313 author-side implementation — 28 November 2026:** All eight CT33 GET
+> bindings, both Mastery Maps, owner insights/history/attempts, Learner Home and
+> the CT13 mastery-distribution producer are implemented on this PR branch.
+> Home uses page-level graph/mastery/history queries and the same current-guidance
+> validity predicate as the Course guidance read. Map/Home ancestry is asserted
+> through Course after admission (ADR011 §23); explicit Unknown stays distinct
+> from missing evidence, with null score/time where Assessment has no evidence.
+> Execution recommendation-history inputs are available under the held Course root
+> without weakening reporting transaction requirements. This supplies a producer
+> for AD13; it does not implement AD13 orchestration or claim whole-flow acceptance.
+> Course CT33 producers and the bounded joined-learner notification producer are
+> included. CO06's Administrator admission companion remains in active PR #312.
+> Frontend screens, AD08, Admin orchestration, independent review, protected
+> integration, release and deployment are separate.
+
 ## 1. Purpose and Scope
 
 Mastery-Based Adaptive Learning is CodeMastery's selected advanced component:
@@ -700,3 +715,26 @@ and is not persisted. Quiz capture, evidence and mastery mathematics are unchang
 Accepted limitation (Leader, academic Final only): because the latest attempt decides
 with equal question weight, a few correct Easy answers can make a skill Mastered;
 this is disclosed and is not evidence of learning. No result is claimed.
+
+
+## AD08 settings and enablement implementation — 29 November 2026
+
+PR #314 implements Instructor GET/PUT settings through Course's approved CO14
+handoff, with CT03 ownership/concealment, canonical SHA-256 ETags and the effective
+ADR005 r2/N1/R1 conditions. Every requested true revalidates the complete graph,
+published-Lesson mappings and each Course skill's distinct-question coverage under
+the held Course root. Insufficient readiness returns a safe explainable 409;
+corrupt/unavailable providers fail closed. GET reports stored intent, not readiness.
+
+Only normalized weak/mastered threshold changes consult submitted-attempt and any
+stored-mastery existence barriers. Hidden quizzes, all learners/kinds, malformed
+submitted history and explicit Unknown rows freeze thresholds. Equivalent fractions,
+minimum-question changes and same-policy toggles do not reclassify or revoke progress.
+Every request still needs a valid explicit policy; no threshold defaults exist.
+
+ADR005 §17 records settings-only finite PostgreSQL budgets and cancellation semantics;
+CT17-P6 r19 supplies the two Course update columns. OpenAPI and frontend wire types
+are synchronized without FE18 screen activation. `docs/testing.md` records author
+verification. AD13 orchestration remains absent and separate; this implementation
+neither completes the quiz-to-mastery journey nor establishes independent QA04,
+production workload qualification, release or deployment acceptance.

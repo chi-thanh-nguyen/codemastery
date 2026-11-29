@@ -49,6 +49,13 @@ public class BusinessRuleException extends RuntimeException {
                 Objects.requireNonNull(contractPublicDetail));
     }
 
+    /** Approved code-owned public detail for a bounded 400/409 consumer rejection. */
+    public static BusinessRuleException withPublicDetail(HttpStatus status, String diagnosticMessage,
+                                                         String contractPublicDetail) {
+        return new BusinessRuleException(status, diagnosticMessage,
+                Objects.requireNonNull(contractPublicDetail));
+    }
+
     /** CT18 field error with a code-owned identifier; no rejected value or diagnostic is exposed. */
     public static BusinessRuleException invalidField(String field) {
         if (field == null || !field.matches("[a-zA-Z][a-zA-Z0-9]*")) throw new IllegalArgumentException("Invalid field identifier");
