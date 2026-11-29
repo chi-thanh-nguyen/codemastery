@@ -11178,6 +11178,105 @@ Bash 3.2 command path without a cache and tests argument boundaries directly fro
 the committed production shell, with Docker replaced only by an argument recorder.
 
 
+## FE18 graph, mapping and conditional settings author verification — 29 November 2026
+
+Refs #203, existing PR #318. Baseline remote main is
+`7a2639dd66cd28d61cad75ab7cadf1401de85e94`; production/test revision is
+`6ed435ad9ac5f356ce8167eb2bd9f889e3360e86`. The delivery follow-up changes
+only documentation. This is author-side verification under the explicit full
+FE18 completion/delegated-reconciliation instruction, not independent acceptance.
+
+### Executed checks and their limits
+
+Commands run from `frontend/`, except where stated:
+
+- `npm test -- src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/shared/api/httpClient.test.ts src/features/instructor/course-management/pages/adaptiveSettings.test.tsx src/shared/components/presentation.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=1 --testTimeout=20000 --reporter=verbose`: **324/324** in five files. The subsequent current Settings delta file passed **20/20** (includes one additional initial-load/no-op-admission case); do not add overlapping counts.
+- `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx --maxWorkers=1 --testTimeout=20000 --reporter=verbose`: **190 passed, one new remount case failed**. All 189 retained cases passed. The new case exposed inner-tab admission blocking a remounted pending Settings view. After remediation, `-t 'FE18 production|N6:'` passed **4/4**, including the new synchronous mapping-row case, pending remount/fresh-GET barrier, dirty navigation and retained row focus. This is full-run evidence plus focused final delta, not a claim of a later full-file green rerun.
+- `npm test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx --maxWorkers=1 --testTimeout=20000`: **75/75**.
+- After the shared-header change, `npm test -- src/shared/components/presentation.test.tsx -t 'Theme|theme|header|account|brand' --maxWorkers=1 --testTimeout=20000`: **34/34** selected (54 intentionally unselected).
+- `npm run build`: **PASS**, including typecheck. The existing Vite large-chunk advisory remains; no dependency/bundle redesign was attempted.
+- From `backend/`, `./mvnw -B -q -Dtest=AdaptiveSettingsServiceTest test`: **12/12**.
+- From `backend/`, `./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest#fe18*+ad08CanonicalizesPutOmitsPutValidatorsAndPairsFollowUpGetEtag+ad08ThresholdHistoryBarrierNowaitContentionAndCorsHeaders+ad08ExplainableReadinessCorruptGraphAndClosedNumericPolicyReachHttp+referencedSkillsConflictWithoutCascadeAndAnUnreferencedSkillIsDeleted+mappingsOfPublishedAndHiddenLessonsOfTheCourseAreReadAndAForeignLessonMappingFailsClosed'`: **6/6**, real PostgreSQL/Spring/security/serialization. A separate invocation selecting `ad08AdaptiveSettingsAdmitsOnlyOwningInstructorAndEnforces428PrecedenceAndSyntax` passed **1/1**. Preserve these separate invocation counts; the latter replaces the local Failsafe report file.
+- From `e2e/`, `npm test -- --project=chromium-desktop --project=webkit-desktop --workers=1 --grep 'FE18 graph'`: **2/2 at code commit 6ed435a**, real production frontend/REST/PostgreSQL, no intercepted responses. Both engines exercise accessible prerequisite selection, actual cycle detail and unchanged graph, published/hidden Lesson inventory, idempotent map/unmap with graph refresh, null-policy blank form, conditional canonical save/fresh GET, actual readiness detail through the shared client, external-writer 412 comparison/deliberate reconciliation, real readiness-success enablement, and all **360/768/1024/1280/1440 widths × Light/Dark/System**. The fixture verified every owned resource absent afterwards.
+- A14: real same-origin MVC GET/conditional PUT and transport same-origin addressing/metadata tests; approved-origin CORS preflight/ETag exposure and actual cross-origin browser conditional writes passed. A separate browser journey behind a same-origin reverse proxy was **NOT_RUN**; do not conflate unit/MVC evidence with that deployment topology.
+- OpenAPI duplicate-safe JSON parse and **946** internal references: **PASS**. Semantic delta is four bounded-error descriptions and five consumed no-content implementation-status annotations; DTOs/paths/permissions unchanged. `git diff --check`: **PASS**. Impeccable context and source detector ran (no detector findings); Graphify was queried for navigation and source verified independently.
+
+Settings regression oracles cover malformed/missing/weak/list validators, exact
+rational/int32 boundaries, one GET body/tag pair, If-Match without If-None-Match,
+400/409 snapshot retention, 412/428/unknown invalidation and field comparison,
+no automatic replay, canonical acknowledged save with failed refresh, synchronous
+double submission, deliberate reload, Course/session changes and late results.
+The shell owns sent mutations across child unmounts; remount cannot reuse a
+pre-settlement GET. N7 tests reject malicious text/counts, wrong operation/status/
+instance, arbitrary extensions and untrusted fields while preserving other clients.
+
+### Failures, remediation and audit disposition
+
+The initial sandbox run could not write Vite cache through a dependency symlink;
+a local ignored dependency copy resolved the environment issue. Early harness
+mistakes (AuthContext import, normalized header whitespace, fixture owner-course
+path and navigation-label assumptions) were corrected rather than counted as passes.
+A long aggregate frontend run was interrupted during concurrent resource contention;
+final bounded selections above are the actual evidence. Earlier red E2E runs and
+the full-file remount failure remain part of the audit trail.
+
+| Finding | Severity | Remediation / final disposition |
+| --- | --- | --- |
+| Missing production Adaptive Settings bindings/UI/lifecycle | P1 | Delivered in 6ed435a; decoder, lifecycle, browser and backend evidence above; FIXED_AUTHOR_VERIFIED |
+| Safe backend S20 refusals discarded, plus diagnostic-only graph/FK and busy failures | P2 | ADR005 §18 closed operation/status grammar and fixed producer details; real HTTP and malicious-payload tests; FIXED_AUTHOR_VERIFIED |
+| Skill form sequence lacked the composing operation owner; duplicate graph refresh | P2 | One shared admission across independent commits, mark-only stale notification; retained authoring regressions; FIXED_AUTHOR_VERIFIED |
+| Unknown first-step outcome could say nothing was saved | P2 | Distinguish absent acknowledgment from proven refusal; no fabricated rollback; FIXED_AUTHOR_VERIFIED |
+| Remounted pending Settings view / pre-settlement snapshot | P1 | Allow read-only tab entry, invalidate early read and refresh after owner settlement; final routed regression passes; FIXED_AUTHOR_VERIFIED |
+| Duplicate mapping click could prematurely clear row pending state | P2 | Synchronous row-flight admission before UI changes; double-click regression; FIXED_AUTHOR_VERIFIED |
+| Narrow Settings intrinsic sizing and complete signed-in header overflow | P2 | Zero-minimum form tracks; FE18-HEADER-2026-11-29-r1 compact lockup and preserved account target; both browsers' unchanged reflow assertion passes; FIXED_AUTHOR_VERIFIED |
+
+The final source/diff audit found no remaining confirmed actionable FE18 defect.
+It rechecked all eleven operations, S20/D11-2/D12-3/X2, graph partial commits,
+canonical hidden/unmapped Lesson rows, snapshot/session/admission boundaries,
+N7 isolation, production/preview separation and scope. AD13 orchestration,
+diagnostics, learner Mastery Map and Instructor insights were not imported.
+
+### Parallel integration and ownership handoff
+
+A disposable combined frontend state uses FE18's final source, FE13 local revision
+`10c01ede6832d5955a054563aa73cdb80a0a8a5f` and FE21 revision
+`6da6e31ffaed5f3a4993bf51c38f641c0b9a6825`, all compared against the same
+7a2639d main. Three-way frontend patch application was clean. Typecheck and the
+combined routes/Admin/Interaction/HTTP selection passed **513/513 in eight files**.
+This is local combined source verification, not a combined deployed/real-backend
+journey or permission to import those features into FE18.
+
+Ownership is kept explicit: FE13 owns Q&A, its `lessonId` and Instructor Q&A route;
+FE21 owns Administrator course routes/composition; FE18 owns the existing Skills
+route and bounded HTTP/header changes. FE18 does not edit the route registry or
+ConfirmDialog. The older FE13 remote HEAD inspected was c982ac00; the local newer
+snapshot is identified separately and is not called published evidence. The Leader
+specified FE22 is planned on #317; the inspected #317 delivers FE21 and contains
+no FE22 implementation. There is no separate FE22 code revision to qualify yet.
+
+A full-tree merge preview initially found an append collision in
+repository-structure.md with FE13. FE18's own placement record was moved beside
+the FE14 authoring inventory without importing FE13 content; delivery previews
+must recheck current remote revisions. Preserve both features' documentation
+records when integrating. No feature merge order is required by FE18's API; use
+sequential protected integration and rerun affected combined checks after changes.
+
+### Acceptance and remaining gates
+
+FE18.graph and FE18.settings are implemented; retained graph/mapping behavior,
+new settings behavior and bounded remediations are distinguished above. Every
+Issue #203 implementation criterion has a production location and evidence.
+This record changes no Issue checkbox, workflow status, Approval or Readiness.
+
+Code completeness and author-side evidence do not constitute independent review,
+required hosted CI, protected integration, QA acceptance, release or deployment.
+Hosted CI was **not awaited** and no CI success is claimed. Physical devices,
+VoiceOver/NVDA, formal WCAG conformance, a complete keyboard-only manual audit,
+and the separate same-origin browser topology remain **NOT_RUN**. FE22 combined
+runtime verification remains unavailable. The appropriate delivery verdict is
+`FE18_CODE_COMPLETE_WITH_EXPLICIT_VERIFICATION_LIMITATIONS`; whole-Issue
+acceptance/closure and protected merge gates remain outstanding.
+
 ## FE14 author verification and self-audit — 26 November 2026
 
 Refs #199; PR #279 is repurposed from its old FE28-only change under the Leader's explicit task.

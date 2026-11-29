@@ -2456,6 +2456,18 @@ CT14 amendment or CODEOWNER acceptance:
 The existing frontend and e2e CODEOWNERS rules apply unchanged. See the FE14 decision record in
 `docs/setup.md` and the executed evidence in `docs/testing.md`.
 
+## FE18 conditional settings state and regression placement — 29 November 2026
+
+The Project Leader's explicit full FE18 completion instruction permits necessary
+additional files within the approved feature architecture. The bounded additions
+are `frontend/src/features/instructor/skill-graph-editor/hooks/useAdaptiveSettings.ts`
+(conditional draft/snapshot state and lifecycle, separate from the shared graph
+read) and `frontend/src/features/instructor/course-management/pages/adaptiveSettings.test.tsx`
+(Settings component/state regressions). Existing skillGraphApi, course-authoring,
+HTTP transport, PostgreSQL flow and instructor-authoring E2E suites hold the other
+regressions. No architecture-level directory, runtime dependency or parallel
+state/transport system is introduced. Authority: ADR005 §18 / Issue #203 task.
+
 ## Bounded FE11 verification inventory — 27 November 2026
 
 The Leader's “FE11 — Comprehensive Code-Completeness Audit, Authorized Implementation
@@ -2519,15 +2531,3 @@ rollback, concurrency and runtime-role cases extend `InteractionAdminIntegration
 and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
 No additional suite/directory, dependency or immutable original changes; existing
 CODEOWNERS apply. Author verification does not confer independent acceptance.
-
-## FE18 conditional settings state and regression placement — 29 November 2026
-
-The Project Leader's explicit full FE18 completion instruction permits necessary
-additional files within the approved feature architecture. The bounded additions
-are `frontend/src/features/instructor/skill-graph-editor/hooks/useAdaptiveSettings.ts`
-(conditional draft/snapshot state and lifecycle, separate from the shared graph
-read) and `frontend/src/features/instructor/course-management/pages/adaptiveSettings.test.tsx`
-(Settings component/state regressions). Existing skillGraphApi, course-authoring,
-HTTP transport, PostgreSQL flow and instructor-authoring E2E suites hold the other
-regressions. No architecture-level directory, runtime dependency or parallel
-state/transport system is introduced. Authority: ADR005 §18 / Issue #203 task.
