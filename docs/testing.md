@@ -18091,3 +18091,275 @@ release, deployment, production grant or operational acceptance was performed.
 belonging to every verified AD Issue? Yes, in this author-verified revision and the
 bounded meanings of the complete checkpoint matrix above. Whole-Issue workflow DoD
 and EP04 product acceptance remain subject to the explicitly retained external gates.**
+
+
+## PR #321 final independent review and test remediation — 29 November 2026
+
+### Two verdicts and immutable evidence
+
+**Phase A: REQUEST_CHANGES** for incoming
+`82bdc38ba37d2507abdf168504034e8e2fd68734`, against main/merge base
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`. This independent verdict and its
+original findings remain unchanged. The separate evidence archive freezes 83
+incoming evidence files with SHA-256, including exact Git/API context, source
+manifest, 34-checkpoint reconciliation, finding ledger, raw reports and predecessor
+controls. The original dirty checkout was preserved. Target HEAD has no tracked
+root `CLAUDE.md`; its locally present original-checkout instructions were inspected
+without treating that local file as part of the reviewed revision.
+
+**Phase C: AD_MODULE_REMEDIATION_COMPLETE_AUTHOR_VERIFIED.** Under the Leader's
+explicit comprehensive review/remediation/publication delegation, Codex switched
+to the remediation-author role only after freezing Phase A. Test/oracle revision:
+`4cdc5f31f390233a2646d407720755bcdeb0bd14`. The following documentation commit changes no executable or test byte.
+No production source, POM, Dockerfile, schema, grant, public API, dependency,
+configuration or contract was changed by this final remediation. All **257** tracked
+production/build files match the independently reviewed incoming tree. The final
+test-source manifest records 334 source/test/build/runtime-script files.
+
+Production implementation was independently supported on the incoming revision.
+The new material test oracles and cleanup are **author-verified**, not independently
+closed. Code completion is not EP04 acceptance, an approving review or permission
+to merge, expose, release or deploy. Original Windows full `verify` remains FAILED;
+this record neither reruns nor relabels it.
+
+### Frozen findings and final author dispositions
+
+Paths below abbreviate `backend/src/test/java/com/codemastery/` as test root.
+The exact incoming SHA and original line locations stay in the frozen ledger.
+
+| ID | Severity | Independently confirmed incoming deficiency | Final correction and discriminating evidence | Final disposition |
+| --- | --- | --- | --- | --- |
+| AD321-T01 | P2 | `modules/adaptive/listener/QuizSubmittedEventListenerTest` misses explicit zero-argument and generic handlers. Flow `specificListeners` subtracts generic business listeners and collapses display identities in a Set. A real added generic subscriber passes both old oracles. Explicit zero-argument handlers evade only the source scan; the old live oracle catches them. | Conservative AST tripwire now catches explicit classes and generic event forms. The actual multicaster oracle counts every registration, validates exact Adaptive bean/method/type and synchronous default multicaster settings, and exempts only the actual Spring Security delegator after proving no delegate accepts the payload. Six live controls cover explicit, fully qualified, composed, generic, duplicate display identity and delegated registrations; temporary registrations are removed in `finally`. Real listener invocation counts prove one manual event, no duplicate event, one expiry event and no repeat. External mutation fails both final source/live oracles. | FIXED_AUTHOR_VERIFIED |
+| AD321-T02 | P2 | Nested cleanup runs before enclosing cleanup and deletes LEARNER2 fixtures before outer-owned JDBC blockers/workers are retired. Real locked-Attempt probe meets SQLSTATE `55P03` in the nested DELETE. | Both callbacks use the same resource-release routine; nested cleanup releases its latch, releases JDBC blockers, proves bounded worker termination and checks the existing shared-isolation fence before SQL. Successful release clears closed handles, making enclosing release safe. A worker/locked-row regression passes final source; reverting only nested release yields the expected lock-timeout error. A separate JUnit probe records nested then enclosing callback order. Existing isolation-loss ledger, resource failure aggregation and connection retirement remain intact. | FIXED_AUTHOR_VERIFIED |
+| AD321-T03 | P2 | Runtime negative reuses prior correct answers and checks only unsubmitted status/history count; a leaked mastery update can be invisible. | Runtime uses wrong evidence (0% vs prior 100%), verifies live JDBC sessions as `cm_runtime`, snapshots full mastery ID/state, Enrollment, progress and history, checks null terminal score/time plus original masks/ungraded answers, and witnesses the exact Attempt's step-6 safe failure. Removing only the foreign mapping lets the same request succeed at 0%, store Weak and preserve mastery ID. A separate test-only leaked-mastery mutation fails the exact snapshot assertion. Consumer and upgrade still pass; no grant was added. | FIXED_AUTHOR_VERIFIED |
+| AD321-T04 | P2 | Existing fault callbacks do call real writes, but tests lack required positive witnesses and their fixture never changes Enrollment to COMPLETED. V12 lacks explicit logical submitted time; disable recovery covers step 6 only. | Fault witnesses require persisted terminal grading/answers, real mastery/progress/history SQL and the publisher's physical PostgreSQL transaction ID. Four practice/diagnostic cases prove Enrollment becomes COMPLETED before participation/history faults, then rolls back to ACTIVE with the manual row ID/flags intact. V12 asserts no committed effects and `submitted_at=expires_at`; disable recovery now covers steps 6 and 7 and still rejects step 5. | COMPLETED_AUTHOR_VERIFIED |
+| AD321-D01 | P3 | Original matrix names zero-byte `SkillMapper` as AD01 implementation. | Correct location is `SkillRepositoryImpl.toDomain` plus V003 scalar entities. The old record remains historical; the corrected authoritative matrix below supersedes that location. No duplicate conversion implementation or fabricated scaffold coverage was introduced. | FIXED_AUTHOR_VERIFIED |
+
+### Complete AD implementation and test-code matrix
+
+Live EP04 native inventory remains exactly eleven Issues. This matrix preserves
+all **34 Issue checkpoint rows**, but does not treat that count as the complete
+verification inventory: the five cross-cutting obligations T01–T04/D01 above and
+the B6 subcase matrix below are additional explicit audit obligations. Source and
+actual assertion paths, not filenames, Issue closure or checkboxes, establish the
+result. Plain representations require no redundant standalone test class.
+
+Common final production status: **IMPLEMENTED** for every row. Common final
+required automated test-code status: **IMPLEMENTED**, with new oracle surfaces
+**AUTHOR_VERIFIED** and unaffected incoming evidence **INDEPENDENTLY_VERIFIED**.
+Initial production status was IMPLEMENTED throughout; initial test gaps are named
+below. `U` = 650 distinct executed unit cases; `I` = 339 distinct PostgreSQL cases;
+`R` = final real-backend runtime. Tests marked U/I/R are the actual assertion paths
+described in the preceding author matrix, independently inspected and executed
+here; prior author counts were not accepted as execution evidence.
+
+| Issue / checkpoint | Effective requirement | Production implementation | Actual automated oracle | Initial independent test status → final evidence / remediation |
+| --- | --- | --- | --- | --- |
+| AD01 #33 model | V003; ADR005 §4 | `AD/domain/model/{Skill,SkillPrerequisite,LessonSkill}`: UUID-only references and Course-qualified edges | `modules/adaptive/AdaptivePersistenceMapperTest`, `skillgraph/SkillGraphTest`; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD01 mapping | V003; ADR005 §4 | `AD/infrastructure/persistence/entity/{SkillEntity,SkillPrerequisiteEntity,LessonSkillEntity}`, `SkillRepositoryImpl.toDomain`; V003 fields | Graph/mapping persistence and foreign-Course refusal in Flow; I | SUPPORTED → IMPLEMENTED; independent evidence retained; D01 location corrected by author |
+| AD03 #34 model | V005; ADR005 §6.1 | `AD/domain/model/{MasteryState,RecommendationType,LearnerSkillMastery,PathRecommendation}` | Mapper exact four/three stored codes and field round trips; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD03 mapping | V005; ADR005 §6.1 | `AD/infrastructure/persistence/entity/{LearnerSkillMasteryEntity,PathRecommendationEntity}`, `mapper/{MasteryMapper,RecommendationMapper}` | `AdaptivePersistenceMapperTest`; `integration/repository/AdaptivePersistenceIntegrationTest`; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD06 #42 mapping | ADR016 §§3/7; ADR011 §§4/9 | Same mappers; explicit code conversion, no default state | Mapper round trips/rejection; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD06 mastery-writes | ADR016 §§3/7; ADR011 §§4/9 | `AD/infrastructure/persistence/repository/LearnerSkillMasteryRepositoryImpl.storeState`, native upsert | Both upsert branches, row identity, privilege and rollback; I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD06 history-writes | ADR016 §§3/7; ADR011 §§4/9 | `PathRecommendationRepositoryImpl.append`, plain native INSERT in MANDATORY unit | Duplicate UUID cannot rewrite history; I; real submit/dedup I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD06 database-verification | ADR016 §§3/7; ADR011 §§4/9 | Immediate native SQL in caller lock order, no managed mastery entity | 26 repository cases; three participant failure stages and committed-state reads; I | PARTIAL (T01/T02/T03/T04) → IMPLEMENTED; new tests author-verified |
+| AD07 #165 repo | ADR005 §§3–5/8; CT05/CT40 | `AD/domain/repository/SkillRepository`, `AD/infrastructure/persistence/repository/SkillRepositoryImpl` | Flow graph/edge/mapping storage; I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD07 graph | ADR005 §§3–5/8; CT05/CT40 | `AD/domain/model/SkillGraph`, `AD/application/skillgraph/SkillGraphService` | Iterative direct/transitive cycle, foreign endpoint, concurrent mutation and ownership oracles; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD07 mapping | ADR005 §§3–5/8; CT05/CT40 | `SkillGraphService` authoring unchanged; AD13 uses Course assertion before filtering | Foreign mapping negative control, valid hidden positive, missing ancestry assertion; U/I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD07 rest | ADR005 §§3–5/8; CT05/CT40 | `AD/api/controller/SkillController`, existing DTOs/security/OpenAPI | Eight operations, closed inputs, safe ownership failures; I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD08 #166 validate | ADR005 §§6–7/13/15–18 | `AdaptiveSettingsService.requireEnablementReadiness`; `MasteryUpdateService` step 6 | No skills/Lessons/mappings, low coverage, corrupt graph/provider; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD08 settings | ADR005 §§6–7/13/15–18 | Course-owned guarded configuration, threshold freeze, normalized rationals and strong ETag | Combined conditions, history freeze, NOWAIT, savepoint/deadline and concurrent-writer oracles; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD08 rest | ADR005 §§6–7/13/15–18 | `AdaptiveSettingsController`, existing closed DTO/security binding | 428/412/409, admission/conditional syntax, GET/PUT and runtime settings; I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD09 #58 calculation | ADR005 §6; CT24 | `AD/application/mastery/MasteryCalculator`: exact correct/total counts | `MasteryCalculatorTest`; latest-evidence and diagnostic per-skill oracles; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD09 classification | ADR005 §6; CT24 | `MasteryStateClassifier` plus `MasteryThresholds`: exact rational cross-products; reversible state | Equality/below thresholds, 2/3 vs rounded 66.67, diagnostic Weak/Learning/Mastered; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD09 I-min/local verification | ADR005 §6; CT24 | Same approved calculator/classifier for production | U plus selected integration evidence I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD10 #167 init | ADR011 §11; CT25 | `MasteryUpdateService.applySubmittedEvidence`, same `QuizSubmittedEvent` consumer; no second pipeline | Captured scope, all three evidence-backed states, other skill/Course/learner isolation, repeated consumer delivery, Mastery Map/guidance readback, all three rollback stages; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained; T04 strengthens rollback oracle only |
+| AD10 skip/offer binding | ADR011 §11; CT25 | `PlacementDiagnosticService`, `AttemptService.readMyPlacementQuizId/start` | Server selection, active resume, one diagnostic, overdue/hidden/submitted exclusion, no-write skip; U/I; actual post-init offer removed I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD11 #168 decide | ADR011 §§6–10; ADR013 §19.4 E02 | `AdaptiveDecisionEngine`, `NextLessonResolver`, complete ordered `DecisionContext` | B6-R01–R08/R12/R14, tie-breaks; contrasting real submissions; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD11 testout | ADR011 §§6–10; ADR013 §19.4 E02 | Only incomplete published Lessons with all mapped skills Mastered; Course owns writes | Manual completion preservation, full Enrollment reconciliation, hidden exclusion; U/I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD11 remedial | ADR011 §§6–10; ADR013 §19.4 E02 | Direct prerequisite selection, completed-Lesson review, nonblocking warning | R02–R06/R14, completed remedial/read validity, differing learner paths; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD11 difficulty | ADR011 §§6–10; ADR013 §19.4 E02 | `PracticeDifficultySelector.recommendPractice`, `RecommendationService.readPracticeRecommendation`, `RecommendationController` | B8-P01–P09: target/fallback, uniform fixed-Quiz profiles, access, snapshot, runtime reads; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD13 #169 listen | ADR007 §§9–12; ADR011 §§3–5/12/24 | `QuizSubmittedEventListener`, actual `AttemptService.submit/finalizeExpired` publication and private execution scope | Source AST subscriber scan; live subscriber set; propagation, manual grading excluded; U/I | PARTIAL (T01/T02/T03/T04) → IMPLEMENTED; new tests author-verified |
+| AD13 mastery | ADR007 §§9–12; ADR011 §§3–5/12/24 | Strict stored policy, assessed-skill scope, authoritative latest tuple/counts, native categorical upsert | Invalid identity/count/scope, reversible diagnostic states, late finalization, freshness/replay; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD13 progress | ADR007 §§9–12; ADR011 §§3–5/12/24 | Course root → Quiz/Attempt/answers → mastery → Enrollment/progress → history; guarded ancestry assertion | Commit, after-mastery/Course/history faults, independent reads, concurrency, hidden/foreign/missing ancestry; I/R | PARTIAL (T01/T02/T03/T04) → IMPLEMENTED; new tests author-verified |
+| AD13 recommend | ADR007 §§9–12; ADR011 §§3–5/12/24 | `RecommendationService.readExecutionHistory` then `AdaptiveDecisionService.recordAndPublish` | Current guidance vs latest all-type instant, exact reasons/microseconds, no duplicate skip/guidance; U/I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD14 #170 history | ADR011 §9; ADR012 §9.4 CT29 | `RecommendationService.appendSelected`, append-only repository, selected drafts only | Real AD14 clock/dedup/history-order and FK rollback cases; I; whole submission I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD14 event | ADR011 §9; ADR012 §9.4 CT29 | `RecommendationCreatedEvent`; one event only for inserted rows, transaction-aware consumers | Real commit/rollback and failing AFTER_COMMIT consumer; I; no artificial human/notification acceptance | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD16 #171 map | ADR011 §§12–15/22–23; ADR012 CT13 | `MasteryQueryService.readMasteryMap/readOwnedMasteryMap`, admitted Assessment evidence | Stored states distinct from latestScore, current snapshot, actual diagnostic readback; U/I/R | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD16 insights | ADR011 §§12–15/22–23; ADR012 CT13 | `LearnerInsightsService`, joined-owner Course producers | Access/population, progress/counts, latest audit marker, all-type history, attempts and pagination; I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD16 reporting | ADR011 §§12–15/22–23; ADR012 CT13 | `MasteryQueryService.readMasteryDistribution`, admitted Admin consumer boundary | Unknown population, all four states, snapshot and least privilege; I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+| AD16 rest/guidance/Home | ADR011 §§12–15/22–23; ADR012 CT13 | Existing controllers/DTOs, bulk Home and common visible-current predicate | Eight CT33 operations; hidden/disabled/completion, selected vs unrelated rename, completed remedial, no writes, no stale-history fallback; U/I | SUPPORTED → IMPLEMENTED; independent evidence retained |
+
+`SkillMapper.java` remains an unused empty scaffold; conversion is implemented in
+the repository. `AdaptiveProfileScenarioTest` remains a separate evaluation
+scaffold and contributes no executed case. Named test scaffolds without executable
+cases were not counted. QA05 SD03 seeded-profile evaluation is not an AD-owned
+business-code gap and is not claimed complete.
+
+### Previous author finding closure
+
+| Previous finding | Independent disposition on 82bdc38 | Final evidence boundary |
+| --- | --- | --- |
+| AD13-IR-01 | VERIFIED_FIXED | Original production source returns 200 instead of required 500 in the foreign-mapping PostgreSQL control; incoming final source passes ancestry/hidden/admission tests. Production correction remains byte-identical. |
+| AD13-IR-02 | VERIFIED_FIXED | Original source fails five of the fourteen metadata-defense cases (Attempt/Quiz identity, attempt number, terminal/chronology); final source passes. Real producer already validates its own output; no impossible mock state is called an observed production defect. |
+| AD-VERIFY-01 | PARTIALLY_VERIFIED | Diagnostic/init/replay behavior independently works; T01/T02/T04 close remaining oracle/lifecycle obligations with author-side verification. |
+| AD-RUNTIME-01 | PARTIALLY_VERIFIED | Real restricted-role success independently reproduced, but original negative oracle insufficient; T03 strengthens it with author-side execution and a failing control. |
+| AD-DOC-01 | PARTIALLY_VERIFIED | Matrix largely traced; D01 and overbroad prior oracle-completion claims corrected here. This correction is authored, not independent closure. |
+
+### B6 and integration assessment
+
+| Obligation | Actual coverage and final conclusion |
+| --- | --- |
+| V01 | Real manual success commits persisted grading, assessed mastery, monotonic test-out, history and subsequent map/guidance; hidden targets excluded. |
+| V02 | Six existing practice/diagnostic fault cases plus four completion-changing cases. Positive stage/physical-transaction witnesses precede faults; independent committed-state reads prove result, answer, mastery, progress, Enrollment and recommendation rollback. Runtime uses contrasting evidence and stable IDs. |
+| V03 | Two deterministic scheduler failures leave the same Attempt overdue, another Course progresses, simulated fix allows one ordinary commit, repeated pass adds none. Presaved answer masks and logical expiry time checked. |
+| V04 | Actual listener invocation counts, complete live registrations, six registration-form controls and static tripwire. Exactly one business subscriber is currently implemented: Adaptive. ADR012 §9.3 approves Interaction's additional after-commit subscriber; that file is still empty. Full two-member CT28/B7-O14 notification integration remains separate IN17 work, not satisfied or prohibited by this AD result. |
+| V05 | Late older expiry does not regress mastery/history; producer cases check the full four-field tuple, ties, frozen membership/capture, eligibility and corruption. |
+| V06 | Practice/diagnostic disabled, insufficient coverage, unmapped published Lesson and null-policy cases; disabled readiness providers not called. Retained reporting oracles cover hidden/disabled/completed continue, valid completed remedial, selected/unrelated name changes, ACTIVE rejoin/COMPLETED Home population, current titles, no fallback and no writes. |
+| V07 | LEFT and absent membership finalization commits mastery only. |
+| V08 | Same-Course submissions serialize; threshold freeze, root contention, deliberate settings retry and concurrent owner writes are verified. Different Courses remain independent. |
+| V09 | Course participant root/actual transaction proof; Assessment private marker/thread/synchronization identity; no tx, wrong thread/Course, callback exit, reporting isolation, suspension and caller allowlists. Reporting APIs are never substituted for execution reads. No actor impersonation is introduced. |
+| V10 | Server-selected diagnostic, D2 active resume, one-diagnostic gate, hidden/overdue/submitted refusal; actual diagnostic initializes every captured skill, all three non-Unknown states, unrelated scope isolation, repeat delivery, map/guidance and null-policy behavior. |
+| V11 | Disable via real current-ETag settings relieves both coverage step 6 and persisted-history step 7; first mastery write step 5 still fails. NOWAIT contention and deliberate repeat retained. |
+| V12 | Two clients with different M/N scores, accepted save before failed POST or after rollback, committed saved masks retained, no effects of failed POST, final grading(N), `submitted_at=expires_at`, latest-evidence mastery/current routing and repeat suppression. |
+
+AD13 has one synchronous mandatory physical transaction: Course root → Quiz →
+Attempt/answers → mastery → Enrollment/progress → recommendation history.
+Failures propagate; native persistence is immediate. Assessment's private execution
+marker and Course's database-held-root proof remain separate admission checks.
+AD10 uses this same ordinary quiz path. Null-policy, disabled and nonjoined cases
+retain their distinct approved behavior. AD16 history read uses current guidance
+plus the latest instant across all types, preserving PR #313; reporting stays
+read-only REPEATABLE READ. No new production defect was independently confirmed.
+
+CO15's prior `CT08-EXECUTION-MAPPING-ANCESTRY-2026-11-29-r1` is independently
+supported as a necessary assertion-only Course extension, using the existing
+set-based ancestry read after actual root admission and before publication
+filtering. It accepts valid hidden same-Course targets and rejects missing/foreign
+ones, including empty-input admission, without data return, writes, new locks or
+privileges. The 10–15% behavioral estimate is credible against CO15's complete
+state/admission/locking/progress/reconciliation responsibilities and remains below
+the Leader's approximately-20% limit. This review adds no non-AD production
+extension and selects no new contract revision. Test placement preserves PR #299
+(open, head `59a4e368b554ce36bcd975d027bfb7b7c664b44d`); its branch was untouched.
+
+### Actual commands, results and controls
+
+Environment: macOS arm64, Temurin 25.0.4.1, real PostgreSQL 17.11 Testcontainers;
+Docker-local Linux backend built from the incoming production tree. Runtime image:
+`sha256:16ca96a653305ccfec575ad53e4617a88a4c322c252e3db477dd6c0532c14aea`.
+The first source build is independent of the prior author's image; all production
+and build bytes remain identical after test remediation, so the same immutable
+image is valid for final runtime testing. Bootstrap/migrator identities are only
+setup/inspection; actual JDBC application sessions are asserted `cm_runtime`.
+
+From `backend/`:
+
+```bash
+# Incoming production/boundary units: 401, zero failures/errors/skips.
+./mvnw -B -q '-Dtest=MasteryUpdateServiceTest,QuizSubmittedEventListenerTest,PlacementDiagnosticServiceTest,LessonProgressServiceTest,AttemptServiceTest,QuestionBankServiceTest,AdaptiveDecisionEngineTest,AdaptiveDecisionServiceTest,RecommendationServiceTest,MasteryCalculatorTest,MasteryStateClassifierTest' test
+# Remaining AD models/rules/bindings and manual-assignment producer: 249, zero failures/errors/skips.
+./mvnw -B -q '-Dtest=AdaptivePersistenceMapperTest,SkillGraphTest,PracticeDifficultySelectorTest,NextLessonResolverTest,AdaptiveSettingsServiceTest,MasteryQueryServiceTest,PracticeQuizProfilesTest,QuestionSelectionServiceTest,QuizGradingServiceTest,AssessmentRepresentationsTest,SubmissionServiceTest' test
+# Changed scanner unit: 5 pass; subset of 650, not added to that total.
+./mvnw -B -q -Dtest=QuizSubmittedEventListenerTest test
+# Incoming independent PostgreSQL: outer189 + timed/coverage77 + persistence26.
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest,AssessmentPersistenceIntegrationTest$TimedAttemptRuntime,AssessmentPersistenceIntegrationTest#as18*'
+# Explicit nested discovery: incoming35; final47. Raw XML stored separately.
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution'
+# Final common-lifecycle regression: actual XML236 = outer189 + nested47.
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest'
+```
+
+Distinct final evidence: **650 unit + 339 PostgreSQL** cases, zero failures/errors/
+skips. PostgreSQL = final 189 outer + 47 nested + retained independent 77 producer +
+26 repository cases. The final single-class outer selector also executes nested
+cases; the earlier composite selector did not. Raw testcase classnames, not assumed
+selector behavior, determine these counts. Repeated runs/subsets are not added.
+Initial nonexistent `TimedQuizEvidenceIntegrationTest` selector contributed no
+producer cases; the real documented producer selectors above supplied those 77.
+
+From repository root:
+
+```bash
+docker build -t codemastery-backend:pr321-independent-review backend
+BACKEND_IMAGE=codemastery-backend:pr321-independent-review BACKEND_PORT=18145 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+bash -n infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+git diff --check
+```
+
+Final runtime passes both consumer and upgrade, with **20 AD13 checks** and zero
+permission-denied/SQLSTATE42501 log matches. Existing positive/negative privilege
+qualification and V008→V009 upgrade remain intact. No shared/production VM was
+contacted, modified or deployed.
+
+Separate disposable controls (excluded from passing totals):
+
+- Original `b3504c4` MasteryUpdateService with incoming tests: 52 run, eight expected
+  failures (five metadata defenses, three ancestry call/order assertions); foreign
+  mapping integration: one expected assertion failure, actual 200 vs required500.
+- Old source/live subscriber oracles accept a generic production subscriber; explicit
+  zero-arg handler is missed only statically. Old nested cleanup lock probe reproduces
+  `55P03`. These establish the initial findings, not a product-test pass.
+- Final scanner + generic subscriber: one expected unit assertion failure.
+- Final live oracle + generic subscriber and old cleanup ordering: two cases,
+  one expected subscriber assertion failure and one expected `55P03` cleanup error.
+- Final runtime snapshot + test-only leaked mastery state: expected failure at the
+  exact snapshot assertion, with terminal/mask checks already passing.
+- JUnit lifecycle-only probe: one pass, observed nested cleanup then enclosing
+  cleanup. Controls never alter deliverable production source or add permanent hooks.
+
+An initial shell redirection used a nonexistent scratch log path, an archive helper
+used an unsupported Python `filter` argument, a comparison first lacked two old
+Git objects, and an unquoted zsh ruleset query failed. Each was corrected before
+its result was used; none is test success or evidence of a product defect.
+
+Unchanged frontend/E2E/storage/release/sample-data suites and broad full verify
+were unnecessary for this test-only delta. Independent QA05 seeded evaluation,
+IN17 notification integration and QA03/QA04 acceptance remain external obligations.
+No CI state was polled or awaited.
+
+### Preservation and smallest remaining independent review
+
+| Prior capability | Previously reviewed HEAD | Applicability at final production tree |
+| --- | --- | --- |
+| PR #304 offer admission and AD10-IR-01/02 | `baa1f7698a9af2e3179630450a0f5f262f7db011` | Placement service is unchanged; later guidance/read expansion was separately inspected and exercised by current reporting/init cases. Foreign/hidden safe behavior and OpenAPI correction remain. |
+| PR #313 AD16 reporting and execution-history handoff | `aeed2c24c52df720085cb125b4dc8adc18aa558a` | Core query/insights/history services retained; later mastery reads, Course progress filter and ancestry assertion changes inspected. Current 189 reporting cases and real AD13 handoff exercised. |
+| PR #314 AD08 settings/budgets | `fdd910c5ba701e140970dd80ab69400c4c6fda29` | Core policy/guard budget remains; later bounded public-error/security refinements inspected and current settings/concurrency/runtime paths executed. |
+| PR #278 routing/practice | `7649479637ade079c01aec0dae6d41041b2f6b7b` | Pure selector retained; later read producers and payload additions inspected, fixed-Quiz E02/runtime/reporting cases executed. |
+| PR #277 recommendation history/event | `88cdffaf1a7c7edf02af2a1c48ac6d42a7689b2f` | Append/event/clock semantics retained; later decision/reporting extensions inspected and current native transaction/event cases executed. |
+
+Per-file exact byte comparisons and relevant changed paths are in the evidence
+archive. A prior APPROVED GitHub record is recorded as approval at its exact SHA,
+not proof of every current contract or test. Historical-only records are not counted
+as newly executed tests. New independent incoming evidence remains applicable to
+unchanged production behavior and unchanged assertion paths; final test/oracle
+changes do not erase those findings or require a new comprehensive AD review.
+
+The remaining independent closure is focused on exactly the remediation delta:
+`QuizSubmittedEventListenerTest`, Flow's subscriber/cleanup/fault/completion/V11/V12
+changes, the strengthened runtime script, and this documentation/traceability.
+A reviewer should inspect that delta and execute the five listener unit cases,
+explicit final nested47 plus common-cleanup cases (one outer236 run suffices), and
+runtime20/consumer/upgrade with its negative controls as necessary. The unchanged
+650-unit/77-producer/26-repository capability need not be exhaustively rerun without
+a concrete regression reason. No production or contract delta requires rereview.
+
+Final answers: all required AD production code is implemented; all required AD
+automated-test code is now implemented and author-verified; all five new findings
+are corrected. The five *previous* author findings are not all independently
+closed: IR-01/02 are, while new completion of VERIFY/RUNTIME/DOC remains authored.
+The Leader should obtain this focused independent oracle/cleanup review before an
+unconditional Approve recommendation for the final HEAD. No additional full-module
+review is requested.
+
+Retained gates: eligible CODEOWNER/module and LD-11 joint owner review; required
+exact-head CI and protected integration; independent QA03/QA04, QA05 seeded
+assessment, relevant frontend delivery, IN17's separately approved notification
+integration, ADR011 §5 operational-risk acceptance, release and deployment.
+No approval, merge, Issue closure or Project status update was performed. No new
+operational risk was accepted. AI-assisted work: OpenAI Codex independently
+reviewed the incoming revision, then authored these test/oracle/documentation
+corrections under the Leader's explicit delegation. Git author and committer use
+the original contributor metadata by consent; authenticated pusher is separately
+verified as `chi-thanh-nguyen`. Git metadata is not proof of human implementation,
+legal identity, approval or a cryptographic signature.
