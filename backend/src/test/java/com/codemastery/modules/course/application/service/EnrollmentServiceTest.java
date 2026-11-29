@@ -130,6 +130,27 @@ class EnrollmentServiceTest {
             assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transactional.propagation());
         }
     }
+    @Test void joinedLearnerIdsReturnsAnImmutableSetReadFromTheRepositoryOnly() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of(course, java.util.Set.of(a, b)));
+        var ids = service.joinedLearnerIds(course);
+        assertEquals(java.util.Set.of(a, b), ids);
+        assertThrows(UnsupportedOperationException.class, () -> ids.add(UUID.randomUUID()));
+        verify(repository).joinedLearnerIds(java.util.List.of(course)); verifyNoMoreInteractions(repository); verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsIsEmptyForAMissingCourseAndRejectsANullId() {
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of());
+        assertEquals(java.util.Set.of(), service.joinedLearnerIds(course));
+        assertThrows(IllegalArgumentException.class, () -> service.joinedLearnerIds(null));
+        verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsIsAnActorlessReadOnlyParticipantAtReadCommitted() throws Exception {
+        var transactional = EnrollmentService.class.getMethod("joinedLearnerIds", UUID.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertTrue(transactional.readOnly());
+        assertEquals(org.springframework.transaction.annotation.Isolation.READ_COMMITTED, transactional.isolation());
+        assertEquals(org.springframework.transaction.annotation.Propagation.REQUIRED, transactional.propagation());
+    }
     @Test void membershipReadUsesApprovedVisibilityCheckBeforeLookingUpCurrentLearner() {
         learner(); doThrow(new ResourceNotFoundException("Unavailable")).when(access).requireEnrolmentEligibility(course);
         assertThrows(ResourceNotFoundException.class, () -> service.membership(course)); verifyNoInteractions(repository);

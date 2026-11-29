@@ -104,6 +104,17 @@ public class EnrollmentService {
         return enrollments.enrollmentMetrics(courseId).map(row -> metrics(row, enrollments.joinedLearnerIds(List.of(courseId))));
     }
 
+    /**
+     * CT22.active-learners (ADR012 section 3.2): the IDs of the learners joined to one Course (active or completed
+     * memberships), empty when the Course has none or does not exist. Actorless: the callers are Interaction's
+     * NotificationEventListener and DeadlineReminderScheduler, which admit the Course first. It takes no lock and
+     * writes nothing; it joins the caller's transaction and otherwise runs read-only at READ COMMITTED.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public Set<UUID> joinedLearnerIds(UUID courseId) {
+        if (courseId == null) throw new IllegalArgumentException("Identifier must not be null");
+        return Set.copyOf(enrollments.joinedLearnerIds(List.of(courseId)).getOrDefault(courseId, Set.of()));
+    }
     private static CourseEnrollmentMetrics metrics(EnrollmentRepository.EnrollmentMetricsRow row, Map<UUID, Set<UUID>> joined) {
         var learners = joined.getOrDefault(row.courseId(), Set.of());
         if (learners.size() != row.activeEnrollments() + row.completedEnrollments() || row.completedLearners() > learners.size()) {
