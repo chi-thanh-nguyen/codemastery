@@ -18,9 +18,9 @@ export interface SegmentedControlProps<T extends string> {
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
     return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
-        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: 1 } : {} }}>
+        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: '1 0 auto' } : {} }}>
         {options.map((option) => <ToggleButton key={option.value} value={option.value} disableRipple aria-controls={controls}
-            sx={{ position: 'relative', zIndex: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
+            sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
                 // Full-height, non-overlapping buttons own the 44px track; only the visual pill is inset.
                 '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: `${radius.pill}px` },
                 '&:hover': { bgcolor: 'transparent', '&::before': { bgcolor: roles.bg.hover } },
