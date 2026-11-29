@@ -2681,6 +2681,8 @@ it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph 
     expect(text()).toContain('Saved: the skill Retained arrays'); expect(text()).toMatch(/1 (?:other )?change was not attempted/);
     expect(addCoursePrerequisite).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2);
     expect(sharedProbe.mutationUncertain).toBe(outcome === 'unknown');
+    const retained = [...document.querySelectorAll(outcome === 'acknowledged' ? '[role="status"]' : '[role="alert"]')].find(node => node.textContent?.includes('Saved: the skill Retained arrays'));
+    expect(retained).toBeTruthy();
     if (outcome === 'unknown') expect(text()).toContain("We couldn't confirm whether this change was saved");
     else expect(text()).not.toContain('A change had an unknown outcome.');
     await click('Skills'); expect(text()).toContain('Saved: the skill Retained arrays');

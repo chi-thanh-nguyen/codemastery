@@ -252,7 +252,7 @@ function CourseSkillsEditor() {
                 options={[{ value: 'graph', label: 'Skill graph' }, { value: 'mapping', label: 'Lesson mapping' }, { value: 'adaptive', label: 'Adaptive mode' }]} />
         </Box>
         {notice && <Typography role="status" sx={{ color: 'text.secondary' }}>{notice}</Typography>}
-        {tab === 'graph' && !notice && !formError && skillSaveResult && <Alert severity={skillSaveResult.severity}
+        {tab === 'graph' && !notice && !formError && skillSaveResult && <Alert severity={skillSaveResult.severity} role={skillSaveResult.severity === 'error' ? 'alert' : 'status'}
             onClose={() => recordSkillSaveResult?.(null)}>{skillSaveResult.message}</Alert>}
         {/* U2: a failed re-read with an unknown outcome keeps the last graph and the open skill draft (D12-3 page alert). */}
         {tab !== 'adaptive' && skillGraph.error && graph ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skillGraph.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert> : null}
