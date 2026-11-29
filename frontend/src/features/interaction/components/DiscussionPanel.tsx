@@ -1,18 +1,23 @@
-import { useState } from 'react';
-import { Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from '@mui/material';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Alert, Snackbar, Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from '@mui/material';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { StatusPill } from '../../../shared/components/StatusPill';
 import { Monogram } from '../../../shared/components/AppHeader';
 import { ErrorView, LoadingView } from '../../../shared/components/StatusViews';
 import type { DiscussionPostView, DiscussionReplyView } from '../types/interactionTypes';
 import { radius, roles } from '../../../app/theme/theme';
+import { useAuth } from '../../auth/hooks/useAuth';
+import { useDiscussion } from '../hooks/useDiscussion';
+import { ApiError } from '../../../shared/types/apiTypes';
+import { ReportContentDialog } from './ReportContentDialog';
+import type { DiscussionThread } from '../types/interactionTypes';
 
 export interface DiscussionPanelProps {
     lessonTitle: string;
     posts: DiscussionPostView[];
     onAsk?: (text: string) => void | Promise<unknown>;
     onReply?: (postId: string, text: string) => void | Promise<unknown>;
-    onReport?: (postId: string) => void;
+    onReport?: (postId: string, trigger?: HTMLElement) => void;
     /** Both learners with lesson access and the owning instructor can reply (CT30). */
     canReply: boolean;
     title?: string;
@@ -44,35 +49,44 @@ export function DiscussionPanel({
     onLoadMore,
     emptyMessage = 'Ask the first question about this lesson.',
 }: DiscussionPanelProps) {
+    const titleId = useId();
+    const sending = useRef(false), mounted = useRef(false);
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const [draft, setDraft] = useState('');
     const [formError, setFormError] = useState<string | null>(null);
 
     const visiblePosts = posts.filter((post) => !post.hidden);
 
     return (
-        <Box component="section" aria-labelledby="discussion-title">
-            <Typography id="discussion-title" variant="h2" sx={{ mb: 0.5 }}>
+        <Box component="section" aria-labelledby={titleId}>
+            <Typography id={titleId} component="h2" variant="h2" sx={{ mb: 0.5 }}>
                 {title}
             </Typography>
             <Typography variant="body2" sx={{ color: roles.text.secondary, mb: 3 }}>
                 Questions about “{lessonTitle}”.
             </Typography>
 
+            {onRetry && <Button variant="text" onClick={onRetry} disabled={loading || posting} sx={{ mb: 2 }}>Refresh questions</Button>}
+
             {onAsk && (
                 <Box
                     component="form"
                     onSubmit={async (event) => {
                         event.preventDefault();
+                        if (sending.current || posting) return;
                         if (!draft.trim()) {
                             setFormError('Write your question first.');
                             return;
                         }
+                        sending.current = true;
                         setFormError(null);
                         try {
                             await onAsk(draft);
-                            setDraft('');
+                            if (mounted.current) setDraft('');
                         } catch (err: unknown) {
-                            setFormError(err instanceof Error ? err.message : "Couldn't post your question. Try again.");
+                            if (mounted.current && !(err instanceof ApiError && err.kind === 'cancelled')) setFormError(err instanceof ApiError ? err.message : "Couldn't post your question. Try again.");
+                        } finally {
+                            sending.current = false;
                         }
                     }}
                     sx={{ bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, p: 2.5, mb: 3 }}
@@ -83,7 +97,7 @@ export function DiscussionPanel({
                         multiline
                         minRows={3}
                         fullWidth
-                        disabled={posting}
+                        disabled={posting || loading || !!error}
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
                         error={!!formError}
@@ -95,7 +109,7 @@ export function DiscussionPanel({
                         <Button
                             type="submit"
                             variant="contained"
-                            disabled={posting}
+                            disabled={posting || loading || !!error}
                             startIcon={<PresentationIcon name="send" />}
                         >
                             {posting ? 'Posting…' : 'Post question'}
@@ -157,7 +171,7 @@ export function DiscussionPanel({
                                         </Box>
                                     )}
                                     {canReply && onReply && (
-                                        <ReplyComposer disabled={posting} onSend={(text) => onReply(post.id, text)} />
+                                        <ReplyComposer disabled={posting || loading || !!error} onSend={(text) => onReply(post.id, text)} />
                                     )}
                                 </Box>
                             );
@@ -177,7 +191,8 @@ export function DiscussionPanel({
     );
 }
 
-function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: string) => void }) {
+function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: string, trigger?: HTMLElement) => void }) {
+    const trigger = useRef<HTMLButtonElement>(null);
     const [menu, setMenu] = useState<HTMLElement | null>(null);
     const authorName = item.author?.trim() ? item.author : 'Unknown user';
 
@@ -186,7 +201,7 @@ function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: s
             <Monogram name={authorName} size={36} tone="ink" />
             <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                    <Typography sx={{ fontWeight: 600 }}>{authorName}</Typography>
+                    <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{authorName}</Typography>
                     {item.role === 'Instructor' && (
                         <StatusPill size="tag" tone="sky" icon="user">
                             Instructor
@@ -201,15 +216,17 @@ function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: s
                         {item.createdAtLabel}
                     </Typography>
                 </Box>
-                <Typography sx={{ mt: 0.5, overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
+                <Typography sx={{ mt: 0.5, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
                     {item.body}
                 </Typography>
             </Box>
             {onReport && (
                 <>
                     <IconButton
+                        ref={trigger}
                         aria-label={`More actions for ${authorName}'s post`}
                         aria-haspopup="menu"
+                        aria-expanded={!!menu || undefined}
                         onClick={(event) => setMenu(event.currentTarget)}
                         sx={{ width: 44, height: 44 }}
                     >
@@ -219,7 +236,7 @@ function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: s
                         <MenuItem
                             onClick={() => {
                                 setMenu(null);
-                                onReport(item.id);
+                                onReport(item.id, trigger.current ?? undefined);
                             }}
                         >
                             <PresentationIcon name="flag" sx={{ fontSize: 18, mr: 1 }} />
@@ -239,6 +256,8 @@ function ReplyComposer({
     onSend: (text: string) => void | Promise<unknown>;
     disabled?: boolean;
 }) {
+    const sending = useRef(false), mounted = useRef(false);
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const [open, setOpen] = useState(false);
     const [text, setText] = useState('');
     const [replyError, setReplyError] = useState<string | null>(null);
@@ -248,7 +267,8 @@ function ReplyComposer({
             <Button
                 variant="text"
                 size="small"
-                sx={{ mt: 1.5, ml: { sm: 5.5 } }}
+                sx={{ mt: 1.5, ml: { sm: 5.5 }, minHeight: 44 }}
+                disabled={disabled}
                 onClick={() => setOpen(true)}
                 startIcon={<PresentationIcon name="reply" />}
             >
@@ -262,14 +282,17 @@ function ReplyComposer({
             component="form"
             onSubmit={async (event) => {
                 event.preventDefault();
-                if (!text.trim()) return;
+                if (sending.current || disabled) return;
+                if (!text.trim()) { setReplyError('Write your reply first.'); return; }
+                sending.current = true;
                 setReplyError(null);
                 try {
                     await onSend(text);
-                    setText('');
-                    setOpen(false);
+                    if (mounted.current) { setText(''); setOpen(false); }
                 } catch (err: unknown) {
-                    setReplyError(err instanceof Error ? err.message : "Couldn't post reply. Try again.");
+                    if (mounted.current && !(err instanceof ApiError && err.kind === 'cancelled')) setReplyError(err instanceof ApiError ? err.message : "Couldn't post reply. Try again.");
+                } finally {
+                    sending.current = false;
                 }
             }}
             sx={{ mt: 2, ml: { sm: 6 } }}
@@ -287,13 +310,82 @@ function ReplyComposer({
                 helperText={replyError}
             />
             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', mt: 1 }}>
-                <Button variant="outlined" size="small" onClick={() => setOpen(false)} disabled={disabled}>
+                <Button variant="outlined" size="small" sx={{ minHeight: 44 }} onClick={() => setOpen(false)} disabled={disabled}>
                     Cancel
                 </Button>
-                <Button type="submit" variant="contained" size="small" disabled={disabled || !text.trim()}>
+                <Button type="submit" variant="contained" size="small" sx={{ minHeight: 44 }} disabled={disabled || !text.trim()}>
                     {disabled ? 'Posting…' : 'Post reply'}
                 </Button>
             </Box>
         </Box>
     );
+}
+
+/** Relative labels use the server instant, never a fabricated post time. Local timer makes no API calls. */
+export function discussionTime(createdAt: string, now = Date.now()) {
+    const seconds = (Date.parse(createdAt.toUpperCase()) - now) / 1000;
+    if (Math.abs(seconds) < 5) return 'Just now';
+    const units = [[31536000, 'year'], [2592000, 'month'], [86400, 'day'], [3600, 'hour'], [60, 'minute'], [1, 'second']] as const;
+    const [scale, unit] = units.find(([size]) => Math.abs(seconds) >= size) ?? units[units.length - 1];
+    return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(Math.round(seconds / scale), unit);
+}
+export function discussionView(thread: DiscussionThread, now: number): DiscussionPostView {
+    const post = (item: DiscussionThread | DiscussionThread['replies'][number]): DiscussionReplyView => ({
+        id: item.id, author: item.authorDisplayName ?? 'Unknown user', role: item.authorRole === 'Instructor' ? 'Instructor' : 'Learner',
+        mine: item.mine, body: item.content, createdAtLabel: discussionTime(item.createdAt, now),
+    });
+    return { ...post(thread), replies: thread.replies.map(post) };
+}
+
+/** Production adapter: only decoded CT30 rows, keyed by its composing Course/Lesson/session owner. */
+interface LiveDiscussionProps { courseId: string; lessonId: string; lessonTitle: string; instructor?: boolean }
+export function LiveDiscussion(props: LiveDiscussionProps) {
+    const auth = useAuth();
+    return <DiscussionOwner key={`${props.courseId}:${props.lessonId}:${auth.generation}`} {...props} />;
+}
+function DiscussionOwner({ courseId, lessonId, lessonTitle, instructor = false }: LiveDiscussionProps) {
+    const state = useDiscussion(lessonId, 20, courseId);
+    const [reportId, setReportId] = useState<string | null>(null), [receipt, setReceipt] = useState(false);
+    const [now, setNow] = useState(Date.now);
+    const reportTrigger = useRef<HTMLElement | null>(null);
+    const mounted = useRef(false);
+    useEffect(() => {
+        if (reportId === null && reportTrigger.current?.isConnected && document.activeElement === document.body) {
+            reportTrigger.current.focus(); reportTrigger.current = null;
+        }
+    }, [reportId]);
+    useEffect(() => {
+        mounted.current = true;
+        const timer = window.setInterval(() => setNow(Date.now()), 30000);
+        return () => { mounted.current = false; window.clearInterval(timer); };
+    }, []);
+    const blocked = !!state.pending || state.uncertain;
+    return <>
+        {state.pending && <Alert severity="info" sx={{ mb: 2 }} action={<Button onClick={state.stopWaiting}>Stop waiting</Button>}>
+            A submission is pending. Stopping does not undo it.
+        </Alert>}
+        {state.uncertain && <Alert severity="warning" sx={{ mb: 2 }}>
+            We couldn't confirm the submission. Refresh and inspect the questions before another explicit attempt.
+            A report may already exist. The original submission may still finish.
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
+                <Button onClick={() => void state.refresh()} disabled={state.loading}>Refresh questions</Button>
+                <Button onClick={state.allowAnotherAttempt} disabled={state.loading}>Allow another attempt</Button>
+            </Box>
+        </Alert>}
+        <DiscussionPanel lessonTitle={lessonTitle} posts={state.threads.map(thread => discussionView(thread, now))}
+            onAsk={state.askQuestion} onReply={state.replyToQuestion} canReply
+            onReport={blocked ? undefined : (id, trigger) => { reportTrigger.current = trigger ?? null; setReportId(id); }} posting={blocked} loading={state.loading} error={state.error}
+            onRetry={() => void state.refresh()} hasMore={state.hasMore} loadingMore={state.loadingMore}
+            onLoadMore={() => void state.loadMore()} emptyMessage={instructor ? 'No questions on this lesson yet.' : undefined} />
+        <ReportContentDialog key={reportId ?? 'closed'} open={reportId !== null} targetLabel="this post" busy={state.reporting}
+            uncertain={state.uncertain} onAllowAnotherAttempt={state.allowAnotherAttempt} onStopWaiting={state.stopWaiting}
+            onCancel={() => setReportId(null)} onSubmit={async reason => {
+                if (!reportId) return;
+                await state.submitPostReport(reportId, reason);
+                if (mounted.current && state.isCurrent()) { setReportId(null); setReceipt(true); }
+            }} />
+        <Snackbar open={receipt} autoHideDuration={6000} onClose={() => setReceipt(false)}>
+            <Alert severity="success" role="status" onClose={() => setReceipt(false)}>Thanks. An administrator will review this report.</Alert>
+        </Snackbar>
+    </>;
 }

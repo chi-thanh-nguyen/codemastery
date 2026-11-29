@@ -1,27 +1,22 @@
-import { useState } from 'react';
+import { useAuth } from '../../../auth/hooks/useAuth';
+import { useCourseEditorContext } from '../hooks/useCourseEditor';
+import { LiveDiscussion } from '../../../interaction/components/DiscussionPanel';
+import { LessonReportAction } from '../../../interaction/components/ReportContentDialog';
+import { LoadingView } from '../../../../shared/components/StatusViews';
 import type { ReactNode } from 'react';
 import {
     Alert,
     Box,
     ButtonBase,
-    Chip,
     FormControl,
     InputLabel,
     MenuItem,
     Select,
-    Snackbar,
     Typography,
 } from '@mui/material';
 import { useSearchParams } from 'react-router';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { radius, roles } from '../../../../app/theme/theme';
-import { DiscussionPanel } from '../../../interaction/components/DiscussionPanel';
-import { ReportContentDialog } from '../../../interaction/components/ReportContentDialog';
-import { useDiscussion } from '../../../interaction/hooks/useDiscussion';
-import type {
-    DiscussionPostView,
-    DiscussionThread,
-} from '../../../interaction/types/interactionTypes';
 
 export interface QaLessonSummary {
     id: string;
@@ -96,141 +91,37 @@ export function LessonQaPage({ lessons, selectedId, onSelect, discussion }: Less
     );
 }
 
-// --- Live S18c Instructor Lesson Q&A (DESIGN.md r12) ---
-
-export interface CourseLessonOption {
-    id: string;
-    title: string;
-    published: boolean;
-}
-
-export interface LiveLessonQaPageProps {
-    lessons: CourseLessonOption[];
-}
-
-function toDiscussionPostView(thread: DiscussionThread): DiscussionPostView {
-    return {
-        id: thread.id,
-        author: thread.authorDisplayName ?? 'Unknown user',
-        role: thread.authorRole === 'Instructor' ? 'Instructor' : 'Learner',
-        createdAtLabel: new Date(thread.createdAt).toLocaleString('en-US', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-        }),
-        body: thread.content,
-        mine: thread.mine,
-        replies: thread.replies.map((reply) => ({
-            id: reply.id,
-            author: reply.authorDisplayName ?? 'Unknown user',
-            role: reply.authorRole === 'Instructor' ? 'Instructor' : 'Learner',
-            createdAtLabel: new Date(reply.createdAt).toLocaleString('en-US', {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-            }),
-            body: reply.content,
-            mine: reply.mine,
-        })),
-    };
-}
-
-/**
- * Live S18c Instructor Lesson Q&A: canonical lesson select (no counts/unanswered inbox),
- * hidden lessons marked "(hidden)", persisted in `?lessonId=`.
- */
-export function LiveLessonQaPage({ lessons }: LiveLessonQaPageProps) {
+/** S18c consumes the shell's authoritative owned Course tree; no second Course read. */
+export function LiveLessonQaPage() {
+    const { courseId, course } = useCourseEditorContext()!;
+    const auth = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
-    const lessonParam = searchParams.get('lessonId');
-    const activeLesson = lessons.find((l) => l.id === lessonParam) ?? lessons[0];
-
-    const {
-        threads,
-        loading,
-        loadingMore,
-        posting,
-        error,
-        hasMore,
-        loadMore,
-        refresh,
-        replyToQuestion,
-        submitPostReport,
-    } = useDiscussion(activeLesson?.id);
-
-    const [reportingPostId, setReportingPostId] = useState<string | null>(null);
-    const [reportingBusy, setReportingBusy] = useState(false);
-    const [receiptOpen, setReceiptOpen] = useState(false);
-
-    const posts = threads.map(toDiscussionPostView);
-
-    if (lessons.length === 0) {
-        return <Alert severity="info">This course has no lessons yet.</Alert>;
-    }
-
-    return (
-        <Box>
-            <FormControl sx={{ mb: 3, minWidth: 280 }} size="small">
-                <InputLabel id="live-lesson-select-label">Lesson</InputLabel>
-                <Select
-                    labelId="live-lesson-select-label"
-                    value={activeLesson?.id ?? ''}
-                    label="Lesson"
-                    onChange={(e) => {
-                        const nextParams = new URLSearchParams(searchParams);
-                        nextParams.set('lessonId', e.target.value);
-                        setSearchParams(nextParams, { replace: true });
-                    }}
-                >
-                    {lessons.map((lesson) => (
-                        <MenuItem key={lesson.id} value={lesson.id}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <span>{lesson.title}</span>
-                                {!lesson.published && <Chip label="(hidden)" size="small" />}
-                            </Box>
-                        </MenuItem>
-                    ))}
+    if (course.loading) return <LoadingView message="Loading lessons…" />;
+    if (course.error || !course.data) return <Alert severity="warning">Lessons couldn't be loaded. Use Try again above to refresh the course.</Alert>;
+    const lessons = course.data.chapters.flatMap(chapter => chapter.lessons);
+    if (lessons.length === 0) return <Alert severity="info">This course has no lessons yet.</Alert>;
+    // Absent query selects the first canonical Lesson. A supplied invalid/duplicate query never
+    // silently selects another Lesson, nor dispatches a discussion request with an unadmitted ID.
+    const values = searchParams.getAll('lessonId');
+    const selected = values.length === 0 ? lessons[0] : values.length === 1
+        ? lessons.find(lesson => lesson.id.toLowerCase() === values[0].toLowerCase()) : undefined;
+    const select = (id: string) => {
+        const params = new URLSearchParams(searchParams); params.set('lessonId', id);
+        setSearchParams(params); // deliberate selection participates in Back/Forward
+    };
+    return <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+            <FormControl sx={{ flex: '1 1 240px', minWidth: 0, maxWidth: '100%' }}>
+                <InputLabel id="qa-lesson-label">Lesson</InputLabel>
+                <Select labelId="qa-lesson-label" label="Lesson" value={selected?.id ?? ''} onChange={event => select(event.target.value)}>
+                    {lessons.map(lesson => <MenuItem key={lesson.id} value={lesson.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                        {lesson.title}{lesson.publicationStatus === 'hidden' ? ' (hidden)' : ''}
+                    </MenuItem>)}
                 </Select>
             </FormControl>
-
-            {activeLesson && (
-                <DiscussionPanel
-                    lessonTitle={activeLesson.title}
-                    posts={posts}
-                    loading={loading}
-                    loadingMore={loadingMore}
-                    posting={posting}
-                    error={error}
-                    hasMore={hasMore}
-                    onLoadMore={loadMore}
-                    onRetry={refresh}
-                    onReply={(postId, text) => replyToQuestion(postId, text)}
-                    onReport={(postId) => setReportingPostId(postId)}
-                    canReply={true}
-                    emptyMessage="No questions on this lesson yet."
-                />
-            )}
-
-            <ReportContentDialog
-                open={!!reportingPostId}
-                targetLabel="this post"
-                busy={reportingBusy}
-                onSubmit={async (reason) => {
-                    if (!reportingPostId) return;
-                    setReportingBusy(true);
-                    try {
-                        await submitPostReport(reportingPostId, reason);
-                        setReportingPostId(null);
-                        setReceiptOpen(true);
-                    } finally {
-                        setReportingBusy(false);
-                    }
-                }}
-                onCancel={() => setReportingPostId(null)}
-            />
-
-            <Snackbar open={receiptOpen} autoHideDuration={6000} onClose={() => setReceiptOpen(false)}>
-                <Alert severity="success" role="status" onClose={() => setReceiptOpen(false)}>
-                    Thanks. An administrator will review this report.
-                </Alert>
-            </Snackbar>
+            {selected && <LessonReportAction key={`${courseId}:${selected.id}:${auth.generation}`} courseId={courseId} lessonId={selected.id} />}
         </Box>
-    );
+        {selected ? <LiveDiscussion key={`${courseId}:${selected.id}:${auth.generation}`} courseId={courseId} lessonId={selected.id} lessonTitle={selected.title} instructor />
+            : <Alert severity="warning">This lesson isn't available in this course. Choose a lesson above.</Alert>}
+    </Box>;
 }

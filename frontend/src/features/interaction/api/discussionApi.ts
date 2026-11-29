@@ -19,6 +19,33 @@ export interface DiscussionRequestOptions {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const roles = new Set<DiscussionAuthorRole>(['Learner', 'Instructor', 'Administrator']);
 
+// RFC3339 with calendar validation; keep sub-millisecond precision for CT30 ordering.
+function instant(value: unknown): bigint | null {
+    if (typeof value !== 'string') return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$/.exec(value);
+    if (!match) return null;
+    const [, y, m, d, h, min, sec, fraction = '', zone] = match;
+    const year = Number(y), month = Number(m), day = Number(d);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1] || Number(h) > 23 ||
+        Number(min) > 59 || Number(sec) > 59 || zone.length > 1 && (Number(zone.slice(1, 3)) > 23 || Number(zone.slice(4)) > 59)) return null;
+    const second = Date.parse(`${y}-${m}-${d}T${h}:${min}:${sec}${zone.toUpperCase()}`);
+    return Number.isFinite(second) ? BigInt(second) * 1000000n + BigInt(fraction.padEnd(9, '0')) : null;
+}
+
+function text(value: unknown): value is string {
+    return typeof value === 'string' && /\S/u.test(value) && !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
+}
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const validId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
+
+/** Chronological order with UUID tie-breaking, as returned by CT30; no client clock sorting. */
+export function compareDiscussionPosts(a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) {
+    const first = instant(a.createdAt)!, second = instant(b.createdAt)!;
+    return first < second ? -1 : first > second ? 1 : a.id.toLowerCase().localeCompare(b.id.toLowerCase());
+}
+
 const integer = (value: unknown, minimum: number): value is number =>
     Number.isSafeInteger(value) && (value as number) >= minimum;
 
@@ -61,9 +88,8 @@ function decodeReply(value: unknown): DiscussionReply {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        typeof row.content !== 'string' ||
-        row.content.trim().length === 0 ||
-        typeof row.createdAt !== 'string'
+        !text(row.content) ||
+        instant(row.createdAt) === null
     ) {
         throw protocolError();
     }
@@ -75,7 +101,7 @@ function decodeReply(value: unknown): DiscussionReply {
         authorRole: decodeRole(row.authorRole),
         mine: row.mine,
         content: row.content,
-        createdAt: row.createdAt,
+        createdAt: row.createdAt as string,
     };
 }
 
@@ -97,9 +123,8 @@ function decodeThread(value: unknown): DiscussionThread {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        typeof row.content !== 'string' ||
-        row.content.trim().length === 0 ||
-        typeof row.createdAt !== 'string' ||
+        !text(row.content) ||
+        instant(row.createdAt) === null ||
         !Array.isArray(row.replies)
     ) {
         throw protocolError();
@@ -111,7 +136,7 @@ function decodeThread(value: unknown): DiscussionThread {
         authorRole: decodeRole(row.authorRole),
         mine: row.mine,
         content: row.content,
-        createdAt: row.createdAt,
+        createdAt: row.createdAt as string,
         replies: row.replies.map(decodeReply),
     };
 }
@@ -128,8 +153,21 @@ function decodeDiscussionPage(value: unknown): DiscussionPage {
     ) {
         throw protocolError();
     }
+    const content = row.content.map(decodeThread);
+    const seen = new Set<string>();
+    for (const [index, thread] of content.entries()) {
+        if (seen.has(thread.id.toLowerCase()) || index > 0 && compareDiscussionPosts(content[index - 1], thread) < 0) throw protocolError();
+        seen.add(thread.id.toLowerCase());
+        for (const [replyIndex, reply] of thread.replies.entries()) {
+            if (!sameId(reply.parentPostId, thread.id) || seen.has(reply.id.toLowerCase()) ||
+                replyIndex > 0 && compareDiscussionPosts(thread.replies[replyIndex - 1], reply) > 0) throw protocolError();
+            seen.add(reply.id.toLowerCase());
+        }
+    }
+    const expectedLength = Math.min(row.size, Math.max(0, row.totalElements - row.page * row.size));
+    if (row.totalPages !== Math.ceil(row.totalElements / row.size) || content.length !== expectedLength) throw protocolError();
     return {
-        content: row.content.map(decodeThread),
+        content,
         page: row.page,
         size: row.size,
         totalElements: row.totalElements,
@@ -160,9 +198,8 @@ function decodePost(value: unknown): DiscussionPost {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        typeof row.content !== 'string' ||
-        row.content.trim().length === 0 ||
-        typeof row.createdAt !== 'string'
+        !text(row.content) ||
+        instant(row.createdAt) === null
     ) {
         throw protocolError();
     }
@@ -175,7 +212,7 @@ function decodePost(value: unknown): DiscussionPost {
         authorRole: decodeRole(row.authorRole),
         mine: row.mine,
         content: row.content,
-        createdAt: row.createdAt,
+        createdAt: row.createdAt as string,
     };
 }
 
@@ -185,14 +222,14 @@ function decodeReportReceipt(value: unknown): ContentReportReceipt {
         typeof row.id !== 'string' ||
         !uuid.test(row.id) ||
         row.status !== 'open' ||
-        typeof row.createdAt !== 'string'
+        instant(row.createdAt) === null
     ) {
         throw protocolError();
     }
     return {
         id: row.id,
         status: 'open',
-        createdAt: row.createdAt,
+        createdAt: row.createdAt as string,
     };
 }
 
@@ -205,7 +242,7 @@ export function listLessonDiscussion(
     size = 20,
     options: DiscussionRequestOptions = {}
 ): Promise<DiscussionPage> {
-    if (!integer(page, 0) || !integer(size, 1) || size > 100) {
+    if (!validId(lessonId) || !integer(page, 0) || !integer(size, 1) || size > 100) {
         return Promise.reject(new ApiError('validation', 'Please check the requested page.'));
     }
     const query = new URLSearchParams({ page: String(page), size: String(size) });
@@ -214,7 +251,11 @@ export function listLessonDiscussion(
         method: 'GET',
         auth: 'authenticated',
         expectedStatus: 200,
-        decode: decodeDiscussionPage,
+        decode: (value) => {
+            const result = decodeDiscussionPage(value);
+            if (result.page !== page || result.size !== size) throw protocolError();
+            return result;
+        },
         query,
     });
 }
@@ -227,19 +268,25 @@ export function createLessonDiscussionPost(
     payload: DiscussionPostWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<DiscussionPost> {
-    if (!payload.content || payload.content.trim().length === 0) {
+    if (!validId(lessonId) || !text(payload.content) || payload.parentPostId != null && !validId(payload.parentPostId)) {
         return Promise.reject(new ApiError('validation', 'Post content cannot be blank.'));
     }
     const body: DiscussionPostWrite = {
         content: payload.content, // Stored verbatim per CT30
-        ...(payload.parentPostId ? { parentPostId: payload.parentPostId } : {}),
+        ...(payload.parentPostId !== undefined ? { parentPostId: payload.parentPostId } : {}),
     };
     return request(`/lessons/${encodeURIComponent(lessonId)}/discussion`, {
         ...options,
         method: 'POST',
         auth: 'authenticated',
         expectedStatus: 201,
-        decode: decodePost,
+        decode: (value) => {
+            const post = decodePost(value);
+            if (!sameId(post.lessonId, lessonId) ||
+                (payload.parentPostId == null ? post.parentPostId !== null : post.parentPostId === null || !sameId(post.parentPostId, payload.parentPostId)) ||
+                !post.mine || post.content !== payload.content || post.parentPostId !== null && sameId(post.id, post.parentPostId)) throw protocolError();
+            return post;
+        },
         body,
     });
 }
@@ -252,7 +299,7 @@ export function reportLesson(
     payload: ContentReportWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<ContentReportReceipt> {
-    if (!payload.reason || payload.reason.trim().length === 0) {
+    if (!validId(lessonId) || !text(payload.reason)) {
         return Promise.reject(new ApiError('validation', 'Please provide a reason for your report.'));
     }
     return request(`/lessons/${encodeURIComponent(lessonId)}/reports`, {
@@ -274,7 +321,7 @@ export function reportDiscussionPost(
     payload: ContentReportWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<ContentReportReceipt> {
-    if (!payload.reason || payload.reason.trim().length === 0) {
+    if (!validId(lessonId) || !validId(postId) || !text(payload.reason)) {
         return Promise.reject(new ApiError('validation', 'Please provide a reason for your report.'));
     }
     return request(

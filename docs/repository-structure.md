@@ -2519,3 +2519,18 @@ rollback, concurrency and runtime-role cases extend `InteractionAdminIntegration
 and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
 No additional suite/directory, dependency or immutable original changes; existing
 CODEOWNERS apply. Author verification does not confer independent acceptance.
+
+
+### FE13 regression-test placement — 29 November 2026
+
+The Project Leader's FE13 completion instruction explicitly authorizes these
+focused tests beside their owning implementations; no production module moves.
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/discussionApi.test.ts` | CT30 closed runtime DTOs, identity, parent/order/pagination invariants and authenticated bindings |
+| `frontend/src/features/interaction/hooks/useDiscussion.test.tsx` | Controlled async session/resource/request ownership, synchronous mutations and offset reconciliation |
+| `frontend/src/features/interaction/components/discussion.test.tsx` | Plain-text presentation, composers, report failure/receipt lifecycle and stale target isolation |
+| `e2e/tests/lesson-discussion.spec.ts` | Lifecycle-managed real REST/PostgreSQL Learner and Instructor Q&A/report browser journey |
+
+Existing FE08/FE14 and route suites cover the production composition seams.

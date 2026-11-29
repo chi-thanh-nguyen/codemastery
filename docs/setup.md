@@ -1,3 +1,42 @@
+## FE13 production Q&A integration — 29 November 2026
+
+Refs #198, PR #271. The Project Leader explicitly authorized completion,
+production composition, bounded technical decisions and direct remediation.
+The existing FE13 history is retained; OpenAI Codex performed this implementation
+and author-side audit under the agreed task-scoped contributor metadata.
+
+- Learner Q&A mounts only after FE08 admits and renders the Lesson. Route-owned
+  composition uses its `discussion` and `reportAction` seams; report failures
+  remain local to Interaction. No preview data enters these routes.
+- `/teach/courses/:courseId/qa` shares FE14's Course editor provider, owned tree
+  and navigation guards. `lessonId` is FE13's query key: absent selects the first
+  canonical Lesson, a supplied invalid/duplicate value selects none, and deliberate
+  selection participates in Back/Forward. Hidden Lessons are marked `(hidden)`.
+- **FE13-DECISIONS-2026-11-29-r1:** CT30 grants the same creation/report operations
+  to admitted Learners and owning Instructors. S18c therefore exposes the question
+  composer and Lesson report as well as replies/post reports, rather than imposing
+  an undocumented Instructor-only restriction. These are presentation/composition
+  choices under the explicit task delegation; no public contract is amended.
+- Every operation owns its Course, Lesson, session, effect lifetime and request.
+  Synchronous admission serializes competing mutations. Stopping a request never
+  means rollback. Unknown outcomes retain drafts and require a deliberate
+  `Allow another attempt`; nothing is replayed automatically.
+- Successful posts reconcile from page zero. `Show more questions` re-reads the
+  requested offset-page prefix, checking changed totals, duplicate identities and
+  ordering; observed movement asks for refresh. CT30 supplies no cross-request
+  snapshot, so undetectable changes between reads remain possible. `Refresh
+  questions` provides explicit re-admission after external moderation; no polling,
+  push channel or frontend moderation model is introduced.
+
+FE18 graph/settings and FE21/FE22 management/moderation remain independently owned.
+The public concurrent branch refs were README-only at inspection. Local FE18/FE22
+working snapshots and FE21 commit `6da6e31` are inspected separately in isolated
+frontend trials; they are not imported into this PR. Snapshot-specific verification
+and its publication limits are recorded in the task delivery evidence.
+Independent review, hosted CI, protected integration, cross-Issue acceptance and
+release/deployment remain separate gates. Earlier dated delivery notes below are
+historical snapshots, not statements about this candidate.
+
 # Development Setup
 
 ## FE16 refusal persistence and exact deadline remediation — 27 November 2026

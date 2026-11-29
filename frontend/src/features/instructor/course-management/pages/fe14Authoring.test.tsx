@@ -6,10 +6,14 @@ import { MemoryRouter, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
+import { LiveLessonQaPage } from './LessonQaPage';
+import { CourseEditorContext } from '../hooks/useCourseEditor';
+import type { SharedCourseContextState } from '../hooks/useCourseEditor';
 import { AppRouter } from '../../../../routes';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import * as api from '../api/instructorCourseApi';
 import * as graph from '../../skill-graph-editor/api/skillGraphApi';
+import * as discussion from '../../../interaction/api/discussionApi';
 import * as notifications from '../../../interaction/api/notificationApi';
 import type { OwnedCourse, OwnedMaterial } from '../api/instructorCourseApi';
 import { FileDownloadButton, FileUploadField } from '../../../../shared/components/FileUploadField';
@@ -19,6 +23,7 @@ vi.mock('../api/instructorCourseApi', async (original) => {
 });
 vi.mock('../../skill-graph-editor/api/skillGraphApi', async (original) => ({ ...await original<object>(), getOwnedSkillGraph: vi.fn(), mapCourseLessonSkill: vi.fn(), unmapCourseLessonSkill: vi.fn() }));
 vi.mock('../../../interaction/api/notificationApi', async (original) => ({ ...await original<object>(), countUnreadNotifications: vi.fn(), listMyNotifications: vi.fn() }));
+vi.mock('../../../interaction/api/discussionApi', async original => ({ ...await original<object>(), listLessonDiscussion: vi.fn(), createLessonDiscussionPost: vi.fn(), reportDiscussionPost: vi.fn(), reportLesson: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const c = '00000000-0000-4000-8000-000000000001', l = '00000000-0000-4000-8000-000000000002', ch = '00000000-0000-4000-8000-000000000003', m = '00000000-0000-4000-8000-000000000004', skill = '00000000-0000-4000-8000-000000000005';
 const initial = (): OwnedCourse => ({ id: c, title: 'Course', description: 'Description', prerequisiteDescription: null, publicationStatus: 'hidden', chapters: [{ id: ch, title: 'Chapter', position: 1, lessons: [{ id: l, chapterId: ch, title: 'Lesson', contentMarkdown: '# Content', position: 1, publicationStatus: 'hidden', materials: [] }] }] });
@@ -40,6 +45,7 @@ beforeEach(() => {
     auth = { user: { id: skill, displayName: 'Instructor', role: 'Instructor' }, generation: 1, isAuthenticated: true, restoring: false, isCurrent: n => n === 1, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
     vi.mocked(api.getOwnedCourse).mockImplementation(async () => structuredClone(course));
     vi.mocked(graph.getOwnedSkillGraph).mockImplementation(async () => ({ courseId: c, skills: [{ id: skill, name: 'Loops', description: null }], prerequisites: [], mappings: [] }));
+    vi.mocked(discussion.listLessonDiscussion).mockResolvedValue({content: [], page: 0, size: 20, totalPages: 0, totalElements: 0});
     vi.mocked(notifications.countUnreadNotifications).mockResolvedValue({ unreadCount: 2 });
     vi.mocked(notifications.listMyNotifications).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
 });
@@ -267,4 +273,44 @@ it('preserves the acknowledged Lesson fields while its post-settlement read is d
 it('CodeQL #8: distinguishes literal asterisks in label text from the required marker', async () => {
     await act(async () => root.render(<><label htmlFor="literal-stars">Two * literal * marks<span aria-hidden="true">*</span></label><input id="literal-stars" /></>));
     expect(field('Two * literal * marks').id).toBe('literal-stars');
+});
+
+it('FE13 S18c deep link uses the shared Course tree, preserves Skills and registers Q&A active navigation', async () => {
+    await mount(`/teach/courses/${c}/qa?lessonId=${l}`);
+    expect(document.querySelector('h1')?.textContent).toBe('Course'); expect(text()).toContain('Questions');
+    expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Lesson (hidden)');
+    expect(api.getOwnedCourse).toHaveBeenCalledTimes(1); expect(graph.getOwnedSkillGraph).toHaveBeenCalledTimes(1);
+    expect(button('Q&A').getAttribute('aria-pressed')).toBe('true');
+    await click('Content'); await click('Q&A'); expect(api.getOwnedCourse).toHaveBeenCalledTimes(1);
+    expect(button('Skills')).toBeTruthy(); expect(button('Assessments')).toBeTruthy(); expect(button('Settings')).toBeTruthy();
+});
+it('FE13 supplied invalid or duplicate Lesson identity cannot dispatch a discussion request or silently select another Lesson', async () => {
+    await mount(`/teach/courses/${c}/qa?lessonId=foreign&lessonId=${l}`);
+    expect(text()).toContain("This lesson isn't available in this course."); expect(discussion.listLessonDiscussion).not.toHaveBeenCalled();
+    expect(text()).not.toContain('No questions yet');
+});
+it('FE13 selector follows canonical hidden-inclusive tree and native Back/Forward restores query selection', async () => {
+    const second = { ...lesson(), id: m, title: 'Second lesson', position: 2, publicationStatus: 'published' as const };
+    course.chapters[0].lessons.push(second);
+    await mount(`/teach/courses/${c}/qa?lessonId=${l}`);
+    await act(async () => document.querySelector<HTMLElement>('[role="combobox"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]; expect(options.map(x => x.textContent)).toEqual(['Lesson (hidden)', 'Second lesson']);
+    await act(async () => options[1].click()); await flush();
+    expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Second lesson');
+    expect(vi.mocked(discussion.listLessonDiscussion).mock.calls.at(-1)?.[0]).toBe(m);
+    await click('Native back probe'); expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Lesson (hidden)');
+    await click('Native forward probe'); expect(document.querySelector('[role="combobox"]')?.textContent).toContain('Second lesson');
+});
+it.each(['Learner', 'Administrator'] as const)('FE13 production Q&A does not grant %s access or activate admin routes', async role => {
+    auth = { ...auth, user: { ...auth.user!, role } }; await mount(`/teach/courses/${c}/qa`);
+    expect(discussion.listLessonDiscussion).not.toHaveBeenCalled(); expect(api.getOwnedCourse).not.toHaveBeenCalled(); expect(text()).not.toContain('Questions about');
+});
+
+it('FE13 depends on the owned Course read, not unrelated FE18 graph reconciliation, and cancels on Course refresh', async () => {
+    const value = {courseId: c, course: {data: course, loading: false, revalidating: true, error: null}} as unknown as SharedCourseContextState;
+    const view = () => <MemoryRouter><AuthContext.Provider value={auth}><CourseEditorContext.Provider value={value}><LiveLessonQaPage/></CourseEditorContext.Provider></AuthContext.Provider></MemoryRouter>;
+    await act(async()=>root.render(view())); expect(text()).toContain('Questions');
+    const request = vi.mocked(discussion.listLessonDiscussion).mock.calls.at(-1)![3]!;
+    value.course = {...value.course, loading: true}; await act(async()=>root.render(view()));
+    expect(text()).toContain('Loading lessons'); expect(text()).not.toContain('Ask a question'); expect(request.signal?.aborted).toBe(true); expect(request.isCurrent?.()).toBe(false);
 });
