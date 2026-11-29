@@ -20559,3 +20559,195 @@ this correction under the same explicit Leader authorization. Consented original
 contributor author/committer metadata and authenticated Leader publication do not
 constitute human implementation, legal-identity proof, a signature or independent
 approval of this new material correction.
+
+## IN08 PR #323 latest-main full-scope independent review — 29 November 2026
+
+### Authority, immutable baseline and integration provenance
+
+The Project Leader explicitly authorized latest-main integration, semantic conflict
+resolution, full-scope independent review, direct remediation of confirmed in-scope
+code/test/configuration findings and P0–P2 documentation findings, commit/push to
+PR #323 and PR-body/review-thread maintenance. No approval submission, merge,
+Issue closure, Project mutation, protection change, release or deployment is
+performed. OpenAI Codex performed this review and authored the integration and
+this receipt. The conflict-resolution self-verification is distinguished from review of earlier
+author work; no second reviewer is implied.
+
+The primary checkout was clean on local `main`
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`; its worktrees and refs were left alone.
+An isolated local clone fetched remote main
+`16c54a5d77fbdcba32745756bc20e667e91a8a72` (IN15 PR #320) and incoming PR HEAD
+`5db582f9d7e501712bd3fc3b4b6c79b8e38b9d33`. The merge base is
+`41db49afbb00fb1058d40650caa984e65e982f4d`; incoming ahead/behind is 5/1.
+The initial PR API comparison base still named `41db49a`; fetched Git main is the
+integration authority. The PR was open, non-draft and conflicted.
+
+Ordinary merge commit **`fd22713ef0e1d9b2e21444cb46e3da71fd44e43d`** has parents
+`5db582f` and `16c54a5`. It is the immutable substantive review/execution baseline.
+There were exactly three textual conflicts, one hunk in each file. Common-ancestor and both-parent diffs establish the append-only conflicts and
+the stronger main-side guard. No published
+commit was rewritten. Main is an ancestor, there are no unmerged entries or
+conflict markers, and the staged delta passed `git diff --check` plus 170
+configuration/Course/Enrollment smoke tests before the merge was committed. Initial conflict marker spans were
+Interaction/Admin 1440–2880, Enrollment 205–232 and testing ledger 19471–20563
+(line numbers before resolution).
+
+| File / integration boundary | Preservation and rationale |
+| --- | --- |
+| `InteractionAdminIntegrationTest.java` | Keep the complete IN08 reminder fixture/helpers and 23 expanded reminder cases before the complete IN15 nested subscription block. The entire main-side subscriber block is byte-identical; both parents' nonblank source lines are preserved. Outer reminder spies and nested IN15 spies coexist in successfully executed Spring contexts. Fixture-scoped rows, committed reads, bounded workers, teardown fence and callback-failure aggregation remain. |
+| `EnrollmentServiceTest.java` | Take main's stronger AST implementation exactly: approved scheduler path and `NotificationEventListener.java#onAssignmentGraded`, invocation and method-reference scanning, method/file/reference negative controls and repository-overload distinction. The final file is byte-identical to main. |
+| `CourseServiceTest.java` | No textual conflict; the two parent path corrections converge. Exact approved listener/scheduler paths and all source-scanning checks remain; final file equals main. |
+| `docs/testing.md` | Concatenate both append-only histories without changing their revisions, execution classifications or status boundaries. IN08's historical author record and IN15's author, independent, remediation and micro-delta records all survive. This later receipt supplies current disposition; it does not rewrite older conclusions. |
+| `test-runtime-real-backend-privileges.sh` | Non-conflicting merge retains IN15's dedicated non-enrolled recipients, full-row producer snapshot equality and fixture-ID-scoped 2/3 mark-read assertion, alongside IN08's enabled scheduler phase, outgoing AU07 log gate, final reminder log gate and all privilege/upgrade denials. Both complete runtime markers execute successfully. |
+
+Conflict resolution introduced no new production behavior and weakened no test.
+The integration edits are `CONFLICT_RESOLUTION_AUTHOR_VERIFIED`; the review of
+unchanged incoming implementation and earlier author corrections is independent.
+Relative to integrated main the PR owns 28 files, all inspected, together with
+materially affected Assignment/Course/Enrollment/Notification/Discussion and
+CT26–CT29 producer/subscriber call paths. No review-driven production or test fix
+was necessary.
+
+### Effective-contract completeness and dispositions
+
+Requirements/architecture notification scope, ADR001 boundaries, ADR008 §6,
+ADR010 Assignment writer order, ADR012 §§3.1–3.5/4.1/5/8–9/16–21/24, effective
+CT14 placement and CT17 r19 were reconciled with current Issues #183/#137/#21,
+upstream IN07 #182 and merged IN15 #187/PR #320. The exact effective IN08 revisions
+remain `CT11-REMINDERS-2026-11-15-r2`, `CT11-CREATE-2026-11-15-r2`,
+`CT10-REMINDER-READ-2026-11-15-r2`, `CT22-ACTIVE-LEARNERS-2026-11-15-r2`,
+`CT40-NOTIFICATION-CONTEXT-2026-11-15-r1` and
+`CT38-DEADLINE-REMINDERS-2026-11-15-r1`. No later supersession was identified.
+ADR012 §24 D01–D04 fit the recorded delegated scope and preserve those contracts.
+
+| Area | Independently reconstructed mapping and outcome |
+| --- | --- |
+| CT38 / startup consumers | Eager settings validate exact lowercase booleans and positive int bounds, missing/empty/malformed/overflow values even disabled. Production YAML has no reminder defaults; obsolete duration keys are removed. Local/VM Compose, authoritative file/effective bindings, release generator, test profile, E2E and MinIO/ingress/runtime fixtures agree. No operator file or secret is read. |
+| Scheduler activation/isolation | Four flag combinations register only intended tasks. Two qualified Spring-managed one-thread executors preserve fixed delay, actual quiz progress while reminder discovery is blocked and context-close termination. Only these two production `@Scheduled` tasks exist; no shared Clock bean or asynchronous execution is added. This is local thread isolation, not pool/CPU/database capacity qualification. |
+| Reminder workflow | One initial UTC microsecond window, strict lower/inclusive upper boundary and PostgreSQL `(deadline_at,id)` keyset; every page is processed. Discovery supplies IDs/cursor only. Each candidate owns REQUIRES_NEW read-write READ COMMITTED; Assignment FOR SHARE is first, followed by a fresh clock sample/current state, exact ancestry/publication and active/completed minus all submitters. IDs/messages, deadline changes, concurrency, rollback/continuation/retry and unlocked snapshots match ADR012. |
+| Shared IN07 adapter | MANDATORY joins the caller; JPA flush precedes JDBC on the transaction-bound connection. One array-bound ordered INSERT preserves aligned UUID/text/timestamptz values, exact inserted count, first-wins service deduplication, PostgreSQL unsigned UUID order, atomicity and conflict-ignore. Statement/array cleanup is retained. The old JPA single-row method has no current caller, so no competing production insertion path exists. Owner-scoped reads/mark-read are unchanged. |
+| IN15 integration | The main listener and its unit tests are byte-identical. All four actual producer paths exercise AFTER_COMMIT/REQUIRES_NEW, producer rollback silence, notification-only rollback, event-specific eligibility, captured CT26 recipients, current locked CT27 state, deterministic rows/replay and exact subscriber/multicaster identity. Restricted-role execution, real blocker PID, pool acquisition and deferred-commit failure remain tested. Existing partial-write fault injection tests transaction rollback; the separate real adapter atomicity/large-batch tests exercise the actual JDBC mechanism. |
+| AS08/AS09 and Discussion | Quiz expiry retains timed-attempt behavior and gets only the qualified executor. Full unit regression and 189 Adaptive PostgreSQL cases preserve producer atomicity. AS09 changes only discovery to the approved standalone READ COMMITTED; shared admission refresh/locks and real restricted-role/storage provider paths pass. Real Discussion reply insertion and its notification pass under the runtime role. |
+| Runtime/release/oracles | No migration or grant expansion. Full runtime consumer and V008→V009 upgrade gates, snapshot equality, both permission-log gates, preflight override rejection and fixture lifecycle pass. Real lock schedules, independent committed reads, bounded cleanup, 2,048-row flush/fan-out and all IN15 oracle controls execute. |
+
+**Code completeness:** 100% of the effective IN08 implementation scope is present;
+this is a requirement-to-code conclusion, not a claim of 100% measured JaCoCo
+coverage or whole-QA06/operational acceptance. No P0–P2 code or documentation
+finding remains. No new actionable in-scope source finding was established.
+
+One nonblocking **IN08-IR-DOC-01 / P3 documentation-only** note is intentionally not remediated:
+`AssignmentRepositoryImpl.java:24–25` describes all reads as one read-only
+REPEATABLE READ snapshot, although reminder discovery now correctly uses
+READ COMMITTED and admission participates in its caller's write transaction.
+This class comment does not affect behavior or contract authority.
+
+### Earlier findings and CodeRabbit reconciliation
+
+| Claim | Current evidence / disposition |
+| --- | --- |
+| IN08-F01 configuration lifecycle | Eager admission, production YAML binding, all startup fixtures and missing-input negative control: **VERIFIED_FIXED**. |
+| IN08-F02 scheduler contention | Real task activation, blocked-reminder quiz progress, shutdown, shared-executor negative control: **VERIFIED_FIXED**. |
+| IN08-F03 fan-out / F08 pending JPA flush | One SQL statement, real 2,048-row exact-count/duplicate case, caller rollback, restricted role, concurrent overlapping sets and omitted-flush negative control: **VERIFIED_FIXED**. |
+| Original CodeRabbit integration nitpick / IN08-F04 | Successful real partial insert precedes the injected failure; independent reader, failed-candidate rollback, next commit, retry, new learner and actual changed-deadline run all pass. Committed-partial mutant fails: **VERIFIED_FIXED**. |
+| IN08-F05 context, F06 paths, F07 discovery isolation, F09 fixture/oracle correction | Foreign context rejection, exact stronger main guards, observed PostgreSQL isolation and FK-safe cleanup: **VERIFIED_FIXED** within the stated scopes. |
+| Two resolved infrastructure threads / IN08-F10/F11 | All reminder/quiz effective bindings compare to authoritative inputs; 12 rendered override controls reject drift. Actual outgoing AU07 gate accepts clean logs and rejects permission/42501 diagnostics; full runtime observes it before removal and retains final reminder gate: **VERIFIED_FIXED**. Existing resolved thread states are preserved. |
+| CodeRabbit large-fan-out/lock-duration concern | Accurate remaining qualification boundary, not a demonstrated code defect. Batch size bounds Assignment discovery, not recipients. Production lock duration, replica load and pool/concurrency sizing remain **OUT_OF_SCOPE_WITH_JUSTIFICATION**; no truncation, split commit or invented capacity value is added. |
+
+The current PR review bodies, nitpicks, issue comments and both resolved inline
+threads were read. No unresolved actionable claim was available at the review
+snapshot. Later publication readback is recorded in the PR body; no bot result is
+treated as independent proof.
+
+### Newly executed evidence at fd22713
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Spring Boot
+4.1.1 / Framework 7.0.9, JUnit 6.0.3, Docker Desktop Engine 29.8.1 and disposable
+repository-built PostgreSQL 17.11. The verification image runs Temurin
+25.0.5+8 (actual `java -version`); its content ID is
+`sha256:bfd5830276cab1568c582577d6334c3a40098ffee4eeb79259af41195b3b2ae9`
+(Linux/amd64), built by `docker build --platform linux/amd64 -t codemastery-backend:pr323-independent-fd22713 backend`. Platform preflight uses a disposable non-root
+Ubuntu 24.04 Linux/amd64 container, Compose 5.6.1 and the local containerd image
+store. Its Docker socket/group-0 invocation was initially rejected by automatic
+safety review; the Leader explicitly approved that exact command before execution.
+The checkout is mounted read-only. No host production/VM state is involved.
+A scratch tools-image preparation first failed because Ubuntu already has an
+`operator` group; the isolated test user was renamed and the image rebuilt. No
+repository change or verification PASS is inferred from that failed preparation.
+The existing primary-checkout Graphify graph was dated 5 November, before these
+features; current source inspection was used instead of treating it as fresh proof.
+
+```sh
+# backend/: all units and affected top-level PostgreSQL suites
+./mvnw -o -B verify '-Dit.test=InteractionAdminIntegrationTest,NotificationRepositoryIntegrationTest,FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission+as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock+as09RestrictedRuntimeConsumerUsesTheExecutableMatrix,AdaptiveLearningFlowIntegrationTest'
+# backend/: Failsafe requires the nested IN15 identity explicitly
+./mvnw -o -B -Dtest=NotificationEventListenerTest '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions' verify
+```
+
+PASS: **1,530 unit testcase identities** and **295 distinct PostgreSQL cases**,
+zero failures/errors/skips: 189 Adaptive + 38 outer Interaction/Admin (including
+23 IN08) + 9 Notification repository + 3 AS09 + 56 nested IN15. The second command
+also passes 20 IN15 units already counted in the full unit run; counts are not
+added twice. The first outer-class selector did not execute nested IN15, which
+was detected from XML and corrected by the explicit second command. JaCoCo
+report generation passes. The preliminary 170 smoke cases are likewise a subset.
+
+| Actual command, from repository root unless noted | New independent result |
+| --- | --- |
+| `python3 -m unittest discover -s infrastructure/release/tests -p 'test_*.py'` | 98 PASS. |
+| `node --test e2e/fixtures/local-stack.test.mjs` | 26 PASS, zero skips; fixture lifecycle only, no browser claim. |
+| `bash infrastructure/minio/test-minio-init.sh` | 30 PASS against the pinned golithus provider, including the four rendered backend fixture models and six-variable MinIO inventory. |
+| `BACKEND_IMAGE=codemastery-backend:pr323-independent-fd22713 BACKEND_PORT=18323 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | Both `RUNTIME_CONSUMER_TESTS_PASS` and `RUNTIME_UPGRADE_TESTS_PASS`; producer full-row equality, exact IN07 ownership/read oracles, IN08 2→3→6 rows, both permission-log gates and unchanged grants. |
+| `bash infrastructure/vm/tests/test-deploy-preflight-rendered-compose.sh`, inside the approved Ubuntu/amd64 harness | Full PASS, including 14 generated-input missing/invalid controls and all 12 rendered reminder/quiz binding overrides plus retained policy/certificate guards. |
+| `bash infrastructure/vm/tests/test-deploy-env-file-custody.sh`, inside Ubuntu/amd64 | Full PASS, including ownership/modes, ancestor control, replacement and in-place edit detection. Also passed separately without a Docker socket mount. |
+| `bash infrastructure/vm/tests/test-deploy-syntax-and-authorization-gates.sh`; `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | PASS; 27 relations retain the exact executable matrix and authorization boundaries. |
+| Temporary exact-binding PostgreSQL probe (isolated clone) | 1 PASS, plus 14 existing service units: two UUIDs/recipients, distinct quoted Unicode text, per-call timestamp `2040-02-03T04:05:06.123456789Z` stored exactly as `.123456Z` with session zone `Asia/Kolkata`. Probe removed afterwards. |
+| Restored mutation positives (isolated clone) | 62 AppConfig/reminder units; 31 reminder/notification units plus 2 PostgreSQL rollback/flush cases PASS. Counts overlap the main run and are not added. The mutation clone's accumulated JaCoCo data produced class-version warnings after restoration; no coverage percentage is inferred from that clone. |
+| `git diff --check`, immutable-baseline blob comparison and source restoration checks | PASS. |
+
+
+Four isolated production mutants detect lazy settings, shared scheduler routing,
+committed partial candidates (expected 2, actual 3) and missing JPA flush
+(`fk_notifications_user_id`). Original source is restored byte-for-byte and the
+corresponding positive tests are rerun. The scheduler control initially failed
+earlier in quiz-only startup; the both-enabled control then failed the actual
+quiz-start latch while reminder work was blocked. A log classifier expected the
+later two-pass assertion instead of that earlier contention latch; inspecting
+the exact source/stack line established the failure rather than relabelling it.
+All four original flag combinations pass after restoration. No mutant is committed.
+
+### Historical evidence, omissions and final readiness
+
+`621e970` and `5db582f` both name backend tree
+`e09d3428ae1396744b57bd51e32cb07385fb4820`, independently checked with Git.
+The old 1,503-unit/35-integration author results and old infrastructure/83-HTTPS
+results remain historical. IN15 changes that tree and the affected consumer set;
+this receipt does not relabel old results as executions on fd22713. Unchanged
+IN15 production and stronger oracle records are retained, and all 56 integrated
+subscription cases and the actual runtime fixture are newly executed.
+
+The unrelated frontend/browser/E2E corpus, full unrelated integration inventory,
+alternate MinIO server candidates, recovery/archive/SSH/CA-store/packet-filter
+qualification and actual VM deployment are omitted: no corresponding source,
+image definition, public API or policy changes. The modified ingress inputs are
+explicitly inspected; the prior 83-HTTPS execution is not claimed as fresh.
+Current runtime startup, release generator, Compose and MinIO checks qualify the
+changed CT38 boundary. Production capacity, operator choices, pool sizing,
+QA06/applicable QA03–05, residual-risk acceptance and release/deployment remain
+separate and unqualified here. Hosted CI is inspected without waiting or dispatch.
+
+**Verdict: APPROVE_AFTER_GATES.** All effective IN08 code is implemented, prior
+confirmed findings are independently verified fixed, and no substantive new fix
+requires independent closure. The Leader may submit an Approve Review for the
+exact final published HEAD after confirming its source equivalence to this
+baseline. Another full-scope or focused technical review is unnecessary for this
+behavior-preserving integration/documentation receipt. Approval does not satisfy
+the ten exact-head required checks, eligible CODEOWNER/module/LD-11 requirements,
+resolved threads, strict up-to-date base, authorized protected squash integration
+or operational acceptance.
+
+Both new commits use commit-scoped, explicitly consented original contributor
+Git author/committer `tihh647-ui <tihh647@gmail.com>`; authenticated publication is
+by Leader login `chi-thanh-nguyen`. These are distinct sources and establish no
+legal identity, verified signature, human authorship of this AI-assisted work or
+independent acceptance of the integration edits. Final commit/push/readback and
+hosted check snapshot are recorded in PR #323 to avoid a self-referential SHA.
