@@ -12,6 +12,5 @@ export function RecommendationLogTable({ rows }: { rows: RecommendationLogRow[] 
             { key: 'time', header: 'Time', primary: true, width: 160, render: (row) => row.atLabel },
             { key: 'type', header: 'Type', width: 140, render: (row) => <RecommendationTag type={row.type} /> },
             { key: 'lesson', header: 'Target lesson', render: (row) => <Typography sx={{ fontWeight: 600 }}>{row.targetLesson}</Typography> },
-            { key: 'reason', header: 'Reason', width: '40%', render: (row) => row.reason },
-        ]} />;
+            { key: 'reason', header: 'Reason', width: '40%', render: (row) => <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>{row.reason}</Typography> },]} />;
 }
