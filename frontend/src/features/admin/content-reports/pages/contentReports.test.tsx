@@ -344,10 +344,10 @@ describe('independent retained callback probes', () => {
         await act(async () => root.render(null)); await mount(<ProductionContentReportQueuePage />, true); await openReport(); await click('Dismiss report');
         await act(async () => { obsolete.onConfirm(); obsolete.onCancel(); }); expect(writes()).toHaveLength(0); expect(confirmation().open).toBe(true);
     });
-    it.each(['\u0085', '\u001c\u001f', '\u2007\u202f', 'text\u0000', '\ud800', '\udc00'])('rejects non-producer reason %j', async reason => {
+    it.each(['\u0085', '\u001c\u001f', '\u2007\u202f', 'text\u0000', '\ud800', '\udc00', 'x\ud800', '\udc00x', 'x\ud800y', 'x\udc00y', '\ud800\ud800', '\udc00\udc00', '\u0000\udc00'])('rejects non-producer reason %j', async reason => {
         fetcher.mockResolvedValueOnce(json(page([{ ...row, reason }]))); await expect(listContentReports()).rejects.toMatchObject({ kind: 'protocol' });
     });
-    it.each(['\ufeff', ' \ufeff\n', '\u200b', 'Reported \ud83d\ude00'])('accepts producer scalar reason %j without normalization', async reason => {
+    it.each(['\ufeff', ' \ufeff\n', '\u200b', 'Reported \ud83d\ude00', 'x\ud800\udc00y', 'x'.repeat(100000)])('accepts producer scalar reason %j without normalization', async reason => {
         fetcher.mockResolvedValueOnce(json(page([{ ...row, reason }]))); expect((await listContentReports()).content[0].reason).toBe(reason);
     });
     it.each(['00000000-0000-0000-0000-000000000000', 'ABCDEFAB-ABCD-ABCD-ABCD-ABCDEFABCDEF'])('accepts contract-valid UUID %s without version assumptions', async reportId => {

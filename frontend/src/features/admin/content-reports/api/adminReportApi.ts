@@ -11,8 +11,13 @@ const integer = (value: unknown, minimum: number): value is number => Number.isS
 // Match IN06's persisted Unicode scalar text and Java isWhitespace/isSpaceChar/U+0085 predicate.
 // JS trim also removes U+FEFF, which the producer accepts as non-whitespace.
 function reasonText(value: unknown): value is string {
-    return typeof value === 'string' && /[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value) &&
-        !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
+    if (typeof value !== 'string' || !/[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value)) return false;
+    // for..of combines valid pairs and leaves lone surrogates in the surrogate range.
+    for (const character of value) {
+        const scalar = character.codePointAt(0)!;
+        if (scalar === 0 || scalar >= 0xd800 && scalar <= 0xdfff) return false;
+    }
+    return true;
 }
 const statuses = ['open', 'resolved', 'dismissed'];
 function object(value: unknown, keys: string[]): Record<string, unknown> {

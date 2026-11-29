@@ -218,7 +218,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             report.engines.push(result); failed += result.failed.length;
         }
     } finally {
@@ -2360,5 +2360,67 @@ async function runFE17Engine(playwright, engine, baseUrl) {
         for (const role of ['Learner','Administrator']) await check(`role isolation ${role}`,async()=>{const x=await open(1280,'light',role);try{await goto(x.page,gradePath);await x.page.getByRole('heading',{name:"You don't have access to this page"}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
         await check('invalid link offers Back to grading without a submission request',async()=>{const x=await open();try{await goto(x.page,`/teach/grading/${id}`);await x.page.getByRole('heading',{name:"We can't open this submission from this link."}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
     } finally {await browser.close();}
+    return result;
+}
+
+// FE22-IR-04/05: real text geometry and hit targets in the production shell.
+async function runFE22TargetedEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    try {
+        for (const role of [null, 'Administrator', 'Learner', 'Instructor']) for (const width of [359, 360, 389, 390, 599, 600]) {
+            for (const scale of width === 360 ? [1, 2] : [1]) for (const count of role === 'Learner' && width === 360 ? [0, 100000] : [0]) {
+                const name = `header ${role || 'anonymous'} ${width}px ${scale * 100}% count=${count}`;
+                if (flag('case') && !name.includes(flag('case'))) continue;
+                const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+                try {
+                    const api = createApi(); api.state.role = role; api.state.restore = !!role;
+                    const page = await context.newPage();
+                    await page.route('**/api/**', route => new URL(route.request().url()).pathname === '/api/me/notifications/unread-count'
+                        ? route.fulfill(ok({ unreadCount: count })) : api.handle(route));
+                    await page.goto(new URL('/courses', baseUrl).href);
+                    if (role) await page.locator('[data-account-menu]').waitFor(); else await page.locator('header').first().getByText('Sign in', { exact: true }).waitFor();
+                    await page.evaluate(async scale => { await document.fonts.ready; document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                    // ResizeObserver/layout and the asynchronous badge settle before the geometry oracle.
+                    if (count) await page.locator('[data-wide-header-badge]').waitFor();
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const data = await page.locator('header').first().evaluate(header => {
+                        const rect = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+                        const word = header.querySelector('[data-wordmark]'), style = getComputedStyle(word), w = rect(word);
+                        const range = document.createRange(); range.selectNodeContents(word); const ink = range.getBoundingClientRect();
+                        const visible = w.width > 1 && w.height > 1 && style.clip === 'auto' && style.clipPath === 'none' && ink.width <= w.width + 1;
+                        const controls = [...header.querySelectorAll('a,button')].filter(n => n.getClientRects().length && n.getBoundingClientRect().width > 0).map(n => ({ name: n.getAttribute('aria-label') || n.textContent, ...rect(n) }));
+                        const badge = header.querySelector('[data-wide-header-badge] > span[aria-hidden]');
+                        return { viewport: innerWidth, document: document.documentElement.scrollWidth, header: rect(header), headerScroll: header.scrollWidth, wordmark: { visible, ...w }, controls, badge: badge ? rect(badge) : null };
+                    });
+                    result.measurements.push({ name, ...data });
+                    assert(data.document <= width + 1 && data.headerScroll <= width + 1, 'document/header contained');
+                    assert.equal(await page.getByRole('link', { name: 'CodeMastery home', exact: true }).count(), 1);
+                    for (const c of data.controls) {
+                        if (c.name !== 'Sign in') assert(c.width >= 44 && c.height >= 44, `${c.name} target >=44`);
+                        assert(c.x >= -0.5 && c.right <= width + 0.5 && c.y >= 0 && c.bottom <= data.header.bottom + 0.5, `${c.name} fully contained`);
+                        if (c.name.startsWith('Account menu')) assert(c.width >= 52 && c.height >= 52, 'mobile account >=52');
+                    }
+                    if (width >= 390 && scale === 1 && !count || !role && width >= 360) assert(data.wordmark.visible, 'required wordmark actually visible');
+                    if (width < 360 || count) assert(!data.wordmark.visible, 'existing compact lockup retained');
+                    if (args.includes('--fe18-composed') && role && role !== 'Administrator' && width < 390) assert(!data.wordmark.visible, 'FE18 bounded utility amendment retained');
+                    if (data.badge) { assert(data.badge.x >= 0 && data.badge.right <= width && data.badge.y >= 0, 'wide badge contained');
+                        for (const c of data.controls.filter(c => !c.name.startsWith('Notifications'))) assert(data.badge.right <= c.x || data.badge.x >= c.right || data.badge.bottom <= c.y || data.badge.y >= c.bottom, 'badge avoids neighboring targets'); }
+                    if ([360, 390, 599].includes(width) && role === 'Administrator') await page.locator('header').first().screenshot({ path: path.join(dir, `header-${width}-${scale}.png`) });
+                    if (role === 'Administrator' && width === 360 && scale === 2) {
+                        await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+                        await page.setViewportSize({ width: 390, height: 844 });
+                        await page.waitForFunction(() => { const n = document.querySelector('header [data-wordmark]'), s = getComputedStyle(n); return s.clip === 'auto' && s.clipPath === 'none' && n.getBoundingClientRect().width > 44; });
+                        result.measurements.push({ name: 'same-instance wordmark restored after text/viewport recovery', width: 390, scale: 1 });
+                    }
+                    result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+                } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+                finally { await context.close(); }
+            }
+        }
+    } finally { await browser.close(); }
     return result;
 }
