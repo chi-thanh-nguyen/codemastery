@@ -34,8 +34,11 @@ function instant(value: unknown): bigint | null {
     return Number.isFinite(second) ? BigInt(second) * 1000000n + BigInt(fraction.padEnd(9, '0')) : null;
 }
 
-function text(value: unknown): value is string {
-    return typeof value === 'string' && /\S/u.test(value) && !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
+/** CT30 producer: Character.isWhitespace || Character.isSpaceChar || NEL.
+ * ECMAScript trim/\s differs: FEFF is content; NEL and U+001C–001F are blank.
+ */
+export function isDiscussionText(value: unknown): value is string {
+    return typeof value === 'string' && /[^\p{White_Space}\u001C-\u001F]/u.test(value) && !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
 }
 const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const validId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
@@ -88,7 +91,7 @@ function decodeReply(value: unknown): DiscussionReply {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        !text(row.content) ||
+        !isDiscussionText(row.content) ||
         instant(row.createdAt) === null
     ) {
         throw protocolError();
@@ -123,7 +126,7 @@ function decodeThread(value: unknown): DiscussionThread {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        !text(row.content) ||
+        !isDiscussionText(row.content) ||
         instant(row.createdAt) === null ||
         !Array.isArray(row.replies)
     ) {
@@ -198,7 +201,7 @@ function decodePost(value: unknown): DiscussionPost {
         !uuid.test(row.authorId) ||
         (row.authorDisplayName !== null && typeof row.authorDisplayName !== 'string') ||
         typeof row.mine !== 'boolean' ||
-        !text(row.content) ||
+        !isDiscussionText(row.content) ||
         instant(row.createdAt) === null
     ) {
         throw protocolError();
@@ -268,7 +271,7 @@ export function createLessonDiscussionPost(
     payload: DiscussionPostWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<DiscussionPost> {
-    if (!validId(lessonId) || !text(payload.content) || payload.parentPostId != null && !validId(payload.parentPostId)) {
+    if (!validId(lessonId) || !isDiscussionText(payload.content) || payload.parentPostId != null && !validId(payload.parentPostId)) {
         return Promise.reject(new ApiError('validation', 'Post content cannot be blank.'));
     }
     const body: DiscussionPostWrite = {
@@ -299,7 +302,7 @@ export function reportLesson(
     payload: ContentReportWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<ContentReportReceipt> {
-    if (!validId(lessonId) || !text(payload.reason)) {
+    if (!validId(lessonId) || !isDiscussionText(payload.reason)) {
         return Promise.reject(new ApiError('validation', 'Please provide a reason for your report.'));
     }
     return request(`/lessons/${encodeURIComponent(lessonId)}/reports`, {
@@ -321,7 +324,7 @@ export function reportDiscussionPost(
     payload: ContentReportWrite,
     options: DiscussionRequestOptions = {}
 ): Promise<ContentReportReceipt> {
-    if (!validId(lessonId) || !validId(postId) || !text(payload.reason)) {
+    if (!validId(lessonId) || !validId(postId) || !isDiscussionText(payload.reason)) {
         return Promise.reject(new ApiError('validation', 'Please provide a reason for your report.'));
     }
     return request(

@@ -1,3 +1,52 @@
+## FE13 independent review and author-verified remediation — 29 November 2026
+
+Refs #198, PR #271. Stage A reviewed exact HEAD
+`182c2a900bb9aa4a8ba78e3fc161a99bdf49dded` against main `7a2639dd` before
+changing delivery source or regression tests. Its frozen verdict is
+`REQUEST_CHANGES`. `FE13-IR-01` (P2, lost reply drafts during recovery refresh)
+and `FE13-IR-02` (P2, Java/ECMAScript whitespace disagreement) are now
+`FIXED_AUTHOR_VERIFIED`; the original verdict is not independent acceptance
+of these subsequent Codex changes.
+
+Commands from the relevant isolated repository root:
+
+| Fresh verification | Result |
+| --- | --- |
+| `npm test --prefix frontend -- src/features/interaction src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/learning/pages/learning.test.tsx src/routes/index.test.tsx src/shared/api/httpClient.test.ts src/app/preview --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000` | 629 tests, 11 files passed; the narrower Interaction run passed 150 tests in 6 files (overlap) |
+| `npm run build --prefix frontend` | FE13 and both combined candidates passed typecheck/build; existing chunk-size advisory |
+| Combined: `npm test --prefix frontend -- src/routes/index.test.tsx src/features/interaction src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/pages/adaptiveSettings.test.tsx src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/features/admin src/shared/api/httpClient.test.ts --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000` | 764 tests, 15 files passed with FE18 `7f3dbde`, FE21 `fae726b`, FE22 `3b388c6` plus FE13 corrections |
+| Latest combined: `npm test --prefix frontend -- src/routes/index.test.tsx src/features/admin/course-management --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000` | 329 tests, 4 files passed after inspecting/applying FE21 `96605b7`; unchanged portions retain preceding evidence |
+| `E2E_WORKERS=2 npm --prefix e2e test -- lesson-discussion.spec.ts review-fe13-moderation.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=2` | Delivered FE13 journey passed 2/2 on Chromium/WebKit. Temporary moderation login fixture initially failed; that run is not an overall pass |
+| Latest combined: `E2E_WORKERS=2 npm --prefix e2e test -- review-fe13-moderation.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=2` | 2/2 real backend/PostgreSQL/browser journeys passed after temporary harness corrections; CT30 reports, CT32 dismiss/hide/all-target reports, hidden descendants/stale targets, CT12 Course hide and authoritative FE13 re-admission exercised |
+
+The delivered browser oracle now binds notification ID/message to the actual
+reply UUID, verifies exact reply draft retention through a real GET and exercises
+FEFF-only question creation/decoding. All five widths and Light/Dark/System remain.
+Durable counterexamples against original production give 6 failures, 3 passes,
+51 skipped; final Interaction tests pass. Temporary harness corrections fixed a
+closed-login payload, non-destructive confirm focus expectation and the semantic
+searchbox selector (the stalled run was interrupted through its coordinator).
+Every run's owned resources were verified absent; unrelated runs were preserved.
+
+`FE13-IR-03` remains outside this PR in FE22 #319 `3b388c6`:
+`adminReportApi.ts` rejects a backend-valid FEFF-only report reason via `trim()`.
+Both real moderation journeys reproduce that queue failure as an explicit negative
+control, then dismiss only their disposable report through CT32. Ordinary flow
+success is not unconditional four-PR compatibility. A minimal recommended patch
+and regression pass 62 FE22 tests in an isolated handoff clone; no other branch
+was modified. One Administrator group must retain Courses/Reports; standalone
+activation fixtures need reconciliation. Reverse-order integration yields equal
+bytes for 170 production frontend files before the narrow subsequent FE21 delta.
+
+Earlier results below remain historical author evidence on their stated trees.
+Backend CT30/CT32 code is unchanged; the inspected 54 unit/89 PostgreSQL results
+were not rerun as a fresh full backend suite. No upstream feature or effective
+contract amendment was needed. No hosted CI was polled/awaited/rerun, and no
+release/infrastructure qualification or unrelated browser matrix was repeated.
+Formal screen-reader, physical-device and 200% zoom acceptance remain unexecuted.
+A Focused Final Delta Independent Review, eligible CODEOWNER approval and current
+protected checks/scanning remain; Codex's self-audit does not supply those gates.
+
 ## FE13 production completion verification — 29 November 2026
 
 Refs #198, PR #271. Code candidate `10c01ede6832d5955a054563aa73cdb80a0a8a5f`

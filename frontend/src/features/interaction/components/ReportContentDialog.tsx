@@ -4,6 +4,7 @@ import { roles } from '../../../app/theme/theme';
 import { ApiError } from '../../../shared/types/apiTypes';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useDiscussion } from '../hooks/useDiscussion';
+import { isDiscussionText } from '../api/discussionApi';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 
 export interface ReportContentDialogProps {
@@ -32,7 +33,7 @@ export function ReportContentDialog({ open, targetLabel, targetType = 'post', on
         <form noValidate onSubmit={async event => {
             event.preventDefault();
             if (flight.current || busy || uncertain) return;
-            if (!reason.trim()) { setError('Please enter a reason for reporting this content.'); input.current?.focus(); return; }
+            if (!isDiscussionText(reason)) { setError('Please enter a reason for reporting this content.'); input.current?.focus(); return; }
             const token = {}; flight.current = token; setSubmitting(true); setError(null);
             try { await onSubmit(reason); }
             catch (failure) {

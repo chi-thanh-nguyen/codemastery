@@ -98,3 +98,67 @@ it('keeps the production reply composer mounted and its failed draft when pendin
     expect(input.isConnected).toBe(true); expect(input.value).toBe('retained production reply'); expect(input.disabled).toBe(false);
     expect(host.textContent).toContain('Reply refused'); expect(api.createLessonDiscussionPost).toHaveBeenCalledTimes(1);
 });
+
+const replyInput = () => {
+    const label = [...document.querySelectorAll('label')].find(x => x.textContent === 'Your reply');
+    return label ? document.getElementById(label.htmlFor) as HTMLTextAreaElement : null;
+};
+it('retains the exact unknown-outcome reply across deferred and failed refresh without replay', async () => {
+    vi.mocked(api.createLessonDiscussionPost).mockRejectedValueOnce(new ApiError('network', 'lost response'));
+    await mount(<LiveDiscussion courseId={id(1)} lessonId={id(2)} lessonTitle="Lesson"/>);
+    await click('Reply'); await type('Your reply', '  exact recovery draft\n  '); await click('Post reply');
+    expect(replyInput()?.value).toBe('  exact recovery draft\n  ');
+    const pending = deferred<{content: typeof row[];page:number;size:number;totalElements:number;totalPages:number}>();
+    vi.mocked(api.listLessonDiscussion).mockReturnValueOnce(pending.promise);
+    await click('Refresh questions'); expect(replyInput()).toBeNull();
+    await act(async () => pending.resolve({content:[row],page:0,size:20,totalElements:1,totalPages:1}));
+    expect(replyInput()?.value).toBe('  exact recovery draft\n  '); expect(replyInput()?.disabled).toBe(true);
+    vi.mocked(api.listLessonDiscussion).mockRejectedValueOnce(new ApiError('network', 'read failed'));
+    await click('Refresh questions'); expect(replyInput()).toBeNull();
+    await click('Refresh questions'); expect(replyInput()?.value).toBe('  exact recovery draft\n  ');
+    await click('Allow another attempt'); expect(replyInput()?.disabled).toBe(false);
+    expect(api.createLessonDiscussionPost).toHaveBeenCalledTimes(1);
+});
+it('clears a confirmed reply draft even when reconciliation fails and its row unmounts', async () => {
+    vi.mocked(api.createLessonDiscussionPost).mockResolvedValueOnce({ ...row, id: id(9), lessonId: id(2), parentPostId: row.id });
+    await mount(<LiveDiscussion courseId={id(1)} lessonId={id(2)} lessonTitle="Lesson"/>);
+    await click('Reply'); await type('Your reply', 'saved reply');
+    vi.mocked(api.listLessonDiscussion).mockRejectedValueOnce(new ApiError('network', 'read failed'));
+    await click('Post reply'); expect(host.textContent).toContain('read failed');
+    await click('Refresh questions'); await click('Reply'); expect(replyInput()?.value).toBe('');
+    expect(api.createLessonDiscussionPost).toHaveBeenCalledTimes(1);
+});
+it('drops reply drafts with the discussion resource and never restores a concealed target', async () => {
+    await mount(<LiveDiscussion courseId={id(1)} lessonId={id(2)} lessonTitle="Lesson"/>);
+    await click('Reply'); await type('Your reply', 'obsolete target draft');
+    vi.mocked(api.listLessonDiscussion).mockResolvedValueOnce({content:[],page:0,size:20,totalElements:0,totalPages:0});
+    await click('Refresh questions'); expect(replyInput()).toBeNull(); expect(controls().some(x => x.textContent === 'Reply')).toBe(false);
+    await mount(<LiveDiscussion courseId={id(1)} lessonId={id(3)} lessonTitle="New lesson"/>);
+    await click('Reply'); expect(replyInput()?.value).toBe(''); await type('Your reply','new scope draft');
+    await mount(<LiveDiscussion courseId={id(1)} lessonId={id(2)} lessonTitle="Lesson"/>);
+    await click('Reply'); expect(replyInput()?.value).toBe('');
+});
+it('uses the producer whitespace definition in question, reply and report forms', async () => {
+    const ask = vi.fn().mockResolvedValue(undefined), reply = vi.fn().mockResolvedValue(undefined), report = vi.fn().mockResolvedValue(undefined);
+    await mount(<DiscussionPanel lessonTitle="Lesson" canReply onAsk={ask} onReply={reply}
+        posts={[{id:row.id,author:'Author',role:'Learner',body:'Question',createdAtLabel:'now',replies:[]}]} />);
+    await type('Ask a question', '\u0085'); await click('Post question'); expect(ask).not.toHaveBeenCalled();
+    await type('Ask a question', '\uFEFF'); await click('Post question'); expect(ask).toHaveBeenCalledWith('\uFEFF');
+    await click('Reply'); await type('Your reply', '\uFEFF'); await click('Post reply'); expect(reply).toHaveBeenCalledWith(row.id,'\uFEFF');
+    await mount(<ReportContentDialog open targetLabel="this post" onSubmit={report} onCancel={vi.fn()} />);
+    await type('Reason', '\u0085'); await click('Report', modal()); expect(report).not.toHaveBeenCalled();
+    await type('Reason', '\uFEFF'); await click('Report', modal()); expect(report).toHaveBeenCalledWith('\uFEFF');
+});
+it('keeps Lesson-report and post owners concurrent and cancels both on navigation', async () => {
+    const post = deferred<import('../types/interactionTypes').DiscussionPost>(), report = deferred<import('../types/interactionTypes').ContentReportReceipt>();
+    vi.mocked(api.createLessonDiscussionPost).mockReturnValueOnce(post.promise); vi.mocked(api.reportLesson).mockReturnValueOnce(report.promise);
+    const view = (lessonId: string) => <><LiveDiscussion courseId={id(1)} lessonId={lessonId} lessonTitle="Lesson"/><LessonReportAction courseId={id(1)} lessonId={lessonId}/></>;
+    await mount(view(id(2))); await type('Ask a question', 'pending question'); await click('Post question');
+    await click('Report lesson'); await type('Reason','pending report'); await click('Report',modal());
+    const postOptions = vi.mocked(api.createLessonDiscussionPost).mock.calls[0][2]!, reportOptions = vi.mocked(api.reportLesson).mock.calls[0][2]!;
+    expect(postOptions.isCurrent?.()).toBe(true); expect(reportOptions.isCurrent?.()).toBe(true);
+    await mount(view(id(3))); expect(postOptions.signal?.aborted).toBe(true); expect(reportOptions.signal?.aborted).toBe(true);
+    await act(async () => { post.resolve({...row,lessonId:id(2),parentPostId:null}); report.resolve({id:id(8),status:'open',createdAt:row.createdAt}); });
+    expect(document.body.textContent).not.toContain('Thanks.'); expect(modal()).toBeNull();
+    expect(api.createLessonDiscussionPost).toHaveBeenCalledTimes(1); expect(api.reportLesson).toHaveBeenCalledTimes(1);
+});

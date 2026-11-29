@@ -88,3 +88,22 @@ describe('CT30 strict runtime contracts', () => {
         await expect(reportLesson(lesson, { reason: 'reason' }, { isCurrent: () => false })).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).toHaveBeenCalledTimes(3);
     });
 });
+
+it.each(['\uFEFF', '  \uFEFF\n', 'Astral \u{1F642}\nverbatim  '])('preserves producer-valid text %j in reads and all writes', async content => {
+    fetcher.mockResolvedValueOnce(json(page([{ ...thread, content }])))
+        .mockResolvedValueOnce(json({ ...post, content }, 201)).mockResolvedValueOnce(json(receipt, 201)).mockResolvedValueOnce(json(receipt, 201));
+    expect((await listLessonDiscussion(lesson)).content[0].content).toBe(content);
+    expect((await createLessonDiscussionPost(lesson, { content })).content).toBe(content);
+    await reportLesson(lesson, { reason: content }); await reportDiscussionPost(lesson, reply, { reason: content });
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).content).toBe(content);
+    expect(JSON.parse(fetcher.mock.calls[2][1].body).reason).toBe(content);
+    expect(JSON.parse(fetcher.mock.calls[3][1].body).reason).toBe(content);
+});
+it.each(['\u0085', '\u001C\u001D\u001E\u001F', '\u00A0\u2007\u202F'])('rejects producer-blank text %j in reads and writes', async content => {
+    await expect(createLessonDiscussionPost(lesson, { content })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(reportLesson(lesson, { reason: content })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(reportDiscussionPost(lesson, reply, { reason: content })).rejects.toMatchObject({ kind: 'validation' });
+    expect(fetcher).not.toHaveBeenCalled();
+    fetcher.mockResolvedValueOnce(json(page([{ ...thread, content }])));
+    await expect(listLessonDiscussion(lesson)).rejects.toMatchObject({ kind: 'protocol' });
+});

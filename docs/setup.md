@@ -21,6 +21,12 @@ and author-side audit under the agreed task-scoped contributor metadata.
   Synchronous admission serializes competing mutations. Stopping a request never
   means rollback. Unknown outcomes retain drafts and require a deliberate
   `Allow another attempt`; nothing is replayed automatically.
+- **Independent-review remediation:** reply drafts now live in the keyed discussion
+  panel across transient list remounts, and are cleared after a confirmed current
+  success. Concealed targets have no controls; Course/Lesson/session replacement
+  still disposes the scope. Nonblank text matches the CT30 Java producer rather
+  than ECMAScript `trim`: FEFF is valid content, NEL and U+001C–001F are whitespace.
+  Text is never normalized and NUL/unpaired-surrogate protections remain.
 - Successful posts reconcile from page zero. `Show more questions` re-reads the
   requested offset-page prefix, checking changed totals, duplicate identities and
   ordering; observed movement asks for refresh. CT30 supplies no cross-request
@@ -29,10 +35,13 @@ and author-side audit under the agreed task-scoped contributor metadata.
   push channel or frontend moderation model is introduced.
 
 FE18 graph/settings and FE21/FE22 management/moderation remain independently owned.
-The public concurrent branch refs were README-only at inspection. Local FE18/FE22
-working snapshots and FE21 commit `6da6e31` are inspected separately in isolated
-frontend trials; they are not imported into this PR. Snapshot-specific verification
-and its publication limits are recorded in the task delivery evidence.
+The earlier README-only/local-snapshot inspection is historical. The subsequent
+independent review inspected substantive public FE18 `7f3dbde`, FE21 `fae726b`
+(and its follow-up `96605b7`) and FE22 `3b388c6` in isolated combined trials.
+Integration must retain one Administrator group with Courses and Reports and
+reconcile route-activation fixtures. FE22's report-reason decoder still rejects
+producer-valid FEFF-only reasons (`FE13-IR-03`, PR #319); no FE22 implementation
+is imported into this PR. Exact verification and limitations are in the delivery evidence.
 Independent review, hosted CI, protected integration, cross-Issue acceptance and
 release/deployment remain separate gates. Earlier dated delivery notes below are
 historical snapshots, not statements about this candidate.

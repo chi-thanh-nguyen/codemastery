@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { request as playwrightRequest } from '@playwright/test';
 import { expect, expectNoPageOverflow, signIn, signOut, target, test } from '../fixtures/auth-fixture';
 
@@ -63,6 +63,17 @@ test('FE13 learner and Instructor Q&A, reports, hidden Lesson ownership and repl
     await expect(page.getByRole('button', { name: 'Show more questions' })).toBeVisible();
     await page.getByRole('button', { name: 'Show more questions' }).click(); await expect(section.getByText(content.trim(), { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show more questions' })).toHaveCount(0);
+    // A real authoritative GET must not discard an unsent reply on a still-visible question.
+    await questionDraftRefresh();
+    async function questionDraftRefresh() {
+        const questionItem = section.locator('li').filter({ hasText: '<script>window.fe13Injected = true</script>' }).first();
+        await questionItem.getByRole('button', { name: 'Reply', exact: true }).click();
+        await questionItem.getByRole('textbox', { name: 'Your reply' }).fill('  retained browser draft\n  ');
+        await page.getByRole('button', { name: 'Refresh questions', exact: true }).click();
+        await page.getByRole('button', { name: 'Show more questions' }).click();
+        await expect(questionItem.getByRole('textbox', { name: 'Your reply' })).toHaveValue('  retained browser draft\n  ');
+        await questionItem.getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
     await signOut(page, learner); await signIn(page, target.instructor!, 'teach');
     const ownerReads: string[] = []; page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === '/api' + base) ownerReads.push(request.url()); });
     await page.goto(`/teach/courses/${course.id}/qa?lessonId=${lesson.id}`);
@@ -71,16 +82,30 @@ test('FE13 learner and Instructor Q&A, reports, hidden Lesson ownership and repl
     await page.getByRole('button', { name: 'Show more questions' }).click();
     const questionItem = section.locator('li').filter({ hasText: '<script>window.fe13Injected = true</script>' }).first();
     await questionItem.getByRole('button', { name: 'Reply', exact: true }).click(); await questionItem.getByRole('textbox', { name: 'Your reply' }).fill('Instructor answer\nplain text');
+    const replyResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api' + discussion);
     await questionItem.getByRole('button', { name: 'Post reply' }).click();
+    const replyHttp = await replyResponse; expect(replyHttp.status()).toBe(201); const reply = await replyHttp.json();
     await page.getByRole('button', { name: 'Show more questions' }).click(); await expect(section.getByText('Instructor answer plain text', { exact: false })).toBeVisible();
     const notifications = await request.get(url('/me/notifications?unreadOnly=false&page=0&size=100'), { headers: member }); expect(notifications.status()).toBe(200);
-    expect((await notifications.json()).content.some((row: { message: string }) => row.message === 'New reply to your question in "Discussion lesson".')).toBe(true);
+    // Java UUID.nameUUIDFromBytes uses MD5 plus the version/variant bits; bind the oracle to this reply.
+    const digest = createHash('md5').update(`codemastery/notification/discussion-reply/${reply.id}`).digest();
+    digest[6] = (digest[6] & 15) | 48; digest[8] = (digest[8] & 63) | 128;
+    const hex = digest.toString('hex'), notificationId = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+    expect((await notifications.json()).content.filter((row: { id: string }) => row.id === notificationId))
+        .toEqual([expect.objectContaining({ id: notificationId, message: 'New reply to your question in "Discussion lesson".' })]);
     await page.getByRole('combobox', { name: 'Lesson', exact: true }).click(); await page.getByRole('option', { name: 'Hidden lesson (hidden)', exact: true }).click();
     await expect(page.getByText('No questions on this lesson yet.', { exact: true })).toBeVisible(); expect(ownerReads).toHaveLength(1);
     await page.reload(); await expect(page.getByRole('combobox', { name: 'Lesson', exact: true })).toContainText('Hidden lesson (hidden)');
     await page.goto(`/teach/courses/${course.id}/qa?lessonId=${randomUUID()}`);
     await expect(page.getByText("This lesson isn't available in this course. Choose a lesson above.")).toBeVisible();
     await page.goto(`/teach/courses/${course.id}/qa?lessonId=${lesson.id}`);
+    // FEFF is nonblank for the actual Java producer. The current UI and decoder must accept it verbatim.
+    await page.getByRole('textbox', { name: 'Ask a question' }).fill('\uFEFF');
+    const unicodePost = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api' + discussion);
+    await page.getByRole('button', { name: 'Post question', exact: true }).click();
+    const unicodeResponse = await unicodePost; expect(unicodeResponse.status()).toBe(201); expect((await unicodeResponse.json()).content).toBe('\uFEFF');
+    await expect(page.getByRole('textbox', { name: 'Ask a question' })).toHaveValue('');
+    await expect(page.getByRole('heading', { name: "Couldn't load questions" })).toHaveCount(0);
     for (const preference of ['Light', 'Dark', 'System']) {
         await page.setViewportSize({ width: 1440, height: 900 }); await page.getByRole('button', { name: /^Theme:/ }).click(); await page.getByRole('menuitemradio', { name: new RegExp(`^${preference}`) }).click();
         await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', preference === 'Light' ? 'light' : 'dark');

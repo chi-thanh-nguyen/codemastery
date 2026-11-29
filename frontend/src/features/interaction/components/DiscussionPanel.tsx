@@ -11,6 +11,10 @@ import { useDiscussion } from '../hooks/useDiscussion';
 import { ApiError } from '../../../shared/types/apiTypes';
 import { ReportContentDialog } from './ReportContentDialog';
 import type { DiscussionThread } from '../types/interactionTypes';
+import { isDiscussionText } from '../api/discussionApi';
+
+interface ReplyDraft { open: boolean; text: string; error: string | null }
+const emptyReply: ReplyDraft = { open: false, text: '', error: null };
 
 export interface DiscussionPanelProps {
     lessonTitle: string;
@@ -54,6 +58,26 @@ export function DiscussionPanel({
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const [draft, setDraft] = useState('');
     const [formError, setFormError] = useState<string | null>(null);
+    // The list may unmount during an authoritative read. Drafts belong to the keyed
+    // discussion scope, not to a transient row. A missing/hidden target gets no control.
+    const [replyDrafts, setReplyDrafts] = useState<Record<string, ReplyDraft>>({});
+    const editReply = (id: string, patch: Partial<ReplyDraft>) => {
+        if (mounted.current) setReplyDrafts(previous => ({ ...previous, [id]: { ...(previous[id] ?? emptyReply), ...patch } }));
+    };
+    const sendReply = async (id: string, text: string) => {
+        editReply(id, { error: null });
+        try {
+            await onReply!(id, text);
+            // A decoded current 201 confirms the write even if its follow-up GET fails
+            // or temporarily removes the originating row. Never retain it as a retry draft.
+            editReply(id, emptyReply);
+        } catch (failure) {
+            if (!(failure instanceof ApiError && failure.kind === 'cancelled')) {
+                editReply(id, { error: failure instanceof ApiError ? failure.message : "Couldn't post reply. Try again." });
+            }
+            throw failure;
+        }
+    };
 
     const visiblePosts = posts.filter((post) => !post.hidden);
 
@@ -74,7 +98,7 @@ export function DiscussionPanel({
                     onSubmit={async (event) => {
                         event.preventDefault();
                         if (sending.current || posting) return;
-                        if (!draft.trim()) {
+                        if (!isDiscussionText(draft)) {
                             setFormError('Write your question first.');
                             return;
                         }
@@ -171,7 +195,8 @@ export function DiscussionPanel({
                                         </Box>
                                     )}
                                     {canReply && onReply && (
-                                        <ReplyComposer disabled={posting || loading || !!error} onSend={(text) => onReply(post.id, text)} />
+                                        <ReplyComposer disabled={posting || loading || !!error} draft={replyDrafts[post.id] ?? emptyReply}
+                                            onChange={patch => editReply(post.id, patch)} onSend={text => sendReply(post.id, text)} />
                                     )}
                                 </Box>
                             );
@@ -252,15 +277,15 @@ function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: s
 function ReplyComposer({
     onSend,
     disabled = false,
+    draft, onChange,
 }: {
+    draft: ReplyDraft;
+    onChange: (patch: Partial<ReplyDraft>) => void;
     onSend: (text: string) => void | Promise<unknown>;
     disabled?: boolean;
 }) {
-    const sending = useRef(false), mounted = useRef(false);
-    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-    const [open, setOpen] = useState(false);
-    const [text, setText] = useState('');
-    const [replyError, setReplyError] = useState<string | null>(null);
+    const sending = useRef(false);
+    const { open, text, error: replyError } = draft;
 
     if (!open) {
         return (
@@ -269,7 +294,7 @@ function ReplyComposer({
                 size="small"
                 sx={{ mt: 1.5, ml: { sm: 5.5 }, minHeight: 44 }}
                 disabled={disabled}
-                onClick={() => setOpen(true)}
+                onClick={() => onChange({ open: true })}
                 startIcon={<PresentationIcon name="reply" />}
             >
                 Reply
@@ -283,14 +308,13 @@ function ReplyComposer({
             onSubmit={async (event) => {
                 event.preventDefault();
                 if (sending.current || disabled) return;
-                if (!text.trim()) { setReplyError('Write your reply first.'); return; }
+                if (!isDiscussionText(text)) { onChange({ error: 'Write your reply first.' }); return; }
                 sending.current = true;
-                setReplyError(null);
+                onChange({ error: null });
                 try {
                     await onSend(text);
-                    if (mounted.current) { setText(''); setOpen(false); }
-                } catch (err: unknown) {
-                    if (mounted.current && !(err instanceof ApiError && err.kind === 'cancelled')) setReplyError(err instanceof ApiError ? err.message : "Couldn't post reply. Try again.");
+                } catch {
+                    // The composing discussion owns error and draft state across row remounts.
                 } finally {
                     sending.current = false;
                 }
@@ -305,15 +329,15 @@ function ReplyComposer({
                 autoFocus
                 disabled={disabled}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => onChange({ text: event.target.value })}
                 error={!!replyError}
                 helperText={replyError}
             />
             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', mt: 1 }}>
-                <Button variant="outlined" size="small" sx={{ minHeight: 44 }} onClick={() => setOpen(false)} disabled={disabled}>
+                <Button variant="outlined" size="small" sx={{ minHeight: 44 }} onClick={() => onChange({ open: false })} disabled={disabled}>
                     Cancel
                 </Button>
-                <Button type="submit" variant="contained" size="small" sx={{ minHeight: 44 }} disabled={disabled || !text.trim()}>
+                <Button type="submit" variant="contained" size="small" sx={{ minHeight: 44 }} disabled={disabled || !isDiscussionText(text)}>
                     {disabled ? 'Posting…' : 'Post reply'}
                 </Button>
             </Box>
