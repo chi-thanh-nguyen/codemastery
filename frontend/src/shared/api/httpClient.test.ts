@@ -347,3 +347,77 @@ describe('FE18 N7 bounded authoring public details', () => {
         expect((await failure('This prerequisite would create a cycle.', skillPath)).message).toBe('The request conflicts with existing information.');
     });
 });
+
+
+describe('FE18 independent N7 adversarial boundary', () => {
+    const detailFor = (condition: string) => `Adaptive mode cannot be enabled: ${condition}.`;
+    const problem = (detail: string, extra = {}) => ({ type: 'about:blank', title: 'Conflict', status: 409, instance: `/api${settingsPath}`, detail, ...extra });
+    const errorFor = async (value: unknown, extra: Partial<RequestOptions<typeof user>> = {}, media = 'application/problem+json') => {
+        fetcher.mockResolvedValue(json(value, 409, media));
+        return createHttpClient('https://api.test', sessionAccess().access)(settingsPath, operation({ method: 'PUT', auth: 'authenticated', ...extra })).catch(error => error);
+    };
+    it.each([
+        '9223372036854775807 published lesson(s) have no skill mapping',
+        '9223372036854775807 skill(s) have fewer than 2147483647 question(s)',
+        'Course has no skills; Course has no published lessons; 1 published lesson(s) have no skill mapping; 1 skill(s) have fewer than 1 question(s)',
+    ])('admits only positive bounded counts and ordered conditions: %s', async condition => {
+        const detail = detailFor(condition); expect((await errorFor(problem(detail))).message).toBe(detail);
+    });
+    it.each([
+        '9223372036854775808 published lesson(s) have no skill mapping',
+        '10000000000000000000 published lesson(s) have no skill mapping',
+        '01 published lesson(s) have no skill mapping', '0 published lesson(s) have no skill mapping',
+        '-1 published lesson(s) have no skill mapping', '1.0 published lesson(s) have no skill mapping',
+        '1 skill(s) have fewer than 0 question(s)', '1 skill(s) have fewer than -1 question(s)',
+        '1 skill(s) have fewer than 2147483648 question(s)', '1 skill(s) have fewer than 01 question(s)',
+        '1 skill(s) have fewer than 2 question(s); 1 published lesson(s) have no skill mapping',
+        'Course has no skills; Course has no skills', 'Course has no skills; Unknown condition',
+        'Course has no skills; ', ' Course has no skills', 'Course has no skills ',
+        ...['\n', '\r', '\u2028', '\u2029', '\t'].map(separator => `Course has no skills${separator}`),
+        'x'.repeat(401), 'Course has no skills; SQLSTATE 23503 constraint fk_private PRIVATE',
+        'Course has no skills; <script>PRIVATE</script>',
+    ])('rejects malformed or untrusted readiness condition %j', async condition => {
+        const error = await errorFor(problem(detailFor(condition)));
+        expect(error.message).toBe('The request conflicts with existing information.');
+        expect(JSON.stringify(error)).not.toContain('PRIVATE');
+    });
+    it.each([
+        { type: 'https://private.test/problem' }, { title: 'Private title' }, { status: 400 },
+        { instance: settingsPath }, { instance: `/api${settingsPath}/extra` },
+        { errors: {} }, { errors: [{ field: 'policy', code: 1, message: 'PRIVATE' }] },
+    ])('rejects an invalid ProblemDetail envelope %#', async extra => {
+        expect((await errorFor(problem(public409, extra))).message).toBe('The request conflicts with existing information.');
+    });
+    it.each(['application/json', 'text/html', ''])('does not admit detail through media %s', async media => {
+        expect((await errorFor(problem(public409), {}, media)).message).toBe('The request conflicts with existing information.');
+    });
+    it('requires an authenticated operation and isolates all untrusted error extensions', async () => {
+        expect((await errorFor(problem(public409), { auth: 'public' })).message).toBe('The request conflicts with existing information.');
+        const error = await errorFor(problem(public409, { sql: 'PRIVATE', trace: ['PRIVATE'], rejectedValue: 'PRIVATE', errors: [{ field: 'password', code: 'StrongPassword', message: 'PRIVATE' }] }));
+        expect(error.message).toBe(public409); expect(JSON.stringify(error)).not.toContain('PRIVATE');
+        expect(error.fields).toEqual({ password: 'Please check this field.' });
+    });
+    it.each(['replace', 'abort'] as const)('suppresses admitted error detail after %s during body consumption', async action => {
+        let finish!: (value: unknown) => void;
+        const body = new Promise(resolve => { finish = resolve; });
+        const session = sessionAccess(), controller = new AbortController();
+        fetcher.mockResolvedValue({ ok: false, status: 409, headers: new Headers({ 'Content-Type': 'application/problem+json' }), json: () => body });
+        const result = createHttpClient('https://api.test', session.access)(settingsPath, operation({ method: 'PUT', auth: 'authenticated', signal: controller.signal })).catch(error => error);
+        await Promise.resolve(); if (action === 'replace') session.replace(); else controller.abort();
+        finish(problem(public409)); expect(await result).toMatchObject({ kind: 'cancelled' });
+    });
+    it('binds every fixed graph detail to method, route and actual status', async () => {
+        const skill = `/courses/${authoringCourse}/skills/${authoringCourse}`, edge = `${skill}/prerequisites/${authoringCourse}`;
+        for (const [path, method, detail] of [
+            [skill, 'PUT', 'A referenced skill cannot be deleted.'], [edge, 'DELETE', 'This prerequisite would create a cycle.'],
+            [settingsPath, 'PUT', 'This prerequisite would create a cycle.'], [edge.replace(authoringCourse, 'not-a-uuid'), 'PUT', 'This prerequisite would create a cycle.'],
+        ] as const) {
+            fetcher.mockResolvedValue(json(problem(detail, { instance: `/api${path}` }), 409, 'application/problem+json'));
+            const error = await createHttpClient('https://api.test', sessionAccess().access)(path, operation({ method, auth: 'authenticated' })).catch(error => error);
+            expect(error.message).toBe('The request conflicts with existing information.');
+        }
+        fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Bad Request', status: 400, instance: `/api${edge}`, detail: 'A skill cannot be its own prerequisite.' }, 400, 'application/problem+json'));
+        const error = await createHttpClient('https://api.test', sessionAccess().access)(edge, operation({ method: 'DELETE', auth: 'authenticated' })).catch(error => error);
+        expect(error.message).toBe('A skill cannot be its own prerequisite.');
+    });
+});
