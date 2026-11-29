@@ -1465,12 +1465,13 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         UUID assignment, submission, skill, secondSkill, q1, q2, q3, q4;
         final Instant submittedAt = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
         final List<Object> delivered = new ArrayList<>();
-        final List<AssertionError> callbackFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<Throwable> callbackFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<Long> consumerTransactions = new ArrayList<>();
         final List<Long> adaptiveTransactions = new ArrayList<>();
         Long producerTransaction;
         String consumerRole;
         boolean failAfterInsert;
+        Runnable beforeWitness = () -> { };
         Runnable beforeContent = () -> { };
         Runnable beforeGrade = () -> { };
         Runnable beforeRecommendation = () -> { };
@@ -1485,6 +1486,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
         private int notificationCount() { return count("SELECT count(*) FROM notifications WHERE user_id=?", learner); }
         private void witness(Object event) {
+            beforeWitness.run();
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
             assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             if (consumerRole != null) jdbc.execute("SET LOCAL ROLE " + consumerRole);
@@ -1494,11 +1496,21 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             runtimeSubscription(event);
         }
 
-        // AFTER_COMMIT deliberately swallows callback failures. Surface test assertion failures again
-        // from teardown so a failing witness cannot accidentally make a negative scenario pass.
+        // Spring swallows every callback Throwable, including a failed SQL/reflection witness before
+        // delivery is recorded. Preserve the original causes and check them even when cleanup fails.
         private Object observed(org.mockito.invocation.InvocationOnMock call, Runnable checks) throws Throwable {
             try { checks.run(); return call.callRealMethod(); }
-            catch (AssertionError error) { callbackFailures.add(error); throw error; }
+            catch (Throwable failure) { callbackFailures.add(failure); throw failure; }
+        }
+
+        private void assertCallbackWitnesses() {
+            org.junit.jupiter.api.Assertions.assertAll("After-commit witnesses", callbackFailures.stream()
+                    .map(failure -> (org.junit.jupiter.api.function.Executable) () -> { throw failure; }));
+        }
+
+        private void verifyCleanupAndWitnesses(Runnable cleanup) {
+            org.junit.jupiter.api.Assertions.assertAll("Notification cleanup and witnesses",
+                    cleanup::run, this::assertCallbackWitnesses);
         }
 
         private org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter runtimeSubscription(Object payload) {
@@ -1587,7 +1599,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
 
         @AfterEach void notificationCleanup() {
             SecurityContextHolder.clearContext();
-            cleanupSharedPostgresql(() -> {
+            verifyCleanupAndWitnesses(() -> cleanupSharedPostgresql(() -> {
                 jdbc.update("DELETE FROM attempt_answers WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE q.course_id=?)", course);
                 jdbc.update("DELETE FROM attempts WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", course);
                 jdbc.update("DELETE FROM quiz_questions WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", course);
@@ -1605,8 +1617,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 jdbc.update("DELETE FROM lessons WHERE chapter_id=?", chapter);
                 jdbc.update("DELETE FROM chapters WHERE id=?", chapter);
                 jdbc.update("DELETE FROM courses WHERE id=?", course);
-            });
-            assertTrue(callbackFailures.isEmpty(), () -> "Failed after-commit witnesses: " + callbackFailures);
+            }));
         }
 
         private UUID lesson(int position, String title, String status) {
@@ -1986,12 +1997,25 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(events, delivered); assertEquals(rows, notificationCount());
         }
 
-        @Test void swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness() {
-            beforeContent = () -> { throw new AssertionError("Synthetic witness failure"); };
+        @ParameterizedTest @ValueSource(strings={"assertion", "runtime"})
+        void swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness(String kind) {
+            Throwable failure = kind.equals("assertion") ? new AssertionError("Synthetic witness failure")
+                    : new IllegalStateException("Synthetic witness failure");
+            beforeWitness = () -> {
+                if (failure instanceof AssertionError assertion) throw assertion;
+                throw (RuntimeException) failure;
+            };
             publish();
-            assertEquals(1, callbackFailures.size()); assertEquals(0, notificationCount());
-            assertThrows(AssertionError.class, () -> assertTrue(callbackFailures.isEmpty()));
-            callbackFailures.clear(); // This test intentionally produced and independently asserted the failure.
+            assertEquals(1, callbackFailures.size()); assertSame(failure, callbackFailures.getFirst());
+            assertTrue(delivered.isEmpty(), "the failure precedes the witness recording point");
+            assertEquals(0, notificationCount());
+            assertThrows(AssertionError.class, this::assertCallbackWitnesses);
+            var cleanupFailure = new IllegalStateException("Synthetic cleanup failure");
+            var combined = assertThrows(org.opentest4j.MultipleFailuresError.class,
+                    () -> verifyCleanupAndWitnesses(() -> { throw cleanupFailure; }));
+            assertEquals(2, combined.getFailures().size(), "cleanup must not hide the callback failure");
+            assertSame(cleanupFailure, combined.getFailures().getFirst());
+            callbackFailures.clear(); // Only the intentional, independently asserted control is retired.
         }
 
         @Test void ct29ActualRemedialInsertPreservesReasonAndUnchangedRunDoesNotNotifyAgain() {
