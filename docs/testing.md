@@ -18149,9 +18149,13 @@ required automated test-code status: **IMPLEMENTED**, with new oracle surfaces
 **AUTHOR_VERIFIED** and unaffected incoming evidence **INDEPENDENTLY_VERIFIED**.
 Initial production status was IMPLEMENTED throughout; initial test gaps are named
 below. `U` = 650 distinct executed unit cases; `I` = 339 distinct PostgreSQL cases;
-`R` = final real-backend runtime. Tests marked U/I/R are the actual assertion paths
-described in the preceding author matrix, independently inspected and executed
-here; prior author counts were not accepted as execution evidence.
+`R` = final real-backend runtime. Tests marked U/I/R are actual assertion paths
+inspected and executed across the three phases; prior author counts were not
+accepted as execution evidence. Of the final unit inventory, 401 ran independently
+in Phase A; the remaining 249 and changed scanner subset ran after the role switch
+and are author-side execution evidence. All 327 incoming PostgreSQL cases ran in
+Phase A. Final outer189/nested47 and runtime20 are post-remediation author-side
+runs; unchanged producer77/repository26 retain their Phase A independent evidence.
 
 | Issue / checkpoint | Effective requirement | Production implementation | Actual automated oracle | Initial independent test status → final evidence / remediation |
 | --- | --- | --- | --- | --- |
