@@ -2707,7 +2707,9 @@ and absence of API requests; Learner home and My courses tile membership actions
 and the Mastery Map's 220 × 72 nodes, initial viewport and keyboard operation. It writes
 screenshots, accessibility snapshots and `browser-report.json` to `--out`
 (default: a new directory under the OS temporary directory), and exits non-zero
-on any failed check or browser that cannot launch. A scenario that cannot run in an
+on any failed check, browser that cannot launch, or case filter that selects no
+scenarios. Collected uncaught page errors fail the run even when `--case` excludes
+a runner's named error check. A scenario that cannot run in an
 engine because of a verified browser-emulation limitation is reported as
 `NOT EXERCISED [engine] <scenario>: <reason>`, listed under `notExercised` in the
 report and counted separately in the summary (`N passed, N failed, N scenario(s) not
@@ -17623,6 +17625,727 @@ unmodified Linux preflight), eligible CODEOWNER approval, focused independent
 closure, protected integration, AD13/downstream QA and operational acceptance remain.
 No PR #314 merge, approving review, main push or production operation is performed.
 
+## FE22 moderation author verification — 29 November 2026
+
+Refs #207, PR #319. Base: `7a2639dd66cd28d61cad75ab7cadf1401de85e94`.
+These are author-side results, not independent review, QA08 acceptance, hosted CI,
+protected integration or deployment. OpenAI Codex implemented and audited the
+feature under the Project Leader's explicit task, including supporting tests/docs.
+No upstream supplementation or public-contract correction was necessary.
+
+### Standalone FE22
+
+Executed from `frontend/` (Node 24.21.0, Vitest 5.0.5):
+
+| Command | Result |
+| --- | --- |
+| `npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx` | PASS, 61 tests: CT32 exact requests/status/media, malformed and inconsistent wire data, nullability, paging, immutable sent decision, session/abort ownership, synchronous duplicate/confirmation admission, reconciliation/409/unknown outcome, terminal/plain-text presentation and preview isolation |
+| `npm test -- src/routes/index.test.tsx` | PASS, 212 tests, including delivered Administrator Reports, active navigation, anonymous/wrong-role non-mounting and preservation of undelivered destinations |
+| `npm test -- src/app/preview/PreviewApp.test.tsx --maxWorkers=1 --testTimeout=15000` | PASS, 44 tests, no assertion removed or changed; default-timeout runs initially timed out in theme/preview tests under concurrent local load |
+| `npm test -- src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx` | PASS, 209 tests |
+| `npm run build` | PASS, includes TypeScript checking; existing large-chunk warning remains advisory |
+| `git diff --check` | PASS |
+
+Three initial component failures came from one incorrect harness selector:
+Tooltip's labelled wrapper was clicked instead of its nested button. Selectors now target
+the actual review button. This was a test-harness defect, not a production fix.
+The older Administrator navigation expectations were deliberately updated only
+for delivered Reports. Still-undelivered destinations retain their assertions.
+
+### Real backend and browser
+
+Built the unchanged base backend with `docker build --iidfile ... -t
+codemastery-fe22/backend:20261129 backend`. Exact image:
+`sha256:a14d04428cf43423b417c1f676ee52fd426c9f99eea5622897b9a51297b99a98`.
+A task-labelled disposable Docker network, PostgreSQL 17.11 and backend used
+only loopback exposure, generated credentials and synthetic accounts/content.
+Flyway initialized the database. The test database owner login was used; this
+is not restricted-runtime-role or production-environment qualification.
+
+A scratch `setup-fe22-runtime.py` created synthetic accounts through Auth REST,
+seeded a Course/Chapter/Lesson and produced four reports through actual IN06
+post/Lesson REST. `fe22-browser.cjs` drove Chrome through the configured production
+Vite build (Playwright 1.63.0, temporary browser context). It verified:
+
+- Real Administrator sign-in, GET queue, side-sheet content verbatim (HTML and
+  Markdown-like input stays plain text), context and server ordering.
+- Light/Dark/System at 360, 768, 1024, 1280 and 1440 px: no page/sheet overflow;
+  both moderation buttons stay in the viewport; Escape restores trigger focus.
+- Additional read-only browser checks passed at 320×720 and 390×844 and with
+  200% text scaling, without horizontal page overflow. This is a text-scaling
+  check, not a claim about browser zoom or screen-reader conformance.
+- System follows live OS light/dark changes without reload. Destructive confirmation
+  focuses Cancel first; Tab/Enter performs Hide.
+- Hide resolves both open reports of one post; the refreshed queue loses both;
+  Resolved displays hidden text, decision time and no mutation actions.
+- An enrolled Learner could read the post and Lesson before hiding. The post
+  disappears from its actual discussion read after hiding. Lesson hide later
+  makes the admitted Learner's Lesson read return 404.
+- Dismiss changes only its selected report and leaves its post unhidden.
+- A separate API context decides the Lesson while the UI confirmation is open;
+  the UI receives actual 409 and shows `This report was already decided.` then
+  reloads the queue. API probes use a separate cookie jar so they cannot replace
+  the browser Administrator's refresh session.
+- Database readback: `report_post_hidden:2`, `report_dismissed:1`,
+  `report_lesson_hidden:1`. No frontend audit request exists.
+- Learner/Instructor direct routes deny access without moderation requests;
+  a fresh preview document makes no API request. No browser page error.
+
+Scratch harnesses and generated credentials, images, browser artifacts and
+containers are local evidence, excluded from the PR. Playwright CLI additionally
+opened a named isolated Chrome session, inspected the real Sign-in accessibility
+snapshot and closed only that session. The complete workflow above ran through
+Playwright's Node API, not the CLI snapshot alone.
+
+### Parallel integration rehearsal
+
+Disposable checkout only; sibling commits never enter PR #319:
+
+- FE21 #317: `6da6e31ffaed5f3a4993bf51c38f641c0b9a6825`.
+- FE13 #271: `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`.
+- FE18 #318: `7f3dbde46107691d99cb6119e141bf1b5873dbbc`.
+
+FE21 overlaps route registration/tests and docs. Resolve the route conflict by
+retaining one `administrator` group with both children; navigation expectations
+become Courses, Reports, Catalogue. Keep `/admin`, Users and Audit unregistered.
+FE13 overlaps imports/route composition and documentation; retain all independent
+imports/children and preview-versus-wire type separation. FE18 overlaps docs;
+its shared transport changes are operation-bound authoring error admissions and
+preserve FE22's JSON/session semantics and existing metadata support.
+
+The composed checkout passed `npm run build` and 627 tests in 11 files:
+`contentReports.test.tsx`, FE21 API/hook/page tests, FE13 API/hook/component tests,
+`skillGraphApi.test.ts`, `adaptiveSettings.test.tsx`, `httpClient.test.ts` and
+`routes/index.test.tsx`, with `--maxWorkers=1 --testTimeout=15000`.
+An earlier FE21 plus historical FE13 rehearsal passed 363 tests; that is not the
+final sibling revision evidence. Sibling backend changes were not independently
+requalified, and the combined browser/backend stack was not deployed or claimed.
+
+### Comprehensive author audit and remediation
+
+The final pass reinspected the entire FE22 checkpoint/criteria, effective CT32/
+CT31/CT16/ADR014 boundaries, actual producer transaction paths, decoded data,
+mutation/read ownership, routes, preview isolation, theme/accessibility, test
+oracles, documentation, attribution and the complete scoped diff.
+
+| Finding | Evidence / impact | Disposition |
+| --- | --- | --- |
+| P1, synchronous stale-confirmation admission | `useReportQueue`: selecting another report or refreshing could otherwise leave an old rendered handler eligible until React renders | Fixed with immediate selection/read invalidation and the feature-owned mutation lock; focused interleaving tests pass |
+| P2, mobile side-sheet action placement | `ReportDetailDialog`: rendered full details could push actions below the viewport | Fixed by a bounded scrollable body and separate action region; final 15 width/theme cases verify both actions in viewport and Escape focus return |
+| P2, sent-body ownership | `adminReportApi`: a caller-owned decision object must not change the response oracle after dispatch | Fixed by capturing the decision value; explicit mutated-input regression passes |
+| P2, table information order | `ReportTable`: Course must follow Type per S24 | Corrected to Reported item, Type, Course, Reporter, Reported at, Status |
+
+No actionable FE22 implementation finding remains in this author pass. The three
+additional negative-path tests cover immutable dispatch, current-session 401 and
+failed unknown-outcome reconciliation without replay. Mechanical Impeccable source
+detection returned no finding (`[]`); rendered inspection remains separate evidence.
+Screen-reader conformance, independent cross-feature QA, full backend/E2E suites,
+hosted CI, protected merge and deployment are not asserted. Backend suites were
+not rerun indiscriminately because backend source/contracts are unchanged and the
+actual consumer flow was exercised in the isolated HTTP/browser environment.
+
+
+## FE22 independent review and targeted remediation — 29 November 2026
+
+Refs #207, PR #319. Initial independently reviewed FE22:
+`3b388c668584175daebffbb1ba62b791b6670143`; main/merge-base:
+`7a2639dd66cd28d61cad75ab7cadf1401de85e94`. The actual historical branch is
+`203-fe18-graphmapping-editor-and-settings-ui`. Review covered both FE22 commits,
+all six production files, route changes, shared dependencies, effective CT32/CT31,
+CT16, ADR014, S24/F13/F14, producer seams and prior verification. The initial
+verdict is **REQUEST_CHANGES**. No production source was changed before establishing
+the findings and failing probes. A supplemental unchanged-header finding
+(FE22-IR-04) was confirmed during the final reflow diagnostic before that header
+was modified.
+
+| Finding | Initial evidence | Remediation |
+| --- | --- | --- |
+| FE22-IR-01, P1 | Seven retained-callback probes fail: cancelled Hide still dispatches after same-report reopen, including a replacement Dismiss; old Cancel closes new confirmation; old close affects same/different selections and a replacement session; old decide revives on same-report reopen | Fresh selection/snapshot ownership plus unique nested confirmation/component lifetime; synchronous cancellation and independent write controller retained |
+| FE22-IR-02, P2 | Real IN06 POST accepts U+FEFF reason (201); real IN21 queue preserves it (200); FE22 `trim` rejects the whole page. The eighth failing probe demonstrates the decoder failure | Match the existing Java Unicode/scalar predicate; bounded correction of the two inaccurate OpenAPI reason patterns, authority and rationale in setup FE22-D1 |
+| FE22-IR-04, P2 | Production Administrator header at 360px and 200% root-font scaling makes document scrollWidth 413px, while main and the scrollable status group remain bounded | Reuse the existing compact brand lockup for signed-in phone headers, including Administrator without a bell; accessible home name and hit targets retained |
+| FE22-IR-03, P2 | Real Chrome 360x640, actual baseline backend: Hide removes selected row, focus ends on BODY | Recover the queue heading only when focus has no surviving meaningful target |
+
+Rejected suspicions: all-or-none Lesson/Course context matches producer
+`validateContext`/`item`; exact page cardinality matches status count plus bounded
+rows in the shared REPEATABLE READ transaction; generic UUID syntax does not impose
+a version; RFC3339 calendar/offset/microsecond forms match the producer. Hide may
+resolve many reports, dismissal only one; valid sent-decision capture and S24 table
+order are preserved. No frontend audit request or automatic mutation replay exists.
+
+Prior audit dispositions: synchronous stale-confirmation remediation is
+**PARTIALLY_FIXED** at the reviewed SHA (different-report/query races protected,
+confirmation instances unprotected); mobile body/action separation is
+**VERIFIED_FIXED** in fresh 360x640 and 360x320 Chrome checks with long reason/text
+and 200% root-font scaling; immutable sent decision and table order are
+**VERIFIED_FIXED** by source and original passing tests. Text scaling is not browser
+zoom or screen-reader qualification. Historical 15 width/theme and database audit
+results remain historical until a specifically recorded new execution below.
+
+Independent baseline: the original 61 FE22 tests and 465 route/HTTP/shared/preview
+tests passed (526 total, no enlarged timeout). Eight new probes fail on unchanged
+production source; they are folded into the existing approved test file after
+remediation. The expanded FE22 suite passes 94 tests, including same-turn cancel,
+reopen, decision switching, obsolete close/confirm/cancel, refresh/snapshot replacement,
+session replacement while two writes settle, StrictMode/unmount, acknowledged and
+unknown-outcome failed reconciliation, focus recovery and Unicode/UUID/time forms.
+Two focused mutation probes deliberately remove confirmation-instance and
+selection-instance comparisons; each command fails its corresponding regression.
+Source bytes are restored in `finally`; subsequent normal verification uses the
+restored source. These are oracle-sensitivity failures, not passing test runs.
+
+Execution caveats retained: first invocation from the repository root had no npm
+manifest; a node_modules symlink attempted a sandbox-protected Vite cache write,
+so dependencies were copied into this isolated clone. An intermediate lifetime
+implementation caused four genuine regression failures and was corrected before
+94/94 passed. Initial browser selectors used Email instead of Email address, and
+an oversized synthetic account name violated CT01's 100-character bound; those
+harness/fixture failures were corrected. Initial exact-backend build succeeded;
+a frontend build overlapping a deliberate mutation probe is not final-artifact
+evidence and is rebuilt after source restoration. No assertion or timeout was
+weakened. Only task-owned synthetic resources are used; the database owner login
+is not restricted-runtime-role qualification.
+
+OpenAI Codex performed review, remediation and verification under Leader delegation.
+New Git attribution preserves the existing self-declared fields
+`heizseung <thangle12012006@gmail.com>` by explicit consent; authenticated publication
+uses `chi-thanh-nguyen`. These fields do not prove legal identity or personal review.
+
+Standalone final production Chrome Hide now restores the connected `Content reports`
+H1 instead of BODY. Initial 200% page-overflow measurements were investigated:
+the scrollable status group was bounded; the header wordmark caused the actual
+413px document width at 360px. FE22-IR-04 therefore supplements the initial review,
+and the shared-header correction is within the task's authorized integration seam.
+
+
+### Final author verification and parallel synchronization
+
+Implementation remediation commit: `ac2570ffe57186c8f961308afa6133abb8eef703`.
+The following verification is remediation-author evidence, not independent review
+of that commit. Node 24.21.0, Vitest 5.0.5; all npm commands below run in the named
+checkout's `frontend/`, with default per-test timeouts.
+
+| Checkout / command | Actual result |
+| --- | --- |
+| Standalone: `npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=1` | PASS 350 tests / 3 files |
+| Standalone: `npm test -- src/shared/components/presentation.test.tsx` | PASS 88 tests / 1 file after the shared-header correction |
+| Standalone: `npm run build` | PASS, includes typecheck; existing large-chunk advisory |
+| Combined: `npm run build` | PASS, includes typecheck |
+| Combined focused 11-file command below | PASS 712 tests |
+| Latest FE21 delta: `npm test -- src/features/admin/course-management/hooks/useAdminCourses.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx src/routes/index.test.tsx --maxWorkers=1` | PASS 273 tests / 3 files |
+| Latest combined: `npm run build` | PASS, includes typecheck |
+| `python3 -m json.tool docs/api/openapi.yaml`; `git diff --check` | PASS in standalone and combined trees |
+| Impeccable `detect --json` on modified detail/page and shared header | `[]`; source detector only |
+
+Combined 11-file selection, chosen for changed integration seams rather than to
+repeat the previous 627-test count:
+
+```bash
+npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx src/routes/index.test.tsx src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx src/app/preview/PreviewApp.test.tsx src/features/admin/course-management/hooks/useAdminCourses.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx src/features/interaction/hooks/useDiscussion.test.tsx src/features/interaction/components/discussion.test.tsx src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/features/instructor/course-management/pages/adaptiveSettings.test.tsx --maxWorkers=1
+```
+
+#### Disposable combined checkout
+
+- Main: `7a2639dd66cd28d61cad75ab7cadf1401de85e94`.
+- FE22 remediation: `ac2570ffe57186c8f961308afa6133abb8eef703`.
+- FE13 #271: `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`.
+- FE18 #318: `7f3dbde46107691d99cb6119e141bf1b5873dbbc`.
+- FE21 #317 initially: `fae726b0162117a0beb5937f9f7ea5a6f86d9a14`;
+  advanced during this task to `96605b7c09de80f2d433491ab501edc149e1e5ef`.
+- First combined revision: `a6e851dbd772fe51d5aeeca1124235dd37dee1a6`
+  (712 tests and full real-browser journey).
+- Latest-sibling combined revision: `5225fd7fa198a0118da6e5873642b256df8f51da`
+  (fresh build, 273 delta tests and affected browser revalidation).
+
+FE13 conflicts: route imports and regression placement appendix; preserve both.
+FE18 conflicts: setup appendices and shared-header media rules; retain both feature
+records, the existing wide-count rule, FE18's 52px account target/utility marker,
+and FE22's large-text compact lockup. FE21 conflicts: route children, route tests,
+and testing appendices. Resolve to one `administrator` group with one Courses
+child and one Reports child; navigation is **Courses -> Reports -> Catalogue**.
+`/admin`, Users and Audit remain unregistered. Both complete test blocks, all
+negative undelivered-route assertions and all documentation records survive.
+The later FE21 route-conflict resolution retains its new uniqueness assertions.
+
+FE21's new delta changes only its hook/tests, route-test uniqueness and testing
+record: current-session guards on criteria/reload and preservation of an admitted
+confirmation during search/filter/page changes. It does not change FE22, shared
+transport/dialog, or backend. The 273-test rerun and held-real-PUT browser case
+therefore revalidate the affected integration without repeating 712 tests. Backend
+source and FE22/shared source are byte-identical between the two combined revisions.
+Sibling implementations and conflict resolutions exist only in this disposable
+checkout; none enters PR #319. Publication of this checkout is prohibited.
+
+#### Fresh real backend and Chrome evidence
+
+Exact baseline backend build image:
+`sha256:7aa2021b03298f06e46ec65dea7ceac5a85b9f14f52af86134e26bb4c6f9cfb4`.
+Exact combined backend build image:
+`sha256:df3c4d20a049852c2b95df48776becbf4e394fa94ea528dc36c74704d31dbb42`.
+Fresh builds used the actual source trees (`docker build --iidfile ... -t ... backend`).
+PostgreSQL 17.11, Flyway, generated credentials, synthetic roles/content and private
+task-labelled containers/network; loopback-only backend and frontend. Frontend
+`npm run preview -- --host 127.0.0.1 --port 5173 --strictPort` serves the production
+build. Playwright 1.63.0 drives temporary Chrome contexts via its Node API. CLI also
+opened/closed one owned Chrome session for the initial route snapshot. No personal
+browser profile, production data, real credential or browser storage state is used.
+
+The full combined scratch browser command `node work/combined-browser.cjs` passed
+35 checks, including 15 Light/Dark/System cases at 360/768/1024/1280/1440px, long
+unbroken body/reason and resource names, action reachability, Escape trigger focus,
+Cancel-first confirmation, System following OS changes and no page errors.
+At 360x320 with 200% root-font scaling, the page and action region remain bounded.
+A separate production-page diagnostic confirms header document width 413 -> 360px
+at 360px/200% after FE22-IR-04. This is text scaling, not browser zoom or a physical
+device/screen-reader conformance claim.
+
+Actual cross-feature journey, without mocked API responses:
+
+1. Learner creates a question, two post reports, two Lesson reports, and a second
+   question/report through FE13 UI; receipts are observed in FE22's actual queue.
+2. Administrator Courses/Reports navigation coexists; FE21 Cancel works. FE22
+   shows the full post as plain text; cancel/reopen/decision switching writes nothing.
+3. One keyboard-confirmed Hide sends one PUT, resolves both post reports, preserves
+   hidden content in terminal detail and restores focus to the queue H1. The post
+   disappears from FE13's actual learner discussion on reload.
+4. Dismiss closes only the second post report; that post remains unhidden.
+5. A separate API context dismisses the first Lesson report while FE22 confirmation
+   is open. FE22 receives actual 409, displays the exact required message and reloads.
+   Hiding the other Lesson report then makes actual Learner Lesson read return 404
+   and the learner UI show `Lesson not available`.
+6. Learner/Instructor `/admin/reports` do not mount or request moderation. Their
+   direct authenticated GET/PUT calls independently return backend 403.
+7. Preview moderation callbacks and signed-in/out broadcasts make no API request.
+
+`node work/latest-delta-browser.cjs` additionally passes six checks at the latest
+FE21 combined revision: actual U+FEFF intake and queue UI admission (plus four
+producer-rejected whitespace/NUL cases); one real Course-hide PUT held before
+forwarding while a retained filter callback and Escape run; pending confirmation
+stays visible/locked, then completes once; Reports still mounts; 200% header reflow;
+preview theme changes neither storage nor network. This is affected-delta browser
+verification, not full independent FE21 acceptance.
+
+Scratch scripts, credentials, containers and browser artifacts stay outside the
+tracked repository. Genuine browser retries: first report selector ambiguously
+matched two post controls; geometry was first measured mid-Slide transition and
+now waits for actual settled bounds; the held-write underlay filter required
+`includeHidden` because the modal correctly hides the underlay from accessibility.
+One latest-delta test invocation encountered unresolved rehearsal conflict markers
+because its resolution command used the wrong cwd (2 suites/55 tests passed,
+route suite failed to compile). After resolving the actual file, the complete
+273-test command passes. None of those failed commands is reported as a pass.
+
+No backend regression suite, full lifecycle E2E matrix, hosted CI wait, restricted
+runtime-role qualification, browser-zoom or screen-reader pass was performed.
+Backend code is unchanged in PR #319; exact-source backend builds plus actual
+consumer REST/browser/database checks address this delta. Broader QA, independent
+delta review (including FE22-D1), required CODEOWNER review/CI and protected merge
+remain gates; no Issue closure, approving review, merge or deployment is authorized.
+
+Final task-owned database readback after both browser commands:
+`report_post_hidden:2`, `report_lesson_hidden:1`, `report_dismissed:2`,
+`course_hidden:1`. The second dismissal is the deliberate external decision used
+for the real 409 case; Course hide belongs only to the disposable latest-FE21
+integration probe. These counts do not qualify a restricted runtime role.
+
+
+### Late FE13 head refresh before publication
+
+The pre-push guard detected FE13 advancing from `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`
+to `22231ac79f5a4182655698ac478d84957cbfd58e`. No FE22/main/FE18/FE21 head changed
+at that check. Its eight-file delta was inspected in full: CT30 text predicate now
+matches Java's whitespace/scalar behavior, and reply drafts survive authoritative
+list remounts while confirmed success clears them. There is no backend, route,
+HTTP transport or FE22 change. Merge into the disposable checkout is clean.
+
+Latest-sibling combined revision:
+`30213e0bbd30d278dc09aeb399d72765e019c9d9` (the earlier FE21-only combined
+revisions above are preserved as dated execution baselines). Commands in its
+`frontend/`:
+
+```bash
+npm test -- src/features/interaction/api/discussionApi.test.ts src/features/interaction/components/discussion.test.tsx src/features/interaction/hooks/useDiscussion.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx --maxWorkers=1
+npm run build
+```
+
+Both PASS: 173 tests / 4 files and production build including typecheck. FE22,
+shared components/transport and backend trees are unchanged from the preceding
+verified combined revision. This targeted rerun addresses the actual late delta.
+
+`node work/fe13-latest-browser.cjs` passes five additional real-browser checks:
+Instructor UI creates a U+FEFF-only post and decodes its real 201; an exact reply
+draft survives an actual discussion refresh; the report form submits U+FEFF through
+real IN06; FE22 displays that exact reason and dismisses the report; preview stays
+network-free. This closes the earlier sibling input-admission discrepancy without
+importing FE13 implementation into PR #319. The additional deliberate dismissal
+adds one `report_dismissed` audit row beyond the prior six-row readback. Protected
+review/QA/merge/deployment and restricted-runtime-role boundaries are unchanged.
+
+
+## FE22/FE21 targeted presentation and reliability follow-up — 29 November 2026
+
+Refs #207/#206, exclusively PR #319. OpenAI Codex authored this remediation and
+verification; it is **not independent acceptance**. Historical independent
+FE21/FE22 reviews and their verdicts above/below remain unchanged.
+
+### Baseline, scope and preservation
+
+**Final live refresh:** during publication, PR #318 merged into main as
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`. The actual protected main was then
+integrated by a normal clean merge, rather than importing the unmerged sibling.
+Its resulting tree is byte-identical to the previously verified final two-branch
+merge-tree composition. Thus the composed production build, targeted FE18 checks
+and rendered compatibility evidence apply to the actually integrated sources;
+no redundant backend/historical-suite rerun is claimed. The previous initial
+baseline and rehearsal descriptions below remain chronological evidence.
+
+Initial main `ea0d0b33b67196e091c2de48ad1181be41a1df0e`, FE22
+`99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; inspected FE18 advanced from
+`ec99c097` to `4d062c05e268a371bebce3e58b8a08a08a27ae11` (Graph notice scope).
+An isolated clone preserves unrelated worktrees. Normal main merge `222a813`
+resolved five actual conflicts: repository-structure/testing retained both records;
+route imports, one Administrator group and assertions retain FE13/FE21/FE22.
+OpenAPI and setup merged automatically. Navigation is Courses → Reports → Catalogue;
+unfinished Administrator routes remain negative assertions.
+
+Blob comparison confirms FE22 queue ownership/detail/page and FE21 hook/page/shared
+ConfirmDialog are unchanged from their respective independently reviewed sources.
+FE13 discussion validation is unchanged from main. Thus FE21-IR-01/02/03/04,
+FE22-IR-01/03 remain preserved; FE22-IR-02 is refreshed for the decoder change.
+Strict duplicate-key JSON parsing passes; the complete OpenAPI delta against main
+is only the two existing FE22-D1 reason patterns, preserving all four merged FE13
+content corrections. No backend, auth/session or transport implementation changed.
+
+Available final PR #317 records, Issue #206, local FE21 verification/browser result
+artifacts and GitHub reviews/comments reveal no additional confirmed open FE21
+finding beyond the Leader-supplied FE21-VQA-01. The four closed IRs are not reopened.
+Issue #206's compound presentation checkbox stays unchecked.
+
+### Actual corrections
+
+- **FE22-IR-04/05:** replace blanket signed-in clipping below 600px with measured
+  mobile brand-slot admission. The existing ResizeObserver/font measurement uses
+  the complete text range, actual mark/gap/link padding and available slot width;
+  clipped text retains natural geometry so the lockup restores when space returns.
+  No arbitrary replacement breakpoint, smaller artwork or shrunken target is used.
+  The existing wide-badge rule remains byte-identical to main. Anonymous clipping
+  policy, accessible home name, navigation order and desktop presentation remain.
+- **Sonar reliability:** live issue `AaIlQa3oKyidZT9GZtrX`, rule
+  `typescript:S6324`, message **Remove this control character.**, source
+  `adminReportApi.ts:15`, retrieved from SonarCloud's issue API and the GitHub check
+  annotation (initial check `141208121681`, failed new-code Reliability C).
+  Replace only the NUL/surrogate regex with explicit Unicode scalar iteration,
+  following FE13's approach without importing feature-private code. The producer
+  whitespace predicate, verbatim text and absence of a length cap are preserved.
+  No suppression, analysis exclusion, threshold or coverage change. Hosted closure
+  requires a new HEAD analysis; local correction is not a hosted Quality Gate pass.
+- **FE21-VQA-01:** shared SegmentedControl owns a 44px interactive track with
+  non-overlapping 44px-tall buttons (minimum width 44); the selected visual pill is
+  inset by 4px to retain its 36px height and semantic shadow/colour roles. The global
+  MuiToggleButton theme and direct toggle consumers are unchanged. Intrinsic-width
+  segments do not shrink: the author-side caller check caught Skills dispatching
+  Assessments at 390px when overflowing text crossed target boundaries. Disabling
+  shrink and retaining contained track scrolling fixes that counterexample;
+  fullWidth callers grow from their intrinsic basis. This is shared-boundary
+  remediation, not an invented historical FE21 independent finding.
+
+### Executed verification and limits
+
+All shell commands below ran in the isolated checkout (frontend npm prefix where
+shown). Node 24.21.0, npm lockfile installs, Java Temurin 25.0.4.1. No new dependency.
+
+| Check | Actual result |
+| --- | --- |
+| `npm --prefix frontend test -- src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx --maxWorkers=2` | Initial 402/402 |
+| Same selection plus FE21 AdminCoursesPage.test.tsx and PreviewApp.test.tsx | 468/468 in five files, including added scalar cases |
+| Final shared/presentation + FE21 page + preview after non-shrinking correction | 147/147; overlaps the 468, not additive |
+| Composed FE18 assessmentAuthoring.test.tsx, `-t 'FE18 production route and shell navigation\|N6: keyboard focus' --maxWorkers=2` | 4 pass, 235 deliberately unselected |
+| `VITE_API_BASE_URL=/api npm --prefix frontend run build` | Standalone and FE18 composition pass (typecheck included); existing large-chunk advisory |
+| Direct extracted old/new decoder predicates vs Java-generated isWhitespace/isSpaceChar/U+0085 table and scalar admission | 1,114,112 code points + 680 sequence/boundary cases; zero mismatches; 29 Java blank scalars |
+| Harness `node --check`, strict OpenAPI parsing, `git diff --check`, Impeccable detector | Pass; detector zero findings before the final intrinsic-width correction |
+
+The deterministic sequence sample covers pair combinations, paired supplementary
+scalars, NUL, contextual lone/adjacent surrogates, FEFF/200B, blank strings, non-string
+input and 100,000-character text. Historical independent 2,744-sequence evidence is
+retained as historical; it is not claimed as a fresh run.
+
+**Browser execution limitation:** new durable harness cases were added to the
+existing `presentation.browser.cjs` (`--fe22-targeted`, optionally
+`--fe18-composed`) and FE21 harness (`--fe21`, `--case VQA`). Before-edit attempts
+built successfully, but Chromium failed at macOS MachPort bootstrap permission and
+WebKit aborted during launch. Both ran **zero assertions**. A provided Node browser
+runtime had the same launch failure. No assertion/timeout was weakened and no
+sandbox was bypassed. These two-engine matrices remain **UNVERIFIED** at this HEAD.
+
+The available in-app browser **did** render production bundles through an isolated
+synthetic REST/static server. This is separately identified browser-pane evidence,
+not a Chromium/WebKit harness pass or real-backend evidence:
+
+- Original main AppHeader substituted into the integrated baseline: Administrator
+  360px/200% root-font scaling reproduces document width **413**, account **12×52**.
+  Final standalone and composed: document/header **360**, account **52×52**, menu
+  **44×44**, home name **CodeMastery home**. Compact only when the actual text fails
+  to fit. At normal text size Administrator 360/389/390/599/600 retains its wordmark;
+  below 360 the existing compact policy remains. At 390/599 the wordmark measures
+  **149.109×22.5**; at 600 **165.680×25**. Learner/Instructor 390/599/600 retain it;
+  constrained 360 utility-bearing bars compact. Anonymous 360/390/599/600 remain
+  contained with their wordmark. Existing Sign in visible shape remains 40px;
+  this task does not claim a new audit of its extended hit area.
+- Latest FE18 composition retains data-header-utility, its below-390 amendment and
+  non-shrinking 52px account target. Same-instance 200% resizing 360 → 599 → 360
+  restores and compacts the wordmark correctly. Wide unread **100000** in both
+  compositions: page/header 360, badge x=232.109..292, y=2..22, account x=296..348;
+  no overlap or page overflow.
+- FE21 current layout: **18 width/theme configurations**: 360/390/768/1024/1440
+  at height 844 and 1280×720, each Light/Dark/System (System resolved to Light).
+  All/Published/Hidden targets **50.047×44 / 102.070×44 / 83.617×44**; cardinal
+  edge hit ownership is correct, with disjoint bounds. Actual top/bottom/left/right
+  edge clicks at 390px activate each intended filter; authoritative REST requests
+  carry the corresponding publicationStatus (All omits it).
+- Six 390×844/1280×720 × preference interaction scenarios: Search/first Hide visible
+  before scrolling; long-title dialog fits viewport, Cancel first/Escape returns
+  focus, successful Hide returns Course hidden feedback and Search focus; no page
+  overflow. Final flex-shrink-only adjustment is inert for these FE21 layouts:
+  intrinsic filter widths already fit their track, preserving their measured boxes.
+- Composed FE18 preview: click Skills selects Skills (negative intermediate control
+  selected Assessments); Skill graph / Lesson mapping / Adaptive mode select
+  themselves with center hit ownership, heights 44 and widths 106.672/149.211/140.727;
+  page stays 390px. This verifies presentation, not FE18 real-backend lifecycle.
+- Representative composed preview reports, notifications and learner course/ViewRail
+  at 390/1280: all measured targets ≥44×44, page width equals viewport. ViewRail's
+  vertical buttons remain 44×44. Catalogue filters and Instructor Course Editor
+  were also rendered. Search inspected all actual SegmentedControl callers,
+  including assessments, My courses, editor forms, learner detail and previews;
+  unchanged direct ToggleButton consumers are outside the component-only change.
+
+Material failed attempts are preserved: initial fixture lacked public API base
+configuration and produced a blank page; rebuilding with the harness's documented
+`VITE_API_BASE_URL=/api` fixed it. Initial fixture REST doubles did not account for
+credentials-omitting authenticated requests; the isolated server was corrected.
+Rounded-corner probes hit the surrounding track as expected; cardinal-edge probes
+verify the actual extended target. A too-early resize sample was repeated after
+layout settlement. The real shrinking/neighbor-dispatch counterexample above was
+fixed and re-exercised by the remediation author. These are not
+silently counted as initial passing scenarios.
+
+### FE18 integration and remaining acceptance
+
+Initial rehearsal found AppHeader formatting and setup append conflicts. Restore
+main's exact wide-badge hunk and move the entire historical FE22 setup record,
+unchanged, before an existing section. Both orderings now merge without conflicts
+and produce the same tree. Both sides' OpenAPI additions, feature sources and
+transport are retained; only FE22 decoder/shared presentation and coherent routing
+remain PR-owned. No complete unmerged FE18 commit enters the published branch.
+FE18 before FE22 is a convenient order because its normative header amendment then
+precedes final integration; neither order requires a special hunk resolution at
+the inspected revisions. Refresh again if either branch advances.
+
+Historical two-engine FE21 24/24 results, final-delta reviews, five-width checks,
+and the Leader-supplied twelve-combination post-merge visual pass remain historical
+with their original limits. New shared geometry cannot inherit their two-engine
+acceptance. The current pane checks supplement them; they do not complete Issue
+#206's compound presentation criterion. It becomes eligible only after protected
+integration, independent micro-delta verification and completion of applicable
+visual/UX evidence, including the unexecuted engine refresh. No Issue checkbox,
+Project status, approval, merge, CI dispatch, real data or deployment was changed.
+Full backend/E2E/historical feature suites were unnecessary: their production
+sources/contracts are preserved, direct Unicode comparison and narrow component,
+route, production-build and rendered caller evidence address this delta. Native
+zoom, physical devices, screen readers, real-backend QA and release remain separate.
+
+### FE22-IR-06/07 authorized follow-up — 29 November 2026
+
+Under the Project Leader's follow-up instruction, OpenAI Codex implemented and
+verified this bounded PR #319 remediation. This is author-side verification,
+not independent acceptance or authorization to merge/deploy.
+
+- **IR-06:** retain the 44px interactive target and contained scrolling; paint the
+  shared 2px/2px focus ring around the inset 36px pill, with system `Highlight` in
+  forced colours. Pixel checks cover all four edges, selected/unselected controls
+  and the first/last segment; computed outline properties alone are insufficient.
+- **IR-07:** every runner fails an empty case selection. Two subprocess regressions
+  for FE21/FE22 fail with exit 0 on the original harness and pass after correction.
+  Collected page errors are an unconditional runner gate, including filtered runs;
+  the targeted header runner now collects them.
+- Newly executable browser checks exposed anonymous 360px/200% overflow (375px),
+  independently reproduced with the original header in both engines. Apply the
+  existing remaining-space condition to anonymous mobile bars too; normal-sized
+  anonymous wordmarks remain visible and same-instance recovery is checked.
+- Strengthen the browser oracles: wait for the requested computed text size and
+  font/layout settlement, await actual Skills/inner-section selection, and measure
+  each FE21 edge after its alternate-filter response. Each edge must produce a
+  fresh authoritative request; old coordinates and an already-selected state do
+  not establish event ownership.
+
+Executed from `frontend/`, Node 24.21.0, on the integrated `c06865f` baseline plus
+this correction (Chromium 153.0.8010.12 and WebKit 26.6):
+
+| Command / probe | Result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 113/113 in three files |
+| `npm run test:browser -- --fe21 --case VQA --engine chromium,webkit --out <evidence>` | Chromium 10/10; WebKit 8/8, including pixel focus checks (Chromium also forced colours) and six layout/filter/dialog journeys per engine |
+| `npm run test:browser -- --fe22-targeted --fe18-composed --engine chromium,webkit --out <evidence>` | 31/31 per engine; actual text scaling, all header variants, FE18 amendment, wide badge, restoration and scrolling caller selection |
+| `VITE_API_BASE_URL=/api npm run build` | Pass including typecheck; existing chunk-size advisory |
+| Original ViewRail negative control with the final pixel oracle | Four Chromium and two WebKit cases fail; normal-scheme top/bottom paint absent while both sides remain visible |
+| Original AppHeader negative control at anonymous 360px/200% | One containment failure per engine; fixed source restored byte-for-byte afterwards |
+
+The earlier sandbox launch failures remain historical evidence. Browser execution
+now succeeds with the environment's updated permissions; no browser protection was
+disabled. Initial oracle-authoring failures are retained in local evidence:
+pre-paint style sampling and translucent system Highlight needed settled geometry
+and actual colour compositing; desktop filter counts invalidated reused edge
+coordinates; immediate selection samples preceded React settlement. Final oracles
+retain all four painted-edge, target, containment and fresh-request assertions.
+No production negative control is retained. Real-backend acceptance, native zoom,
+physical devices, screen readers and protected integration remain separate.
+
+### FE22-IR-06/07 residual correction and publication — 29 November 2026
+
+The independent review of `8608c6292493f3850336f77b38c38a1f5b141b0f` remains
+historically **REQUEST_CHANGES**: both findings were only partially fixed.
+The Project Leader subsequently authorized completing the remaining remediation,
+adding regressions, browser verification, documentation, commit and push in
+PR #319, without merge or Issue acceptance changes. OpenAI Codex performed this
+follow-up. The following results are **remediation-author verification**, not a
+new independent approval or formal Issue acceptance.
+
+- **IR-06:** keyboard focus exposes the complete target and its 2px outline/2px
+  offset. Pointer focus does not scroll a target during a click. The track uses a
+  22px radius, half one 44px row, to avoid clipping focus paint at wrapped-row
+  corners. Overlay scrollbars are hidden inside the track so they do not intercept
+  bottom-edge hits; horizontal wheel and keyboard scrolling remain exercised.
+  Targets stay at least 44x44px, visible pills remain 36px, selection stays
+  exclusive, and intrinsic-width/contained scrolling is preserved. The vertical
+  ViewRail and global toggle theme are unchanged.
+- **IR-07:** the redundant FE21 page-error summary is no longer a selectable
+  passing scenario. Collected page errors remain an unconditional aggregate gate.
+  The metadata-only subprocess regression checks exit 1, zero passes, explicit
+  case-selection failure, no launch error, and actual browser launch/close cleanup.
+- The shared pixel oracle requires actual keyboard focus and the inset pill's
+  2px/2px outline, maps both screenshot axes, composites system Highlight and
+  rejects sampling colours indistinguishable from the track. A bounded four-capture
+  settlement check discards only geometry/style changes during screenshot capture;
+  missing painted edges never trigger a retry. New scrolling/wrapped regressions
+  cover all four edges, selected/unselected and first/last items, Home/End,
+  post-wheel keyboard recovery, hit ownership and non-overlapping targets.
+
+Fresh execution used the above base plus this correction, Node 24.21.0,
+Chromium 153.0.8010.12 and WebKit 26.6, owned production builds and synthetic REST.
+The unchanged base was built separately for a negative control; only the updated
+regression test was copied into its isolated checkout for harness sensitivity.
+
+| Command / probe | Actual result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 114/114 in three files |
+| `npm run test:browser -- --fe22-targeted --case 'segmented focus' --engine chromium,webkit --url <owned-build-url> --out <evidence>` | Chromium 12/12, including forced colours; WebKit 6/6; no uncaught page errors |
+| `npm run test:browser -- --fe21 --case VQA --engine chromium,webkit --url <owned-build-url> --out <evidence>` | Chromium 10/10; WebKit 8/8; fresh edge requests, targets, focus and dialog journeys |
+| `npm run test:browser -- --fe22-targeted --fe18-composed --case 'header anonymous 360px' --engine chromium,webkit --url <owned-build-url> --out <evidence>` | 2/2 per engine; 100%/200% root-font scaling and restoration |
+| Final focus oracle against the unchanged `8608c629` build | Expected failure in all six WebKit scrolling/wrapped Light/Dark cases; actual missing painted edges |
+| New zero-substantive-selection regressions against the original harness | Two unmatched-filter cases pass; the metadata-only case fails because original exit 0 differs from expected exit 1 |
+| Zero-match FE21/FE22, selected failure and mixed-engine orchestration probes | Four expected exit-1 outcomes; report preserves individual engine failures |
+| Injected uncaught page error, FE21 and targeted header | Each substantive scenario passes; each aggregate fails with exit 1 even without a named error assertion |
+| `VITE_API_BASE_URL=/api npm run build -- --outDir <owned-dist> --emptyOutDir`; harness syntax; `git diff --check`; Impeccable detector | Pass including typecheck; existing chunk-size advisory; detector `[]` |
+
+Fixed-source browser runs had no assertion failure. Screenshot settlement needed
+at most two captures; no paint failure was retried. The first negative-build
+preparation had missing dependency symlinks and was stopped when npx offered a
+different Vite version. It is not verification evidence. The successful negative
+build used the existing Vite 8.3.3 through `npx --no-install`; no repository
+dependency or lockfile was changed. Logs retain the initial attempt and expected
+negative-control failures. Earlier independent review evidence remains historical.
+
+AppHeader, theme tokens, HTTP transport, routing, FE21/FE22 business ownership,
+FE13/FE18 implementations and OpenAPI are byte-identical to the base. Broader
+backend, exhaustive Unicode and historical integration matrices were unnecessary
+for this component/harness delta. Source hashes and build provenance accompany
+the local evidence bundle and are checked against the committed Git blobs.
+Native zoom, physical devices, screen readers, real-backend acceptance, new-head
+hosted gates, eligible CODEOWNER approval and protected integration remain separate.
+No merge, Issue acceptance change or deployment is authorized by these results.
+
+### FE22-IR-06 final retained-focus remediation — 29 November 2026
+
+The subsequent Focused Residual Closure Independent Review of PR #319
+`b662bb8a2e4d2233c4f4ee88252c3790dc0ee809` remains **REQUEST_CHANGES**:
+IR-06 was **PARTIALLY_FIXED** after retained-focus responsive reflow; IR-07 was
+**VERIFIED_FIXED** within FE21/FE22. Earlier author and independent records above
+remain historical. The Leader explicitly authorized this final implementation,
+regression, author audit and normal publication in the same PR, without merge,
+Issue acceptance, Project or deployment changes. The implementation base is that reviewed HEAD; main is
+`d7518c4f980c213498dc6694b53d0e8c27e40aac` (HEAD is 16 commits ahead).
+These new results are **FIXED_AUTHOR_VERIFIED**, requiring final independent
+single-finding closure; they are not independent approval.
+
+**Cause and lifecycle.** Exposure depended solely on `onFocusCapture`. MUI 9.4.0
+roving navigation calls a target's `focus()` even for same-item Home/End, which
+need not dispatch a focus event. Native Enter/Space activation also retains focus.
+Resize, text/count changes or deliberate scrolling can invalidate its geometry.
+One shared `exposeFocusedSegment` calculation now serves keyboard-focus entry
+and capture-phase supported horizontal navigation / native activation. Capture
+validates the currently authoritative direct child before MUI/native handling;
+a different destination is subsequently covered by the ordinary focus event.
+Native modified Space also activates (Ctrl+Space in both tested engines), so
+activation does not inherit MUI's modifier exclusion for navigation. No key is
+prevented, no click is synthesized and no selection/focus is assigned by exposure.
+
+There is no observer, resize/scroll listener, asynchronous callback or refocus:
+geometry may remain displaced after deliberate scrolling or resize until a
+relevant keyboard interaction revalidates it. Pointer focus retains its existing
+`:focus-visible` guard. Fractional rounding, browser scroll clamping, contained
+scrolling, inset 2px/2px ring, 22px track radius, 44px targets and 36px visual pills
+are unchanged. Vertical ViewRail and the global toggle theme are unchanged.
+
+**Discriminating evidence.** Actual 768→390px retained DOM identity, independently
+initialized End, Enter, Space and Ctrl+Space, wrapped-to-scroll at 200% root text,
+Home after wheel scrolling, partial pointer down/up/click, modality transition,
+no snap-back, keyboard recovery, focus-changing arrows and narrow-to-wide recovery
+are durable scenarios in `presentation.browser.cjs`. Three component cases cover
+count updates without remount/refocus/default prevention or key-owned selection.
+FE21/FE22 production filter callers verify one authoritative GET per activation,
+none for navigation or repeated selected activation and no mutation. The approved
+horizontal Map ViewRail preview preserves its narrow default List selection.
+
+For the exact original End→Space reproduction in **both engines**, baseline
+Adaptive mode right=424.625, scrollport right=374, scrollLeft=0 and selected=true;
+paint is top/bottom/left=true, right=false. Final right=369.625,
+scrollport right=374, scrollLeft=55; the same element remains focused and selected,
+all four painted edges pass, and document scroll remains (0,0), width=390.
+Separate activation-only cases cannot borrow a preceding navigation correction.
+The unchanged baseline production in a disposable clone, with the exact final
+regression harness, fails all 10 retained-focus cases per engine for actual
+missing painted edges (not fixture/dependency failures).
+
+Executed from `frontend/`, Node 24.21.0, Playwright 1.63.0,
+Chromium 153.0.8010.12 and WebKit 26.6; no dependency/lockfile change:
+
+| Command / evidence | Actual result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts --maxWorkers=2` | 104/104 in two files; includes the unchanged FE21/FE22 unmatched/metadata-only fail-closed regressions |
+| `VITE_API_BASE_URL=/api npm run build -- --outDir <owned-dist> --emptyOutDir` | PASS including typecheck; existing chunk advisory |
+| `npm run test:browser -- --fe22-targeted --case segmented --engine chromium,webkit --url <owned-build-url> --playwright <existing-pinned-module> --out <evidence>` | Chromium 25/25, WebKit 19/19: retained focus 10 each, prior scrolling/wrapped focus 12/6 including Chromium forced colours, three shared callers each |
+| `npm run test:browser -- --fe21 --case 'VQA targets and first viewport 390x844 light' --engine chromium,webkit --url <owned-build-url> --playwright <existing-pinned-module> --out <evidence>` | 1/1 each; representative FE21 cardinal targets, filter requests and confirmation journey |
+| Same final harness with `--case 'segmented retained focus'` against isolated `b662bb8` production | Expected exit 1; 0 pass / 10 missing-paint failures per engine |
+| Exact original sequence plus native modifier audit, both builds/engines | Baseline clipping reproduced; final complete exposure and paint; native Ctrl+Space regression corrected |
+| Harness syntax, diff checks, Impeccable detector | PASS; detector `[]` |
+
+Counts overlap across development runs and are not summed. Original failure logs
+are retained: sandbox loopback denial and eight readiness-test failures before
+approved escalation; the first author correction excluded Ctrl+Space; a shared
+ViewRail test assumed Graph rather than its legitimate narrow List default. These
+were corrected and final-source runs above pass. Missing paint was never retried
+until success; the existing bounded geometry/style-only settlement oracle is
+byte-identical to the reviewed baseline.
+
+A local tested-source/build manifest, source-preservation manifest and publication
+receipt bind tested bytes to committed blobs. All 561 other tracked frontend,
+backend, DESIGN and OpenAPI files compared are unchanged; the ViewRail style and
+vertical suffix, focusPaint and common harness aggregation/cleanup are identical.
+FE21-VQA-01, FE22-IR-07 and all other prior independent closures remain applicable;
+no new FE28 harness claim is made. Backend/business/HTTP/routes, exhaustive Unicode,
+full historical test matrices and duplicate old negative controls were skipped
+because these sources and relevant dependencies are preserved. Native zoom,
+physical touch/device, screen-reader, real-backend and formal integrated QA were
+not qualified. New-head hosted CI, eligible CODEOWNER approval, protected
+integration and formal FE21/FE22 acceptance remain separate gates.
 
 ## FE21 independent review and authorized remediation — 29 November 2026
 
@@ -17872,6 +18595,229 @@ the independently reviewed revision: IR-03/04 need a new focused independent del
 closure before Leader approval. Unaffected comprehensive evidence is preserved;
 required exact-head CI, eligible CODEOWNER approval, integrated QA/acceptance and
 protected integration remain separate.
+
+
+## PR #319 CodeRabbit remediation — author verification, 29 November 2026
+
+### Authority, revision and finding inventory
+
+The Project Leader explicitly authorized investigation, bounded correction, regression
+coverage, documentation, commit and normal push to PR #319. This record is author-side
+verification by Codex, not independent approval. No merge, Issue acceptance/Project
+write, protection change, deployment, CodeRabbit Autofix/Autopilot or review-thread
+resolution was performed.
+
+Incoming PR HEAD: `7674cee77073d69c635167276e14d561ed7ff5b4`; refreshed main:
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`, an ancestor (17 commits, 20 PR-owned
+files at intake). GitHub review `6102057860` and summary comment `7252957184` both
+cover that complete revision: 11 inline findings, one embedded nitpick, one retained
+architecture concern. Paginated REST collections and GraphQL review threads were
+retrieved: one review, 11 threads, all initially unresolved/not outdated, two
+conversation comments, no further page. Generated bot sections are preserved.
+
+`CONFIRMED_FIXED_AUTHOR_VERIFIED` below means the concrete correction and evidence
+are complete within the stated bounds; final independent delta closure remains open.
+Paths are relative to `frontend/src/` except the documentation row. These are
+independently selected severities, not inherited bot labels.
+
+| ID / review comment | Confirmed trigger / severity | Correction in this change | Regression and remaining bound |
+| --- | --- | --- | --- |
+| CR-01 / 4730620784 | Unescaped pipe splits a historical results row; P3 | `docs/testing.md`: escape the selector pipe | Actual GFM parser gives two cells and the original selector/result; provenance unchanged |
+| CR-02 / 4730620786 | WebKit cannot Tab into overflowing report content; P2 | `ReportDetailDialog.tsx`: named focusable region, semantic inset focus outline | Real Tab, End, offscreen-to-visible content, nested Cancel-first, Escape and trigger restoration at 390/1024px in both engines; no screen-reader acceptance claim |
+| CR-03 / 4730620788 | Token A expires after same-session renewal B while owned GET completes; P2 | `useReportQueue.ts`: current cancellation becomes retry error | Actual CT16 transport, stable generation/signal, changed bearer; obsolete reads still rejected; no automatic read retry |
+| CR-04 / 4730620789 | Fetch/body can stall PUT or reconciliation GET indefinitely; P2 | `useReportQueue.ts`: separate ownership/transport, 30-second total operation deadline | Controlled fetch/body, late response, success-before-deadline, reconciliation, cleanup and replacement tests; timeout is not rollback |
+| CR-05 / 4730620791 | Current PUT cancellation hides an uncertain committed result; P2 | `useReportQueue.ts`: unknown-outcome warning and fresh GET | Actual captured-token expiry after renewal, exactly one PUT, no replay; obsolete owner/session feedback suppressed |
+| CR-06 / 4730620794 | UTF-16 cutoff bisects a supplementary character; P3 | `contentReportTypes.ts`: 100 Unicode scalar label limit with ellipsis only when exceeded | 99 ASCII + emoji, exact limits and excess; full excerpt unchanged; UTF-16 negative variant fails three cases |
+| CR-07 / 4730620797 | FE21 VQA can measure the wrong effective scheme; P2 evidence defect | `AdminCoursesPage.browser.cjs`: both VQA families wait for effective scheme | Stored Light→light, Dark→dark, System→dark under fixture dark OS; forced colours preserved; historical labelled schemes not retroactively proved |
+| CR-08 / 4730620799 | Empty navigation spacer halves available phone brand width; P3 supported-component defect | `AppHeader.tsx`: hide spacer below md, preserve desktop flex | Rendered existing FE32 fixture with `navigation=none`: discriminating 390px plus 599/1280px and 200% genuine non-fit; current production navigation lists are nonempty |
+| CR-09 / 4730620803 | FE28 metadata-only selection passes without opening a page; P2 evidence defect | `presentation.browser.cjs` / `.test.ts`: unconditional diagnostics outside substantive accounting | Launch/close-only subprocess stub exits 1, zero passes, explicit no-scenario reason; one real FE28 scenario per engine still passes; FE28 business logic unchanged |
+| CR-10 / 4730620807 | Already-exposed pre-key target could falsely prove recovery; P2 evidence defect | `presentation.browser.cjs`: every resize case requires inadequate horizontal clearance | Same focused DOM node, real scrolling layout, pre/post same 4px clearance with 1px tolerance; four-edge paint retained; 10 disabled-handler negatives fail per engine |
+| CR-11 / 4730620808 | General fallback can conceal preview API GET; P2 evidence defect | `presentation.browser.cjs`: log every preview API request before fallback | Whole horizontal ViewRail journey remains network-free; injected unread-count GET fails both engines; production endpoint logs remain separate |
+| CR-12 / review-body nitpick | Numeric-only UUID cannot detect case-sensitive comparison; P3 test defect | `contentReports.test.tsx`: UUID with letters and explicit case-equivalent membership/duplicate assertions | Separate incorrect membership and duplicate variants each fail; correct production normalization unchanged |
+| CR-13 / architecture retained concern | Same session returns before an abandoned server write commits; P3 recoverable reliability defect | `useReportQueue.ts`: feature-local, memory-only session-generation departure receipt | Entry warning/GET, block duplicate admission until original deadline, then one fresh GET; same-user replacement, second departure, late completion and pre-dispatch cleanup tested; server commit beyond deadline remains uncertain |
+
+All 13 rows have disposition **CONFIRMED_FIXED_AUTHOR_VERIFIED**, with the explicit
+CR-13 bounded recovery limitation. No finding was silently dropped because it was
+outside the newest commit. CR-10/12 correct tests rather than changing already
+correct segmented exposure or UUID production semantics.
+
+### Moderation operation lifecycle and remaining bound
+
+CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
+ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
+without replacing generation/signal; its existing real-provider renewal test is
+included. The new queue tests bind synthetic A/B captures to the actual shared HTTP
+client: expiry rejects A's completion even while B keeps the owning session current.
+No shared HTTP/authentication source, backend authorization or moderation transaction
+was changed.
+
+Each GET and admitted PUT has a **30,000ms total client liveness budget** from start
+through fetch, response body and asynchronous decode completion. It is a feature
+policy selected under this task's explicit technical authorization, not a measured
+server SLA or a shared transport default. CT16 explicitly permits an authorized
+operation-specific deadline. No effective repository total moderation deadline or
+explicit ingress total deadline was found. Nginx inactivity/default behavior, fetch
+headers, Spring READ COMMITTED transactions and row locks do not establish one.
+Thirty seconds bounds an interactive stall while permitting ordinary lock/network
+latency; it never establishes that the server transaction rolled back.
+
+The timer rejects distinctly before aborting the transport. The ownership controller
+stays current for warning/reconciliation, and completion/abort releases the timer and
+listener. A current cancelled read exposes explicit retry; a current uncertain write
+clears pending, warns and requests one authoritative GET, without PUT replay. A
+stalled reconciliation GET reaches retry after its own deadline. Late fetch/body
+completion cannot publish success, release a newer reservation or cross sessions.
+The exact 409 text remains `This report was already decided.`
+
+A departure receipt stores only provider-predicate identity, generation and original
+deadline in a feature-local WeakMap: no bearer, report ID/content or durable storage.
+On same-session re-entry, GET may initially return pre-commit state; the receipt
+blocks new write admission until the original deadline and then invalidates that
+snapshot before the single follow-up GET. Further departure retains the original
+budget; replacement generations ignore/delete the receipt. Cleanup before dispatch
+creates neither PUT nor uncertainty receipt. This is bounded same-document recovery,
+not durable transaction tracking: a full reload discards it, a backgrounded timer
+runs when the event loop resumes, and a server commit later than the client budget
+can still require explicit Refresh. The warning persists; no result or rollback is
+invented. An eventual-completion guarantee would require a separately specified
+server budget/status mechanism. There is no polling or automatic write replay.
+
+### Executed verification and negative controls
+
+Node 24.21.0; existing lockfile dependencies, no dependency change. Commands below
+ran from this isolated checkout; `PW` denotes the installed pinned
+`/Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test`.
+Rendered API responses are controlled test doubles, not live backend evidence.
+
+| Check | Actual final result |
+| --- | --- |
+| `npm --prefix frontend test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx src/app/providers/AuthProvider.test.tsx src/shared/api/httpClient.test.ts src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 821/821 in seven files; queue subset 126, orchestration subset 12, included rather than additive |
+| `VITE_API_BASE_URL=/api npm --prefix frontend run build` | Pass, including typecheck; existing large-chunk advisory |
+| `npm --prefix frontend run test:browser -- --fe22-targeted --case segmented --engine chromium,webkit --playwright "$PW"` | Chromium 153.0.8010.12: 25 pass; WebKit 26.6: 19 pass; final shared production build, complete paint/retained-pointer/shared-caller checks |
+| Same runner, `--case 'report details keyboard'` | Two pass per engine, genuinely overflowing reason/post, native scrolling and nested modal cleanup |
+| Same runner, `--case 'header no-navigation' --fixture-url <owned fixture URL>` | Four pass per engine; generated existing `createFE32Fixture`, `navigation=none`; fixture only, no production route activation |
+| Same runner, `--case 360px` | Ten pass per engine: anonymous/Administrator/Learner/Instructor, 100/200% text and wide badge |
+| Runner `--fe21 --case VQA` | Chromium 10 pass, WebKit 8 pass, effective schemes asserted before both VQA families; forced colours in Chromium |
+| Runner `--fe28-remediation --case 'FE28-R01 keyboard single-all'` | One actual browser scenario per engine; clean diagnostics do not add a pass |
+| Owned-cancellation suppression negative variant | Two deterministic A-expiry regressions fail through actual transport |
+| UTF-16 truncation negative variant | Three fail / two pass among five selected scalar-label cases |
+| Incorrect UUID duplicate / membership negative variants | One failure each against the relevant explicit assertion |
+| Disabled retained-key exposure negative variant | Ten failures per engine, including clipped four-edge focus paint; production ViewRail restored/unchanged |
+| Injected otherwise-unobserved preview GET negative variant | One request-isolation failure per engine |
+| Removed explicit scroll-region tab stop negative variant | WebKit two failures at actual Tab entry; Chromium two passes through native automatic scroll-container focus, an expected browser distinction |
+| Historical FE28 metadata-only filter with launch/close stub | Exit 1; zero substantive passes; explicit `case selection` error; no real browser/page execution claimed |
+| GFM table parser, both harness `node --check`, `git diff --check`, Impeccable detector | Pass; original row has two cells; detector returns `[]` |
+
+Counts above are separate selections/variants and are **not** summed as unique
+coverage. Initial readiness tests hit sandbox loopback EPERM (eight failures); the
+same orchestration suite and full final selection passed with permitted sockets.
+Early scroll/header oracle attempts failed on font/retiring-modal settlement; those
+were investigated and corrected, with no weakening of actual keyboard/paint/geometry
+assertions. Negative variants run in a separate clone and never enter this PR.
+
+Full backend/E2E and exhaustive FE18 matrices were deliberately not rerun: no
+backend, shared transport/auth, FE13/FE18 business source, reason-validation semantics
+or dependency changed. Existing exhaustive reason Unicode parity is preserved,
+not claimed as rerun. Physical devices, native zoom and screen-reader/formal QA
+acceptance remain outside these controlled browser checks.
+
+### Earlier independent evidence, author audit and handoff
+
+Earlier independent conclusions retain their exact revision scope: `b662bb8` keeps
+FE21-IR-01/02/03/04, FE21-VQA-01, FE22-IR-01/02/03/04/05/07, anonymous-header reflow,
+FE22-D1 and S6324 as previously recorded. Its FE22-IR-06 verdict remains
+`PARTIALLY_FIXED`; `7674cee` subsequently supplied author evidence for the final
+retained-focus correction, never independent closure. ViewRail's production file
+is byte-identical to incoming `7674cee`.
+
+Independent refresh must cover the new queue ownership/deadline/departure paths
+(FE22-IR-01), scroll-region tab/focus containment (FE22-IR-03), supported no-navigation
+allocation and representative header preservation (FE22-IR-04/05), strengthened
+retained-focus oracle and the still-author-only final FE22-IR-06 correction, both
+FE21 effective-scheme VQA families, FE28 substantive accounting and preview request
+isolation. Historical VQA labels alone did not establish effective theme and are
+not retroactively strengthened. Unchanged reason decoding/D1 and untouched FE21
+business logic do not require a new unrestricted audit.
+
+The focused author audit additionally caught and corrected the pre-dispatch
+uncertainty-receipt edge; its deterministic regression is in the 821 total. It checked
+one-PUT admission, original deadlines, snapshot invalidation, late owner rejection,
+timer/controller cleanup and exact 409 behavior. This is not independent acceptance.
+The external handoff receipt contains final Git/source/build SHA-256 hashes, separate
+positive/negative reports, execution logs and prepared thread replies. It is delivered
+with the author report, not committed as browser artifacts.
+
+At intake SonarCloud's gate was successful: S6324 is live CLOSED/FIXED; three S7773
+style issues were OPEN. The VM continuous-deployment/recovery job on `7674cee` passed
+48 tooling unit tests, then failed disposable SSH-host image provisioning at
+`apt-get` (exit 100); the log does not establish a frontend regression or a more
+specific package/network root cause. No VM/CI workaround was made. The final PR/body
+handoff reports the refreshed exact-head check snapshot without waiting for CI.
+Eligible independent CODEOWNER approval, required thread resolution, hosted checks,
+protected integration, Issue acceptance, integrated QA and deployment remain separate.
+
+
+### CR-03 follow-up — actual AuthProvider and rendered retry, 29 November 2026
+
+The Leader requested correction of the remaining CodeRabbit report. Live retrieval
+at `9d26ad413d9736cbe82addc9f3c12382f8191eb8` still found one submitted review and
+11 inline comments; the only unresolved thread was `4730620788`, explicitly
+outdated and originally reviewed at `7674cee`. No new published finding was
+present. Disposition: **ALREADY_FIXED** in production by `9d26ad4`, with stronger
+regression evidence added in this follow-up. Correct production code was not
+changed merely to obtain bot resolution.
+
+The added test mounts the real `AuthProvider`, real shared HTTP transport and
+`ProductionContentReportQueuePage` (jsdom rendered UI with controlled fetch). It
+uses synthetic valid JWT-shaped tokens with one user/sid, the real provider's
+renewal/retry policy and fake timers: initial page under A; a GET near A expiry;
+in-place renewal to B; original GET completion after A expires but before the
+feature deadline. It asserts unchanged generation/current session and un-aborted
+in-flight signal before completion, explicit interrupted-read feedback, absence of
+loading, enabled Try again/Refresh, then actual retry and Refresh requests bearing
+B and restored report rows. Four deliberate queue GETs and zero PUTs are observed.
+No cancelled error or feature API is mocked.
+
+`npm --prefix frontend test -- src/features/admin/content-reports/pages/contentReports.test.tsx -t 'CR-03 real AuthProvider' --maxWorkers=2`
+passes **1/1**, with 126 deliberately unselected tests (127 in the file). Restoring
+the incorrect owned-cancellation suppression in an isolated negative clone makes
+that same test fail at the missing interrupted-read feedback, leaving the rendered
+page at `Loading content reports`. Typecheck and `git diff --check` pass.
+
+This follow-up changes only the existing test and this verification record. The
+821-test full scoped run and all browser/build evidence remain evidence for
+`9d26ad4`'s byte-identical production source; they are not claimed as a new 822-test
+run. No browser matrix, backend/E2E suite or exhaustive prior matrix was rerun for
+this test-only delta. Thread resolution remains with the Leader/reviewer; the
+agent does not mark the outdated thread resolved or post a review approval.
+
+
+### CR-14 / 4730721774 — no-navigation fixture page errors
+
+CodeRabbit review `6102164370`, published while the CR-03 follow-up was being
+prepared, reviewed `7674cee` through `9d26ad4` and added one actionable inline
+finding, `4730721774`. This was a valid P2 verification-integrity gap introduced in
+the new no-navigation fixture scenarios: their pages did not register `pageerror`,
+so an exception after rendering could leave geometry green and the aggregate blind.
+Disposition: **CONFIRMED_FIXED_AUTHOR_VERIFIED**. Each fixture page now attaches the
+same named `pageerror` listener as the other targeted scenarios, before navigation;
+the existing runner-wide aggregate gate remains responsible for failure.
+
+The new subprocess orchestration regression selects one no-navigation case with a
+controlled Playwright stub: synthetic geometry passes, but `goto` emits an uncaught
+fixture exception. Before correction the subprocess incorrectly exited 0 (the new
+test failed); after correction it exits 1 with the exact named page error and an
+`uncaught page errors` aggregate failure. Launch/page/context/browser cleanup is
+asserted. This is deterministic orchestration evidence, not a real browser claim.
+
+`npm --prefix frontend test -- src/shared/components/presentation.browser.test.ts -t 'no-navigation fixture page' --maxWorkers=2`
+passes **1/1**, 12 deliberately unselected (13 in that file). The four clean
+no-navigation cases were also rerun in Chromium 153.0.8010.12 and WebKit 26.6:
+**4/4 per engine**, no page errors. `node --check`, typecheck and `git diff --check`
+pass. No production UI, AuthProvider, shared transport, backend or dependency was
+changed by this finding's correction. Unrelated browser matrices and full suites
+were deliberately not rerun. Earlier exact-source browser/build receipts remain
+bounded to their recorded revisions and unchanged production inputs.
 
 ## PR #321 AD13 and AD10 completion and author self-audit — 29 November 2026
 
@@ -18132,7 +19078,7 @@ The exact incoming SHA and original line locations stay in the frozen ledger.
 | AD321-T01 | P2 | `modules/adaptive/listener/QuizSubmittedEventListenerTest` misses explicit zero-argument and generic handlers. Flow `specificListeners` subtracts generic business listeners and collapses display identities in a Set. A real added generic subscriber passes both old oracles. Explicit zero-argument handlers evade only the source scan; the old live oracle catches them. | Conservative AST tripwire now catches explicit classes and generic event forms. The actual multicaster oracle counts every registration, validates exact Adaptive bean/method/type and synchronous default multicaster settings, and exempts only the actual Spring Security delegator after proving no delegate accepts the payload. Six live controls cover explicit, fully qualified, composed, generic, duplicate display identity and delegated registrations; temporary registrations are removed in `finally`. Real listener invocation counts prove one manual event, no duplicate event, one expiry event and no repeat. External mutation fails both final source/live oracles. | FIXED_AUTHOR_VERIFIED |
 | AD321-T02 | P2 | Nested cleanup runs before enclosing cleanup and deletes LEARNER2 fixtures before outer-owned JDBC blockers/workers are retired. Real locked-Attempt probe meets SQLSTATE `55P03` in the nested DELETE. | Both callbacks use the same resource-release routine; nested cleanup releases its latch, releases JDBC blockers, proves bounded worker termination and checks the existing shared-isolation fence before SQL. Successful release clears closed handles, making enclosing release safe. A worker/locked-row regression passes final source; reverting only nested release yields the expected lock-timeout error. A separate JUnit probe records nested then enclosing callback order. Existing isolation-loss ledger, resource failure aggregation and connection retirement remain intact. | FIXED_AUTHOR_VERIFIED |
 | AD321-T03 | P2 | Runtime negative reuses prior correct answers and checks only unsubmitted status/history count; a leaked mastery update can be invisible. | Runtime uses wrong evidence (0% vs prior 100%), verifies live JDBC sessions as `cm_runtime`, snapshots full mastery ID/state, Enrollment, progress and history, checks null terminal score/time plus original masks/ungraded answers, and witnesses the exact Attempt's step-6 safe failure. Removing only the foreign mapping lets the same request succeed at 0%, store Weak and preserve mastery ID. A separate test-only leaked-mastery mutation fails the exact snapshot assertion. Consumer and upgrade still pass; no grant was added. | FIXED_AUTHOR_VERIFIED |
-| AD321-T04 | P2 | Existing fault callbacks do call real writes, but tests lack required positive witnesses and their fixture never changes Enrollment to COMPLETED. V12 lacks explicit logical submitted time; disable recovery covers step 6 only. | Fault witnesses require persisted terminal grading/answers, real mastery/progress/history SQL and the publisher's physical PostgreSQL transaction ID. Four practice/diagnostic cases prove Enrollment becomes COMPLETED before participation/history faults, then rolls back to ACTIVE with the manual row ID/flags intact. V12 asserts no committed effects and `submitted_at=expires_at`; disable recovery now covers steps 6 and 7 and still rejects step 5. | COMPLETED_AUTHOR_VERIFIED |
+| AD321-T04 | P2 | Existing fault callbacks do call real writes, but tests lack required positive witnesses and their fixture never changes Enrollment to COMPLETED. V12 lacks explicit logical submitted time; disable recovery covers step 6 only. | Fault witnesses require persisted terminal grading/answers, real mastery/progress/history SQL and the publisher's physical PostgreSQL transaction ID. Four practice/diagnostic cases prove Enrollment becomes COMPLETED before participation/history faults, then rolls back to ACTIVE with the manual row ID/flags intact. V12 asserts no committed effects and `submitted_at IS NOT NULL`; exact logical-expiry timestamp evidence is attributed in the AD321-FINAL-D02 correction below. Disable recovery now covers steps 6 and 7 and still rejects step 5. | COMPLETED_AUTHOR_VERIFIED |
 | AD321-D01 | P3 | Original matrix names zero-byte `SkillMapper` as AD01 implementation. | Correct location is `SkillRepositoryImpl.toDomain` plus V003 scalar entities. The old record remains historical; the corrected authoritative matrix below supersedes that location. No duplicate conversion implementation or fabricated scaffold coverage was introduced. | FIXED_AUTHOR_VERIFIED |
 
 ### Complete AD implementation and test-code matrix
@@ -18225,7 +19171,7 @@ business-code gap and is not claimed complete.
 | V09 | Course participant root/actual transaction proof; Assessment private marker/thread/synchronization identity; no tx, wrong thread/Course, callback exit, reporting isolation, suspension and caller allowlists. Reporting APIs are never substituted for execution reads. No actor impersonation is introduced. |
 | V10 | Server-selected diagnostic, D2 active resume, one-diagnostic gate, hidden/overdue/submitted refusal; actual diagnostic initializes every captured skill, all three non-Unknown states, unrelated scope isolation, repeat delivery, map/guidance and null-policy behavior. |
 | V11 | Disable via real current-ETag settings relieves both coverage step 6 and persisted-history step 7; first mastery write step 5 still fails. NOWAIT contention and deliberate repeat retained. |
-| V12 | Two clients with different M/N scores, accepted save before failed POST or after rollback, committed saved masks retained, no effects of failed POST, final grading(N), `submitted_at=expires_at`, latest-evidence mastery/current routing and repeat suppression. |
+| V12 | Two clients with different M/N scores, accepted save before failed POST or after rollback, committed saved masks retained, no effects of failed POST, final grading(N), `submitted_at IS NOT NULL`, latest-evidence mastery/current routing and repeat suppression. Exact logical-expiry timestamp equality is covered separately; see the AD321-FINAL-D02 correction below. |
 
 AD13 has one synchronous mandatory physical transaction: Course root → Quiz →
 Attempt/answers → mastery → Enrollment/progress → recommendation history.
@@ -18454,3 +19400,70 @@ consent; authenticated push identity is separately verified as `chi-thanh-nguyen
 Existing commit metadata is untouched. These fields do not establish legal identity,
 human authorship, independent approval or signatures. No approval, merge, deployment,
 Issue/Project update or message to reviewers was performed.
+
+
+## PR #319 main integration and AD321-FINAL-D02 documentation correction — 29 November 2026
+
+### Baselines and preserved scope
+
+The authorized normal merge integrates remote main
+`a57597be91f3fe9c4415bde727e2f65e41ede5d3` (PR #321 AD13/AD10) into PR #319
+HEAD `0e01cfb51e3947a1969d5087f51e302d72fc9658`; their merge base is
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`. The sole conflict was competing
+appends to this file. Both FE22 and AD13/AD10 evidence sections are retained.
+Upstream production/tests/runtime-script changes come unchanged from main;
+the conflict resolution and P3 remediation change documentation only. Effective
+contracts, prior independent findings, commands, results and phase limits remain
+intact. Historical statements about then-open PRs and pending review are snapshots,
+not assertions of current GitHub status.
+
+### Corrected V12 attribution and independent probe provenance
+
+**AD321-FINAL-D02 / P3: FIXED_AUTHOR_VERIFIED.** The T04 and V12 rows above now
+state the actual delivered assertion: `attemptState` checks
+`submitted_at IS NOT NULL`. Its `graded` marker checks that all `is_correct`
+values are nonnull; it does not directly assert their exact Boolean sequence.
+V12 retains both accepted-save schedules, A's pre-rollback RRRR/100% witness,
+rollback/no-effect checks, B's RRWW/50% expiry result, mastery/progress/history
+and repeat suppression. Neither V12 nor its helper is modified.
+
+Exact logical expiry timestamp verification has separate sources and scopes:
+
+- Retained Assessment producer tests in `AssessmentPersistenceIntegrationTest.TimedAttemptRuntime`:
+  `exactDeadlineAndLogicalExpiryUseOnlyTheLastCommittedSavedMasks` checks the result's
+  submitted time equals expiry after delayed finalization; the expiry branch of
+  `manualSubmitAndExpiryPublishValidatedQuizSubmittedEventOnceAfterFlushingAndRollbackOnListenerFailure`
+  checks the event timestamp equals expiry and committed masks/correctness.
+- Retained Flow tests `v03SchedulerRetriesADeterministicFailureAndCommitsExactlyOnceAfterTheFix`
+  and `v07NonJoinedLearnerFinalizedAfterLeavingGetsMasteryOnly` directly query
+  `submitted_at = expires_at`. These cover scheduler recovery and LEFT/absent
+  membership respectively; neither is the two-client V12 scenario.
+- The separate focused independent review of
+  `8d1637f9c153a7df54ea15c4ce7baa07223d63e9` archived
+  `PR321-focused-final-independent-evidence.zip`. Its `supplemental-v12.patch`
+  adds timestamp equality and exact `[true,true,false,false]` correctness flags
+  after expiry in both V12 schedules. `supplemental-v12` XML reports **2 passed**,
+  zero failures/errors/skips. These are reviewer scratch assertions, never
+  delivered test code, and are not added to the review's 269 distinct product cases
+  (33 listener + 236 Flow). The archive's summary, patch, XML and checksums remain
+  the provenance; this documentation pass inspects them without rerunning them.
+
+That independent review left this documentation finding and AD-DOC-01's final
+closure outstanding while supporting the executable corrections. Its original
+`REQUEST_CHANGES` verdict and earlier independent dispositions are not rewritten.
+This correction is author-verified; focused independent readback of the correction
+and new HEAD remains separate from CODEOWNER/LD-11 approval, exact-head required
+CI, protected integration, QA/operational acceptance, release and deployment.
+
+### Documentation validation and micro-delta self-review
+
+Both parent evidence additions are preserved, with only the two inaccurate V12
+claims corrected above. Source/blob comparison separates unchanged incoming-main
+backend/test/runtime files from unchanged PR-owned frontend/test files; no
+executable code or test is authored by this integration/remediation. Conflict-marker,
+unmerged-index, documentation consistency, prior-evidence preservation and
+`git diff --check` checks pass. Local application tests are deliberately skipped
+for this documentation-only remediation; no new application/runtime/CI result is
+claimed. OpenAI Codex authored the merge resolution, attribution correction and
+focused self-review under the explicit assignment. No approval or PR merge is
+performed.
