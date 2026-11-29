@@ -8,7 +8,7 @@ import { EmptyView, ErrorView, LoadingView } from '../../../../shared/components
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { radius, roles } from '../../../../app/theme/theme';
-import { ApiError } from '../../../../shared/types/apiTypes';
+import { ApiError, cancelled } from '../../../../shared/types/apiTypes';
 import { SkillGraphCanvas } from '../components/SkillGraphCanvas';
 import { SkillForm } from '../components/SkillForm';
 import { LessonSkillMappingTable } from '../components/LessonSkillMappingTable';
@@ -16,6 +16,7 @@ import { AdaptiveSettingsPanel, ProductionAdaptiveSettingsPanel } from '../compo
 import { useAuth } from '../../../auth/hooks/useAuth';
 import type { EditableSkill, GraphSkill, MappingLesson, ReadinessCheck } from '../types/skillGraphTypes';
 import { useSkillGraphMutations } from '../hooks/useSkillGraph';
+import type { OwnedSkillGraphRead } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraph } from '../api/skillGraphApi';
 import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
 import { failureStatus, isCancelled, outcomeUnknown } from '../../course-management/hooks/useAssessmentEditor';
@@ -35,7 +36,8 @@ export function CourseSkillsSection() {
     return <CourseSkillsEditor key={`${auth.generation}|${ctx.courseId}`} />;
 }
 function CourseSkillsEditor() {
-    const { courseId, course, skillGraph, notifySkillsChanged, graphMutations, writesBlocked } = useCourseEditorContext()!;
+    const { courseId, course, skillGraph, notifySkillsChanged, graphMutations, writesBlocked,
+        skillSaveResult, recordSkillSaveResult } = useCourseEditorContext()!;
     const mutations = useSkillGraphMutations(courseId, graphMutations, writesBlocked);
     const [tab, setTab] = useState<ProductionSkillTab>('graph');
     const [settingsDirty, setSettingsDirty] = useState(false);
@@ -49,7 +51,14 @@ function CourseSkillsEditor() {
     const [formError, setFormError] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<GraphSkill | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
-    const openForm = (skillId: string | null) => { setFormError(null); setForm({ key: Date.now(), skillId }); };
+    const openForm = (skillId: string | null) => {
+        if (mutations.selectionBlocked()) return;
+        setFormError(null); setForm({ key: Date.now(), skillId });
+    };
+    const selectForm = (skillId: string | null) => {
+        if (mutations.selectionBlocked()) return;
+        if (skillId) openForm(skillId); else setForm(null);
+    };
 
     const graph = skillGraph.graph;
     // CT05 returns no question references, so no question count is shown (DESIGN.md shared screen rules).
@@ -88,6 +97,15 @@ function CourseSkillsEditor() {
     async function saveSkill(draft: { id?: string; name: string; description: string; prerequisiteIds: string[] }) {
         setFormError(null);
         setNotice(null);
+        recordSkillSaveResult?.(null);
+        const report = (message: string, error: boolean) => {
+            if (!mutations.sequenceCurrent()) return;
+            recordSkillSaveResult?.({ message, severity: error ? 'error' : 'info' });
+            if (mutations.sequenceViewCurrent()) {
+                if (error) setFormError(message); else setNotice(message);
+            }
+        };
+        let reportedFailure = false;
         const payload = {
             name: draft.name.trim(),
             description: /\S/.test(draft.description) ? draft.description.trim() : null,
@@ -130,57 +148,72 @@ function CourseSkillsEditor() {
         try {
             if (!skillId) {
                 const result = await mutations.createSkill(payload);
+                if (!mutations.sequenceCurrent()) throw cancelled();
                 skillId = result.id;
                 skillName = result.name;
                 saved.push(`the skill ${result.name}`);
                 const fallback: GraphSkill = { id: result.id, name: result.name, description: result.description ?? '', prerequisiteIds: [] };
-                setCreated(fallback);
+                if (mutations.sequenceViewCurrent()) setCreated(fallback);
                 // Keep the same form (and its draft) but bind it to the created skill, so a further save edits it
                 // instead of creating a duplicate.
-                setForm((value) => value ? { key: value.key, skillId: result.id } : value);
+                if (mutations.sequenceViewCurrent()) setForm((value) => value ? { key: value.key, skillId: result.id } : value);
                 for (const prerequisiteId of draft.prerequisiteIds) steps.push(prerequisiteStep(() => skillId!, prerequisiteId));
             }
             for (let index = 0; index < steps.length; index += 1) {
+                if (!mutations.sequenceCanContinue()) {
+                    const remaining = steps.length - index;
+                    report(`${saved.length ? `Saved: ${saved.join('; ')}.` : 'No change was sent.'} ${remaining} ${remaining === 1 ? 'change was' : 'changes were'} not attempted after leaving or stopping. Review the refreshed graph before another deliberate edit.`, false);
+                    notifySkillsChanged(false);
+                    return;
+                }
                 const step = steps[index];
                 try {
                     await step.run();
+                    if (!mutations.sequenceCurrent()) throw cancelled();
                     saved.push(step.label);
                 } catch (error) {
-                    if (isCancelled(error)) throw error;
+                    if (!mutations.sequenceCurrent()) throw cancelled();
                     const notAttempted = steps.length - index - 1;
-                    const what = outcomeUnknown(error)
+                    const unknown = outcomeUnknown(error) || isCancelled(error);
+                    const what = unknown
                         ? `We couldn't confirm whether this change was saved: ${step.label}.`
                         : error instanceof ApiError && error.problem && !['The request conflicts with existing information.', 'Please check the supplied information.'].includes(error.problem.detail) && failureStatus(error) !== 404
                             ? error.message
                         : failureStatus(error) === 404
                             ? `${step.refusal(404)} A skill it needs is no longer available.`
                             : step.refusal(failureStatus(error));
-                    setFormError([
-                        saved.length ? `Saved: ${saved.join('; ')}.` : outcomeUnknown(error) ? 'No earlier change was acknowledged.' : 'Nothing was saved.',
+                    report([
+                        saved.length ? `Saved: ${saved.join('; ')}.` : unknown ? 'No earlier change was acknowledged.' : 'Nothing was saved.',
                         what,
                         notAttempted ? `${notAttempted} other ${notAttempted === 1 ? 'change was' : 'changes were'} not attempted.` : '',
-                        'Your edits are still here.',
-                    ].filter(Boolean).join(' '));
+                        mutations.sequenceViewCurrent() ? 'Your edits are still here.' : 'Review the refreshed graph before another deliberate edit.',
+                    ].filter(Boolean).join(' '), true);
                     notifySkillsChanged(false);
+                    // The owner must also retain uncertainty; a displayed error is not a successful sequence.
+                    if (unknown) { reportedFailure = true; throw error; }
                     return;
                 }
             }
             notifySkillsChanged(false);
             if (!draft.id) {
-                setNotice('Skill added.');
+                report(`Skill added. Saved: ${saved.join('; ')}.`, false);
                 // Every requested edge committed: the opened form starts from the saved state until the re-read lands.
-                setCreated((value) => value && { ...value, prerequisiteIds: [...draft.prerequisiteIds] });
-                setForm({ key: Date.now(), skillId });
+                if (mutations.sequenceViewCurrent()) {
+                    setCreated((value) => value && { ...value, prerequisiteIds: [...draft.prerequisiteIds] });
+                    setForm({ key: Date.now(), skillId });
+                }
             } else {
-                setNotice(steps.length ? 'Skill saved.' : 'No changes to save.');
+                report(steps.length ? `Skill saved. Saved: ${saved.join('; ')}.` : 'No changes to save.', false);
             }
         } catch (error) {
-            // Only the creation itself reaches here: nothing was saved, or its outcome is unknown.
-            if (isCancelled(error)) throw error;
-            setFormError(outcomeUnknown(error)
+            if (reportedFailure) throw error;
+            if (!mutations.sequenceCurrent()) throw cancelled();
+            const unknown = outcomeUnknown(error) || isCancelled(error);
+            report(unknown
                 ? "We couldn't confirm whether the skill was added. Check the skill list before adding it again."
-                : error instanceof ApiError ? error.message : 'Something went wrong on our side. Try again in a moment.');
+                : error instanceof ApiError ? error.message : 'Something went wrong on our side. Try again in a moment.', true);
             notifySkillsChanged(false);
+            if (unknown) throw error;
         }
     }
 
@@ -188,6 +221,7 @@ function CourseSkillsEditor() {
         setConfirmDelete(null);
         setFormError(null);
         setNotice(null);
+        recordSkillSaveResult?.(null);
         try {
             await mutations.deleteSkill(skill.id);
             setForm(null);
@@ -218,6 +252,8 @@ function CourseSkillsEditor() {
                 options={[{ value: 'graph', label: 'Skill graph' }, { value: 'mapping', label: 'Lesson mapping' }, { value: 'adaptive', label: 'Adaptive mode' }]} />
         </Box>
         {notice && <Typography role="status" sx={{ color: 'text.secondary' }}>{notice}</Typography>}
+        {!notice && !formError && skillSaveResult && <Alert severity={skillSaveResult.severity}
+            onClose={() => recordSkillSaveResult?.(null)}>{skillSaveResult.message}</Alert>}
         {/* U2: a failed re-read with an unknown outcome keeps the last graph and the open skill draft (D12-3 page alert). */}
         {tab !== 'adaptive' && skillGraph.error && graph ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skillGraph.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert> : null}
         {tab !== 'adaptive' && !graph && (skillGraph.loading
@@ -230,13 +266,14 @@ function CourseSkillsEditor() {
             : <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 360px' }, alignItems: 'start' }}>
                 <Box sx={{ display: 'grid', gap: 1.5 }}>
                     <SkillGraphCanvas skills={editableSkills} selectedId={selectedId}
-                        onSelect={(id) => (id ? openForm(id) : setForm(null))}
+                        onSelect={selectForm}
                         label={`Skill graph for ${course.data?.title ?? 'course'}`} />
                     <Box component="ul" aria-label="Course skills" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                         {editableSkills.map((skill) => <Box component="li" key={skill.id}>
                             <Chip
                                 label={skill.name}
-                                onClick={() => (skill.id === selectedId ? setForm(null) : openForm(skill.id))}
+                                disabled={mutations.busy}
+                                onClick={() => selectForm(skill.id === selectedId ? null : skill.id)}
                                 variant={skill.id === selectedId ? 'filled' : 'outlined'}
                                 color={skill.id === selectedId ? 'primary' : 'default'} />
                         </Box>)}
@@ -260,6 +297,7 @@ function CourseSkillsEditor() {
         {tab === 'mapping' && graph && course.data && <ProductionLessonMapping
             courseChapters={course.data.chapters}
             graph={graph}
+            graphRead={skillGraph}
             skills={editableSkills}
             mutations={mutations}
             onCourseReload={course.reload} />}
@@ -317,9 +355,10 @@ function ProductionSkillForm({ skill, skills, busy, serverError, onSave, onCance
     </Box>;
 }
 
-function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onCourseReload }: {
+function ProductionLessonMapping({ courseChapters, graph, graphRead, skills, mutations, onCourseReload }: {
     courseChapters: { id: string; title: string; position: number; lessons: { id: string; title: string; position: number; publicationStatus: 'hidden' | 'published' }[] }[];
     graph: OwnedSkillGraph;
+    graphRead: OwnedSkillGraphRead;
     skills: GraphSkill[];
     mutations: ReturnType<typeof useSkillGraphMutations>;
     onCourseReload: () => void;
@@ -332,18 +371,22 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
     // Focus to restore after a map or unmap: the row's controls are disabled while it saves and a removed chip
     // unmounts, so focus would otherwise fall back to <body>. When the change succeeded (or its outcome is
     // unknown) focus waits for the re-read graph, so it lands on a control that still exists.
-    const [pendingFocus, setPendingFocus] = useState<{ lessonId: string; graph: OwnedSkillGraph | null } | null>(null);
+    const [pendingFocus, setPendingFocus] = useState<{ lessonId: string; afterRead: number | null } | null>(null);
     const rows = useRef(new Map<string, HTMLElement>());
     useEffect(() => {
-        if (!pendingFocus || savingLessonId !== null || mutations.busy) return;
-        if (pendingFocus.graph !== null && graph === pendingFocus.graph) return;
+        if (!pendingFocus) return;
+        if (pendingFocus.afterRead !== null && (graphRead.loading || !graphRead.error
+            && (mutations.busy || graphRead.successfulRead < pendingFocus.afterRead))) return;
+        if (pendingFocus.afterRead === null && mutations.busy) return;
+        // Clear pending UI first; focus waits for the following commit's enabled controls.
+        if (savingLessonId !== null) { rowFlight.current = false; setSavingLessonId(null); return; }
         const row = rows.current.get(pendingFocus.lessonId);
         setPendingFocus(null);
         const target = row?.querySelector<HTMLElement>('[data-mapping-add]:not([disabled])')
             ?? row?.querySelector<HTMLElement>('[data-mapping-remove]:not([disabled])')
             ?? row?.querySelector<HTMLElement>('[data-mapping-title]');
         target?.focus();
-    }, [pendingFocus, savingLessonId, mutations.busy, graph]);
+    }, [pendingFocus, savingLessonId, mutations.busy, graphRead.loading, graphRead.error, graphRead.successfulRead]);
 
     const allLessonIds = useMemo(() => new Set(
         courseChapters.flatMap((chapter) => chapter.lessons.map((lesson) => lesson.id.toLowerCase())),
@@ -381,30 +424,33 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
     }
 
     async function mutateMapping(lessonId: string, skillId: string, mode: 'map' | 'unmap') {
-        if (rowFlight.current) return;
+        if (rowFlight.current || mutations.selectionBlocked()) return;
         rowFlight.current = true;
+        const afterRead = graphRead.successfulRead + 1;
+        let refreshing = false;
         setMenuTarget(null);
         setSavingLessonId(lessonId);
         setRowErrors((current) => { const next = { ...current }; delete next[lessonId]; return next; });
         try {
             if (mode === 'map') await mutations.mapLesson(lessonId, skillId);
             else await mutations.unmapLesson(lessonId, skillId);
-            setPendingFocus({ lessonId, graph });
+            refreshing = true;
+            setPendingFocus({ lessonId, afterRead });
         } catch (error) {
             if (isCancelled(error)) return;
             if (outcomeUnknown(error)) {
-                setPendingFocus({ lessonId, graph });
+                refreshing = true;
+                setPendingFocus({ lessonId, afterRead });
                 setRowErrors(current => ({ ...current, [lessonId]: "We couldn't confirm whether this mapping change was saved. Review the refreshed mappings before another deliberate change." }));
             } else {
-                setPendingFocus({ lessonId, graph: null });
+                setPendingFocus({ lessonId, afterRead: null });
                 setRowErrors((current) => ({
                     ...current,
                     [lessonId]: error instanceof ApiError ? error.message : 'Something went wrong on our side. Try again in a moment.',
                 }));
             }
         } finally {
-            rowFlight.current = false;
-            setSavingLessonId(null);
+            if (!refreshing) { rowFlight.current = false; setSavingLessonId(null); }
         }
     }
 
@@ -436,7 +482,7 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
                                     )}
                                 </Box>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    {savingLessonId === lesson.id && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>Saving…</Typography>}
+                                    {savingLessonId === lesson.id && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{pendingFocus?.afterRead != null ? 'Refreshing mappings…' : 'Saving…'}</Typography>}
                                     <Button data-mapping-add size="small" variant="outlined" disabled={rowBusy || unmappedSkills.length === 0}
                                         onClick={(event) => setMenuTarget({ lessonId: lesson.id, anchor: event.currentTarget })}
                                         startIcon={<PresentationIcon name="plus" />}>

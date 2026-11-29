@@ -4,7 +4,7 @@ import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings } from '../api
 import type { AdaptiveSettings, AdaptiveSettingsWrite } from '../types/skillGraphTypes';
 import { ApiError, cancelled } from '../../../../shared/types/apiTypes';
 import { failureStatus, useAuthoringOperation } from '../../course-management/hooks/useAssessmentEditor';
-import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
+import type { AuthoringOperationOwner } from '../../course-management/hooks/useAssessmentEditor';
 
 export interface SettingsDraft { adaptiveEnabled: boolean; weakNumerator: string; weakDenominator: string; masteredNumerator: string; masteredDenominator: string; minimumQuestionsPerSkill: string }
 export const settingsDraft = (body: AdaptiveSettings): SettingsDraft => ({
@@ -29,21 +29,27 @@ interface State { phase: SettingsPhase; draft: SettingsDraft | null; snapshot: P
 const initial = (): State => ({ phase: 'loading', draft: null, snapshot: null, review: null, acknowledged: false, message: null });
 
 /** One session/course owns all reads, drafts and validators. Reconciliation never replays a write. */
-export function useAdaptiveSettings(courseId: string) {
-    const auth = useAuth(), ctx = useCourseEditorContext();
-    const identity = auth.isAuthenticated ? `${auth.generation}|${courseId}` : null;
+export function useAdaptiveSettings(courseId: string | null, owner?: AuthoringOperationOwner,
+    barriers?: { mutationPending: boolean; writesBlocked: () => boolean }, lazy = false) {
+    const auth = useAuth();
+    const identity = auth.isAuthenticated && courseId !== null ? `${auth.generation}|${courseId}` : null;
+    // The Course provider retains the complete lifecycle after the first deliberate tab opening.
+    // Merely entering another Course tab does not issue a settings request.
+    const [activatedIdentity, setActivatedIdentity] = useState<string | null>(null);
+    const enabled = identity !== null && (!lazy || activatedIdentity === identity);
+    const activate = useCallback(() => { if (identity !== null && lazy) setActivatedIdentity(identity); }, [identity, lazy]);
     const [envelope, setEnvelope] = useState<{ identity: string | null; value: State }>({ identity, value: initial() });
     const currentIdentity = useRef(identity); currentIdentity.current = identity;
     const model = useRef(envelope); model.current = envelope;
     const flight = useRef<AbortController | null>(null), live = useRef(false);
-    const operation = useAuthoringOperation(ctx?.courseMutations);
+    const operation = useAuthoringOperation(owner);
     const update = useCallback((value: State) => {
         if (!live.current || currentIdentity.current !== identity || !auth.isCurrent(auth.generation)) return;
         const next = { identity, value }; model.current = next; setEnvelope(next);
     }, [identity, auth.generation, auth.isCurrent]);
     const state = envelope.identity === identity && identity !== null ? envelope.value : initial();
     const read = useCallback(async (previous: State, preserve: boolean) => {
-        if (flight.current || identity === null || !live.current || !auth.isCurrent(auth.generation)) return;
+        if (flight.current || !enabled || courseId === null || identity === null || !live.current || !auth.isCurrent(auth.generation)) return;
         const controller = new AbortController(); flight.current = controller;
         const current = () => live.current && flight.current === controller && currentIdentity.current === identity && auth.isCurrent(auth.generation);
         update({ ...previous, snapshot: null, phase: previous.acknowledged ? 'saved-refreshing' : previous.review ?? 'loading' });
@@ -59,32 +65,34 @@ export function useAdaptiveSettings(courseId: string) {
             update({ ...previous, snapshot: null, phase: status === 401 ? 'session-ended' : status === 403 || status === 404 ? 'no-access' : previous.acknowledged ? 'saved-refresh-failed' : 'load-failed',
                 draft: status === 401 ? null : previous.draft });
         } finally { if (flight.current === controller) flight.current = null; }
-    }, [identity, courseId, auth.generation, auth.isCurrent, update]);
+    }, [identity, courseId, enabled, auth.generation, auth.isCurrent, update]);
     useEffect(() => {
         live.current = true; void read(initial(), false);
         return () => { live.current = false; flight.current?.abort(); flight.current = null; };
     }, [read]);
     const awaitingOwner = useRef(false);
     useEffect(() => {
+        if (!enabled) { awaitingOwner.current = false; return; }
         const value = model.current.value;
-        // A remounted tab must not turn a GET initiated before a retained PUT settled
-        // into its next write snapshot. The shell owns that sent operation across mounts.
-        if (ctx?.mutationPending && value.phase !== 'saving') {
+        // A GET begun before a different retained Course write settled cannot establish
+        // a write snapshot. This owner, unlike the visible tab, outlives child replacement.
+        if (barriers?.mutationPending && value.phase !== 'saving') {
             awaitingOwner.current = true;
             flight.current?.abort(); flight.current = null;
-            update({ ...value, snapshot: null, phase: 'loading', review: value.draft ? 'out-of-date' : null });
-        } else if (!ctx?.mutationPending && awaitingOwner.current) {
+            update({ ...value, snapshot: null, phase: value.acknowledged ? 'saved-refreshing' : 'loading',
+                review: value.acknowledged ? null : value.draft ? 'out-of-date' : null });
+        } else if (!barriers?.mutationPending && awaitingOwner.current) {
             awaitingOwner.current = false;
-            void read(value, true);
+            void read(value, !value.acknowledged);
         }
-    }, [ctx?.mutationPending, identity, read, update]);
+    }, [barriers?.mutationPending, identity, enabled, read, update]);
     const edit = (draft: SettingsDraft) => {
         if (flight.current || !['ready', 'validation', 'refusal'].includes(state.phase)) return;
         update({ ...state, draft, phase: 'ready', acknowledged: false, message: null });
     };
     const save = async () => {
         const previous = model.current.identity === identity ? model.current.value : null;
-        if (!previous || flight.current || !previous.snapshot || previous.review || !previous.draft || ctx?.writesBlocked() || !['ready', 'validation', 'refusal'].includes(previous.phase)) return;
+        if (courseId === null || !previous || flight.current || !previous.snapshot || previous.review || !previous.draft || barriers?.writesBlocked() || !['ready', 'validation', 'refusal'].includes(previous.phase)) return;
         if (JSON.stringify(previous.draft) === JSON.stringify(settingsDraft(previous.snapshot.body))) return;
         const payload = settingsPayload(previous.draft);
         if (!payload) { update({ ...previous, phase: 'validation', message: 'Enter positive whole numbers up to 2147483647. Each fraction must be at most one, and Weak below must be less than Mastered at or above.' }); return; }
@@ -119,5 +127,13 @@ export function useAdaptiveSettings(courseId: string) {
         update({ ...value, phase: 'ready', review: null, draft: keep ? value.draft : settingsDraft(value.snapshot.body), message: 'Current settings loaded. Saving is a new deliberate action.' });
     };
     const dirty = !!state.draft && !state.acknowledged && (!state.snapshot || JSON.stringify(state.draft) !== JSON.stringify(settingsDraft(state.snapshot.body)));
-    return { ...state, dirty, edit, save, reload, reconcile, blocked: !!ctx?.mutationPending || !!ctx?.writesBlocked() };
+    const leave = useCallback(() => {
+        const value = model.current.identity === identity ? model.current.value : null;
+        // Navigation explicitly discards an unsent draft. Sent intent and its outcome remain
+        // with the owner until reconciliation; leaving cannot turn an acknowledgment into failure.
+        if (!value || flight.current || value.acknowledged || value.review || !value.snapshot) return;
+        update({ ...value, draft: settingsDraft(value.snapshot.body), phase: 'ready', message: null });
+    }, [identity, update]);
+    return { ...state, dirty, edit, save, reload, reconcile, activate, leave,
+        blocked: !!barriers?.mutationPending || !!barriers?.writesBlocked() };
 }

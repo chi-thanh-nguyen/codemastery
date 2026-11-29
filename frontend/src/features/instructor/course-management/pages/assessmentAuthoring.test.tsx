@@ -105,7 +105,18 @@ const http = (status: number, message = 'The request conflicts with existing inf
     new ApiError('http', message, status, undefined, fields);
 
 let host: HTMLDivElement, root: Root, auth: AuthContextValue, skills: SkillSource, location = '';
-beforeEach(() => {
+interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void> }
+let testActScope: TestActScope;
+function requireTestScope(scope: TestActScope) {
+    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
+}
+async function scopedAct(action: () => void | Promise<void>) {
+    const scope = testActScope; requireTestScope(scope);
+    const pending = Promise.resolve(act(action)); scope.pending.add(pending);
+    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
+}
+beforeEach(context => {
+    testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
     vi.stubGlobal('ResizeObserver', class { observe() { /* jsdom */ } unobserve() { /* jsdom */ } disconnect() { /* jsdom */ } });
     vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -117,7 +128,14 @@ beforeEach(() => {
     vi.mocked(listOwnedAssignments).mockResolvedValue(assignmentPage([assignment(), assignment({ id: '00000000-0000-4000-8000-0000000000d2', title: 'Final Project', lessonId: null, publicationStatus: 'published', submissionCount: 0, gradedCount: 0 })]));
     vi.mocked(getOwnedCourse).mockResolvedValue(ownedCourseFixture());
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.resetAllMocks(); });
+afterEach(async () => {
+    const scope = testActScope; scope.closed = true;
+    for (const finish of [...scope.timers]) finish();
+    // Drain the old act before opening an unmount act or creating the next test's root.
+    await Promise.allSettled([...scope.pending]);
+    await act(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
+    vi.unstubAllGlobals(); vi.resetAllMocks();
+});
 
 let navigateProbe: ReturnType<typeof useNavigate>;
 function Where() { const value = useLocation(); navigateProbe = useNavigate(); location = `${value.pathname}${value.search}`; return null; }
@@ -133,14 +151,21 @@ function AssignmentRoute({ courseContext }: { courseContext: { status: 'loading'
     const id = useParams().assignmentId!;
     return <AssignmentEditor key={id} courseId={courseId} assignmentId={id} courseContext={courseContext} />;
 }
-const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const flush = () => scopedAct(async () => {
+    const scope = testActScope;
+    await new Promise<void>(resolve => {
+        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
+        const timer = setTimeout(finish, 0);
+        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
+    });
+});
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
 function find(text: string, scope: ParentNode = document) {
     const node = buttons(scope).find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text);
     if (!node) throw new Error(`No control "${text}" in: ${buttons(scope).map((item) => item.textContent?.trim() || item.getAttribute('aria-label')).join(' | ')}`);
     return node;
 }
-const click = async (text: string, scope: ParentNode = document) => { await act(async () => find(text, scope).click()); await flush(); };
+const click = async (text: string, scope: ParentNode = document) => { await scopedAct(async () => find(text, scope).click()); await flush(); };
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]:not([aria-hidden="true"])')!;
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 const confirmDialog = (title: string) => dialogs().find((item) => item.textContent?.includes(title))!;
@@ -153,15 +178,15 @@ function field(label: string, scope: ParentNode = document) {
 async function type(label: string, value: string, scope: ParentNode = document) {
     const input = field(label, scope);
     const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    await act(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await scopedAct(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
 }
 async function choose(label: string, option: string, scope: ParentNode = document) {
     // MUI renders a select's label as a div with the InputLabel class.
     const labelNode = [...scope.querySelectorAll('.MuiInputLabel-root')].find((item) => item.textContent?.replaceAll('*', '').trim() === label)!;
     const combo = scope.querySelector<HTMLElement>(`[role="combobox"][aria-labelledby~="${labelNode.id}"]`)!;
-    await act(async () => { combo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
+    await scopedAct(async () => { combo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
     const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) => node.textContent?.startsWith(option))!;
-    await act(async () => item.click()); await flush();
+    await scopedAct(async () => item.click()); await flush();
 }
 const text = () => document.body.textContent ?? '';
 
@@ -1640,7 +1665,8 @@ describe('D1-R2: Settings acknowledgment survives tab replacement', () => {
         expectMetadata({ ...saved, title: 'Eligible after C', description: 'Description C' });
         expect(saveStatuses()).toContain('Saved');
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    // Hosted Node22 exceeded 5s; the same journey completes with all original oracles.
+    }, 15000);
 
     it('retries a failed reconciliation once after remount without replaying PUT', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1984,7 +2010,8 @@ describe('FE16-R-A01 established refusal persistence', () => {
         if(button) await click('Create assignment');
         expect(createAssignment).toHaveBeenCalledTimes(1);
         expect(field('Instructions').disabled).toBe(true);
-    });
+    // This six-case journey measured up to 6.8s under two-CPU Node22 qualification.
+    }, 15000);
     it.each([403,404])('keeps %s mutation-ineligible while retry is pending, including handler invocation', async status => {
         await refusedCreation(status);
         let resolve!: (body:OwnedCourse)=>void;
@@ -2436,12 +2463,226 @@ describe('FE18 production route and shell navigation', () => {
         vi.mocked(replaceCourseAdaptiveSettings).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode'); await type('Minimum questions per skill', '3'); await click('Save settings');
         await click('Content'); await click('Leave'); await click('Skills'); await click('Adaptive mode');
-        expect(text()).toContain('Loading settings…');
+        expect(text()).toContain('Saving settings…');
         expect(find('Save settings').hasAttribute('disabled')).toBe(true); expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
         const readsBeforeSettlement = vi.mocked(getCourseAdaptiveSettings).mock.calls.length;
         await act(async () => finish(settingsBody())); await settle();
         expect(vi.mocked(getCourseAdaptiveSettings).mock.calls.length).toBeGreaterThan(readsBeforeSettlement);
         expect(field('Minimum questions per skill').value).toBe('2');
-        expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1); expect(text()).not.toContain('Settings saved.');
+        expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1); expect(text()).toContain('Settings saved.');
     }, 20000);
+});
+
+// Regression probes first failed against the unmodified independently reviewed revision.
+describe('FE18 independent lifecycle probes', () => {
+    const settingsBody = () => ({ courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 2 } });
+    it('retains the acknowledged settings outcome after leaving and returning', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValueOnce({ body: settingsBody(), etag: '"old"' }).mockRejectedValue(new ApiError('network', 'Read lost'));
+        vi.mocked(replaceCourseAdaptiveSettings).mockResolvedValue({ ...settingsBody(), policy: { ...settingsBody().policy, minimumQuestionsPerSkill: 3 } });
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode');
+        await type('Minimum questions per skill', '3'); await click('Save settings');
+        expect(text()).toContain("Settings saved, but the current values couldn't be loaded.");
+        await click('Content'); await click('Skills'); await click('Adaptive mode');
+        expect(text()).toContain("Settings saved, but the current values couldn't be loaded.");
+        expect(field('Minimum questions per skill').value).toBe('3');
+    });
+    it('performs mandatory settings GET when a retained PUT settles while the tab is absent', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: settingsBody(), etag: '"old"' });
+        let finish!: (value: ReturnType<typeof settingsBody>) => void;
+        vi.mocked(replaceCourseAdaptiveSettings).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode');
+        await type('Minimum questions per skill', '3'); await click('Save settings');
+        await click('Content'); await click('Leave');
+        await act(async () => { finish(settingsBody()); }); await settle();
+        expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(2);
+    });
+    it('cannot replace the skill form during an admitted multi-step save', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        let finish!: (value: typeof loops) => void;
+        vi.mocked(createCourseSkill).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', 'New skill');
+        await act(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
+        await act(async () => { document.querySelector<HTMLElement>('[aria-label="Course skills"] [role="button"]')!.click(); }); await flush();
+        expect(field('Skill name').value).toBe('New skill');
+        await act(async () => { finish({ ...loops, id: arrays.id, name: 'New skill' }); }); await settle();
+    });
+});
+
+
+describe('FE18 Course-owned reconciliation while Settings is absent', () => {
+    const settingsBody = (n = 2) => ({ courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: n } });
+    async function sentSettings() {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: settingsBody(4), etag: '"fresh"' }).mockResolvedValueOnce({ body: settingsBody(), etag: '"original"' });
+        let resolve!: (value: ReturnType<typeof settingsBody>) => void, reject!: (error: unknown) => void;
+        const promise = new Promise<ReturnType<typeof settingsBody>>((done, fail) => { resolve = done; reject = fail; });
+        vi.mocked(replaceCourseAdaptiveSettings).mockReturnValueOnce(promise);
+        await mountApp(`/teach/courses/${courseId}/skills`);
+        expect(getCourseAdaptiveSettings).not.toHaveBeenCalled();
+        await click('Adaptive mode'); await type('Minimum questions per skill', '3'); await click('Save settings');
+        await click('Content'); await click('Leave');
+        return { resolve, reject };
+    }
+    it.each([400, 409])('retains confirmed %s, submitted draft and original pair across remount', async status => {
+        const write = await sentSettings(); await act(async () => { write.reject(http(status, 'Confirmed refusal')); }); await settle();
+        await click('Skills'); await click('Adaptive mode');
+        expect(field('Minimum questions per skill').value).toBe('3'); expect(text()).toContain('Confirmed refusal');
+        expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
+        vi.mocked(replaceCourseAdaptiveSettings).mockResolvedValue(settingsBody(3));
+        await click('Save settings'); expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(replaceCourseAdaptiveSettings).mock.calls[1][2]).toBe('"original"');
+    });
+    it.each([412, 428, 500, undefined])('retains %s comparison and requires a deliberate new write after remount', async status => {
+        const write = await sentSettings();
+        await act(async () => { write.reject(status ? http(status) : new ApiError('network', 'Unknown write')); }); await settle();
+        expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(2);
+        await click('Skills'); await click('Adaptive mode');
+        expect(text()).toContain('Your draft: 3'); expect(text()).toContain('Current: 4');
+        expect(find('Save settings').hasAttribute('disabled')).toBe(true); expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
+        await click('Keep my changes'); vi.mocked(replaceCourseAdaptiveSettings).mockResolvedValue(settingsBody(3));
+        await click('Save settings'); expect(vi.mocked(replaceCourseAdaptiveSettings).mock.calls[1][2]).toBe('"fresh"');
+    });
+    it('retains canonical acknowledgment and failed mandatory GET before the view returns', async () => {
+        const write = await sentSettings(); vi.mocked(getCourseAdaptiveSettings).mockRejectedValue(new ApiError('network', 'Read lost'));
+        await act(async () => { write.resolve(settingsBody(3)); }); await settle();
+        expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(2);
+        await click('Skills'); await click('Adaptive mode');
+        expect(text()).toContain("Settings saved, but the current values couldn't be loaded.");
+        expect(field('Minimum questions per skill').value).toBe('3'); expect(find('Save settings').hasAttribute('disabled')).toBe(true);
+        expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
+    });
+    it('discards only an ordinary unsent draft after deliberate Leave', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: settingsBody(), etag: '"original"' });
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode'); await type('Minimum questions per skill', '3');
+        await click('Lesson mapping'); await click('Leave'); await click('Adaptive mode');
+        expect(field('Minimum questions per skill').value).toBe('2'); expect(replaceCourseAdaptiveSettings).not.toHaveBeenCalled();
+        expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
+    });
+});
+
+
+it('FE18 preserves acknowledgment across another shared write and rejects an aborted refresh settling late', async () => {
+    const body = (n: number) => ({ courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: n } });
+    let finishOld!: (value: { body: ReturnType<typeof body>; etag: string }) => void;
+    let finishNew!: (value: { body: ReturnType<typeof body>; etag: string }) => void;
+    const oldRead = new Promise<{ body: ReturnType<typeof body>; etag: string }>(resolve => { finishOld = resolve; });
+    const newRead = new Promise<{ body: ReturnType<typeof body>; etag: string }>(resolve => { finishNew = resolve; });
+    vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+    vi.mocked(getCourseAdaptiveSettings).mockResolvedValueOnce({ body: body(2), etag: '"original"' }).mockReturnValueOnce(oldRead).mockReturnValueOnce(newRead);
+    vi.mocked(replaceCourseAdaptiveSettings).mockResolvedValue(body(3));
+    await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode'); await type('Minimum questions per skill', '3'); await click('Save settings');
+    let finishGraph!: () => void;
+    let graphWrite!: Promise<void>;
+    await act(async () => { graphWrite = sharedProbe.graphMutations.run(() => new Promise<void>(resolve => { finishGraph = resolve; }), new AbortController().signal); });
+    const oldOptions = vi.mocked(getCourseAdaptiveSettings).mock.calls[1][1]!;
+    expect(oldOptions.signal?.aborted).toBe(true);
+    await act(async () => { finishGraph(); await graphWrite; }); await flush();
+    expect(getCourseAdaptiveSettings).toHaveBeenCalledTimes(3);
+    await act(async () => { finishOld({ body: body(99), etag: '"obsolete"' }); }); await flush();
+    expect(field('Minimum questions per skill').value).toBe('3'); expect(find('Save settings').hasAttribute('disabled')).toBe(true);
+    await act(async () => { finishNew({ body: body(5), etag: '"latest"' }); }); await flush();
+    expect(field('Minimum questions per skill').value).toBe('5'); expect(text()).toContain('Settings saved. Showing the latest settings.');
+    expect(text()).not.toContain('Review your changes'); await type('Minimum questions per skill', '6'); await click('Save settings');
+    expect(vi.mocked(replaceCourseAdaptiveSettings).mock.calls[1][2]).toBe('"latest"');
+});
+
+
+it('FE18 test harness drains an aborted act and cancels its timer before another root can run', async () => {
+    const actual = testActScope, controller = new AbortController();
+    const aborted: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
+    testActScope = aborted;
+    try {
+        let continued = false;
+        const result = flush().then(() => { continued = true; }, error => error);
+        controller.abort();
+        expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        expect(continued).toBe(false); expect(aborted.pending.size).toBe(0); expect(aborted.timers.size).toBe(0);
+    } finally { testActScope = actual; }
+});
+
+
+describe('FE18 mapping reconciliation ownership', () => {
+    it.each(['confirmed', 'unknown'] as const)('keeps the row status through a deferred graph GET after a %s mutation', async outcome => {
+        let finish!: (value: OwnedSkillGraph) => void;
+        const refresh = new Promise<OwnedSkillGraph>(resolve => { finish = resolve; });
+        vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockReturnValueOnce(refresh);
+        if (outcome === 'confirmed') vi.mocked(mapCourseLessonSkill).mockResolvedValue(undefined);
+        else vi.mocked(mapCourseLessonSkill).mockRejectedValue(new ApiError('network', 'Unknown mapping'));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Lesson mapping');
+        const row = [...document.querySelectorAll<HTMLElement>('li')].find(el => el.textContent?.includes('For Loops') && el.querySelector('[data-mapping-add]'))!;
+        await click('Add skill', row);
+        const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === 'Loops')!;
+        await scopedAct(async () => { option.click(); }); await flush();
+        expect(row.querySelector('[role="status"]')?.textContent).toBe('Refreshing mappings…');
+        expect(row.querySelector('[data-mapping-add]')?.hasAttribute('disabled')).toBe(true);
+        expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2); expect(mapCourseLessonSkill).toHaveBeenCalledTimes(1);
+        await scopedAct(async () => { finish(graphOf({ mappings: [{ lessonId: lessonOneId, skillId: loops.id }] })); }); await flush();
+        expect(row.querySelector('[role="status"]')).toBeNull();
+        expect(document.activeElement).toBe(row.querySelector('[data-mapping-add]'));
+        expect(mapCourseLessonSkill).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2);
+        if (outcome === 'unknown') expect(row.textContent).toContain("We couldn't confirm whether this mapping change was saved.");
+    });
+    it('settles a failed graph refresh visibly, focuses the row title and retries only the read', async () => {
+        let reject!: (error: unknown) => void;
+        const refresh = new Promise<OwnedSkillGraph>((_, fail) => { reject = fail; });
+        vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockReturnValueOnce(refresh).mockResolvedValue(graphOf({ mappings: [{ lessonId: lessonOneId, skillId: loops.id }] }));
+        vi.mocked(mapCourseLessonSkill).mockResolvedValue(undefined);
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Lesson mapping');
+        const row = [...document.querySelectorAll<HTMLElement>('li')].find(el => el.textContent?.includes('For Loops') && el.querySelector('[data-mapping-add]'))!;
+        await click('Add skill', row);
+        const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === 'Loops')!;
+        await scopedAct(async () => { option.click(); }); await flush();
+        await scopedAct(async () => { reject(new ApiError('network', 'Graph read lost')); }); await flush();
+        expect(row.querySelector('[role="status"]')).toBeNull(); expect(text()).toContain("Skills couldn't be loaded.");
+        expect(document.activeElement).toBe(row.querySelector('[data-mapping-title]'));
+        await click('Try again'); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(3);
+        expect(mapCourseLessonSkill).toHaveBeenCalledTimes(1); expect(row.textContent).toContain('Loops');
+    });
+});
+
+it('FE18 retained graph sequence reports acknowledged steps and a later refusal after navigation', async () => {
+    const made = { id: arrays.id, name: 'New arrays', description: null };
+    vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockResolvedValue(graphOf({ skills: [loops, variables, made] }));
+    vi.mocked(createCourseSkill).mockResolvedValue(made);
+    let reject!: (error: unknown) => void;
+    vi.mocked(addCoursePrerequisite).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', made.name);
+    await type('Prerequisites', 'Variables');
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === 'Variables')!;
+    await act(async () => { option.click(); }); await flush();
+    await act(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
+    await click('Content');
+    await act(async () => { reject(http(409)); }); await settle();
+    expect(text()).toContain('Saved: the skill New arrays.');
+    expect(text()).not.toContain('Nothing was saved.');
+    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+});
+
+
+it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
+    const made = { id: arrays.id, name: 'Retained arrays', description: null };
+    vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockResolvedValue(graphOf({ skills: [loops, variables, made] }));
+    vi.mocked(createCourseSkill).mockResolvedValue(made);
+    let resolve!: () => void, reject!: (error: unknown) => void;
+    vi.mocked(addCoursePrerequisite).mockImplementationOnce(() => new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
+    await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', made.name);
+    for (const name of ['Variables', 'Loops']) {
+        await type('Prerequisites', name);
+        const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === name)!;
+        await scopedAct(async () => { option.click(); }); await flush();
+    }
+    await scopedAct(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
+    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+    await click('Content');
+    await scopedAct(async () => { if (outcome === 'acknowledged') resolve(); else reject(outcome === 'refused' ? http(409) : new ApiError('network', 'Unknown edge')); }); await settle(3);
+    expect(text()).toContain('Saved: the skill Retained arrays'); expect(text()).toMatch(/1 (?:other )?change was not attempted/);
+    expect(addCoursePrerequisite).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2);
+    expect(sharedProbe.mutationUncertain).toBe(outcome === 'unknown');
+    if (outcome === 'unknown') expect(text()).toContain("We couldn't confirm whether this change was saved");
+    else expect(text()).not.toContain('A change had an unknown outcome.');
+    await click('Skills'); expect(text()).toContain('Saved: the skill Retained arrays');
+    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
 });

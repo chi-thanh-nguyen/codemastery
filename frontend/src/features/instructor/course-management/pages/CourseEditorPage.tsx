@@ -160,6 +160,8 @@ export function CourseEditorFrame() {
         {notice && <Typography role="status" sx={{ color: 'text.secondary', mb: 2 }}>{notice}</Typography>}
         {alert && <Alert severity="warning" sx={{ mb: 2.5 }}>{alert}</Alert>}
         <CourseRefreshAlert course={course} />
+        {tab !== 'skills' && ctx.skillSaveResult && <Alert severity={ctx.skillSaveResult.severity} sx={{ mb: 2.5 }}
+            onClose={() => ctx.recordSkillSaveResult?.(null)}>{ctx.skillSaveResult.message}</Alert>}
         <Box sx={{ mb: 4 }}>
             <SegmentedControl
                 label="Course editor sections"

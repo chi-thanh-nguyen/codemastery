@@ -40,7 +40,10 @@ const fields: { key: Exclude<keyof SettingsDraft, 'adaptiveEnabled'>; label: str
     { key: 'minimumQuestionsPerSkill', label: 'Minimum questions per skill' },
 ];
 export function ProductionAdaptiveSettingsPanel({ courseId, onDirty }: { courseId: string; onDirty: (dirty: boolean) => void }) {
-    const settings = useAdaptiveSettings(courseId), ctx = useCourseEditorContext();
+    const ctx = useCourseEditorContext();
+    const localSettings = useAdaptiveSettings(ctx?.adaptiveSettings ? null : courseId);
+    const settings = ctx?.adaptiveSettings ?? localSettings;
+    useEffect(() => { settings.activate(); return settings.leave; }, [settings.activate, settings.leave]);
     const [confirmReload, setConfirmReload] = useState(false);
     useEffect(() => {
         onDirty(settings.dirty); ctx?.setTabDirty(settings.dirty);
