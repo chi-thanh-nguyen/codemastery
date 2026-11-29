@@ -2519,3 +2519,14 @@ rollback, concurrency and runtime-role cases extend `InteractionAdminIntegration
 and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
 No additional suite/directory, dependency or immutable original changes; existing
 CODEOWNERS apply. Author verification does not confer independent acceptance.
+
+### FE22 focused regression placement — 29 November 2026
+
+Under the Project Leader's FE22 implementation task (PR #319), the supporting file
+`frontend/src/features/admin/content-reports/pages/contentReports.test.tsx` is
+approved for CT32 client/runtime boundary, query/mutation ownership, S24 component
+and network-free preview regressions. It complements the six existing FE22 source
+files and the established `frontend/src/routes/index.test.tsx`; no architecture
+module or parallel test framework is added. The production entry is
+`ProductionContentReportQueuePage`; `ContentReportQueuePage` retains the supplied-
+props preview entry. Wire models remain distinct from `ReportRow` presentation.

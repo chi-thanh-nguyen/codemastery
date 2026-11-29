@@ -1,3 +1,4 @@
+import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
 import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
 import { LiveLessonPage } from '../features/learning/pages/LessonPage';
 import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
@@ -280,6 +281,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-lesson': <LearningRoute lesson />,
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
+        'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
         notifications: <LiveNotificationsPage key={auth.generation} />,
         teaching: <TeachingHomePage key={auth.generation} />,

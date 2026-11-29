@@ -3408,3 +3408,36 @@ the backend. ADR005 §17 records the engineering basis, compatible outer-transac
 rules, PostgreSQL cancellation and pool cleanup obligations. These are failure
 bounds, not a production capacity guarantee or mastery policy defaults. Changing
 values requires workload qualification; timeout failures are never retried implicitly.
+
+## FE22 content moderation workspace — 29 November 2026
+
+Refs #207, PR #319. `ProductionContentReportQueuePage` activates `/admin/reports`
+under the single `administrator` role group in `WORKSPACE_ROUTES`. Only
+Administrators mount the feature. Reports navigation derives from that same tree;
+`/admin` remains undelivered and the Administrator start page remains `/courses`.
+FE20, FE21 and FE23 routes are not activated by FE22. When integrating FE21, retain
+one Administrator group and add both `admin-courses` and `admin-reports` children.
+
+FE22 consumes IN21's CT32 `b7ListContentReports` and `b7DecideContentReport` using
+FE03's authenticated shared transport, with exact JSON HTTP 200 responses. Paths
+passed to that transport omit its `/api` prefix. The queue uses server paging
+(default 0/20, sizes 20/50/100), one status partition and server ordering; filter
+labels carry no invented global counts. Runtime decoding checks complete wire
+representations, target/nullability and lifecycle invariants, page ownership,
+and selected-report/decision correspondence. Names and resource titles have
+explicit unavailable fallbacks. Post text remains plain text with whitespace.
+
+Hide requires S24's destructive confirmation and can resolve multiple reports.
+Dismiss closes only the selected report. A synchronous feature lock admits one
+mutation; confirmations belong to the selected report, query and session.
+After every settled current mutation, the queue is read again, including after
+409, malformed success, transport loss and server failure. Ambiguous outcomes are
+labelled unknown and never replayed. A failed reconciliation exposes read recovery,
+not a successful decision. CT31 audit writes remain solely in the backend's
+transaction. Session replacement and route unmount discard/cancel owned work.
+
+Preview continues to use explicitly supplied sample props and isolated callbacks;
+it never calls the moderation transport. Both paths consume FE34 semantic roles.
+There is no new API, backend behavior, dependency, session or theme implementation.
+OpenAI Codex assisted this implementation, focused tests and author-side audit;
+this statement conveys no independent review, QA acceptance or release authority.
