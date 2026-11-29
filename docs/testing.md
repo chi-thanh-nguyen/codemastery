@@ -16967,7 +16967,8 @@ unique child IDs, reducing avoidable FE22 test conflict without activating Repor
 - Standalone and combined final typechecks **PASS**. Both production builds
   **PASS**, with the existing >500 kB chunk advisory. Diff whitespace **PASS**;
   scoped Impeccable detector returned no findings.
-- Installed Playwright CLI 0.1.23: Chromium 153.0.8010.12 and WebKit 26.6;
+- Installed Playwright CLI 0.1.23: Chromium 153.0.8010.12 and CLI WebKit 27.2
+  (repository negative-control harness WebKit 26.6);
   360/1280 x Light/Dark, exact 180-character title, original-style negative controls,
   full paper/actions, Cancel-first focus, trap/return, held PUT Escape/backdrop and
   duplicate locking, background search callback while pending, GET reconciliation,
