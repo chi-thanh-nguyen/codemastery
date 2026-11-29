@@ -307,6 +307,7 @@ it.each(['Learner', 'Administrator'] as const)('FE13 production Q&A does not gra
 });
 
 it('FE13 depends on the owned Course read, not unrelated FE18 graph reconciliation, and cancels on Course refresh', async () => {
+    vi.mocked(discussion.listLessonDiscussion).mockReturnValueOnce(new Promise(() => {}));
     const value = {courseId: c, course: {data: course, loading: false, revalidating: true, error: null}} as unknown as SharedCourseContextState;
     const view = () => <MemoryRouter><AuthContext.Provider value={auth}><CourseEditorContext.Provider value={value}><LiveLessonQaPage/></CourseEditorContext.Provider></AuthContext.Provider></MemoryRouter>;
     await act(async()=>root.render(view())); expect(text()).toContain('Questions');

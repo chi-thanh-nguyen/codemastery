@@ -1,3 +1,50 @@
+## FE13 production completion verification — 29 November 2026
+
+Refs #198, PR #271. Code candidate `10c01ede6832d5955a054563aa73cdb80a0a8a5f`
+integrates main `7a2639dd66cd28d61cad75ab7cadf1401de85e94`; the delivery follow-up
+corrects a test fixture to keep its read pending before asserting cancellation,
+and records these results. OpenAI Codex performed implementation and author-side
+self-audit under explicit task delegation; this is not independent acceptance.
+
+| Executed verification | Result |
+| --- | --- |
+| `npm test --prefix frontend -- --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000 --reporter=verbose` | 35 files, 1775 tests passed; includes FE13 API/hook/components, actual FE08/FE14 route composition, FE34, notifications and preview isolation |
+| `npm run build --prefix frontend` | Typecheck and production build passed; existing Vite chunk-size advisory remains |
+| From `backend/`: `./mvnw -Dtest=DiscussionServiceTest,ContentReportServiceTest,NotificationServiceTest,ContentModerationServiceTest -Dit.test=InteractionReportIntakeIntegrationTest,InteractionAdminIntegrationTest verify` | 54 unit and 89 PostgreSQL-backed integration tests passed; no backend source changed |
+| `E2E_WORKERS=1 npm --prefix e2e test -- lesson-discussion.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=1` | 2/2 real HTTP/PostgreSQL production browser journeys passed; own disposable resources verified absent afterwards |
+| Initial real-browser selection also included `learner-learning.spec.ts --grep 'FE13 learner|FE08 canonical'` | FE08 canonical Lesson/material/download/visit/completion regression passed on both engines |
+
+The browser journey checks real question/reply creation, plain-text rendering,
+post/Lesson reports and receipts, hidden-Lesson admission, reply notification,
+pagination, Course context reuse, direct entry/reload, invalid Lesson identity,
+keyboard submission, dialog entry/return focus and 44 px Q&A buttons. Both engines
+check 360, 768, 1024, 1280 and 1440 px in Light/Dark/System, including live OS scheme
+changes. Component tests add deferred stale reads/writes, same-account session
+replacement, StrictMode, duplicate admission, stopped/unknown outcomes and failed
+draft retention. They are controlled doubles, not real backend evidence.
+
+Earlier broad sandbox/parallel runs had server-permission errors, 5-second test
+timeouts and cascading cleanup failures. The final sequential 30-second run passed
+without weakening assertions. An initial browser geometry oracle measured before
+reflow; waiting for stable reflow passed both engines. Six invalid-timestamp cases
+fail against the historical API in an isolated negative control, confirming useful
+regression sensitivity (the historical null-timestamp case was already rejected).
+
+Concurrent frontend snapshots were tested outside this PR. FE21 commit `6da6e31`
+and local FE18/FE22 snapshots based on main `7a2639dd` combine with FE13 after
+retaining all imports, coalescing one Administrator route group and reconciling
+activation fixtures. The refreshed combined trial typecheck and 502 tests passed.
+Earlier FE22 snapshot presentation failures reproduced identically without FE13;
+the refreshed snapshot passed. These are snapshot-specific mocked/static checks,
+not acceptance of unfinished features or their contract changes. No concurrent
+feature code, backend supplementation or public-contract amendment enters FE13.
+
+Hosted CI was not polled or rerun. Unrelated release/infrastructure qualification
+and full unrelated browser journeys were omitted because their code is unchanged.
+Formal screen-reader, physical-device and 200% zoom acceptance remain unexecuted;
+no WCAG conformance claim is made. Independent CODEOWNER review, protected
+integration, downstream acceptance, release and deployment remain separate gates.
+
 # Testing
 
 ## FE16-R-B01 causal refusal recovery — 27 November 2026
