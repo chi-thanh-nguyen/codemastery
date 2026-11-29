@@ -17365,6 +17365,168 @@ adds one `report_dismissed` audit row beyond the prior six-row readback. Protect
 review/QA/merge/deployment and restricted-runtime-role boundaries are unchanged.
 
 
+## FE22/FE21 targeted presentation and reliability follow-up — 29 November 2026
+
+Refs #207/#206, exclusively PR #319. OpenAI Codex authored this remediation and
+verification; it is **not independent acceptance**. Historical independent
+FE21/FE22 reviews and their verdicts above/below remain unchanged.
+
+### Baseline, scope and preservation
+
+Initial main `ea0d0b33b67196e091c2de48ad1181be41a1df0e`, FE22
+`99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; inspected FE18 advanced from
+`ec99c097` to `4d062c05e268a371bebce3e58b8a08a08a27ae11` (Graph notice scope).
+An isolated clone preserves unrelated worktrees. Normal main merge `222a813`
+resolved five actual conflicts: repository-structure/testing retained both records;
+route imports, one Administrator group and assertions retain FE13/FE21/FE22.
+OpenAPI and setup merged automatically. Navigation is Courses → Reports → Catalogue;
+unfinished Administrator routes remain negative assertions.
+
+Blob comparison confirms FE22 queue ownership/detail/page and FE21 hook/page/shared
+ConfirmDialog are unchanged from their respective independently reviewed sources.
+FE13 discussion validation is unchanged from main. Thus FE21-IR-01/02/03/04,
+FE22-IR-01/03 remain preserved; FE22-IR-02 is refreshed for the decoder change.
+Strict duplicate-key JSON parsing passes; the complete OpenAPI delta against main
+is only the two existing FE22-D1 reason patterns, preserving all four merged FE13
+content corrections. No backend, auth/session or transport implementation changed.
+
+Available final PR #317 records, Issue #206, local FE21 verification/browser result
+artifacts and GitHub reviews/comments reveal no additional confirmed open FE21
+finding beyond the Leader-supplied FE21-VQA-01. The four closed IRs are not reopened.
+Issue #206's compound presentation checkbox stays unchecked.
+
+### Actual corrections
+
+- **FE22-IR-04/05:** replace blanket signed-in clipping below 600px with measured
+  mobile brand-slot admission. The existing ResizeObserver/font measurement uses
+  the complete text range, actual mark/gap/link padding and available slot width;
+  clipped text retains natural geometry so the lockup restores when space returns.
+  No arbitrary replacement breakpoint, smaller artwork or shrunken target is used.
+  The existing wide-badge rule remains byte-identical to main. Anonymous clipping
+  policy, accessible home name, navigation order and desktop presentation remain.
+- **Sonar reliability:** live issue `AaIlQa3oKyidZT9GZtrX`, rule
+  `typescript:S6324`, message **Remove this control character.**, source
+  `adminReportApi.ts:15`, retrieved from SonarCloud's issue API and the GitHub check
+  annotation (initial check `141208121681`, failed new-code Reliability C).
+  Replace only the NUL/surrogate regex with explicit Unicode scalar iteration,
+  following FE13's approach without importing feature-private code. The producer
+  whitespace predicate, verbatim text and absence of a length cap are preserved.
+  No suppression, analysis exclusion, threshold or coverage change. Hosted closure
+  requires a new HEAD analysis; local correction is not a hosted Quality Gate pass.
+- **FE21-VQA-01:** shared SegmentedControl owns a 44px interactive track with
+  non-overlapping 44px-tall buttons (minimum width 44); the selected visual pill is
+  inset by 4px to retain its 36px height and semantic shadow/colour roles. The global
+  MuiToggleButton theme and direct toggle consumers are unchanged. Intrinsic-width
+  segments do not shrink: the author-side caller check caught Skills dispatching
+  Assessments at 390px when overflowing text crossed target boundaries. Disabling
+  shrink and retaining contained track scrolling fixes that counterexample;
+  fullWidth callers grow from their intrinsic basis. This is shared-boundary
+  remediation, not an invented historical FE21 independent finding.
+
+### Executed verification and limits
+
+All shell commands below ran in the isolated checkout (frontend npm prefix where
+shown). Node 24.21.0, npm lockfile installs, Java Temurin 25.0.4.1. No new dependency.
+
+| Check | Actual result |
+| --- | --- |
+| `npm --prefix frontend test -- src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx --maxWorkers=2` | Initial 402/402 |
+| Same selection plus FE21 AdminCoursesPage.test.tsx and PreviewApp.test.tsx | 468/468 in five files, including added scalar cases |
+| Final shared/presentation + FE21 page + preview after non-shrinking correction | 147/147; overlaps the 468, not additive |
+| Composed FE18 assessmentAuthoring.test.tsx, `-t 'FE18 production route and shell navigation|N6: keyboard focus' --maxWorkers=2` | 4 pass, 235 deliberately unselected |
+| `VITE_API_BASE_URL=/api npm --prefix frontend run build` | Standalone and FE18 composition pass (typecheck included); existing large-chunk advisory |
+| Direct extracted old/new decoder predicates vs Java-generated isWhitespace/isSpaceChar/U+0085 table and scalar admission | 1,114,112 code points + 680 sequence/boundary cases; zero mismatches; 29 Java blank scalars |
+| Harness `node --check`, strict OpenAPI parsing, `git diff --check`, Impeccable detector | Pass; detector zero findings before the final intrinsic-width correction |
+
+The deterministic sequence sample covers pair combinations, paired supplementary
+scalars, NUL, contextual lone/adjacent surrogates, FEFF/200B, blank strings, non-string
+input and 100,000-character text. Historical independent 2,744-sequence evidence is
+retained as historical; it is not claimed as a fresh run.
+
+**Browser execution limitation:** new durable harness cases were added to the
+existing `presentation.browser.cjs` (`--fe22-targeted`, optionally
+`--fe18-composed`) and FE21 harness (`--fe21`, `--case VQA`). Before-edit attempts
+built successfully, but Chromium failed at macOS MachPort bootstrap permission and
+WebKit aborted during launch. Both ran **zero assertions**. A provided Node browser
+runtime had the same launch failure. No assertion/timeout was weakened and no
+sandbox was bypassed. These two-engine matrices remain **UNVERIFIED** at this HEAD.
+
+The available in-app browser **did** render production bundles through an isolated
+synthetic REST/static server. This is separately identified browser-pane evidence,
+not a Chromium/WebKit harness pass or real-backend evidence:
+
+- Original main AppHeader substituted into the integrated baseline: Administrator
+  360px/200% root-font scaling reproduces document width **413**, account **12×52**.
+  Final standalone and composed: document/header **360**, account **52×52**, menu
+  **44×44**, home name **CodeMastery home**. Compact only when the actual text fails
+  to fit. At normal text size Administrator 360/389/390/599/600 retains its wordmark;
+  below 360 the existing compact policy remains. At 390/599 the wordmark measures
+  **149.109×22.5**; at 600 **165.680×25**. Learner/Instructor 390/599/600 retain it;
+  constrained 360 utility-bearing bars compact. Anonymous 360/390/599/600 remain
+  contained with their wordmark. Existing Sign in visible shape remains 40px;
+  this task does not claim a new audit of its extended hit area.
+- Latest FE18 composition retains data-header-utility, its below-390 amendment and
+  non-shrinking 52px account target. Same-instance 200% resizing 360 → 599 → 360
+  restores and compacts the wordmark correctly. Wide unread **100000** in both
+  compositions: page/header 360, badge x=232.109..292, y=2..22, account x=296..348;
+  no overlap or page overflow.
+- FE21 current layout: **18 width/theme configurations**: 360/390/768/1024/1440
+  at height 844 and 1280×720, each Light/Dark/System (System resolved to Light).
+  All/Published/Hidden targets **50.047×44 / 102.070×44 / 83.617×44**; cardinal
+  edge hit ownership is correct, with disjoint bounds. Actual top/bottom/left/right
+  edge clicks at 390px activate each intended filter; authoritative REST requests
+  carry the corresponding publicationStatus (All omits it).
+- Six 390×844/1280×720 × preference interaction scenarios: Search/first Hide visible
+  before scrolling; long-title dialog fits viewport, Cancel first/Escape returns
+  focus, successful Hide returns Course hidden feedback and Search focus; no page
+  overflow. Final flex-shrink-only adjustment is inert for these FE21 layouts:
+  intrinsic filter widths already fit their track, preserving their measured boxes.
+- Composed FE18 preview: click Skills selects Skills (negative intermediate control
+  selected Assessments); Skill graph / Lesson mapping / Adaptive mode select
+  themselves with center hit ownership, heights 44 and widths 106.672/149.211/140.727;
+  page stays 390px. This verifies presentation, not FE18 real-backend lifecycle.
+- Representative composed preview reports, notifications and learner course/ViewRail
+  at 390/1280: all measured targets ≥44×44, page width equals viewport. ViewRail's
+  vertical buttons remain 44×44. Catalogue filters and Instructor Course Editor
+  were also rendered. Search inspected all actual SegmentedControl callers,
+  including assessments, My courses, editor forms, learner detail and previews;
+  unchanged direct ToggleButton consumers are outside the component-only change.
+
+Material failed attempts are preserved: initial fixture lacked public API base
+configuration and produced a blank page; rebuilding with the harness's documented
+`VITE_API_BASE_URL=/api` fixed it. Initial fixture REST doubles did not account for
+credentials-omitting authenticated requests; the isolated server was corrected.
+Rounded-corner probes hit the surrounding track as expected; cardinal-edge probes
+verify the actual extended target. A too-early resize sample was repeated after
+layout settlement. The real shrinking/neighbor-dispatch counterexample above was
+fixed and re-exercised by the remediation author. These are not
+silently counted as initial passing scenarios.
+
+### FE18 integration and remaining acceptance
+
+Initial rehearsal found AppHeader formatting and setup append conflicts. Restore
+main's exact wide-badge hunk and move the entire historical FE22 setup record,
+unchanged, before an existing section. Both orderings now merge without conflicts
+and produce the same tree. Both sides' OpenAPI additions, feature sources and
+transport are retained; only FE22 decoder/shared presentation and coherent routing
+remain PR-owned. No complete unmerged FE18 commit enters the published branch.
+FE18 before FE22 is a convenient order because its normative header amendment then
+precedes final integration; neither order requires a special hunk resolution at
+the inspected revisions. Refresh again if either branch advances.
+
+Historical two-engine FE21 24/24 results, final-delta reviews, five-width checks,
+and the Leader-supplied twelve-combination post-merge visual pass remain historical
+with their original limits. New shared geometry cannot inherit their two-engine
+acceptance. The current pane checks supplement them; they do not complete Issue
+#206's compound presentation criterion. It becomes eligible only after protected
+integration, independent micro-delta verification and completion of applicable
+visual/UX evidence, including the unexecuted engine refresh. No Issue checkbox,
+Project status, approval, merge, CI dispatch, real data or deployment was changed.
+Full backend/E2E/historical feature suites were unnecessary: their production
+sources/contracts are preserved, direct Unicode comparison and narrow component,
+route, production-build and rendered caller evidence address this delta. Native
+zoom, physical devices, screen readers, real-backend QA and release remain separate.
+
 ## FE21 independent review and authorized remediation — 29 November 2026
 
 This is a separate record. The preceding implementation/self-audit evidence is

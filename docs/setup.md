@@ -3541,6 +3541,19 @@ are recorded in `docs/testing.md`. CODEOWNER review, independent delta review,
 hosted gates, protected integration, QA and deployment remain separate.
 
 
+### FE22/FE21 targeted follow-up — 29 November 2026
+
+The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206,
+#207). Current main's FE21/FE13 implementation is integrated; Administrator
+navigation is Courses → Reports → Catalogue in one group. Shared segments retain
+36px visible pills inside real 44px targets and preserve intrinsic widths while
+their track scrolls. Mobile brand compaction follows measured remaining space,
+retaining the home name; FE18's separately owned utility amendment composes without
+importing that feature. The decoder replaces Sonar typescript:S6324's scalar regex
+with equivalent iteration. See the dated testing record for actual pane geometry,
+Unicode parity, untouched independent evidence and blocked Chromium/WebKit reruns.
+This is author-side remediation, not completed presentation acceptance or Done.
+
 ### FE11 targeted remediation follow-up — 28 November 2026
 
 The Project Leader explicitly authorized targeted remediation of independent
