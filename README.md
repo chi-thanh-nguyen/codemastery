@@ -31,6 +31,13 @@ Adaptive learning is rule-based inside the Java backend. It uses no ML model,
 external AI inference service or separate Python service. Python Fundamentals is
 sample course content, not the backend language.
 
+**IN15 branch update — 29 November 2026:** [PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)
+implements all four approved notification subscriptions (CT26–CT29). They run after
+producer commit in separate transactions, with deterministic identities and current
+visibility/admission checks. The [IN15 verification record](docs/testing.md#in15-full-scope-author-verification--29-november-2026)
+distinguishes local author evidence from independent review, CI, QA06, protected
+integration and operational/release gates. The dated snapshot below remains historical.
+
 ## Quick links
 
 | Resource | Where to start |
@@ -245,6 +252,12 @@ The frontend visual reference and its non-reuse boundaries are credited in
 recorded in the [sample-data guide](sample-data/README.md#content-provenance).
 
 ## AI and third-party service disclosure
+
+OpenAI Codex reconciled and verified IN15 in PR #320: contract/source inspection,
+main integration, caller/subscriber guards, PostgreSQL transaction and concurrency
+tests, documentation and author-side audit. Original listener/unit-test work used
+Claude as disclosed by the contributor. This records AI-assisted development, not
+an independent approval or a change to the rule-based runtime.
 
 OpenAI Codex assisted the AS09 completion in PR #297: source/contract inspection,
 bounded Auth/Course implementation, regression testing, runtime-privilege

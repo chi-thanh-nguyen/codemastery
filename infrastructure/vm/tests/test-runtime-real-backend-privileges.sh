@@ -601,6 +601,16 @@ call GET "/api/admin/audit-logs?size=0" "$token_a"; check "a malformed query is 
 check "the audit read wrote nothing" "$(psql_admin <<<"SELECT count(*) FROM public.audit_logs;")" 2
 
 echo "== IN07 notifications (r13 SELECT, INSERT, UPDATE(is_read))"
+# Earlier AS09/AD13/CO12 calls legitimately notify their learners. Keep those rows as
+# evidence and use dedicated, non-enrolled recipients for the exact IN07 read oracles.
+notification_baseline="$(psql_admin <<<"SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n.id), '[]'::jsonb) FROM public.notifications n;")"
+for who in a b; do
+  call POST /api/auth/register "" "{\"email\":\"notification.$who@example.test\",\"password\":\"$password\",\"displayName\":\"Notification $who\"}"
+  check "register notification.$who" "$STATUS" 201
+  call POST /api/auth/login "" "{\"email\":\"notification.$who@example.test\",\"password\":\"$password\"}"
+  check "login notification.$who" "$STATUS" 200
+  printf -v "notification_token_$who" '%s' "$(field accessToken)"
+done
 notification_path=/api/me/notifications
 notice_older=00000000-0000-0000-0000-0000000013a1
 notice_newer=00000000-0000-0000-0000-0000000013a2
@@ -609,37 +619,39 @@ psql_as "$(env_get DB_USER)" "$(env_get DB_PASSWORD)" >/dev/null <<SQL
 INSERT INTO public.notifications (id,user_id,message,is_read,created_at)
 SELECT v.id::uuid, u.id, v.message, false, '2026-11-25T01:00:00.123456Z'
 FROM (VALUES
-  ('$notice_older', 'learner.a@example.test', 'First notice'),
-  ('$notice_newer', 'learner.a@example.test', 'Second notice'),
-  ('$notice_foreign', 'learner.b@example.test', 'Foreign notice')
+  ('$notice_older', 'notification.a@example.test', 'First notice'),
+  ('$notice_newer', 'notification.a@example.test', 'Second notice'),
+  ('$notice_foreign', 'notification.b@example.test', 'Foreign notice')
 ) AS v(id,email,message) JOIN public.users u ON u.email=v.email
 ON CONFLICT (id) DO NOTHING;
 SQL
 call GET "$notification_path?size=0" ""
 check "notifications authenticate before validation" "$STATUS" 401
-call GET "$notification_path?size=1" "$token_a"
+call GET "$notification_path?size=1" "$notification_token_a"
 check "list only own notifications, newest by id on tied timestamps" "$STATUS/$(field totalElements)/$(field content.0.id)" "200/2/$notice_newer"
-call GET "$notification_path?unreadOnly=true&page=2147483647&size=100" "$token_a"
+call GET "$notification_path?unreadOnly=true&page=2147483647&size=100" "$notification_token_a"
 check "large out-of-range page has the exact total" "$STATUS/$(field content)/$(field totalElements)" '200/[]/2'
-call PUT "$notification_path/$notice_foreign/read" "$token_a"
+call PUT "$notification_path/$notice_foreign/read" "$notification_token_a"
 check "foreign notification is concealed" "$STATUS" 404
-call PUT "$notification_path/$notice_newer/read" "$token_a" '{ignored'
+call PUT "$notification_path/$notice_newer/read" "$notification_token_a" '{ignored'
 check "mark-read ignores the body and returns the persisted row" "$STATUS/$(field id)/$(field read)" "200/$notice_newer/True"
-call PUT "$notification_path/$notice_newer/read" "$token_a"
+call PUT "$notification_path/$notice_newer/read" "$notification_token_a"
 check "mark-read is idempotent" "$STATUS/$(field read)" "200/True"
-call GET "$notification_path/unread-count" "$token_a"
+call GET "$notification_path/unread-count" "$notification_token_a"
 check "unread count is own only" "$STATUS/$(field unreadCount)" 200/1
-call PUT "$notification_path/read-all" "$token_a"
+call PUT "$notification_path/read-all" "$notification_token_a"
 check "mark-all changes only remaining own unread rows" "$STATUS/$(field markedCount)" 200/1
-call PUT "$notification_path/read-all" "$token_a"
+call PUT "$notification_path/read-all" "$notification_token_a"
 check "mark-all is idempotent" "$STATUS/$(field markedCount)" 200/0
-call GET "$notification_path/unread-count" "$token_b"
+call GET "$notification_path/unread-count" "$notification_token_b"
 check "foreign row remains unread" "$STATUS/$(field unreadCount)" 200/1
 call GET "$notification_path" "$token_i"
 check "Instructor can list own notifications" "$STATUS/$(field totalElements)" 200/0
 call GET "$notification_path" "$token_adm"
 check "Administrator can list own notifications" "$STATUS/$(field totalElements)" 200/0
-check "mark-read and mark-all committed under the runtime role" "$(psql_admin <<<"SELECT count(*) FILTER (WHERE is_read) || '/' || count(*) FROM public.notifications;")" 2/3
+check "mark-read and mark-all committed under the runtime role" "$(psql_admin <<<"SELECT count(*) FILTER (WHERE is_read) || '/' || count(*) FROM public.notifications WHERE id IN ('$notice_older','$notice_newer','$notice_foreign');")" 2/3
+
+check "prior producer notifications remain unchanged" "$(psql_admin <<<"SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n.id), '[]'::jsonb) FROM public.notifications n WHERE id NOT IN ('$notice_older','$notice_newer','$notice_foreign');")" "$notification_baseline"
 
 echo "== IN06 discussion and reports (r17)"
 discussion=/api/lessons/$lesson/discussion

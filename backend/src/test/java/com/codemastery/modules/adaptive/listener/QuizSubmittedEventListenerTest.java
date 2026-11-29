@@ -93,8 +93,8 @@ class QuizSubmittedEventListenerTest {
     /**
      * ADR011 §4 / B6-V04 (source half; the PostgreSQL suite checks the live context): the only
      * in-transaction subscriber of {@code QuizSubmittedEvent} is this listener. ADR012 §9.3 later admits
-     * exactly one after-commit Interaction member under its own contract; Interaction's listener is still
-     * an empty scaffold here, so any subscriber this scan finds outside Adaptive is unapproved.
+     * exactly one after-commit Interaction member under its own contract. Both identities are required;
+     * every additional subscriber remains unapproved.
      */
     @Test
     void productionSourcesDeclareExactlyTheApprovedQuizSubmittedEventSubscriber() throws Exception {
@@ -111,7 +111,23 @@ class QuizSubmittedEventListenerTest {
                 }
             }
         }
-        assertEquals(Set.of("QuizSubmittedEventListener.java#onQuizSubmitted@EventListener"), subscribers);
+        assertEquals(Set.of("QuizSubmittedEventListener.java#onQuizSubmitted@EventListener",
+                "NotificationEventListener.java#onQuizSubmitted@TransactionalEventListener"), subscribers);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ContentPublishedEvent,onContentPublished", "AssignmentGradedEvent,onAssignmentGraded",
+            "RecommendationCreatedEvent,onRecommendationCreated"})
+    void otherNotificationEventsHaveExactlyTheirApprovedProductionSubscriber(String eventType, String handler) throws Exception {
+        Set<String> found = new HashSet<>();
+        try (var files = Files.walk(Path.of("src/main/java"))) {
+            for (var file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                String source = Files.readString(file);
+                if (!source.contains("EventListener") && !source.contains("ApplicationListener")) continue;
+                for (String subscriber : subscribers(source, eventType)) found.add(file.getFileName() + "#" + subscriber);
+            }
+        }
+        assertEquals(Set.of("NotificationEventListener.java#" + handler + "@TransactionalEventListener"), found);
     }
 
     @Test
@@ -179,6 +195,10 @@ class QuizSubmittedEventListenerTest {
     /** Conservative source tripwire, complemented by the actual multicaster oracle (including composed
      * annotations and runtime registrations). This parser alone is not proof of the subscriber set. */
     private static Set<String> subscribers(String source) throws java.io.IOException {
+        return subscribers(source, "QuizSubmittedEvent");
+    }
+
+    private static Set<String> subscribers(String source, String eventType) throws java.io.IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "Subscriber scans require the project's JDK");
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
@@ -193,14 +213,14 @@ class QuizSubmittedEventListenerTest {
                     node.getImplementsClause().stream()
                             .filter(type -> type instanceof ParameterizedTypeTree listener
                                     ? simpleName(listener.getType()).equals("ApplicationListener")
-                                            && listener.getTypeArguments().stream().anyMatch(QuizSubmittedEventListenerTest::acceptsQuiz)
+                                            && listener.getTypeArguments().stream().anyMatch(typeArgument -> acceptsEvent(typeArgument, eventType))
                                     : simpleName(type).equals("ApplicationListener"))
                             .forEach(type -> found.add("class:ApplicationListener"));
                     return super.visitClass(node, unused);
                 }
                 @Override public Void visitMethod(MethodTree node, Void unused) {
                     boolean takesEvent = node.getParameters().stream()
-                            .anyMatch(parameter -> acceptsQuiz(parameter.getType()));
+                            .anyMatch(parameter -> acceptsEvent(parameter.getType(), eventType));
                     for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
                         String name = annotation.getAnnotationType().toString();
                         String simple = name.substring(name.lastIndexOf('.') + 1);
@@ -217,7 +237,7 @@ class QuizSubmittedEventListenerTest {
                         }
                         boolean matches = selectors.isEmpty() ? takesEvent : selectors.stream().anyMatch(selector ->
                                 selector instanceof MemberSelectTree literal && literal.getIdentifier().contentEquals("class")
-                                        && acceptsQuiz(literal.getExpression()));
+                                        && acceptsEvent(literal.getExpression(), eventType));
                         if (matches) {
                             found.add(node.getName() + "@" + simple);
                         }
@@ -237,17 +257,17 @@ class QuizSubmittedEventListenerTest {
         return name.substring(name.lastIndexOf('.') + 1);
     }
 
-    private static boolean acceptsQuiz(Tree type) {
+    private static boolean acceptsEvent(Tree type, String eventType) {
         if (type instanceof ParameterizedTypeTree wrapper) {
             return simpleName(wrapper.getType()).equals("PayloadApplicationEvent")
-                    && wrapper.getTypeArguments().stream().anyMatch(QuizSubmittedEventListenerTest::acceptsQuizPayload);
+                    && wrapper.getTypeArguments().stream().anyMatch(typeArgument -> acceptsEventPayload(typeArgument, eventType));
         }
-        return Set.of("QuizSubmittedEvent", "ApplicationEvent", "PayloadApplicationEvent", "Object").contains(simpleName(type));
+        return Set.of(eventType, "ApplicationEvent", "PayloadApplicationEvent", "Object").contains(simpleName(type));
     }
 
-    private static boolean acceptsQuizPayload(Tree type) {
-        if (type instanceof WildcardTree wildcard) return wildcard.getBound() == null || acceptsQuizPayload(wildcard.getBound());
-        return Set.of("QuizSubmittedEvent", "Object").contains(simpleName(type));
+    private static boolean acceptsEventPayload(Tree type, String eventType) {
+        if (type instanceof WildcardTree wildcard) return wildcard.getBound() == null || acceptsEventPayload(wildcard.getBound(), eventType);
+        return Set.of(eventType, "Object").contains(simpleName(type));
     }
 
     private static QuizSubmittedEvent sampleEvent() {

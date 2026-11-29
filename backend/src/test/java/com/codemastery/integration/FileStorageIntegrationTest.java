@@ -1404,6 +1404,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 materialJdbc.update("DELETE FROM courses WHERE id=?",course);
                 materialJdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id IN (?,?))",owner,learner);
                 materialJdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)",owner,learner);
+                materialJdbc.update("DELETE FROM notifications WHERE user_id IN (?,?)",owner,learner);
                 materialJdbc.update("DELETE FROM users WHERE id IN (?,?)",owner,learner);
             });
         }
