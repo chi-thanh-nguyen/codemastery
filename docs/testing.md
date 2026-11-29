@@ -18755,3 +18755,38 @@ specific package/network root cause. No VM/CI workaround was made. The final PR/
 handoff reports the refreshed exact-head check snapshot without waiting for CI.
 Eligible independent CODEOWNER approval, required thread resolution, hosted checks,
 protected integration, Issue acceptance, integrated QA and deployment remain separate.
+
+
+### CR-03 follow-up — actual AuthProvider and rendered retry, 29 November 2026
+
+The Leader requested correction of the remaining CodeRabbit report. Live retrieval
+at `9d26ad413d9736cbe82addc9f3c12382f8191eb8` still found one submitted review and
+11 inline comments; the only unresolved thread was `4730620788`, explicitly
+outdated and originally reviewed at `7674cee`. No new published finding was
+present. Disposition: **ALREADY_FIXED** in production by `9d26ad4`, with stronger
+regression evidence added in this follow-up. Correct production code was not
+changed merely to obtain bot resolution.
+
+The added test mounts the real `AuthProvider`, real shared HTTP transport and
+`ProductionContentReportQueuePage` (jsdom rendered UI with controlled fetch). It
+uses synthetic valid JWT-shaped tokens with one user/sid, the real provider's
+renewal/retry policy and fake timers: initial page under A; a GET near A expiry;
+in-place renewal to B; original GET completion after A expires but before the
+feature deadline. It asserts unchanged generation/current session and un-aborted
+in-flight signal before completion, explicit interrupted-read feedback, absence of
+loading, enabled Try again/Refresh, then actual retry and Refresh requests bearing
+B and restored report rows. Four deliberate queue GETs and zero PUTs are observed.
+No cancelled error or feature API is mocked.
+
+`npm --prefix frontend test -- src/features/admin/content-reports/pages/contentReports.test.tsx -t 'CR-03 real AuthProvider' --maxWorkers=2`
+passes **1/1**, with 126 deliberately unselected tests (127 in the file). Restoring
+the incorrect owned-cancellation suppression in an isolated negative clone makes
+that same test fail at the missing interrupted-read feedback, leaving the rendered
+page at `Loading content reports`. Typecheck and `git diff --check` pass.
+
+This follow-up changes only the existing test and this verification record. The
+821-test full scoped run and all browser/build evidence remain evidence for
+`9d26ad4`'s byte-identical production source; they are not claimed as a new 822-test
+run. No browser matrix, backend/E2E suite or exhaustive prior matrix was rerun for
+this test-only delta. Thread resolution remains with the Leader/reviewer; the
+agent does not mark the outdated thread resolved or post a review approval.

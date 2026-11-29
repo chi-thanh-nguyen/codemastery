@@ -5,7 +5,8 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { ThemeProvider } from '@mui/material';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
-import { AuthContext } from '../../../../app/providers/AuthProvider';
+import { AuthContext, AuthProvider } from '../../../../app/providers/AuthProvider';
+import { useAuth } from '../../../auth/hooks/useAuth';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
 import { appTheme } from '../../../../app/theme/theme';
 import { bindAuthSession } from '../../../../shared/api/httpClient';
@@ -532,4 +533,63 @@ it('route cleanup before dispatch creates no PUT and no unknown-outcome departur
     await act(async () => { work = queue.decide(id, 'hide'); flushSync(() => root.render(null)); }); await work;
     expect(writes()).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
     await mount(); expect(queue.feedback).toBeNull(); expect(queue.pending).toBeNull(); expect(queue.loading).toBe(false);
+});
+
+
+it('CR-03 real AuthProvider renewal exposes rendered Retry and Refresh with token B after captured A expires', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-29T09:00:00Z'));
+    unbind();
+    let live!: AuthContextValue, reads = 0, renewals = 0;
+    const renewal = deferred<Response>(), staleRead = deferred<Response>();
+    const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    const signed = (signature: string) => {
+        const iat = Math.floor(Date.now() / 1000);
+        return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, sid: other, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${signature.repeat(42)}A`,
+            tokenType: 'Bearer', expiresIn: 900, user: { id, displayName: 'Synthetic Administrator', role: 'Administrator' } };
+    };
+    const tokenA = signed('A');
+    fetcher.mockImplementation((url: string) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/auth/login') return Promise.resolve(json(tokenA));
+        if (path === '/api/auth/refresh') {
+            // Existing provider retry policy reaches a renewal near A's expiry. Do not
+            // shorten token lifetime or mock an ApiError/cancelled result at the queue.
+            renewals++;
+            return renewals <= 5 ? Promise.reject(new TypeError('synthetic transient refresh failure')) : renewal.promise;
+        }
+        if (path === '/api/admin/content-reports') return ++reads === 2 ? staleRead.promise : Promise.resolve(json(page()));
+        throw new Error(`Unexpected request: ${path}`);
+    });
+    function RealPage() { live = useAuth(); return <ProductionContentReportQueuePage />; }
+    await mount(<AuthProvider refreshSessions restoreOnLoad={false}><RealPage /></AuthProvider>);
+    await act(async () => { await live.login({ email: 'admin@example.com', password: 'SyntheticPassword1!' }); });
+    const owner = live.generation;
+    expect(document.querySelector('button[aria-label^="Review report"]')).not.toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(890000));
+    expect(renewals).toBe(6); expect(live.generation).toBe(owner);
+    await click('Refresh');
+    const getA = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/content-reports').at(-1)![1];
+    expect(getA.headers.get('Authorization')).toBe(`Bearer ${tokenA.accessToken}`);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    const tokenB = signed('B');
+    await act(async () => renewal.resolve(json(tokenB)));
+    expect(live.generation).toBe(owner); expect(live.isCurrent(owner)).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(getA.signal.aborted).toBe(false); expect(live.isCurrent(owner)).toBe(true);
+    await act(async () => staleRead.resolve(json(page())));
+    expect(host.textContent).toContain('The request was interrupted. Please try again.');
+    expect(host.textContent).not.toContain('Loading content reports');
+    const refresh = [...host.querySelectorAll<HTMLButtonElement>('button')].find(n => n.textContent === 'Refresh')!;
+    expect(refresh.disabled).toBe(false);
+    expect([...host.querySelectorAll<HTMLButtonElement>('button')].find(n => n.textContent === 'Try again')?.disabled).toBe(false);
+    await click('Try again');
+    const getB = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/content-reports').at(-1)![1];
+    expect(getB.headers.get('Authorization')).toBe(`Bearer ${tokenB.accessToken}`);
+    expect(document.querySelector('button[aria-label^="Review report"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('The request was interrupted.');
+    expect(live.generation).toBe(owner); expect(reads).toBe(3);
+    await click('Refresh');
+    const refreshed = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/content-reports').at(-1)![1];
+    expect(refreshed.headers.get('Authorization')).toBe(`Bearer ${tokenB.accessToken}`);
+    expect(reads).toBe(4); expect(writes()).toHaveLength(0);
 });
