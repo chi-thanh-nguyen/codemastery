@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter }) {
+module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter, focusPaint }) {
     const result = { engine, version: null, passed: [], failed: [], pageErrors: [], measurements: [], notExercised: ['Real backend integration', 'Screen-reader and physical-device acceptance'] };
     let browser;
     try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
@@ -56,45 +56,6 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
         result.measurements.push(data); assert(data.scroll <= data.width + 1, 'no horizontal page overflow'); assert.deepEqual(data.clipped, [], 'controls and headings remain in viewport'); return data;
     };
     const hide = async page => { await page.getByRole('button', { name: /^Hide course:/ }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Hide course', exact: true }).click(); };
-    // Read painted pixels, not just computed outline properties: an ancestor can clip a valid outline.
-    const focusPaint = async (page, screenshotPath) => {
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        const focus = await page.evaluate(() => {
-            const n = document.activeElement, r = n.getBoundingClientRect(), own = getComputedStyle(n), pill = getComputedStyle(n, '::before');
-            const ring = own.outlineStyle !== 'none' && Number.parseFloat(own.outlineWidth) > 0 ? own : pill;
-            return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
-                width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
-                color: ring.outlineColor, style: ring.outlineStyle, ground: getComputedStyle(n.parentElement).backgroundColor };
-        });
-        assert(focus.keyboard && focus.style === 'solid', 'a real keyboard focus indicator is active');
-        assert(focus.width >= 44 && focus.height >= 44, 'focus painting preserves the interactive target');
-        const png = (await page.screenshot({ path: screenshotPath, animations: 'disabled' })).toString('base64');
-        const painted = await page.evaluate(async ({ png, focus }) => {
-            const img = new Image(); img.src = `data:image/png;base64,${png}`; await img.decode();
-            const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
-            const scale = img.naturalWidth / innerWidth;
-            const swatch = document.createElement('canvas'); swatch.width = swatch.height = 1;
-            const color = swatch.getContext('2d');
-            // System Highlight can be translucent; compare its painted composite on the track.
-            color.fillStyle = focus.ground; color.fillRect(0, 0, 1, 1);
-            color.fillStyle = focus.color; color.fillRect(0, 0, 1, 1);
-            const rgb = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
-            const cx = (focus.x + focus.right) / 2, cy = (focus.y + focus.bottom) / 2;
-            const bands = { top: [cx - 1, focus.y, cx + 1, focus.y + 3], bottom: [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
-                left: [focus.x - 4, cy - 1, focus.x - 1, cy + 1], right: [focus.right + 1, cy - 1, focus.right + 3, cy + 1] };
-            return Object.fromEntries(Object.entries(bands).map(([edge, [left, top, right, bottom]]) => {
-                let found = false;
-                for (let y = Math.floor(top * scale); y <= Math.ceil(bottom * scale); y++) for (let x = Math.floor(left * scale); x <= Math.ceil(right * scale); x++) {
-                    const pixel = ctx.getImageData(x, y, 1, 1).data;
-                    if (rgb.every((channel, index) => Math.abs(channel - pixel[index]) <= 24)) found = true;
-                }
-                return [edge, found];
-            }));
-        }, { png, focus });
-        assert(Object.values(painted).every(Boolean), `${focus.label} has painted focus on all four edges: ${JSON.stringify({ focus, painted })}`);
-        return { ...focus, painted };
-    };
     try {
         for (const preference of ['light', 'dark']) for (const forcedColors of engine === 'chromium' ? [false, true] : [false]) {
             await check(`VQA Focus ring painting ${preference}${forcedColors ? ' forced colours' : ''}`, async () => {
@@ -236,7 +197,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
                 assert.equal(x.state.requests.length, before); assert.equal(await x.page.getByRole('button', { name: /Publish course/ }).count(), 0);
             } finally { await x.context.close(); }
         });
-        await check('no uncaught page errors', async () => assert.deepEqual(result.pageErrors, []));
+        // Collected errors are enforced by the shared aggregate gate, never counted as a scenario.
     } finally { await browser.close(); }
     return result;
 };

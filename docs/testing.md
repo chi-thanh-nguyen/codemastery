@@ -18198,6 +18198,70 @@ retain all four painted-edge, target, containment and fresh-request assertions.
 No production negative control is retained. Real-backend acceptance, native zoom,
 physical devices, screen readers and protected integration remain separate.
 
+### FE22-IR-06/07 residual correction and publication — 29 November 2026
+
+The independent review of `8608c6292493f3850336f77b38c38a1f5b141b0f` remains
+historically **REQUEST_CHANGES**: both findings were only partially fixed.
+The Project Leader subsequently authorized completing the remaining remediation,
+adding regressions, browser verification, documentation, commit and push in
+PR #319, without merge or Issue acceptance changes. OpenAI Codex performed this
+follow-up. The following results are **remediation-author verification**, not a
+new independent approval or formal Issue acceptance.
+
+- **IR-06:** keyboard focus exposes the complete target and its 2px outline/2px
+  offset. Pointer focus does not scroll a target during a click. The track uses a
+  22px radius, half one 44px row, to avoid clipping focus paint at wrapped-row
+  corners. Overlay scrollbars are hidden inside the track so they do not intercept
+  bottom-edge hits; horizontal wheel and keyboard scrolling remain exercised.
+  Targets stay at least 44x44px, visible pills remain 36px, selection stays
+  exclusive, and intrinsic-width/contained scrolling is preserved. The vertical
+  ViewRail and global toggle theme are unchanged.
+- **IR-07:** the redundant FE21 page-error summary is no longer a selectable
+  passing scenario. Collected page errors remain an unconditional aggregate gate.
+  The metadata-only subprocess regression checks exit 1, zero passes, explicit
+  case-selection failure, no launch error, and actual browser launch/close cleanup.
+- The shared pixel oracle requires actual keyboard focus and the inset pill's
+  2px/2px outline, maps both screenshot axes, composites system Highlight and
+  rejects sampling colours indistinguishable from the track. A bounded four-capture
+  settlement check discards only geometry/style changes during screenshot capture;
+  missing painted edges never trigger a retry. New scrolling/wrapped regressions
+  cover all four edges, selected/unselected and first/last items, Home/End,
+  post-wheel keyboard recovery, hit ownership and non-overlapping targets.
+
+Fresh execution used the above base plus this correction, Node 24.21.0,
+Chromium 153.0.8010.12 and WebKit 26.6, owned production builds and synthetic REST.
+The unchanged base was built separately for a negative control; only the updated
+regression test was copied into its isolated checkout for harness sensitivity.
+
+| Command / probe | Actual result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 114/114 in three files |
+| `npm run test:browser -- --fe22-targeted --case 'segmented focus' --engine chromium,webkit --url <owned-build-url> --out <evidence>` | Chromium 12/12, including forced colours; WebKit 6/6; no uncaught page errors |
+| `npm run test:browser -- --fe21 --case VQA --engine chromium,webkit --url <owned-build-url> --out <evidence>` | Chromium 10/10; WebKit 8/8; fresh edge requests, targets, focus and dialog journeys |
+| `npm run test:browser -- --fe22-targeted --fe18-composed --case 'header anonymous 360px' --engine chromium,webkit --url <owned-build-url> --out <evidence>` | 2/2 per engine; 100%/200% root-font scaling and restoration |
+| Final focus oracle against the unchanged `8608c629` build | Expected failure in all six WebKit scrolling/wrapped Light/Dark cases; actual missing painted edges |
+| New zero-substantive-selection regressions against the original harness | Two unmatched-filter cases pass; the metadata-only case fails because original exit 0 differs from expected exit 1 |
+| Zero-match FE21/FE22, selected failure and mixed-engine orchestration probes | Four expected exit-1 outcomes; report preserves individual engine failures |
+| Injected uncaught page error, FE21 and targeted header | Each substantive scenario passes; each aggregate fails with exit 1 even without a named error assertion |
+| `VITE_API_BASE_URL=/api npm run build -- --outDir <owned-dist> --emptyOutDir`; harness syntax; `git diff --check`; Impeccable detector | Pass including typecheck; existing chunk-size advisory; detector `[]` |
+
+Fixed-source browser runs had no assertion failure. Screenshot settlement needed
+at most two captures; no paint failure was retried. The first negative-build
+preparation had missing dependency symlinks and was stopped when npx offered a
+different Vite version. It is not verification evidence. The successful negative
+build used the existing Vite 8.3.3 through `npx --no-install`; no repository
+dependency or lockfile was changed. Logs retain the initial attempt and expected
+negative-control failures. Earlier independent review evidence remains historical.
+
+AppHeader, theme tokens, HTTP transport, routing, FE21/FE22 business ownership,
+FE13/FE18 implementations and OpenAPI are byte-identical to the base. Broader
+backend, exhaustive Unicode and historical integration matrices were unnecessary
+for this component/harness delta. Source hashes and build provenance accompany
+the local evidence bundle and are checked against the committed Git blobs.
+Native zoom, physical devices, screen readers, real-backend acceptance, new-head
+hosted gates, eligible CODEOWNER approval and protected integration remain separate.
+No merge, Issue acceptance change or deployment is authorized by these results.
+
 ## FE21 independent review and authorized remediation — 29 November 2026
 
 This is a separate record. The preceding implementation/self-audit evidence is

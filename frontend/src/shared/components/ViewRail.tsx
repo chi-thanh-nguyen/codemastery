@@ -18,7 +18,21 @@ export interface SegmentedControlProps<T extends string> {
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
     return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
-        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: '1 0 auto' } : {} }}>
+        onFocusCapture={(event) => {
+            const button = event.target, track = event.currentTarget;
+            // Native focus can leave a partly visible item in place. Include the 2px/2px ring.
+            // Pointer focus must not move the target between pointer-down and click.
+            if (button.parentElement !== track || !button.matches(':focus-visible')) return;
+            const target = button.getBoundingClientRect(), viewport = track.getBoundingClientRect();
+            if (target.left - 4 < viewport.left) track.scrollLeft += Math.floor(target.left - 4 - viewport.left);
+            else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
+        }}
+        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px',
+            // One row's endcap radius also leaves lower wrapped rows' focus paint unclipped.
+            borderRadius: '22px', flexWrap: { xs: 'nowrap', sm: 'wrap' },
+            // Overlay scrollbars must not intercept the bottom edge of the 44px targets.
+            scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' },
+            '& .MuiToggleButton-root': fullWidth ? { flex: '1 0 auto' } : {} }}>
         {options.map((option) => <ToggleButton key={option.value} value={option.value} disableRipple aria-controls={controls}
             sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
                 // Full-height, non-overlapping buttons own the 44px track; only the visual pill is inset.
