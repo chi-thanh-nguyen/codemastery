@@ -95,7 +95,7 @@ class QuizSubmittedEventListenerTest {
         try (var files = Files.walk(root)) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String source = Files.readString(file);
-                if (!source.contains("QuizSubmittedEvent")) {
+                if (!source.contains("EventListener") && !source.contains("ApplicationListener")) {
                     continue;
                 }
                 for (String subscriber : subscribers(source)) {
@@ -108,18 +108,22 @@ class QuizSubmittedEventListenerTest {
 
     @Test
     void subscriberScanFindsAnnotatedMethodsAndListenerTypesButNotPublishersOrComments() throws Exception {
-        assertEquals(Set.of("a@EventListener", "b@TransactionalEventListener", "class:ApplicationListener"), subscribers("""
+        assertEquals(Set.of("a@EventListener", "b@TransactionalEventListener", "zero@EventListener",
+                "generic@EventListener", "class:ApplicationListener"), subscribers("""
                 class Probe implements ApplicationListener<PayloadApplicationEvent<QuizSubmittedEvent>> {
                     @EventListener void a(QuizSubmittedEvent event) {}
                     @org.springframework.transaction.event.TransactionalEventListener void b(QuizSubmittedEvent e) {}
                     void publish() { publisher.publishEvent(new QuizSubmittedEvent(null)); }
                     // @EventListener void c(QuizSubmittedEvent event) {}
                     @EventListener void d(AssignmentGradedEvent event) {}
+                    @org.springframework.context.event.EventListener(classes = QuizSubmittedEvent.class) void zero() {}
+                    @EventListener void generic(Object event) {}
                 }
                 """));
     }
 
-    /** Parse only: methods taking QuizSubmittedEvent with a listener annotation, and listener types naming it. */
+    /** Conservative source tripwire, complemented by the actual multicaster oracle (including composed
+     * annotations and runtime registrations). This parser alone is not proof of the subscriber set. */
     private static Set<String> subscribers(String source) throws java.io.IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "Subscriber scans require the project's JDK");
@@ -133,17 +137,23 @@ class QuizSubmittedEventListenerTest {
             var scanner = new TreeScanner<Void, Void>() {
                 @Override public Void visitClass(ClassTree node, Void unused) {
                     node.getImplementsClause().stream().map(Object::toString)
-                            .filter(type -> type.contains("ApplicationListener") && type.contains("QuizSubmittedEvent"))
+                            .filter(type -> type.contains("ApplicationListener") && (type.contains("QuizSubmittedEvent")
+                                    || type.contains("ApplicationEvent") || type.contains("Object") || !type.contains("<")))
                             .forEach(type -> found.add("class:ApplicationListener"));
                     return super.visitClass(node, unused);
                 }
                 @Override public Void visitMethod(MethodTree node, Void unused) {
                     boolean takesEvent = node.getParameters().stream()
-                            .anyMatch(parameter -> parameter.getType().toString().endsWith("QuizSubmittedEvent"));
+                            .anyMatch(parameter -> parameter.getType().toString().endsWith("QuizSubmittedEvent")
+                                    || parameter.getType().toString().equals("Object")
+                                    || parameter.getType().toString().endsWith("ApplicationEvent"));
                     for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
                         String name = annotation.getAnnotationType().toString();
                         String simple = name.substring(name.lastIndexOf('.') + 1);
-                        if (takesEvent && (simple.equals("EventListener") || simple.equals("TransactionalEventListener"))) {
+                        boolean declaresEvent = annotation.getArguments().stream()
+                                .anyMatch(argument -> argument.toString().contains("QuizSubmittedEvent.class"));
+                        if ((takesEvent || declaresEvent)
+                                && (simple.equals("EventListener") || simple.equals("TransactionalEventListener"))) {
                             found.add(node.getName() + "@" + simple);
                         }
                     }

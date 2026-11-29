@@ -377,12 +377,36 @@ check "AD13 recommendation history (INSERT, execution SELECT)" "$(psql_admin <<<
 call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_attempt/submission" "$token_a" "$ad13_answers"
 check "AD13 repeated submit is idempotent" "$STATUS/$(psql_admin <<<"$ad13_history")" "200/1"
 call GET "$graph/mastery-map" "$token_a"; check "AD13 result visible in the Learner Mastery Map" "$STATUS/$(field skills.1.state)$(field skills.0.state)" "200/$([[ "$skill_q" < "$skill_b" ]] && echo "unknownmastered" || echo "masteredunknown")"
-# ADR011 §24: a foreign mapping target is refused under the same runtime role, and nothing commits.
+# ADR011 §24 / AD321-T03: contrasting evidence makes an independently committed mastery update visible.
+# Inspect real application sessions, rather than inferring the runtime identity from setup credentials.
+check "AD13 live application JDBC sessions use cm_runtime" "$(psql_admin <<<"SELECT (count(*)>0 AND bool_and(usename='cm_runtime'))::text FROM pg_stat_activity WHERE datname=current_database() AND application_name='PostgreSQL JDBC Driver' AND backend_type='client backend';")" true
+ad13_business_state() {
+  psql_admin <<SQL
+SELECT jsonb_build_object(
+  'mastery', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.learner_skill_masteries m WHERE m.user_id=$ad13_learner AND m.skill_id='$skill_q'),
+  'enrollment', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM public.enrollments e WHERE e.user_id=$ad13_learner AND e.course_id='20000000-0000-0000-0000-0000000000c3'),
+  'progress', (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM public.lesson_progress p JOIN public.enrollments e ON e.id=p.enrollment_id WHERE e.user_id=$ad13_learner AND e.course_id='20000000-0000-0000-0000-0000000000c3'),
+  'history', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.path_recommendations r JOIN public.enrollments e ON e.id=r.enrollment_id WHERE e.user_id=$ad13_learner AND e.course_id='20000000-0000-0000-0000-0000000000c3'))::text;
+SQL
+}
+ad13_before="$(ad13_business_state)"
+ad13_mastery_id="$(psql_admin <<<"SELECT id FROM public.learner_skill_masteries WHERE user_id=$ad13_learner AND skill_id='$skill_q';")"
 psql_admin >/dev/null <<<"INSERT INTO public.lesson_skills VALUES (gen_random_uuid(),'40000000-0000-0000-0000-0000000000e1','$skill_q');"
 call POST "$graph/quizzes/$ad13_quiz/attempts" "$token_a"; check "AD13 second attempt" "$STATUS" 201
 ad13_second="$(field attemptId)"
-call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_second/submission" "$token_a" "$ad13_answers"
-check "AD13 foreign mapping ancestry is a safe 500 with full rollback" "$STATUS/$(psql_admin <<<"SELECT (submitted_at IS NULL)::text FROM public.attempts WHERE id='$ad13_second';")/$(psql_admin <<<"$ad13_history")" "500/true/1"
+ad13_wrong="{\"answers\":[{\"questionId\":\"$question_a\",\"selectedOptions\":[true,false]}]}"
+call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_second/submission" "$token_a" "$ad13_wrong"
+check "AD13 foreign mapping ancestry returns the intended safe error" "$STATUS/$(field status)/$(field detail)" "500/500/An unexpected error occurred."
+check "AD13 terminal fields, masks and correctness all rolled back" "$(psql_admin <<<"SELECT (a.submitted_at IS NULL AND a.score_percentage IS NULL AND count(x.id)=1 AND bool_and(x.selected_options=ARRAY[false,false] AND x.is_correct IS NULL))::text FROM public.attempts a JOIN public.attempt_answers x ON x.attempt_id=a.id WHERE a.id='$ad13_second' GROUP BY a.id;")" true
+check "AD13 mastery identity/state, progress, Enrollment and history all unchanged" "$(ad13_business_state)" "$ad13_before"
+ad13_failure_log="$(docker logs "$backend" 2>&1)"
+ad13_step_witness="$(printf '%s\n' "$ad13_failure_log" | grep -cE "Adaptive execution failed:.*attemptId=${ad13_second},.*step=6, exceptionClass=java.lang.IllegalStateException" || [[ $? == 1 ]])"
+check "AD13 failure reached readiness/ancestry, not admission or grading" "$ad13_step_witness" 1
+# Removing only the corrupt mapping makes the same Attempt/evidence succeed; UPDATE keeps its mastery UUID.
+psql_admin >/dev/null <<<"DELETE FROM public.lesson_skills WHERE lesson_id='40000000-0000-0000-0000-0000000000e1' AND skill_id='$skill_q';"
+call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_second/submission" "$token_a" "$ad13_wrong"
+check "AD13 repaired ancestry admits the contrasting evidence" "$STATUS/$(field scorePercentage)" "200/0.0"
+check "AD13 upsert UPDATE preserves row identity and exposes Weak" "$(psql_admin <<<"SELECT id || '/' || state FROM public.learner_skill_masteries WHERE user_id=$ad13_learner AND skill_id='$skill_q';")" "$ad13_mastery_id/weak"
 denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
 check "AD13 backend log entries reporting permission denied / SQLSTATE 42501" "$denials" 0
 psql_admin >/dev/null <<SQL

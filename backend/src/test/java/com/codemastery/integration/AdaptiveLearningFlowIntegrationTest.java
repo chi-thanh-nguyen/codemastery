@@ -285,20 +285,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        try {
-            releaseResources(
-                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
-                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
-                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
-                    )).toArray(Runnable[]::new)),
-                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
-        } finally {
-            BEFORE_PREREQUISITES.remove();
-            BEFORE_QUESTION_PAGE.remove();
-            BEFORE_QUIZ_PAGE.remove();
-            BEFORE_MASTERY_READ.remove();
-            RECORDED_SQL.remove();
-        }
+        releaseExecutionResources();
         requireSharedPostgresqlIsolation();
         for (UUID course : jdbc.queryForList("SELECT id FROM public.courses WHERE instructor_id IN (?,?)", UUID.class, OWNER, OTHER)) {
             purgeAssessmentAndGraph(course);
@@ -338,6 +325,24 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.enrollments WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.courses WHERE id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", OWNER, OTHER, LEARNER, ADMIN);
+    }
+
+    private void releaseExecutionResources() {
+        try {
+            releaseResources(
+                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
+                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
+                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
+                    )).toArray(Runnable[]::new)),
+                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
+            held.clear();
+        } finally {
+            BEFORE_PREREQUISITES.remove();
+            BEFORE_QUESTION_PAGE.remove();
+            BEFORE_QUIZ_PAGE.remove();
+            BEFORE_MASTERY_READ.remove();
+            RECORDED_SQL.remove();
+        }
     }
 
     // B1-O14: transaction reality.
@@ -4059,6 +4064,19 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
     // ---- AD13 #169 / AD10 #167: real QuizSubmittedEvent execution (ADR011 §§4, 5, 11, 16, 24). ----
 
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+    @interface QuizSubscriberProbe { }
+
+    static class QuizSubscriberOracleProbe {
+        @org.springframework.context.event.EventListener(classes = com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+        public void explicit() { }
+        @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+        public void qualified() { }
+        @QuizSubscriberProbe public void composed() { }
+    }
+
     /** Test-scoped fault points of {@link Ad13QuizExecution}; production has no failure hook (ADR011 §16). */
     enum Ad13Fault { NONE, COVERAGE, PARTICIPATION, HISTORY, MASTERY_WRITE, PAUSE }
 
@@ -4100,6 +4118,12 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository masteryRows;
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService masteryUpdate;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener quizListener;
+        private final List<String> faultWitnesses = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private UUID executingAttempt;
+        private Long publisherTransaction;
+        private boolean expectCompletionAtFault;
 
         private MockMvc http;
         private String learner;
@@ -4129,28 +4153,39 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             enrollment = enroll(LEARNER, COURSE);
             learner = bearer(LEARNER);
 
+            faultWitnesses.clear();
+            org.mockito.Mockito.doAnswer(call -> {
+                var event = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent) call.getArgument(0);
+                executingAttempt = event.attemptId();
+                publisherTransaction = txid();
+                return call.callRealMethod();
+            }).when(spied(quizListener)).onQuizSubmitted(org.mockito.ArgumentMatchers.any());
             org.mockito.Mockito.doAnswer(call -> {
                 if (ad13Fault == Ad13Fault.PAUSE) {
                     ad13Paused.countDown();
                     await(ad13Release);
                 }
+                if (ad13Fault == Ad13Fault.COVERAGE) witnessWrites(Ad13Fault.COVERAGE);
                 ad13Trip(Ad13Fault.COVERAGE);
                 return call.callRealMethod();
             }).when(spied(coverage)).readCoverageForExecution(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
             org.mockito.Mockito.doAnswer(call -> {
                 Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.PARTICIPATION) witnessWrites(Ad13Fault.PARTICIPATION);
                 ad13Trip(Ad13Fault.PARTICIPATION);
                 return result;
             }).when(spied(participation)).applyMasterySkips(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any());
             org.mockito.Mockito.doAnswer(call -> {
                 Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.HISTORY) witnessWrites(Ad13Fault.HISTORY);
                 ad13Trip(Ad13Fault.HISTORY);
                 return result;
             }).when(spied(history)).appendSelected(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any());
             org.mockito.Mockito.doAnswer(call -> {
                 Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.MASTERY_WRITE) witnessWrites(Ad13Fault.MASTERY_WRITE);
                 ad13Trip(Ad13Fault.MASTERY_WRITE);
                 return result;
             }).when(spied(masteryRows)).storeState(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
@@ -4160,6 +4195,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         @AfterEach void ad13Cleanup() {
             ad13Fault = Ad13Fault.NONE;
             ad13Release.countDown();
+            // Nested @AfterEach precedes enclosing cleanup: retire all workers and release their
+            // outer-owned JDBC blockers before touching any shared fixture, including LEARNER2.
+            releaseExecutionResources();
+            requireSharedPostgresqlIsolation();
             String learnerAttempts = "(SELECT id FROM public.attempts WHERE user_id = ?)";
             jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN " + learnerAttempts, LEARNER2);
             jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", LEARNER2);
@@ -4209,6 +4248,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             ad13Fault = point;
             assertProblem(submit(quiz, attempt, learner, saved), 500, null);
 
+            assertEquals(List.of(point.name()), faultWitnesses, "the requested post-write stage must actually execute");
             assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
             assertEquals("", masteries(LEARNER));
             assertEquals("", progress(enrollment));
@@ -4251,6 +4291,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
         // B6-V04: duplicates publish nothing; exactly the approved subscriber set exists in the live context.
         @Test void v04DuplicateSubmitAndRepeatedFinalizeAddNothingAndOnlyTheAdaptiveListenerSubscribes() throws Exception {
+            org.mockito.Mockito.clearInvocations(spied(quizListener));
             UUID attempt = start(practice, learner);
             String all = answers(practiceQuestions(), true, true, true, true);
             json(submit(practice, attempt, learner, all), 200);
@@ -4264,12 +4305,17 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
                     List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(
                             q1a, 1, s1, true)));
-            Set<String> quizListeners = specificListeners(quizEvent);
-            assertEquals(1, quizListeners.size(), quizListeners::toString);
-            assertTrue(quizListeners.iterator().next().contains("QuizSubmittedEventListener.onQuizSubmitted"), quizListeners::toString);
+            assertApprovedQuizSubscribers(quizEvent);
+            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(1)).onQuizSubmitted(
+                    org.mockito.ArgumentMatchers.any());
+            UUID expiring = start(practice, learner);
+            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
+            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
+            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(2)).onQuizSubmitted(
+                    org.mockito.ArgumentMatchers.any());
             var graded = new com.codemastery.modules.assessment.application.event.AssignmentGradedEvent(UUID.randomUUID(),
                     UUID.randomUUID(), COURSE, null, LEARNER, "Project", true, false, Instant.EPOCH);
-            assertFalse(specificListeners(graded).toString().contains("QuizSubmittedEventListener"),
+            assertFalse(matchingListeners(graded).toString().contains("QuizSubmittedEventListener"),
                     "manual assignment grading never reaches the Adaptive listener");
         }
 
@@ -4335,6 +4381,8 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             }
             at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
             assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at = expires_at FROM public.attempts WHERE id = ?",
+                    Boolean.class, attempt));
             assertEquals("Loops=weak,Variables=mastered", masteries(LEARNER));
             assertEquals("", progress(enrollment));
             assertEquals("|0", recommendations(enrollment));
@@ -4513,10 +4561,11 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         }
 
         // B6-V11: route (c) relieves step 6-7 failures only; NOWAIT settings contention is visible and repeatable.
-        @Test void v11DisablingThroughSettingsRelievesStepSixFaultsButNotStepFiveFaults() throws Exception {
+        @ParameterizedTest @ValueSource(strings = {"COVERAGE", "HISTORY"})
+        void v11DisablingThroughSettingsRelievesStepSixAndSevenFaultsButNotStepFiveFaults(String stage) throws Exception {
             UUID attempt = start(practice, learner);
             String all = answers(practiceQuestions(), true, true, true, true);
-            ad13Fault = Ad13Fault.COVERAGE;
+            ad13Fault = Ad13Fault.valueOf(stage);
             assertProblem(submit(practice, attempt, learner, all), 500, null);
             String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
             String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
@@ -4578,6 +4627,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             } finally {
                 allowOtherSave.countDown();
             }
+            assertEquals("false", submitted(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
             ad13Fault = Ad13Fault.NONE;
 
             var finalizer = at(expiresAt(attempt).plusSeconds(1));
@@ -4588,6 +4641,116 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
             finalizer.finalizeExpired(attempt);
             assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
+        }
+
+        @ParameterizedTest @CsvSource({"PARTICIPATION,practice", "HISTORY,practice",
+                "PARTICIPATION,diagnostic", "HISTORY,diagnostic"})
+        void v02EnrollmentCompletionReallyOccursBeforeTheFaultAndRollsBack(Ad13Fault point, String kind) throws Exception {
+            UUID manualRow = UUID.randomUUID();
+            jdbc.update("INSERT INTO public.lesson_progress (id,enrollment_id,lesson_id,completed,mastery_skipped) "
+                    + "VALUES (?,?,?,true,false)", manualRow, enrollment, l3);
+            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
+            UUID attempt = start(quiz, learner);
+            String all = answers(practiceQuestions(), true, true, true, true);
+            save(quiz, attempt, learner, all);
+            expectCompletionAtFault = true;
+            ad13Fault = point;
+            assertProblem(submit(quiz, attempt, learner, all), 500, null);
+            assertEquals(List.of(point.name()), faultWitnesses);
+            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            assertEquals("Lesson 3:true/false", progress(enrollment));
+            assertEquals(manualRow, jdbc.queryForObject("SELECT id FROM public.lesson_progress WHERE enrollment_id=? AND lesson_id=?",
+                    UUID.class, enrollment, l3));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
+            ad13Fault = Ad13Fault.NONE;
+            json(submit(quiz, attempt, learner, all), 200);
+            assertEquals("completed", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            assertEquals("Lesson 1:true/true,Lesson 2:true/true,Lesson 3:true/false", progress(enrollment));
+        }
+
+        @Test void failurePathCleanupRetiresWorkersAndReleasesOuterLocksBeforeFixtureDeletion() throws Exception {
+            enroll(LEARNER2, COURSE);
+            UUID attempt = start(practice, bearer(LEARNER2));
+            Connection holder = dataSource.getConnection(); held.add(holder); holder.setAutoCommit(false);
+            try (var lock = holder.prepareStatement("SELECT id FROM public.attempts WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, attempt); lock.executeQuery().close();
+            }
+            workers.submit(() -> jdbc.update("UPDATE public.attempts SET started_at=started_at WHERE id=?", attempt));
+            awaitLockWaiters(1);
+            try {
+                outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                    jdbc.execute("SET LOCAL lock_timeout='300ms'");
+                    ad13Cleanup();
+                    return null;
+                });
+                assertTrue(holder.isClosed(), "the outer-owned blocker must be released before nested cleanup SQL");
+                assertTrue(workers.isTerminated(), "cancellation alone does not prove fixture isolation");
+                assertEquals(0, count("SELECT count(*) FROM public.users WHERE id=?", LEARNER2));
+            } finally {
+                if (!holder.isClosed()) { holder.rollback(); holder.close(); held.remove(holder); }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"explicit", "qualified", "composed", "generic", "duplicateIdentity", "securityDelegate"})
+        void v04SubscriberOracleRejectsEveryActualUnapprovedRegistration(String form) throws Exception {
+            Object multicaster = application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) multicaster;
+            var event = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(UUID.randomUUID(), LEARNER,
+                    COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
+                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(q1a, 1, s1, true)));
+            var added = new java.util.ArrayList<org.springframework.context.ApplicationListener<?>>();
+            java.util.List<?> securityDelegates = null;
+            Object securityDelegate = null;
+            try {
+                if (form.equals("securityDelegate")) {
+                    var security = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                            .values().iterator().next();
+                    securityDelegate = new org.springframework.context.event.SmartApplicationListener() {
+                        @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) { return true; }
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
+                    };
+                    securityDelegates = (java.util.List<?>) org.springframework.test.util.ReflectionTestUtils.getField(security, "listeners");
+                    security.addListener((org.springframework.context.event.SmartApplicationListener) securityDelegate);
+                } else if (form.equals("generic") || form.equals("duplicateIdentity")) {
+                    int count = form.equals("duplicateIdentity") ? 2 : 1;
+                    for (int i = 0; i < count; i++) added.add(new org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent>() {
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
+                        @Override public String toString() { return "same display identity"; }
+                    });
+                } else {
+                    added.add(new org.springframework.context.event.ApplicationListenerMethodAdapter("oracleProbe", QuizSubscriberOracleProbe.class,
+                            QuizSubscriberOracleProbe.class.getDeclaredMethod(form)));
+                }
+                added.forEach(bus::addApplicationListener);
+                if (form.equals("duplicateIdentity")) assertEquals(3, matchingListeners(event).size(), "do not deduplicate display identities");
+                assertThrows(AssertionError.class, () -> assertApprovedQuizSubscribers(event), form);
+            } finally {
+                added.forEach(bus::removeApplicationListener);
+                if (securityDelegates != null) securityDelegates.remove(securityDelegate);
+            }
+            assertApprovedQuizSubscribers(event);
+        }
+
+        private void witnessWrites(Ad13Fault stage) {
+            assertNotNull(executingAttempt);
+            assertEquals(publisherTransaction, txid(), "all participant writes must use the publisher's physical transaction");
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at IS NOT NULL AND score_percentage IS NOT NULL "
+                    + "FROM public.attempts WHERE id=?", Boolean.class, executingAttempt));
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT count(*)>0 AND bool_and(is_correct IS NOT NULL) "
+                    + "FROM public.attempt_answers WHERE attempt_id=?", Boolean.class, executingAttempt));
+            assertFalse(masteries(LEARNER).isEmpty(), "mastery SQL must have executed before the fault");
+            if (stage == Ad13Fault.PARTICIPATION || stage == Ad13Fault.HISTORY) {
+                assertFalse(progress(enrollment).isEmpty(), "Course progress SQL must have executed");
+                if (expectCompletionAtFault) assertEquals("completed", jdbc.queryForObject(
+                        "SELECT status FROM public.enrollments WHERE id=?", String.class, enrollment));
+            }
+            if (stage == Ad13Fault.HISTORY) assertTrue(count(
+                    "SELECT count(*) FROM public.path_recommendations WHERE enrollment_id=?", enrollment)>0,
+                    "real recommendation INSERT must precede this fault");
+            faultWitnesses.add(stage.name());
         }
 
         // ---- helpers ----
@@ -4724,22 +4887,46 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             return result;
         }
 
-        /** Listeners selected for this payload, minus catch-all listeners that also accept an unrelated payload. */
-        private Set<String> specificListeners(Object payload) {
+        /** Every matching registration counts, including generic listeners. Only the exact security
+         * infrastructure instance is exempted, after checking its delegates cannot consume this payload. */
+        private List<Object> matchingListeners(Object payload) {
             Object multicaster = application.getBean(
                     org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
-            Set<String> selected = listenerNames(multicaster, payload);
-            selected.removeAll(listenerNames(multicaster, "unrelated payload"));
-            return selected;
+            assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster.getClass());
+            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "taskExecutor"));
+            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "errorHandler"));
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            java.util.Collection<?> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
+                    "getApplicationListeners", event, event.getResolvableType());
+            var result = new java.util.ArrayList<Object>();
+            for (Object listener : selected) {
+                if (listener.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
+                        && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                                .containsValue(listener)) {
+                    var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils
+                            .getField(listener, "listeners");
+                    assertNotNull(delegates);
+                    for (Object delegate : delegates) {
+                        var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
+                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(application.getClass()),
+                                "Security infrastructure must not conceal a matching business subscriber: " + delegate);
+                    }
+                } else result.add(listener);
+            }
+            return result;
         }
 
-        private Set<String> listenerNames(Object multicaster, Object payload) {
-            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
-            java.util.Collection<?> listeners = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
-                    "getApplicationListeners", event, event.getResolvableType());
-            var names = new java.util.HashSet<String>();
-            for (Object listener : listeners) names.add(listener.toString());
-            return names;
+        private void assertApprovedQuizSubscribers(Object payload) throws NoSuchMethodException {
+            var selected = matchingListeners(payload);
+            var expected = com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class
+                    .getMethod("onQuizSubmitted", com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
+            assertEquals(1, selected.size(), selected::toString);
+            Object listener = selected.getFirst();
+            assertEquals(org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
+            assertEquals("quizSubmittedEventListener", org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"));
+            assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
+            // ADR012 §9.3 permits an additional AFTER_COMMIT Interaction consumer, currently absent.
+            // Its future integration needs the two-member oracle and B7-O14; no IN17 completion is claimed here.
         }
     }
 }
