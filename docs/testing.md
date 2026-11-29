@@ -16849,3 +16849,134 @@ H1 instead of BODY. Initial 200% page-overflow measurements were investigated:
 the scrollable status group was bounded; the header wordmark caused the actual
 413px document width at 360px. FE22-IR-04 therefore supplements the initial review,
 and the shared-header correction is within the task's authorized integration seam.
+
+
+### Final author verification and parallel synchronization
+
+Implementation remediation commit: `ac2570ffe57186c8f961308afa6133abb8eef703`.
+The following verification is remediation-author evidence, not independent review
+of that commit. Node 24.21.0, Vitest 5.0.5; all npm commands below run in the named
+checkout's `frontend/`, with default per-test timeouts.
+
+| Checkout / command | Actual result |
+| --- | --- |
+| Standalone: `npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=1` | PASS 350 tests / 3 files |
+| Standalone: `npm test -- src/shared/components/presentation.test.tsx` | PASS 88 tests / 1 file after the shared-header correction |
+| Standalone: `npm run build` | PASS, includes typecheck; existing large-chunk advisory |
+| Combined: `npm run build` | PASS, includes typecheck |
+| Combined focused 11-file command below | PASS 712 tests |
+| Latest FE21 delta: `npm test -- src/features/admin/course-management/hooks/useAdminCourses.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx src/routes/index.test.tsx --maxWorkers=1` | PASS 273 tests / 3 files |
+| Latest combined: `npm run build` | PASS, includes typecheck |
+| `python3 -m json.tool docs/api/openapi.yaml`; `git diff --check` | PASS in standalone and combined trees |
+| Impeccable `detect --json` on modified detail/page and shared header | `[]`; source detector only |
+
+Combined 11-file selection, chosen for changed integration seams rather than to
+repeat the previous 627-test count:
+
+```bash
+npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx src/routes/index.test.tsx src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx src/app/preview/PreviewApp.test.tsx src/features/admin/course-management/hooks/useAdminCourses.test.tsx src/features/admin/course-management/pages/AdminCoursesPage.test.tsx src/features/interaction/hooks/useDiscussion.test.tsx src/features/interaction/components/discussion.test.tsx src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/features/instructor/course-management/pages/adaptiveSettings.test.tsx --maxWorkers=1
+```
+
+#### Disposable combined checkout
+
+- Main: `7a2639dd66cd28d61cad75ab7cadf1401de85e94`.
+- FE22 remediation: `ac2570ffe57186c8f961308afa6133abb8eef703`.
+- FE13 #271: `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`.
+- FE18 #318: `7f3dbde46107691d99cb6119e141bf1b5873dbbc`.
+- FE21 #317 initially: `fae726b0162117a0beb5937f9f7ea5a6f86d9a14`;
+  advanced during this task to `96605b7c09de80f2d433491ab501edc149e1e5ef`.
+- First combined revision: `a6e851dbd772fe51d5aeeca1124235dd37dee1a6`
+  (712 tests and full real-browser journey).
+- Latest-sibling combined revision: `5225fd7fa198a0118da6e5873642b256df8f51da`
+  (fresh build, 273 delta tests and affected browser revalidation).
+
+FE13 conflicts: route imports and regression placement appendix; preserve both.
+FE18 conflicts: setup appendices and shared-header media rules; retain both feature
+records, the existing wide-count rule, FE18's 52px account target/utility marker,
+and FE22's large-text compact lockup. FE21 conflicts: route children, route tests,
+and testing appendices. Resolve to one `administrator` group with one Courses
+child and one Reports child; navigation is **Courses -> Reports -> Catalogue**.
+`/admin`, Users and Audit remain unregistered. Both complete test blocks, all
+negative undelivered-route assertions and all documentation records survive.
+The later FE21 route-conflict resolution retains its new uniqueness assertions.
+
+FE21's new delta changes only its hook/tests, route-test uniqueness and testing
+record: current-session guards on criteria/reload and preservation of an admitted
+confirmation during search/filter/page changes. It does not change FE22, shared
+transport/dialog, or backend. The 273-test rerun and held-real-PUT browser case
+therefore revalidate the affected integration without repeating 712 tests. Backend
+source and FE22/shared source are byte-identical between the two combined revisions.
+Sibling implementations and conflict resolutions exist only in this disposable
+checkout; none enters PR #319. Publication of this checkout is prohibited.
+
+#### Fresh real backend and Chrome evidence
+
+Exact baseline backend build image:
+`sha256:7aa2021b03298f06e46ec65dea7ceac5a85b9f14f52af86134e26bb4c6f9cfb4`.
+Exact combined backend build image:
+`sha256:df3c4d20a049852c2b95df48776becbf4e394fa94ea528dc36c74704d31dbb42`.
+Fresh builds used the actual source trees (`docker build --iidfile ... -t ... backend`).
+PostgreSQL 17.11, Flyway, generated credentials, synthetic roles/content and private
+task-labelled containers/network; loopback-only backend and frontend. Frontend
+`npm run preview -- --host 127.0.0.1 --port 5173 --strictPort` serves the production
+build. Playwright 1.63.0 drives temporary Chrome contexts via its Node API. CLI also
+opened/closed one owned Chrome session for the initial route snapshot. No personal
+browser profile, production data, real credential or browser storage state is used.
+
+The full combined scratch browser command `node work/combined-browser.cjs` passed
+35 checks, including 15 Light/Dark/System cases at 360/768/1024/1280/1440px, long
+unbroken body/reason and resource names, action reachability, Escape trigger focus,
+Cancel-first confirmation, System following OS changes and no page errors.
+At 360x320 with 200% root-font scaling, the page and action region remain bounded.
+A separate production-page diagnostic confirms header document width 413 -> 360px
+at 360px/200% after FE22-IR-04. This is text scaling, not browser zoom or a physical
+device/screen-reader conformance claim.
+
+Actual cross-feature journey, without mocked API responses:
+
+1. Learner creates a question, two post reports, two Lesson reports, and a second
+   question/report through FE13 UI; receipts are observed in FE22's actual queue.
+2. Administrator Courses/Reports navigation coexists; FE21 Cancel works. FE22
+   shows the full post as plain text; cancel/reopen/decision switching writes nothing.
+3. One keyboard-confirmed Hide sends one PUT, resolves both post reports, preserves
+   hidden content in terminal detail and restores focus to the queue H1. The post
+   disappears from FE13's actual learner discussion on reload.
+4. Dismiss closes only the second post report; that post remains unhidden.
+5. A separate API context dismisses the first Lesson report while FE22 confirmation
+   is open. FE22 receives actual 409, displays the exact required message and reloads.
+   Hiding the other Lesson report then makes actual Learner Lesson read return 404
+   and the learner UI show `Lesson not available`.
+6. Learner/Instructor `/admin/reports` do not mount or request moderation. Their
+   direct authenticated GET/PUT calls independently return backend 403.
+7. Preview moderation callbacks and signed-in/out broadcasts make no API request.
+
+`node work/latest-delta-browser.cjs` additionally passes six checks at the latest
+FE21 combined revision: actual U+FEFF intake and queue UI admission (plus four
+producer-rejected whitespace/NUL cases); one real Course-hide PUT held before
+forwarding while a retained filter callback and Escape run; pending confirmation
+stays visible/locked, then completes once; Reports still mounts; 200% header reflow;
+preview theme changes neither storage nor network. This is affected-delta browser
+verification, not full independent FE21 acceptance.
+
+Scratch scripts, credentials, containers and browser artifacts stay outside the
+tracked repository. Genuine browser retries: first report selector ambiguously
+matched two post controls; geometry was first measured mid-Slide transition and
+now waits for actual settled bounds; the held-write underlay filter required
+`includeHidden` because the modal correctly hides the underlay from accessibility.
+One latest-delta test invocation encountered unresolved rehearsal conflict markers
+because its resolution command used the wrong cwd (2 suites/55 tests passed,
+route suite failed to compile). After resolving the actual file, the complete
+273-test command passes. None of those failed commands is reported as a pass.
+
+No backend regression suite, full lifecycle E2E matrix, hosted CI wait, restricted
+runtime-role qualification, browser-zoom or screen-reader pass was performed.
+Backend code is unchanged in PR #319; exact-source backend builds plus actual
+consumer REST/browser/database checks address this delta. Broader QA, independent
+delta review (including FE22-D1), required CODEOWNER review/CI and protected merge
+remain gates; no Issue closure, approving review, merge or deployment is authorized.
+
+Final task-owned database readback after both browser commands:
+`report_post_hidden:2`, `report_lesson_hidden:1`, `report_dismissed:2`,
+`course_hidden:1`. The second dismissal is the deliberate external decision used
+for the real 409 case; Course hide belongs only to the disposable latest-FE21
+integration probe. These counts do not qualify a restricted runtime role.
