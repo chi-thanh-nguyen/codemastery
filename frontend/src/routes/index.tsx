@@ -1,3 +1,5 @@
+import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
+
 import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
 import { LessonReportAction } from '../features/interaction/components/ReportContentDialog';
 import { LiveLessonQaPage } from '../features/instructor/course-management/pages/LessonQaPage';
@@ -286,6 +288,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-lesson': <LearningRoute lesson />,
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
+        'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
         'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,

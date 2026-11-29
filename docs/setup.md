@@ -3468,6 +3468,93 @@ or imply the contributor personally performed Codex's work. Other contributors'
 historical commits, AI disclosure, signatures and independent gates are preserved;
 no global identity, forged signature, credentials or co-author is introduced.
 
+## FE22 content moderation workspace — 29 November 2026
+
+Refs #207, PR #319. `ProductionContentReportQueuePage` activates `/admin/reports`
+under the single `administrator` role group in `WORKSPACE_ROUTES`. Only
+Administrators mount the feature. Reports navigation derives from that same tree;
+`/admin` remains undelivered and the Administrator start page remains `/courses`.
+FE20, FE21 and FE23 routes are not activated by FE22. When integrating FE21, retain
+one Administrator group and add both `admin-courses` and `admin-reports` children.
+
+FE22 consumes IN21's CT32 `b7ListContentReports` and `b7DecideContentReport` using
+FE03's authenticated shared transport, with exact JSON HTTP 200 responses. Paths
+passed to that transport omit its `/api` prefix. The queue uses server paging
+(default 0/20, sizes 20/50/100), one status partition and server ordering; filter
+labels carry no invented global counts. Runtime decoding checks complete wire
+representations, target/nullability and lifecycle invariants, page ownership,
+and selected-report/decision correspondence. Names and resource titles have
+explicit unavailable fallbacks. Post text remains plain text with whitespace.
+
+Hide requires S24's destructive confirmation and can resolve multiple reports.
+Dismiss closes only the selected report. A synchronous feature lock admits one
+mutation; confirmations belong to the selected report, query and session.
+After every settled current mutation, the queue is read again, including after
+409, malformed success, transport loss and server failure. Ambiguous outcomes are
+labelled unknown and never replayed. A failed reconciliation exposes read recovery,
+not a successful decision. CT31 audit writes remain solely in the backend's
+transaction. Session replacement and route unmount discard/cancel owned work.
+
+Preview continues to use explicitly supplied sample props and isolated callbacks;
+it never calls the moderation transport. Both paths consume FE34 semantic roles.
+There is no new API, backend behavior, dependency, session or theme implementation.
+OpenAI Codex assisted this implementation, focused tests and author-side audit;
+this statement conveys no independent review, QA acceptance or release authority.
+
+
+### FE22 independent-review remediation — 29 November 2026
+
+Refs #207, PR #319. The Leader's comprehensive independent-review task authorizes
+FE22 corrections, supporting regression tests and necessary bounded representation
+corrections. The initial independently reviewed revision is `3b388c668584175daebffbb1ba62b791b6670143`.
+Subsequent implementation and tests are Codex author-side remediation verification;
+they do not independently accept the resulting revision.
+
+- Each queue selection owns a fresh instance and exact authoritative page snapshot.
+  Close and decide callbacks must still own that instance. Each nested decision
+  confirmation additionally owns a unique snapshot and mounted-component lifetime;
+  cancellation invalidates it synchronously. Reopening the same report or switching
+  the decision cannot revive an earlier callback. Reads and writes retain separate
+  controllers; an old session's settlement cannot release another write's gate.
+- When a decision removes its row action, the queue heading recovers focus only if
+  overlay cleanup left focus on the document body. Surviving triggers and deliberate
+  user focus retain precedence.
+- The signed-in phone header reuses the existing compact brand lockup, including
+  Administrator without a notification bell, to preserve reflow at large text size.
+- **FE22-D1 — bounded CT30/CT32 Unicode reason representation correction.**
+  Fresh real IN06 POST and IN21 GET demonstrate that U+FEFF is accepted and stored
+  verbatim. The producer requires Unicode scalar text without NUL, and rejects text
+  consisting solely of Java `Character.isWhitespace`, `Character.isSpaceChar` or
+  U+0085. JavaScript `trim` and the OpenAPI shorthand `\S` differ: they reject
+  U+FEFF but omit some producer whitespace. Under the task's explicit necessary
+  technical-correction delegation, the decoder and the two `reason` schema patterns
+  (`B7ContentReportWrite`, `B7ModerationReport`) now spell out the existing producer
+  predicate. This corrects an inaccurate representation constraint; it changes no
+  endpoint, DTO field, backend admission, persisted value, transaction or audit
+  contract. No backend code or sibling implementation is absorbed. At the initial FE13
+  head `182c2a9`, its input controls were stricter for invisible-only text. The
+  concurrent sibling update `22231ac` now matches the producer too; that
+  implementation remains solely in FE13, outside this FE22 delta.
+
+Detailed independent findings, regression sensitivity and newly executed checks
+are recorded in `docs/testing.md`. CODEOWNER review, independent delta review,
+hosted gates, protected integration, QA and deployment remain separate.
+
+
+### FE22/FE21 targeted follow-up — 29 November 2026
+
+The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206,
+#207). Current main's FE21/FE13 implementation is integrated; Administrator
+navigation is Courses → Reports → Catalogue in one group. Shared segments retain
+36px visible pills inside real 44px targets and preserve intrinsic widths while
+their track scrolls. Mobile brand compaction follows measured remaining space,
+retaining the home name; FE18's separately owned utility amendment composes cleanly.
+During publication FE18 merged into main as `d7518c4`; that actual protected main
+was integrated, with the rehearsed source tree preserved. The decoder replaces Sonar typescript:S6324's scalar regex
+with equivalent iteration. See the dated testing record for actual pane geometry,
+Unicode parity, untouched independent evidence and blocked Chromium/WebKit reruns.
+This is author-side remediation, not completed presentation acceptance or Done.
+
 ### FE11 targeted remediation follow-up — 28 November 2026
 
 The Project Leader explicitly authorized targeted remediation of independent
