@@ -18262,6 +18262,91 @@ Native zoom, physical devices, screen readers, real-backend acceptance, new-head
 hosted gates, eligible CODEOWNER approval and protected integration remain separate.
 No merge, Issue acceptance change or deployment is authorized by these results.
 
+### FE22-IR-06 final retained-focus remediation — 29 November 2026
+
+The subsequent Focused Residual Closure Independent Review of PR #319
+`b662bb8a2e4d2233c4f4ee88252c3790dc0ee809` remains **REQUEST_CHANGES**:
+IR-06 was **PARTIALLY_FIXED** after retained-focus responsive reflow; IR-07 was
+**VERIFIED_FIXED** within FE21/FE22. Earlier author and independent records above
+remain historical. The Leader explicitly authorized this final implementation,
+regression, author audit and normal publication in the same PR, without merge,
+Issue acceptance, Project or deployment changes. The implementation base is that reviewed HEAD; main is
+`d7518c4f980c213498dc6694b53d0e8c27e40aac` (HEAD is 16 commits ahead).
+These new results are **FIXED_AUTHOR_VERIFIED**, requiring final independent
+single-finding closure; they are not independent approval.
+
+**Cause and lifecycle.** Exposure depended solely on `onFocusCapture`. MUI 9.4.0
+roving navigation calls a target's `focus()` even for same-item Home/End, which
+need not dispatch a focus event. Native Enter/Space activation also retains focus.
+Resize, text/count changes or deliberate scrolling can invalidate its geometry.
+One shared `exposeFocusedSegment` calculation now serves keyboard-focus entry
+and capture-phase supported horizontal navigation / native activation. Capture
+validates the currently authoritative direct child before MUI/native handling;
+a different destination is subsequently covered by the ordinary focus event.
+Native modified Space also activates (Ctrl+Space in both tested engines), so
+activation does not inherit MUI's modifier exclusion for navigation. No key is
+prevented, no click is synthesized and no selection/focus is assigned by exposure.
+
+There is no observer, resize/scroll listener, asynchronous callback or refocus:
+geometry may remain displaced after deliberate scrolling or resize until a
+relevant keyboard interaction revalidates it. Pointer focus retains its existing
+`:focus-visible` guard. Fractional rounding, browser scroll clamping, contained
+scrolling, inset 2px/2px ring, 22px track radius, 44px targets and 36px visual pills
+are unchanged. Vertical ViewRail and the global toggle theme are unchanged.
+
+**Discriminating evidence.** Actual 768→390px retained DOM identity, independently
+initialized End, Enter, Space and Ctrl+Space, wrapped-to-scroll at 200% root text,
+Home after wheel scrolling, partial pointer down/up/click, modality transition,
+no snap-back, keyboard recovery, focus-changing arrows and narrow-to-wide recovery
+are durable scenarios in `presentation.browser.cjs`. Three component cases cover
+count updates without remount/refocus/default prevention or key-owned selection.
+FE21/FE22 production filter callers verify one authoritative GET per activation,
+none for navigation or repeated selected activation and no mutation. The approved
+horizontal Map ViewRail preview preserves its narrow default List selection.
+
+For the exact original End→Space reproduction in **both engines**, baseline
+Adaptive mode right=424.625, scrollport right=374, scrollLeft=0 and selected=true;
+paint is top/bottom/left=true, right=false. Final right=369.625,
+scrollport right=374, scrollLeft=55; the same element remains focused and selected,
+all four painted edges pass, and document scroll remains (0,0), width=390.
+Separate activation-only cases cannot borrow a preceding navigation correction.
+The unchanged baseline production in a disposable clone, with the exact final
+regression harness, fails all 10 retained-focus cases per engine for actual
+missing painted edges (not fixture/dependency failures).
+
+Executed from `frontend/`, Node 24.21.0, Playwright 1.63.0,
+Chromium 153.0.8010.12 and WebKit 26.6; no dependency/lockfile change:
+
+| Command / evidence | Actual result |
+| --- | --- |
+| `npm test -- src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts --maxWorkers=2` | 104/104 in two files; includes the unchanged FE21/FE22 unmatched/metadata-only fail-closed regressions |
+| `VITE_API_BASE_URL=/api npm run build -- --outDir <owned-dist> --emptyOutDir` | PASS including typecheck; existing chunk advisory |
+| `npm run test:browser -- --fe22-targeted --case segmented --engine chromium,webkit --url <owned-build-url> --playwright <existing-pinned-module> --out <evidence>` | Chromium 25/25, WebKit 19/19: retained focus 10 each, prior scrolling/wrapped focus 12/6 including Chromium forced colours, three shared callers each |
+| `npm run test:browser -- --fe21 --case 'VQA targets and first viewport 390x844 light' --engine chromium,webkit --url <owned-build-url> --playwright <existing-pinned-module> --out <evidence>` | 1/1 each; representative FE21 cardinal targets, filter requests and confirmation journey |
+| Same final harness with `--case 'segmented retained focus'` against isolated `b662bb8` production | Expected exit 1; 0 pass / 10 missing-paint failures per engine |
+| Exact original sequence plus native modifier audit, both builds/engines | Baseline clipping reproduced; final complete exposure and paint; native Ctrl+Space regression corrected |
+| Harness syntax, diff checks, Impeccable detector | PASS; detector `[]` |
+
+Counts overlap across development runs and are not summed. Original failure logs
+are retained: sandbox loopback denial and eight readiness-test failures before
+approved escalation; the first author correction excluded Ctrl+Space; a shared
+ViewRail test assumed Graph rather than its legitimate narrow List default. These
+were corrected and final-source runs above pass. Missing paint was never retried
+until success; the existing bounded geometry/style-only settlement oracle is
+byte-identical to the reviewed baseline.
+
+A local tested-source/build manifest, source-preservation manifest and publication
+receipt bind tested bytes to committed blobs. All 561 other tracked frontend,
+backend, DESIGN and OpenAPI files compared are unchanged; the ViewRail style and
+vertical suffix, focusPaint and common harness aggregation/cleanup are identical.
+FE21-VQA-01, FE22-IR-07 and all other prior independent closures remain applicable;
+no new FE28 harness claim is made. Backend/business/HTTP/routes, exhaustive Unicode,
+full historical test matrices and duplicate old negative controls were skipped
+because these sources and relevant dependencies are preserved. Native zoom,
+physical touch/device, screen-reader, real-backend and formal integrated QA were
+not qualified. New-head hosted CI, eligible CODEOWNER approval, protected
+integration and formal FE21/FE22 acceptance remain separate gates.
+
 ## FE21 independent review and authorized remediation — 29 November 2026
 
 This is a separate record. The preceding implementation/self-audit evidence is

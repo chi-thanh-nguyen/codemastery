@@ -2500,6 +2500,191 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
                 finally { await context.close(); }
             }
         }
+        // FE22-IR-06: each key starts from its own retained-focus reflow. A navigation
+        // correction must never mask a broken activation-only path.
+        const retainedCases = [
+            ...['light', 'dark'].flatMap(preference => ['End', 'Enter', 'Space'].map(key => ({ key, preference, geometry: 'resize' }))),
+            { key: 'Control+Space', preference: 'light', geometry: 'resize' },
+            { key: 'End', preference: 'light', geometry: 'wrapped-to-scroll' },
+            { key: 'Home', preference: 'light', geometry: 'deliberate-scroll' },
+            { key: 'Space', preference: 'light', geometry: 'pointer-to-keyboard' },
+        ];
+        for (const { key, preference, geometry } of retainedCases) {
+            const name = `segmented retained focus ${geometry} ${key} ${preference}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 768, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const requests = [];
+                await page.route('**/api/**', route => { requests.push(route.request().url()); return route.abort(); });
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                const group = page.getByRole('group', { name: 'Skill editor sections', exact: true });
+                await group.waitFor();
+                await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
+                await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button');
+                if (geometry === 'wrapped-to-scroll') {
+                    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').clientHeight > 44);
+                }
+                // Tab into the real roving group; no programmatic refocus after reflow.
+                await buttons.first().click(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Skill graph');
+                await page.keyboard.press('End');
+                if (key === 'Home') await page.keyboard.press('Home');
+                const retained = await page.evaluateHandle(() => document.activeElement);
+                const snapshot = () => group.evaluate(track => {
+                    const n = track.ownerDocument.activeElement, r = n.getBoundingClientRect(), port = track.getBoundingClientRect();
+                    return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), box: r.toJSON(), port: port.toJSON(),
+                        scroll: track.scrollLeft, wrapped: track.clientHeight > r.height + 1, scrolling: track.scrollWidth > track.clientWidth,
+                        pageX: scrollX, pageY: scrollY, pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+                });
+                result.measurements.push({ name, phase: 'wide', ...(await snapshot()) });
+                await page.setViewportSize({ width: 390, height: 1000 });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                assert(await retained.evaluate(n => n === document.activeElement && n.isConnected), 'resize retains the exact focused DOM element');
+                const narrowed = await snapshot();
+                assert(narrowed.scrolling && !narrowed.wrapped, 'actual narrowed single-row scrolling layout');
+                result.measurements.push({ name, phase: 'retained after resize', ...narrowed });
+                if (geometry === 'deliberate-scroll') {
+                    await group.hover(); await page.mouse.wheel(120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft > 0);
+                }
+                if (geometry === 'pointer-to-keyboard') {
+                    // Adaptive mode is partly visible; press its exposed area without locator auto-scrolling.
+                    await buttons.first().click();
+                    const b = await buttons.last().boundingBox(), port = await group.boundingBox();
+                    assert(b.x < port.x + port.width && b.x + b.width > port.x + port.width, 'pointer target really is partially visible');
+                    await group.evaluate(track => {
+                        window.__segmentEvents = [];
+                        for (const type of ['pointerdown', 'pointerup', 'click']) track.addEventListener(type, event => {
+                            window.__segmentEvents.push({ type, label: event.target.closest('button')?.textContent, scroll: track.scrollLeft });
+                        });
+                    });
+                    const before = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.move(Math.min(port.x + port.width - 6, b.x + b.width / 2), b.y + b.height / 2);
+                    await page.mouse.down();
+                    const down = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.up();
+                    const events = await page.evaluate(() => window.__segmentEvents);
+                    assert.equal(down, before, 'pointer-down does not reposition the target');
+                    assert.deepEqual(events.map(e => [e.type, e.label, e.scroll]), ['pointerdown', 'pointerup', 'click'].map(type => [type, 'Adaptive mode', before]), 'pointer event ownership and geometry stay stable');
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true');
+                    result.measurements.push({ name, phase: 'pointer activation', events });
+                }
+                await group.evaluate(track => {
+                    window.__segmentFocusEvents = 0; window.__segmentClicks = 0;
+                    track.addEventListener('focusin', () => window.__segmentFocusEvents++);
+                    track.addEventListener('click', () => window.__segmentClicks++);
+                });
+                const beforeKey = await snapshot();
+                const owner = await page.evaluateHandle(() => document.activeElement);
+                await page.keyboard.press(key);
+                assert(await owner.evaluate(n => n === document.activeElement), 'same-item interaction retains exact focus ownership');
+                const after = await snapshot();
+                result.measurements.push({ name, phase: `after ${key}`, ...after });
+                result.measurements.push({ name, phase: 'paint', focus: await focusPaint(page, path.join(dir, `${name}.png`)) });
+                assert(after.box.left - 4 >= after.port.left - 1 && after.box.right + 4 <= after.port.right + 1,
+                    `retained focus interaction exposes complete target and 4px clearance: ${JSON.stringify(after)}`);
+                assert.equal(after.pageX, beforeKey.pageX, 'no horizontal document scrolling');
+                assert.equal(after.pageY, beforeKey.pageY, 'no vertical document scrolling');
+                assert(after.pageWidth <= after.viewport + 1, 'no document overflow');
+                if (key === 'End') await page.keyboard.press('Space'); // Original End -> Space reproduction.
+                const expected = key === 'Home' ? 'Skill graph' : 'Adaptive mode';
+                if (key !== 'Home') await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"] button:last-child').getAttribute('aria-pressed') === 'true');
+                assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'exclusive selection');
+                assert.equal(await group.locator('button[aria-pressed="true"]').textContent(), expected);
+                assert(await owner.evaluate(n => n === document.activeElement), 'activation does not manufacture another focus event');
+                assert.equal(await page.evaluate(() => window.__segmentFocusEvents), 0, 'no blur/refocus workaround');
+                assert.equal(await page.evaluate(() => window.__segmentClicks), key === 'Home' ? 0 : 1, 'native activation dispatches exactly one click');
+                if (geometry === 'pointer-to-keyboard') {
+                    // A deliberate wheel away stays put until the next relevant key.
+                    await group.hover(); await page.mouse.wheel(-120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft === 0);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(await group.evaluate(n => n.scrollLeft), 0, 'no forced snap-back after deliberate scroll');
+                    assert(await owner.evaluate(n => n === document.activeElement), 'wheel does not change focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'same-item recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel.png`)) });
+                    await page.keyboard.press('ArrowLeft');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Lesson mapping');
+                    await page.keyboard.press('ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Adaptive mode');
+                    result.measurements.push({ name, phase: 'focus-changing navigation', focus: await focusPaint(page, path.join(dir, `${name}-arrows.png`)) });
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true', 'navigation does not select');
+                    await page.setViewportSize({ width: 768, height: 1000 });
+                    assert(await owner.evaluate(n => n === document.activeElement), 'narrow-to-wide retains focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'wide recovery', focus: await focusPaint(page, path.join(dir, `${name}-wide.png`)) });
+                }
+                assert.equal(requests.length, 0, 'preview remains isolated; exposure sends no API requests');
+                await owner.dispose(); await retained.dispose();
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const caller of ['FE21 filters', 'FE22 filters', 'horizontal ViewRail']) {
+            const name = `segmented shared caller ${caller}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                const api = createApi(); api.state.role = 'Administrator'; api.state.restore = true;
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const reads = [], writes = [], rail = caller === 'horizontal ViewRail';
+                const endpoint = caller === 'FE21 filters' ? '/api/admin/courses' : '/api/admin/content-reports';
+                await page.route('**/api/**', route => {
+                    const req = route.request(), url = new URL(req.url());
+                    if (req.method() !== 'GET' && !url.pathname.startsWith('/api/auth/')) writes.push(req.method() + ' ' + url.pathname);
+                    if (url.pathname !== endpoint || rail) return api.handle(route);
+                    assert.equal(req.method(), 'GET'); reads.push(url.search);
+                    return route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+                });
+                const initial = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                await page.goto(new URL(rail ? '/preview?screen=mastery' : caller === 'FE21 filters' ? '/admin/courses' : '/admin/reports', baseUrl).href);
+                if (initial) await initial;
+                const group = page.getByRole('group', { name: rail ? 'Map view' : caller === 'FE21 filters' ? 'Publication' : 'Report status', exact: true });
+                await group.waitFor(); await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                const initialSelected = await group.locator('button[aria-pressed="true"]').textContent();
+                await buttons.first().focus(); await page.keyboard.press('End'); await page.keyboard.press('Home');
+                const selected = () => group.locator('button[aria-pressed="true"]').textContent();
+                assert.equal(await selected(), initialSelected);
+                const baselineReads = reads.length;
+                for (const [index, key] of [[rail ? 0 : 1, 'Enter'], [rail ? 1 : 2, 'Space']]) {
+                    const before = reads.length;
+                    await page.keyboard.press(index === 0 ? 'Home' : index === 2 ? 'End' : rail ? 'End' : 'ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[index]);
+                    assert.equal(reads.length, before, 'focus navigation never sends a filter request');
+                    const response = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                    await page.keyboard.press(key);
+                    if (response) await response;
+                    await page.waitForFunction(({ label, text }) => document.querySelector(`[aria-label="${label}"] button[aria-pressed="true"]`)?.textContent === text,
+                        { label: await group.getAttribute('aria-label'), text: labels[index] });
+                    if (!rail) {
+                        const status = caller === 'FE21 filters' ? ['all', 'published', 'hidden'][index] : ['open', 'resolved', 'dismissed'][index];
+                        assert.equal(reads.length, before + 1, 'one native activation sends exactly one authoritative filter request');
+                        assert.equal(new URLSearchParams(reads.at(-1)).get(caller === 'FE21 filters' ? 'publicationStatus' : 'status'), status);
+                    }
+                    await page.keyboard.press(key);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(reads.length, before + (rail ? 0 : 1), 'repeated activation retains exclusive selection without a duplicate request');
+                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1);
+                    result.measurements.push({ name, phase: `${labels[index]} ${key}`, focus: await focusPaint(page, path.join(dir, `${name}-${index}.png`)) });
+                }
+                assert.equal(baselineReads, rail ? 0 : 1, 'actual production initial request or network-free preview');
+                assert.deepEqual(writes, [], 'keyboard exposure does not mutate data');
+                const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+                assert(boxes.every(b => b.width >= 44 && b.height >= 44), 'shared caller targets remain at least 44x44');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'caller overflow stays contained');
+                result.measurements.push({ name, reads, boxes });
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
         for (const role of [null, 'Administrator', 'Learner', 'Instructor']) for (const width of [359, 360, 389, 390, 599, 600]) {
             for (const scale of width === 360 ? [1, 2] : [1]) for (const count of role === 'Learner' && width === 360 ? [0, 100000] : [0]) {
                 const name = `header ${role || 'anonymous'} ${width}px ${scale * 100}% count=${count}`;

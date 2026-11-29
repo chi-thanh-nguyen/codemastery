@@ -15,17 +15,31 @@ export interface SegmentedControlProps<T extends string> {
     /** Id of the region whose content the selection replaces (aria-controls). */
     controls?: string;
 }
+/** Keep the active segment and its 2px/2px ring inside this track only. */
+function exposeFocusedSegment(track: HTMLElement) {
+    const button = track.ownerDocument.activeElement;
+    if (button?.parentElement !== track) return;
+    const target = button.getBoundingClientRect(), viewport = track.getBoundingClientRect();
+    if (target.left - 4 < viewport.left) track.scrollLeft += Math.floor(target.left - 4 - viewport.left);
+    else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
+}
+
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
     return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
         onFocusCapture={(event) => {
-            const button = event.target, track = event.currentTarget;
-            // Native focus can leave a partly visible item in place. Include the 2px/2px ring.
             // Pointer focus must not move the target between pointer-down and click.
-            if (button.parentElement !== track || !button.matches(':focus-visible')) return;
-            const target = button.getBoundingClientRect(), viewport = track.getBoundingClientRect();
-            if (target.left - 4 < viewport.left) track.scrollLeft += Math.floor(target.left - 4 - viewport.left);
-            else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
+            if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget);
+        }}
+        onKeyDownCapture={(event) => {
+            // Native button activation also supports modified Space (for example Ctrl+Space).
+            const activation = event.key === 'Enter' || event.key === ' ';
+            const navigation = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+                ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key);
+            // Reflow, text updates or deliberate scrolling can hide a retained focus without
+            // another focus event. Revalidate before native activation / MUI navigation;
+            // navigation to a different segment is then covered by onFocusCapture.
+            if (activation || navigation) exposeFocusedSegment(event.currentTarget);
         }}
         sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px',
             // One row's endcap radius also leaves lower wrapped rows' focus paint unclipped.
