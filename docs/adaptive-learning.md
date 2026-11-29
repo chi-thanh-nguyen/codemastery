@@ -35,6 +35,22 @@
 > Frontend screens, AD08, Admin orchestration, independent review, protected
 > integration, release and deployment are separate.
 
+> **PR #321 author-side AD13/AD10 completion — 29 November 2026:** Adaptive's
+> `QuizSubmittedEventListener` and `MasteryUpdateService` now execute ADR011 §4
+> inside every manual submission and scheduler finalization unit: strict stored
+> policy, exact latest-evidence counts for the assessed skills only, joined-and-
+> enabled readiness, CO15 test-out participation and AD14 history in one PostgreSQL
+> transaction that commits or rolls back with the quiz result. A placement
+> diagnostic uses the same path (CT25.init), so the Mastery Map and guidance show
+> its result after commit; out-of-scope skills and other learners are untouched,
+> and an unconfigured Course initializes nothing. Persisted mapping targets are
+> proved through Course under the held root before publication filtering
+> (ADR011 §24): valid hidden same-Course mappings stay invisible, foreign or missing
+> targets fail the whole unit. Earlier statements below that AD13 is absent are
+> historical. Independent review, QA03/QA04/QA05 acceptance, §5's pending
+> operational-risk acceptance, protected integration and deployment remain
+> separate. See the PR #321 record in `testing.md`.
+
 ## 1. Purpose and Scope
 
 Mastery-Based Adaptive Learning is CodeMastery's selected advanced component:
