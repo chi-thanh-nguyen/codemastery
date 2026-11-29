@@ -1,3 +1,118 @@
+## FE13 final targeted remediation — 29 November 2026
+
+Author-side verification of the additive delta from `ed176983` on PR #271 / #198.
+Main and merge base are `093dfebef814602f53f1817435341e1e453a2115`;
+that main integration preserves the independently inspected FE13 `22231ac`
+Interaction source byte-for-byte. Earlier review evidence remains revision-specific.
+OpenAI Codex implemented these fixes and performed this self-audit under the
+Project Leader's explicit targeted delegation; this is not independent acceptance.
+
+### Findings and correction
+
+- **FE13-IR-04 (P2): FIXED_AUTHOR_VERIFIED.** Correct only the four
+  `B7DiscussionPostWrite`, `B7DiscussionPost`, `B7DiscussionThread` and
+  `B7DiscussionReply` content patterns to the explicit producer whitespace class.
+  Resolve the actual POST request, 201 response, GET question and nested reply
+  schema references in durable tests. Keep `minLength: 1`, all other constraints,
+  verbatim text and no invented length limit. The pattern enforces nonblank text;
+  NUL/lone-surrogate rejection remains additional server/runtime validation.
+- **Sonar issue `AaIlO-l13dePIV2Hp_wi`, `typescript:S6324`: SOURCE_FIXED_AUTHOR_VERIFIED.**
+  Latest original analysis at `ed176983`, check `141213575720`, marked the
+  intentional NUL regex at `discussionApi.ts:41` as a MAJOR BUG / MEDIUM
+  reliability impact (new-code rating C). Replace that representability regex
+  with Unicode code-point iteration and explicit numeric NUL/lone-surrogate
+  rejection. Preserve valid pairs and the existing nonblank predicate. No runtime
+  counterexample to the original predicate was found; this removes the flagged
+  regex construction without suppressing the rule or weakening validation.
+  Current-revision hosted analysis must establish actual issue closure and gate
+  success; source verification alone cannot. No local Sonar analyzer was available.
+- **FE08 E2E geometry oracle: FIXED_WITH_EXPLICIT_VERIFICATION_LIMITATION.**
+  Failed run `46218047122`, job `141206474335`, had eight failures at line 98:
+  start-aligned final reading y = -0.15625 / -0.25 CSS px. Actual main/FE13
+  LessonPage + LiveLessonContent + empty DiscussionPanel browser comparison
+  reproduces -0.25 on FE13 at 360x740 and 390x844 in Chromium/WebKit. Main's shorter
+  page clamps scrolling before zero; legitimate Q&A makes start alignment possible.
+  Center alignment preserves exact nonnegative/full-content bounds without a
+  tolerance. Keep all overlap, hit-target, bar-padding, keyboard and no-replay
+  checks; add final-content hit testing and real-DOM negative controls for clipping
+  above the viewport and coverage beneath the action bar. Controlled component
+  verification is not fresh backend E2E acceptance.
+
+### Fresh verification
+
+Commands run from the repository root unless noted:
+
+| Verification | Result |
+| --- | --- |
+| `npm --prefix frontend test -- src/features/interaction/api/discussionApi.test.ts src/features/interaction/components/discussion.test.tsx src/features/interaction/hooks/useDiscussion.test.tsx --maxWorkers=1` | PASS 104/104 in 3 files; 25 new contract/representability checks |
+| New contract tests on original schemas | Seven expected failures; each of the four individually restored old patterns is also detected by the same durable oracle |
+| Independent actual-Java-method / actual-FE13-function parity probe | PASS all 1,114,112 code points and 11,292 UTF-16 strings; zero runtime differences; all four actual schema patterns also match Java nonblank classification for every code point |
+| Temporary duplicate-rejecting JSON parser, PyYAML and `openapi-spec-validator` | PASS standalone and combined documents; JSON/YAML equality, OpenAPI structure and all 946 local references. Validator dependencies stayed outside the repository |
+| `npm --prefix frontend run build` | PASS typecheck and production build; existing chunk-size advisory remains |
+| Isolated combined FE13/FE18/FE21/FE22 core selection | PASS 747/747 in 8 files: Interaction API/component/hook, FE08 learning page, FE22 moderation page, routes, HTTP transport and shared presentation |
+| Isolated combined Course-owned authoring context (`assessmentAuthoring.test.tsx`) | PASS 213/213, including retained Settings/graph outcomes, dirty navigation and shared Course read ownership |
+| Isolated combined `adaptiveSettings.test.tsx` | PASS 20/20 in the existing Course-management test file; the additional skill-graph test path did not exist and contributed no tests |
+| Isolated combined `npm --prefix frontend run build` | PASS typecheck and production build |
+| Real-component browser geometry diagnostic | PASS 8/8 combinations (main/FE13 x two sizes x Chromium/WebKit), strict bounds/hit tests/padding and clipping/coverage negative controls; Firefox's locally pinned binary refused its generated profile and was not verified |
+| `E2E_WORKERS=1 npm --prefix e2e test -- learner-learning.spec.ts --grep 'FE08-IR-01' --project=chromium-desktop --workers=1` | BLOCKED before tests: Docker daemon unavailable. Coordinator run `cm-e2e-1a225647eb4-6564e1` verified all owned resources absent |
+| Lifecycle-managed `--list` for the two affected Chromium E2E cases | PASS collection of 2 cases; no execution claim |
+| `git diff --check` | PASS |
+
+The combined core command selects these existing files with `--maxWorkers=1`:
+`src/features/interaction/api/discussionApi.test.ts`,
+`src/features/interaction/components/discussion.test.tsx`,
+`src/features/interaction/hooks/useDiscussion.test.tsx`,
+`src/features/learning/pages/learning.test.tsx`,
+`src/features/admin/content-reports/pages/contentReports.test.tsx`,
+`src/routes/index.test.tsx`, `src/shared/api/httpClient.test.ts`,
+`src/shared/components/presentation.test.tsx`. Counts overlap the standalone result.
+The initial broader combined invocation was interrupted before completion while
+isolating long-running selections; it is not reported as passing. The isolated
+Course-owned authoring suite then completed normally (96.40 s); no production
+hang or integration regression was established by the interrupted invocation. Early probe
+loading failures (jsdom import URL / Vite filesystem boundary, then corrected
+filesystem loading) and TypeScript assertion erasure in the external parity
+runner were harness errors, not passing executions or production defects.
+
+### Integration, preservation and remaining gates
+
+Inspected FE18 `6020dad8756699843db9674cc1d960da99dd779c` adds Course-owned Settings
+and graph outcomes relative to previously reviewed `7f3dbde`; shared Course shell,
+Q&A/Skills availability, HTTP extensions and retained state were inspected.
+FE22 remains `99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; its reason decoder and two
+reason patterns preserve the earlier IR-03 boundary fix. The disposable combined
+trial retains one Administrator group (Courses, Reports), FE13 Q&A, FE18 Skills,
+FE18's compact header rule and FE22's signed-in phone header rule. Route activation
+fixtures are reconciled for both delivered Administrator screens. Trial conflicts
+in documentation/routes/header are not silently applied to the delivery branch;
+no sibling branch or whole unmerged implementation was imported into PR #271.
+All six content/reason patterns agree in that integrated document. FE22's two
+reason corrections remain owned by #319 and are not duplicated on #271.
+
+IR-01 draft ownership and IR-02 runtime independent closures remain preserved;
+IR-03 remains verified only at the inspected FE22 integration boundary, not full
+FE22 acceptance. The hook/panel/lifecycle code and notification oracle are unchanged.
+Previous 79 tests, seven lifecycle probes, 463 combined tests/build and exhaustive
+Unicode evidence remain historical; fresh scalar parity above specifically covers
+the changed predicate. Full unrelated frontend/backend/DB suites, full five-project
+E2E, full width/theme matrices, physical-device/screen-reader, release and deployment
+qualification were omitted: no corresponding implementation changed.
+
+The old CI timeout is separate from its geometry failures: one worker, five
+projects, no retries; at 25 minutes, 164 passed, eight failed, 11 skipped, one
+interrupted and one unrun. The interrupted request-context disposal follows
+cancellation. Cleanup verified seven owned resources removed. This evidence does
+not prove fixing eight fast assertions makes the full suite fit 25 minutes;
+capacity qualification remains with QA08/CT34/CI owners. No timeout or coverage
+configuration was changed. Raw CI screenshots/traces were unavailable: the run
+has no downloadable artifacts and the workflow intentionally withholds them.
+
+Required final independent review is limited to the four patterns and actual-schema
+regressions, scalar-loop equivalence and E2E alignment/hit-test/negative controls.
+Eligible CODEOWNER review, exact-head required checks/scanning, current-base
+protected integration and any remaining E2E capacity qualification stay separate.
+No approval, merge, Issue/Project write, protection change, release or deployment.
+
 ## FE13 independent review and author-verified remediation — 29 November 2026
 
 Refs #198, PR #271. Stage A reviewed exact HEAD

@@ -38,7 +38,14 @@ function instant(value: unknown): bigint | null {
  * ECMAScript trim/\s differs: FEFF is content; NEL and U+001C–001F are blank.
  */
 export function isDiscussionText(value: unknown): value is string {
-    return typeof value === 'string' && /[^\p{White_Space}\u001C-\u001F]/u.test(value) && !/[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
+    if (typeof value !== 'string' || !/[^\p{White_Space}\u001C-\u001F]/u.test(value)) return false;
+    // Iteration combines valid surrogate pairs; lone surrogates remain in this range.
+    // PostgreSQL cannot preserve NUL or lone surrogates verbatim.
+    for (const character of value) {
+        const codePoint = character.codePointAt(0)!;
+        if (codePoint === 0 || codePoint >= 0xD800 && codePoint <= 0xDFFF) return false;
+    }
+    return true;
 }
 const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const validId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);

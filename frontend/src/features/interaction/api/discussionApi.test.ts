@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { bindAuthSession } from '../../../shared/api/httpClient';
-import { createLessonDiscussionPost, listLessonDiscussion, reportDiscussionPost, reportLesson } from './discussionApi';
+import { createLessonDiscussionPost, isDiscussionText, listLessonDiscussion, reportDiscussionPost, reportLesson } from './discussionApi';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const lesson = id(1), question = id(2), reply = id(3), author = id(4);
 const base = { id: question, authorId: author, authorDisplayName: null, authorRole: null, mine: true, content: '  Code\n<script>text</script>  ', createdAt: '2026-11-29T00:00:00.123456Z' };
@@ -106,4 +108,54 @@ it.each(['\u0085', '\u001C\u001D\u001E\u001F', '\u00A0\u2007\u202F'])('rejects p
     expect(fetcher).not.toHaveBeenCalled();
     fetcher.mockResolvedValueOnce(json(page([{ ...thread, content }])));
     await expect(listLessonDiscussion(lesson)).rejects.toMatchObject({ kind: 'protocol' });
+});
+
+describe('CT30 machine-readable discussion content contract (FE13-IR-04)', () => {
+    // This file is JSON-form YAML; resolve the actual operation references rather
+    // than testing a copied pattern. This tests string keywords, not server-only
+    // PostgreSQL representability, authorization or the complete DTO validator.
+    const spec = JSON.parse(readFileSync(resolvePath(process.cwd(), '../docs/api/openapi.yaml'), 'utf8'));
+    const resolve = (schema: any): any => schema.$ref
+        ? schema.$ref.slice(2).split('/').reduce((node: any, key: string) => node[key], spec)
+        : schema;
+    const operation = spec.paths['/api/lessons/{lessonId}/discussion'];
+    const request = resolve(operation.post.requestBody.content['application/json'].schema);
+    const created = resolve(operation.post.responses['201'].content['application/json'].schema);
+    const listed = resolve(operation.get.responses['200'].content['application/json'].schema);
+    const questionSchema = resolve(listed.properties.content.items);
+    const replySchema = resolve(questionSchema.properties.replies.items);
+    const schemas = [request, created, questionSchema, replySchema];
+    const admits = (schema: any, value: string) => schema.type === 'string'
+        && [...value].length >= schema.minLength && new RegExp(schema.pattern).test(value);
+    const cases: [string, boolean][] = [
+        ['', false], [' \t\r\n', false], ['\uFEFF', true], ['\u0085', false],
+        ...[0x1C, 0x1D, 0x1E, 0x1F, 0xA0, 0x1680, 0x2000, 0x2007, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+            .map(cp => [String.fromCodePoint(cp), false] as [string, boolean]),
+        ['\u{1F642}', true], ['\u{10FFFF}', true], [' \n\u0085text\u001C\n ', true],
+        ['\n\uFEFF\n', true], ['x'.repeat(50000), true],
+    ];
+    it('keeps all four closed schemas reachable from the request, 201 and nested GET response', () => {
+        expect(schemas).toEqual(['B7DiscussionPostWrite', 'B7DiscussionPost', 'B7DiscussionThread', 'B7DiscussionReply']
+            .map(name => spec.components.schemas[name]));
+        for (const schema of schemas) {
+            expect(schema.type).toBe('object'); expect(schema.additionalProperties).toBe(false);
+            expect(schema.required).toContain('content');
+            expect(schema.properties.content.type).toBe('string');
+            expect(schema.properties.content.minLength).toBe(1);
+            expect(schema.properties.content).not.toHaveProperty('maxLength');
+        }
+    });
+    it.each(cases.map(([value, expected]) => ({ value, expected, label: value.length > 80 ? '50000 characters' : JSON.stringify(value) })))
+    ('validates $label as $expected on all four actual schema fields', ({ value, expected }) => {
+        for (const schema of schemas) expect(admits(schema.properties.content, value)).toBe(expected);
+        expect(isDiscussionText(value)).toBe(expected);
+    });
+    it('distinguishes nonblank schema validation from server representability', () => {
+        for (const value of ['\0', 'x\0', '\uD800', '\uDC00', '\uD800x', '\uD800\uDC00\uDFFF']) {
+            for (const schema of schemas) expect(admits(schema.properties.content, value)).toBe(true);
+            expect(isDiscussionText(value)).toBe(false);
+        }
+        for (const value of ['\uD800\uDC00', '\uDBFF\uDFFF', 'x\uD83D\uDE42y']) expect(isDiscussionText(value)).toBe(true);
+        expect(isDiscussionText(null)).toBe(false);
+    });
 });
