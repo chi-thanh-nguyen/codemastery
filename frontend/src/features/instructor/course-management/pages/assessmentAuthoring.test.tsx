@@ -2686,3 +2686,23 @@ it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph 
     await click('Skills'); expect(text()).toContain('Saved: the skill Retained arrays');
     expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
 });
+
+
+it('FE18 scopes a retained graph refusal to Graph while Settings has its own refusal', async () => {
+    const body = { courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 2 } };
+    vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+    vi.mocked(addCoursePrerequisite).mockRejectedValue(http(409));
+    vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body, etag: '"current"' });
+    vi.mocked(replaceCourseAdaptiveSettings).mockRejectedValue(http(409, 'Settings-specific refusal'));
+    await mountApp(`/teach/courses/${courseId}/skills`);
+    await click('Variables', document.querySelector('[aria-label="Course skills"]')!);
+    await type('Prerequisites', 'Loops');
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === 'Loops')!;
+    await scopedAct(async () => { option.click(); }); await flush(); await click('Save skill');
+    expect(text()).toContain('because it would create a cycle');
+    await click('Adaptive mode'); expect(text()).not.toContain('because it would create a cycle');
+    await type('Minimum questions per skill', '3'); await click('Save settings');
+    const alerts = [...document.querySelectorAll('[role="alert"]')];
+    expect(alerts).toHaveLength(1); expect(alerts[0].textContent).toBe('Settings-specific refusal');
+    await click('Skill graph'); await click('Leave'); expect(text()).toContain('because it would create a cycle');
+});
