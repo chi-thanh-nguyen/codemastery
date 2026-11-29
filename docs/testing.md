@@ -19975,3 +19975,200 @@ instruction. Consented original-contributor author/committer metadata is
 `tihh647-ui <tihh647@gmail.com>`; authenticated publication uses `chi-thanh-nguyen`.
 Git metadata does not establish human implementation, legal identity or independent
 approval of this remediation.
+
+
+## IN15 focused final micro-delta independent review — 29 November 2026
+
+### Frozen revisions and independent disposition
+
+The incoming technical revision is PR #320 HEAD
+`e7425dccf369ea477f7f9570eee03b17d0de66a2`, branch
+`feature/in15-notification-listener`. Remote main and merge base are
+`41db49afbb00fb1058d40650caa984e65e982f4d`; the branch is 11 ahead / 0 behind.
+The complete PR-owned diff contains 14 files. Relative to the previous independent
+revision `6019cb3525ea903a4790458797ae368eedba4076`, the micro-delta changes only
+`InteractionAdminIntegrationTest.java`, +178/-6. No production listener change is
+part of this correction.
+
+The previous independent verdict at `6019cb3` remains **REQUEST_CHANGES**:
+CR01 was **PARTIALLY_FIXED**, CR02–CR06 were independently **VERIFIED_FIXED**,
+and IN15-CRDELTA-01/02 were confirmed P2 verification findings. Its 20 unit + 23
+PostgreSQL execution and six successful false-acceptance counterexamples were
+inspected with their raw reports, logs and patches. The four cardinality probes
+and two exemption probes demonstrated the old oracle's defect; their passing
+probe results did not close CR01. The three supplemental attribution/IR02 probes
+remain valid evidence. These historical outcomes are not rewritten.
+
+The independent incoming verdict, frozen before this evidence append, is
+**APPROVE_AFTER_GATES**. IN15-CRDELTA-01 and IN15-CRDELTA-02 are now independently
+**VERIFIED_FIXED**; overall CR01 is independently **VERIFIED_FIXED**. No new
+confirmed actionable source-code or CodeRabbit finding was established. All six
+existing CodeRabbit threads remain resolved; resolution alone was not used as
+proof. The incoming SonarCloud check succeeds and its posted summary reports no
+new issues; no check annotation was present in the incoming check-run snapshot.
+
+### Production-equivalent matching and exact probe identity
+
+Locally resolved Spring Context 7.0.9 bytecode confirms that publication of a plain
+payload constructs `PayloadApplicationEvent` with the publishing ApplicationContext
+as source. The multicaster matches the envelope's ResolvableType and the source's
+actual class, and includes both in its cache key. Security Core 7.1.1's genuine
+`DelegatingApplicationListener` tests each delegate's event class and source class
+before invoking it. All four producer event records and their publication sites
+were checked: ContentPublished, AssignmentGraded, QuizSubmitted and
+RecommendationCreated use this plain-payload path.
+
+The correction uses `application` in `runtimeSubscription`, probe discovery and
+the no-transaction adapter control; Security delegate matching uses
+`event.getSource().getClass()`. All matching registrations count before the
+approved members are selected. The genuine Security bean instance is exempted
+only after every delegate is proven non-consuming. The exact Interaction adapter,
+method, bean resolution, AFTER_COMMIT, REQUIRES_NEW, writable transaction and
+fallback-disabled checks remain. CT26/CT27/CT29 require one approved production
+member each; CT28 requires exactly Adaptive's synchronous member and Interaction's
+after-commit member. AD13's original `matchingListeners` already uses the same
+ApplicationContext source and is byte-identical to its accepted baseline.
+
+`importedContentProbeRegistration` captures the unique framework-created imported
+registration in fixture setup before the test body can mutate registrations. It
+requires the exact transactional adapter class, imported bean name, delivered
+method, target class and actual injected bean identity. A pre-existing additional
+matching probe registration is rejected during capture rather than adopted into
+the exemption. Only the captured object is exempted thereafter, with exactly one
+content exemption and zero exemptions for the other three events. Exact duplicates,
+metadata-bearing subclasses and replacements cannot reuse that object's exemption.
+The fixture and framework registration lifecycle were inspected; no earlier setup
+mutation substitutes a probe registration.
+
+### Eight real-producer controls and callback lifecycle
+
+The committed controls start from a passing runtime baseline, prove the injected
+registration matches, require rejection by the intended invariant, execute a real
+producer, verify invocation and restore the baseline:
+
+| Control | Real-producer witness and intended rejection |
+| --- | --- |
+| Source-restricted Content consumer | One invocation, exact ApplicationContext source; complete subscriber-set rejection in onContentPublished |
+| Source-restricted Grade consumer | One invocation, exact source; complete subscriber-set rejection in onAssignmentGraded |
+| Source-restricted Quiz consumer | One invocation from actual submission; complete subscriber-set rejection in onQuizSubmitted |
+| Source-restricted Recommendation consumer | One invocation from the actual Adaptive recommendation producer; rejection in onRecommendationCreated |
+| Source-restricted Security delegate | One invocation through the genuine Security infrastructure; non-consuming-delegate invariant rejects it |
+| Initialized exact-class probe duplicate | Real ContentProbe method invoked twice for this lesson; complete subscriber-set rejection |
+| Metadata-bearing probe adapter subclass | Injected adapter invoked once; complete subscriber-set rejection |
+| Replacement probe adapter | Real ContentProbe method invoked once; captured-original-presence invariant rejects it |
+
+Raw successful-run XML attributes each intentional after-commit failure to the
+corresponding production handler above. Quiz and recommendation cases do not pass
+on the other callback's failure: their listener matches the target payload type,
+exactly one target invocation is required, and only that target's runtime set is
+invalid. The positive quiz/recommendation control retains synchronous Adaptive
+execution in the producer's physical transaction and two distinct committed
+Interaction transactions.
+
+`assertIntentionalCardinalityCallbackFailure` requires an initially empty ledger,
+a normally returning producer, exactly one captured AssertionError, the intended
+invariant message and the same original Throwable object in `assertAll`'s reported
+failure before retirement. An extra/unexpected failure, wrong failure kind, failed
+producer or failed assertion prevents clearing; teardown still observes the ledger.
+There is no executor or multicaster error handler and these callbacks complete
+synchronously. The original catch-Throwable boundary encloses both checks and the
+real method; independent cleanup/witness aggregation is unchanged. Both existing
+AssertionError/RuntimeException controls and their cleanup-failure aggregation pass.
+No real unexplained isolation loss was cleared.
+
+Listeners are removed in finally blocks, replacement restores the original object,
+and the Security delegate is removed from the genuine delegate list. Post-removal
+queries requalify the complete target baseline and prove added registrations are
+absent; the replacement additionally proves the original is present. Resolved
+multicaster add/remove bytecode clears its retriever cache. Per-lesson probe counts
+isolate retained historical probe events. Shared fail-closed lifecycle source and
+its cleanup interception remain unchanged.
+
+### Fresh independent execution and sensitivity
+
+From the isolated incoming worktree's `backend/`:
+
+```bash
+./mvnw -o -B -Dtest=NotificationEventListenerTest '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejects*+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+ct26RealPublicationCapturesRecipientsAndDoesNotRecheckConsumerMembership+ct27ActualFirstGradeAndRegradeUseDistinctDeterministicIdentities+b7o14SuccessIsVisibleOnlyAfterTheCompleteProducerCommitAndUsesSeparatePhysicalTransactions' verify
+```
+
+**PASS: 20 unit + 20 PostgreSQL**, zero failures/errors/skips, confirmed from raw
+Surefire/Failsafe XML. The integration count is eight new controls, six previous
+cardinality controls, two IR02 controls, one no-transaction control and three
+positive producer controls covering all four event types. This is independent
+execution of incoming code, not author-side verification of a correction authored
+by this reviewer. Environment: Temurin 25.0.4.1, Maven Wrapper 3.9.16, Spring Boot
+4.1.1, Spring Context 7.0.9, Security Core 7.1.1, JUnit 6.0.3, Failsafe 3.5.6,
+Docker Desktop 29.8.1 and repository-built disposable PostgreSQL 17.11.
+
+Two bounded independent sensitivity runs used another disposable worktree:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejectsSourceRestricted*' verify
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejectsAdditionalOrReplacedContentProbeAdapters' verify
+```
+
+Reverting only source-envelope/delegate matching produces **5 expected failures**,
+0 errors/skips. Restoring that correction and reverting only exact probe exemption
+produces **3 expected failures**, 0 errors/skips. Every failure is the control's
+"Expected AssertionError ... but nothing was thrown", not reflection, producer,
+fixture or teardown failure. These intentional Maven exit-1 results prove control
+sensitivity; they are not qualification PASS runs. All temporary mutations were
+restored byte-for-byte, and both technical worktrees were clean before publication.
+
+### Preservation, omissions and remaining gates
+
+The independently accepted `c5939fc` archive's SHA-256 was verified as
+`f67246a45e7c0b4634642d8805963a749cf1ea5fcd42d77ac9bc2773231aa3e4`.
+The previous CR review archive is
+`65b62e5f76b1a5d9a48c5d334d0accaa978767b9cbdbb19ae409916a9d8fbc8f`;
+all 24 internal manifest entries verify. The CR author-evidence archive is
+`f951ff2ffa05e536d8872fcfb1141001309357ec9831b2a02aeb85c2c18a9db4`;
+all 28 internal entries verify. Its six adversarial and 36 unit + 23 PostgreSQL
+reports were inspected without reclassifying author execution as independent work.
+All 257 previously qualified production/build manifest entries match this HEAD;
+the listener blob remains `dc8101f53abbb2c7c60f7f462698dc5de19dff6c`.
+
+| Prior guarantee | Disposition in this review |
+| --- | --- |
+| CR02–CR06, including reachability, event-specific logging, exact PostgreSQL blocker PID, pool log attribution and deferred DDL isolation | PRESERVED_UNCHANGED; previous independent VERIFIED_FIXED remains valid |
+| IN15-IR-01 runtime fixture isolation and earlier producer notification preservation | PRESERVED_UNCHANGED; independent VERIFIED_FIXED and raw consumer/upgrade PASS logs retained |
+| IN15-IR-02 original Throwable and independent cleanup aggregation | PRESERVED_WITH_COMPATIBLE_ORACLE_EXTENSION; both controls REQUALIFIED_INDEPENDENTLY |
+| CT26–CT29 production semantics | PRESERVED_UNCHANGED; selected positive real-producer paths REQUALIFIED_INDEPENDENTLY |
+| CT11 persistence/idempotency and CT40/CT22 caller restrictions | PRESERVED_UNCHANGED |
+| AD13 exact two members and B6-V04/V11/V12 | PRESERVED_UNCHANGED; archived 36 unit/47 PostgreSQL evidence and unchanged source inspected |
+| B7-O13/O15 and non-success B7-O14 paths | PRESERVED_UNCHANGED; previous independent raw reports retained |
+| B7-O14 successful transaction separation | REQUALIFIED_INDEPENDENTLY |
+| Runtime privilege consumer and V008-to-V009 upgrade qualification | PRESERVED_UNCHANGED; exact manifest and archived raw PASS logs inspected |
+| Historical original IN07 independent-report archive | UNAVAILABLE as previously recorded; not substituted with an invented artifact |
+| Production capacity, residual-risk acceptance, QA and deployment | REQUIRES_FURTHER_REQUALIFICATION; outside this local review |
+
+No unaffected historical 416/675 or 195/93 execution, full backend, entire AD13,
+CR02–CR06 adversarial suite, runtime image/harness, frontend, E2E or unrelated VM
+suite was repeated: their material inputs and assertions are unchanged and the
+relevant raw prior evidence was available. The unchanged 20-case listener unit
+suite was inexpensive and did run. Hosted CI was read without waiting or dispatch.
+
+This publication appends evidence only; source, build and test inputs remain those
+independently reviewed at `e7425dcc`. Another technical independent review is not
+required merely for this accurate evidence append. Final remote SHA, body/thread
+readback and gate snapshot are retained in the task receipt. Existing GitHub
+approval is at historical `4e373fc`, with stale dismissal disabled; that stored
+approval is distinct from this exact technical-revision assessment.
+
+The Project Leader may submit or retain an Approve Review for the exact reviewed
+revision. No additional independent review is necessary. Approval is conditional
+on required final-head CI, eligible CODEOWNER/module review and LD-11 joint-owner
+review, QA06 and applicable QA03/QA04/QA05 acceptance, protected authorized squash
+integration and separate operational/release/deployment gates. Production pool and
+concurrency qualification and ADR011 residual-risk acceptance remain distinct.
+No approval was submitted, no merge/protection bypass was performed, Issue #187
+and Project status were not changed, and no deployment was attempted.
+
+OpenAI Codex performed this independent review and subsequent evidence-only
+publication under explicit Project Leader authorization. No material technical
+correction was authored in this review. Publication preserves the explicitly
+consented original contributor metadata `tihh647-ui <tihh647@gmail.com>`, verified
+from original commit `46f52c6`; the authenticated pusher is `chi-thanh-nguyen`.
+These self-declared Git fields and authenticated login do not establish legal
+identity, human implementation, a signature or a GitHub approving review.
