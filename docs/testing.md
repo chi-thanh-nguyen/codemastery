@@ -20172,3 +20172,138 @@ consented original contributor metadata `tihh647-ui <tihh647@gmail.com>`, verifi
 from original commit `46f52c6`; the authenticated pusher is `chi-thanh-nguyen`.
 These self-declared Git fields and authenticated login do not establish legal
 identity, human implementation, a signature or a GitHub approving review.
+
+
+## IN15 late CodeRabbit dispatch finding and bounded author remediation — 29 November 2026
+
+### Superseding disposition and independently frozen finding
+
+The preceding micro-delta assessment was frozen before a concurrent new CodeRabbit
+thread became visible in final readback. Its **APPROVE_AFTER_GATES** recommendation
+is superseded for overall CR01; the earlier entry remains an honest historical
+snapshot, not the current approval recommendation. Its independent closure of
+IN15-CRDELTA-01/02 remains valid. Publication `879169dd86f9592f705cbcf693cd2d39a3bef428`
+changed evidence only; its technical inputs were still `e7425dcc`.
+
+New thread [discussion_r4731520668](https://github.com/chi-thanh-nguyen/codemastery/pull/320#discussion_r4731520668)
+on technical revision `e7425dccf369ea477f7f9570eee03b17d0de66a2` was independently
+confirmed as **IN15-CRDELTA-03, P2** before corrective source editing. The frozen
+addendum verdict is **REQUEST_CHANGES**, overall CR01 **PARTIALLY_FIXED**.
+
+`witness` called `runtimeSubscription` only after producer commit. A plain listener
+could consume ContentPublishedEvent and remove itself during synchronous dispatch;
+the later registry was clean, so the oracle missed an actual unauthorized consumer
+(ADR012 §8/B7-O02). The same hole existed for a delegate that removed itself from
+the genuine Security infrastructure. Two bounded independent real-producer probes
+confirmed both false-acceptance paths: each consumer ran exactly once, then the
+late cardinality check and callback ledger passed and the notification committed.
+Raw two-case XML/logs and the probe patch are retained in the task archive. These
+are successful counterexamples, not successful closure.
+
+An earlier exploratory probe had one ordinary-consumer counterexample PASS and one
+Security-fixture assertion failure before producer execution. That Generic listener
+initially implemented only ResolvableType matching; the genuine Security delegator
+uses SmartApplicationListener's event-Class overload. Adding the correct Class
+overload produced the final two-case counterexample run (2/2, zero failures/errors/
+skips). The exploratory failure is retained and is not counted as qualification.
+
+### Smallest bounded correction and ownership
+
+Only `InteractionAdminIntegrationTest.java` and this append change. No production,
+contract, dependency, build, grant or runtime-harness change is made. The correction
+is **FIXED_AUTHOR_VERIFIED**, not independently approved by its author:
+
+- A nested test-only configuration supplies the same exact
+  SimpleApplicationEventMulticaster class and BeanFactory constructor used by
+  AbstractApplicationContext's default. A Mockito spy observes the real two-argument
+  multicast call. Existing exact-class, no-executor/no-error-handler checks remain.
+  The spy is reset through the existing MockitoSpyBean lifecycle; it is scoped to
+  NotificationSubscriptions, rather than replacing another suite's configuration.
+- After the imported ContentProbe registration is captured, the spy checks each
+  of the four real payload types immediately before actual dispatch. It verifies
+  the real source and ResolvableType, evaluates the unchanged complete subscriber
+  oracle and retains every failure by payload object identity. It still calls the
+  real multicaster so invalid consumers demonstrably execute.
+- Outcomes accumulate for repeated publication of the same object; a later valid
+  dispatch cannot overwrite an earlier failure. The after-commit witness rethrows
+  the original dispatch Throwable and still validates the live set on valid paths.
+- Teardown aggregates pending publication failures even if a producer rollback
+  prevents every after-commit callback. A failure already retained in the callback
+  ledger is not duplicated merely because it is also a publication outcome;
+  distinct failures and repeated callback observations remain retained.
+- Intentional retirement requires exactly one reported callback failure, one
+  pending publication identity, one pending Throwable and the exact same original
+  object. Any unrelated/additional failure prevents retirement. No shared isolation
+  loss is cleared to continue testing.
+- Two real-producer controls cover a self-removing generic consumer and Security
+  delegate. They prove one invocation, a committed publication, the intended
+  cardinality failure, original Throwable identity and clean restored registry.
+  Two further controls prove pending dispatch failure survives producer rollback,
+  nested cleanup/witness aggregation and re-publication of the same payload object.
+  All temporary consumers/delegates are removed in finally blocks.
+
+The original eight real-producer controls and six earlier registration controls
+remain. Their exemptions, approved identities, phases, fallback and transaction
+semantics are not weakened. All eight now retain the exact pre-dispatch failure
+rather than allowing a consumer to change the registry before observation.
+
+### Author-side verification on the final source bytes
+
+The first author-side correction run passed **20 unit + 22 PostgreSQL**. A later
+36-case PostgreSQL run passed; after adding repeated-payload retention and its
+specific rollback control, the final selected run passed **37 PostgreSQL**, zero
+failures/errors/skips, verified from raw Failsafe XML. These overlapping executions
+are not added. The unchanged 20-case unit suite's PASS remains applicable; the
+final integration selector intentionally did not rerun units:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#runtimeCardinalityRejects*+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+ct26RealPublicationCapturesRecipientsAndDoesNotRecheckConsumerMembership+ct27ActualFirstGradeAndRegradeUseDistinctDeterministicIdentities+b7o14*+ct26ActualProducerRollbackNeverCallsTheProductionListener+ct26PartialMultiRecipientFailureRollsBackOnlyNotificationsAndLogsNoContent+ct27FailureCannotUndoTheActualGrade+b7o15LockedAdmissionBlocksRealAssessmentWritersUntilNotificationCommit+b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver+deferredPostgresqlNotificationCommitFailureCannotUndoPublicationOrLeakResources+actualGradeAndQuizRecommendationEventsAreDiscardedOnProducerRollback' verify
+```
+
+The 37 cases comprise the previous independently selected 20, four new dispatch/
+rollback controls and 13 additional affected rollback, insert-fault, B7-O14,
+exact-PID B7-O15, pool-exhaustion and deferred-DDL paths. The latter were rerun
+because their shared witness now observes real dispatch; they were not repeated
+solely because HEAD changed. All use fresh disposable PostgreSQL infrastructure.
+Final Java SHA-256:
+`23725cc7fcdf4269e726415652c75d1200f695fb5b74802529ce13e7ecd30210`.
+
+`git diff --check` passes. All 257 production/build manifest entries remain equal
+to the prior independent baseline. Listener blob remains
+`dc8101f53abbb2c7c60f7f462698dc5de19dff6c`. AD13 source/live oracles, V11/V12,
+runtime fixture isolation, runtime consumer/upgrade harness and shared lifecycle
+source remain unchanged. The full documentation prefix through `879169d` is
+preserved byte-for-byte. The independent scratch worktree is restored before
+publication; only the bounded authorized source/evidence correction is published.
+
+### Final review boundary and remaining gates
+
+**Final delivery: IN15_MICRO_DELTA_FINDINGS_REMEDIATED_AUTHOR_VERIFIED.**
+IN15-CRDELTA-01/02 remain independently **VERIFIED_FIXED**. CR02–CR06 and IN15-IR-01/
+IR-02 retain their valid historical independent closure; the new compatible
+multicast/ledger extension has author-side verification and still needs focused
+independent closure. CT26–CT29 production correctness, CT11 persistence/idempotency,
+CT40/CT22 restrictions, AD13 B6-V04/V11/V12 and unchanged runtime qualification
+remain preserved. Nothing here reverses earlier valid production conclusions.
+
+Overall CR01 is **not independently closed** for this authored extension.
+IN15-CRDELTA-03 is **FIXED_AUTHOR_VERIFIED**; the residual review is precisely the
+test-only multicaster configuration/spy, pre-dispatch observation, identity-keyed
+accumulating outcomes, callback/teardown aggregation, intentional retirement and
+four new controls. Another full-scope IN15 or unchanged production review is not
+required. Do not treat a resolved CodeRabbit thread as independent acceptance.
+
+The Project Leader should obtain independent closure of this bounded delta before
+submitting or relying on an Approve Review for final HEAD. The historical GitHub
+approval at `4e373fc` does not supply that closure. Required final-head CI, eligible
+CODEOWNER/module and LD-11 joint-owner review, QA06/applicable QA03/QA04/QA05,
+protected authorized squash integration, production pool/concurrency qualification,
+ADR011 residual-risk acceptance and operational/release/deployment gates remain.
+Hosted CI is read without waiting or dispatch; no approval, merge, Issue closure,
+Project mutation or deployment is performed.
+
+OpenAI Codex independently confirmed and froze the late finding, then authored
+this correction under the same explicit Leader authorization. Consented original
+contributor author/committer metadata and authenticated Leader publication do not
+constitute human implementation, legal-identity proof, a signature or independent
+approval of this new material correction.

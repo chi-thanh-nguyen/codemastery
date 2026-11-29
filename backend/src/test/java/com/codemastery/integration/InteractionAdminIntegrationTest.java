@@ -1441,12 +1441,25 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         public void consume(Object payload) { }
     }
 
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    static class NotificationDispatchConfiguration {
+        @org.springframework.context.annotation.Bean(name=org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
+        org.springframework.context.event.SimpleApplicationEventMulticaster notificationMulticaster(
+                org.springframework.beans.factory.BeanFactory factory) {
+            // Same concrete class/constructor as AbstractApplicationContext's default multicaster.
+            return new org.springframework.context.event.SimpleApplicationEventMulticaster(factory);
+        }
+    }
+
     /** IN15: real producers, real production subscriptions and independent committed PostgreSQL reads. */
     @Nested
+    @org.springframework.context.annotation.Import(NotificationDispatchConfiguration.class)
     class NotificationSubscriptions {
         @DynamicPropertySource static void boundedAcquisition(DynamicPropertyRegistry registry) {
             registry.add("spring.datasource.hikari.connection-timeout", () -> "300");
         }
+        @MockitoSpyBean(name=org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
+        org.springframework.context.event.SimpleApplicationEventMulticaster publicationMulticaster;
         @MockitoSpyBean NotificationEventListener listener;
         @MockitoSpyBean com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener adaptiveListener;
         @MockitoSpyBean NotificationRepository notificationRows;
@@ -1470,6 +1483,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         final Instant submittedAt = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
         final List<Object> delivered = new ArrayList<>();
         final List<Throwable> callbackFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
+        // Identity keys distinguish separate publications even when record values compare equal.
+        final java.util.Map<Object, List<Throwable>> publicationOutcomes = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
         final List<Long> consumerTransactions = new ArrayList<>();
         final List<Long> adaptiveTransactions = new ArrayList<>();
         Long producerTransaction;
@@ -1499,6 +1514,13 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             long consumer = txid(); consumerTransactions.add(consumer);
             if (producerTransaction != null) assertNotEquals(producerTransaction, consumer);
             delivered.add(event);
+            assertTrue(publicationOutcomes.containsKey(event), "the oracle must observe the actual multicast dispatch");
+            var outcomes = publicationOutcomes.get(event);
+            if (!outcomes.isEmpty()) {
+                Throwable publicationFailure = outcomes.getFirst();
+                if (publicationFailure instanceof Error error) throw error;
+                throw (RuntimeException) publicationFailure;
+            }
             runtimeSubscription(event);
         }
 
@@ -1510,7 +1532,13 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         }
 
         private void assertCallbackWitnesses() {
-            org.junit.jupiter.api.Assertions.assertAll("After-commit witnesses", callbackFailures.stream()
+            var failures = new ArrayList<>(callbackFailures);
+            synchronized (publicationOutcomes) {
+                // A rollback can prevent every after-commit callback; its dispatch failure still matters.
+                for (var outcomes : publicationOutcomes.values()) for (Throwable failure : outcomes)
+                    if (failures.stream().noneMatch(existing -> existing == failure)) failures.add(failure);
+            }
+            org.junit.jupiter.api.Assertions.assertAll("After-commit witnesses", failures.stream()
                     .map(failure -> (org.junit.jupiter.api.function.Executable) () -> { throw failure; }));
         }
 
@@ -1671,6 +1699,24 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 return call.callRealMethod();
             }).when(target(notificationRows)).insertNew(any());
             importedContentProbeAdapter = importedContentProbeRegistration();
+            doAnswer(call -> {
+                org.springframework.context.ApplicationEvent envelope = call.getArgument(0);
+                if (envelope instanceof org.springframework.context.PayloadApplicationEvent<?> wrapped) {
+                    Object payload = wrapped.getPayload();
+                    if (payload instanceof ContentPublishedEvent || payload instanceof AssignmentGradedEvent
+                            || payload instanceof QuizSubmittedEvent || payload instanceof RecommendationCreatedEvent) {
+                        assertSame(application, envelope.getSource());
+                        assertEquals(wrapped.getResolvableType(), call.getArgument(1));
+                        var outcomes = publicationOutcomes.computeIfAbsent(payload,
+                                ignored -> new java.util.concurrent.CopyOnWriteArrayList<>());
+                        try { runtimeSubscription(payload); }
+                        catch (RuntimeException | Error failure) { outcomes.add(failure); }
+                    }
+                }
+                // Do not abort delivery: controls must prove that the unapproved consumer really runs.
+                return call.callRealMethod();
+            }).when(publicationMulticaster).multicastEvent(any(org.springframework.context.ApplicationEvent.class),
+                    any(org.springframework.core.ResolvableType.class));
         }
 
         @AfterEach void notificationCleanup() {
@@ -2161,6 +2207,94 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             };
         }
 
+        @ParameterizedTest @ValueSource(strings={"consumer", "securityDelegate"})
+        void runtimeCardinalityRejectsSelfRemovingConsumersOfActualProducerEvent(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var infrastructure = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                    .values().iterator().next();
+            var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils.getField(infrastructure, "listeners");
+            assertNotNull(delegates);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, ContentPublishedEvent.class).isAssignableFrom(type);
+                }
+                @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) {
+                    return type == org.springframework.context.PayloadApplicationEvent.class;
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource());
+                    assertTrue(((org.springframework.context.PayloadApplicationEvent<?>)event).getPayload() instanceof ContentPublishedEvent);
+                    seen.incrementAndGet();
+                    if (shape.equals("consumer")) bus.removeApplicationListener(this);
+                    else assertTrue(delegates.remove(this));
+                }
+            };
+            try {
+                if (shape.equals("consumer")) bus.addApplicationListener(added); else infrastructure.addListener(added);
+                assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertIntentionalCardinalityCallbackFailure(this::publish, shape.equals("consumer")
+                        ? "complete production subscriber set" : "Security delegate must not consume");
+                assertEquals(1, seen.get(), "the real producer must invoke the self-removing consumer");
+                assertEquals(List.of("published"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertEquals(0, notificationCount(), "the captured dispatch failure aborts the notification witness");
+                runtimeSubscription(payload); // The clean late registry must not erase the dispatch failure.
+            } finally { bus.removeApplicationListener(added); delegates.remove(added); }
+            runtimeSubscription(payload);
+        }
+
+        @ParameterizedTest @ValueSource(strings={"single", "repeatPayload"})
+        void runtimeCardinalityRejectsDispatchViolationEvenWhenProducerRollsBack(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, ContentPublishedEvent.class).isAssignableFrom(type);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent envelope) {
+                    assertSame(application, envelope.getSource());
+                    seen.incrementAndGet(); publicationMulticaster.removeApplicationListener(this);
+                    if (shape.equals("repeatPayload")) application.publishEvent(
+                            ((org.springframework.context.PayloadApplicationEvent<?>) envelope).getPayload());
+                }
+            };
+            try {
+                publicationMulticaster.addApplicationListener(added);
+                var rollback = new IllegalStateException("Synthetic producer rollback after dispatch");
+                assertSame(rollback, assertThrows(IllegalStateException.class, () -> writable().executeWithoutResult(tx -> {
+                    publish(); throw rollback;
+                })));
+                assertEquals(1, seen.get()); assertTrue(callbackFailures.isEmpty()); assertTrue(delivered.isEmpty());
+                assertEquals(List.of("hidden"), independentRead("SELECT publication_status FROM lessons WHERE id=?", hiddenLesson));
+                assertEquals(0, notificationCount());
+                var pending = publicationOutcomes.entrySet().stream().filter(entry -> !entry.getValue().isEmpty()).toList();
+                assertEquals(1, pending.size()); assertEquals(1, pending.getFirst().getValue().size());
+                Throwable original = pending.getFirst().getValue().getFirst();
+                assertTrue(original instanceof AssertionError);
+                assertTrue(original.getMessage().contains("complete production subscriber set"));
+                var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertCallbackWitnesses);
+                assertEquals(1, reported.getFailures().size()); assertSame(original, reported.getFailures().getFirst());
+                var cleanupFailure = new IllegalStateException("Synthetic cleanup failure with pending dispatch violation");
+                var combined = assertThrows(org.opentest4j.MultipleFailuresError.class,
+                        () -> verifyCleanupAndWitnesses(() -> { throw cleanupFailure; }));
+                assertEquals(2, combined.getFailures().size()); assertSame(cleanupFailure, combined.getFailures().getFirst());
+                var witnesses = (org.opentest4j.MultipleFailuresError) combined.getFailures().get(1);
+                assertEquals(1, witnesses.getFailures().size()); assertSame(original, witnesses.getFailures().getFirst());
+                assertSame(pending.getFirst().getValue(), publicationOutcomes.remove(pending.getFirst().getKey()));
+                assertCallbackWitnesses(); // Retire only the fully verified simulation, after both aggregations.
+            } finally { publicationMulticaster.removeApplicationListener(added); }
+            runtimeSubscription(payload);
+        }
+
         private void assertIntentionalCardinalityCallbackFailure(Runnable producer, String reason) {
             assertTrue(callbackFailures.isEmpty());
             producer.run();
@@ -2169,7 +2303,15 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertTrue(original instanceof AssertionError);
             assertTrue(original.getMessage().contains(reason), original::getMessage);
             var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertCallbackWitnesses);
+            assertEquals(1, reported.getFailures().size());
             assertSame(original, reported.getFailures().getFirst());
+            synchronized (publicationOutcomes) {
+                var pending = publicationOutcomes.entrySet().stream().filter(entry -> !entry.getValue().isEmpty()).toList();
+                assertEquals(1, pending.size(), "no unrelated dispatch failure may be retired");
+                assertEquals(1, pending.getFirst().getValue().size());
+                assertSame(original, pending.getFirst().getValue().getFirst());
+                publicationOutcomes.remove(pending.getFirst().getKey());
+            }
             callbackFailures.clear(); // Retire only this exact, independently asserted intentional failure.
         }
 
