@@ -79,6 +79,21 @@ finally:
 /** Track immediately after creation, before any fallible content/publication work. */
 class CleanupAssertionError extends Error {}
 
+/** A malformed page cannot establish that an owned Course is absent. */
+function cataloguePage(value, page) {
+    if (!value || typeof value !== 'object' || value.page !== page || value.size !== 100
+        || !Number.isSafeInteger(value.totalElements) || value.totalElements < 0
+        || !Number.isSafeInteger(value.totalPages) || value.totalPages < 0
+        || value.totalPages !== Math.ceil(value.totalElements / 100)
+        || !Array.isArray(value.content)
+        || value.content.length !== Math.min(100, Math.max(0, value.totalElements - page * 100))
+        || value.content.some(course => !course || typeof course.id !== 'string'
+            || !new RegExp(`^${uuid}$`, 'i').test(course.id))) {
+        throw new CleanupAssertionError('invalid catalogue pagination response');
+    }
+    return value;
+}
+
 export class OwnedCourses {
     #courses = new Map();
     get size() { return this.#courses.size; }
@@ -98,15 +113,16 @@ export class OwnedCourses {
                 // Concealed public detail alone does not prove catalogue exclusion.
                 const catalogue = await request.get(new URL('/api/courses?size=100', api).href, { timeout: 10_000 });
                 if (catalogue.status() !== 200) throw new CleanupAssertionError(`catalogue returned ${catalogue.status()}`);
-                const first = await catalogue.json();
+                const first = cataloguePage(await catalogue.json(), 0);
                 for (let page = 0; page < first.totalPages; page++) {
                     let result = first;
                     if (page > 0) {
                         const response = await request.get(new URL(`/api/courses?size=100&page=${page}`, api).href, { timeout: 10_000 });
                         if (response.status() !== 200) throw new CleanupAssertionError(`catalogue page returned ${response.status()}`);
-                        result = await response.json();
+                        result = cataloguePage(await response.json(), page);
+                        if (result.totalElements !== first.totalElements) throw new CleanupAssertionError('catalogue population changed during cleanup');
                     }
-                    if (result.content.some(course => course.id === id)) throw new CleanupAssertionError('hidden Course remains in public catalogue');
+                    if (result.content.some(course => course.id.toLowerCase() === id.toLowerCase())) throw new CleanupAssertionError('hidden Course remains in public catalogue');
                 }
             } catch (error) {
                 // Continue with every owned resource, and never include credential values.

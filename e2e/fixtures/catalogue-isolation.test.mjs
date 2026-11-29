@@ -95,7 +95,7 @@ test('owned cleanup is repeatable, covers partial setup and never stops after on
             return { status: () => 200 };
         },
         async get(url) {
-            return url.includes('?') ? { status: () => 200, json: async () => ({ totalPages: 2, content: [] }) }
+            return url.includes('?') ? { status: () => 200, json: async () => cataloguePage() }
                 : { status: () => 404 };
         },
     };
@@ -116,8 +116,71 @@ test('cleanup detects a Course still present on a later catalogue page', async (
     const failures = await owned.cleanup({
         put: async () => ({ status: () => 200 }),
         get: async url => !url.includes('?') ? { status: () => 404 } : {
-            status: () => 200, json: async () => ({ totalPages: 2, content: url.includes('page=1') ? [{ id }] : [] }),
+            status: () => 200, json: async () => url.includes('page=1') ? cataloguePage([id.toUpperCase()], 101, 1)
+                : cataloguePage(Array(100).fill(other), 101),
         },
     }, 'http://disposable.test');
     assert.deepEqual(failures, [`Course ${id}: hidden Course remains in public catalogue`]);
+});
+
+function cataloguePage(ids = [], totalElements = ids.length, page = 0) {
+    return { page, size: 100, totalElements, totalPages: Math.ceil(totalElements / 100), content: ids.map(id => ({ id })) };
+}
+
+test('cleanup accepts a valid multi-page catalogue only after checking every page', async () => {
+    const owned = new OwnedCourses(); owned.track(id, {});
+    const pages = [];
+    const failures = await owned.cleanup({
+        put: async () => ({ status: () => 200 }),
+        get: async url => {
+            if (!url.includes('?')) return { status: () => 404 };
+            const page = Number(new URL(url).searchParams.get('page') ?? 0);
+            pages.push(page);
+            return { status: () => 200, json: async () => cataloguePage(Array(page === 0 ? 100 : 1).fill(other), 101, page) };
+        },
+    }, 'http://disposable.test');
+    assert.deepEqual(failures, []);
+    assert.deepEqual(pages, [0, 1]);
+});
+
+test('cleanup refuses malformed catalogue pages instead of skipping exclusion checks', async () => {
+    const valid = cataloguePage([id]);
+    const missingPages = { ...valid }; delete missingPages.totalPages;
+    const malformed = [
+        null, {}, missingPages,
+        ...[-1, 0.5, '1', Number.MAX_SAFE_INTEGER + 1, 0, 2].map(totalPages => ({ ...valid, totalPages })),
+        ...[-1, 0.5, '1', Number.MAX_SAFE_INTEGER + 1, 0, 101].map(totalElements => ({ ...valid, totalElements })),
+        { ...valid, page: 1 }, { ...valid, size: 20 }, { ...valid, content: null },
+        { ...valid, content: [] }, { ...valid, content: [null] }, { ...valid, content: [{}] },
+        { ...valid, content: [{ id: 'not-a-uuid' }] },
+    ];
+    for (const response of malformed) {
+        const owned = new OwnedCourses(); owned.track(id, {});
+        const failures = await owned.cleanup({
+            put: async () => ({ status: () => 200 }),
+            get: async url => !url.includes('?') ? { status: () => 404 }
+                : { status: () => 200, json: async () => response },
+        }, 'http://disposable.test');
+        assert.deepEqual(failures, [`Course ${id}: invalid catalogue pagination response`], JSON.stringify(response));
+    }
+});
+
+test('cleanup validates later pages and continues with remaining owned Courses', async () => {
+    for (const later of [
+        {}, cataloguePage([], 101, 1), cataloguePage([other], 101, 0),
+        cataloguePage([other, other], 102, 1),
+    ]) {
+        const owned = new OwnedCourses(); owned.track(id, {}); owned.track(other, {});
+        let hides = 0;
+        const failures = await owned.cleanup({
+            put: async () => { hides++; return { status: () => 200 }; },
+            get: async url => !url.includes('?') ? { status: () => 404 } : {
+                status: () => 200, json: async () => url.includes('page=1') ? later
+                    : cataloguePage(Array(100).fill('00000000-0000-4000-8000-000000000001'), 101),
+            },
+        }, 'http://disposable.test');
+        assert.equal(hides, 2);
+        assert.equal(failures.length, 2);
+        assert.ok(failures.every(failure => /invalid catalogue pagination response|catalogue population changed during cleanup/.test(failure)));
+    }
 });
