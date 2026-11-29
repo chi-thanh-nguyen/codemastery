@@ -3553,9 +3553,13 @@ releasing or publishing newer work.
 
 A skill sequence retains acknowledged, refused, unknown and unattempted steps in
 the same Course owner. Navigation stops later unsent steps without pretending
-that earlier committed requests rolled back. Graph notices remain scoped to
-Graph (or the outer Course frame after leaving Skills); successful partial
-outcomes use a status region and refusal/unknown messages use alerts. Mapping
+that earlier committed requests rolled back. Graph-specific results remain owned
+by the Course/session but are presented only in Graph, including on return after
+navigation; acknowledged partial outcomes use a status region and refusal/unknown
+messages use alerts. Shared Course-level pending, uncertainty and reconciliation
+messages remain available to their existing consumers through CourseRefreshAlert.
+Unrelated Course tabs, nested editors, Lesson mapping and Adaptive mode do not
+present the retained graph-specific result. Mapping
 rows retain Saving/Refreshing mappings through the causally eligible graph read,
 including read-failure recovery and keyboard focus restoration.
 

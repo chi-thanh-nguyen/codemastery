@@ -22,6 +22,7 @@ import type { SkillSource } from '../components/QuestionForm';
 import { AppRouter } from '../../../../routes';
 import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings, addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import type { OwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
+import { listLessonDiscussion } from '../../../interaction/api/discussionApi';
 import { instantMicros, localInputToRfc3339, resolveDeadlineIso, sameAssignment, sameInstant, toLocalDateTimeInput } from './AssignmentEditorPage';
 
 import type { SharedCourseContextState } from '../hooks/useCourseEditor';
@@ -53,6 +54,9 @@ vi.mock('../api/instructorCourseApi', async (original) => ({
 vi.mock('../../skill-graph-editor/api/skillGraphApi', async (original) => ({
     ...await original<object>(), getCourseAdaptiveSettings: vi.fn(), replaceCourseAdaptiveSettings: vi.fn(), getOwnedSkillGraph: vi.fn(), createCourseSkill: vi.fn(), updateCourseSkill: vi.fn(), addCoursePrerequisite: vi.fn(),
     removeCoursePrerequisite: vi.fn(), mapCourseLessonSkill: vi.fn(), unmapCourseLessonSkill: vi.fn(),
+}));
+vi.mock('../../../interaction/api/discussionApi', async original => ({
+    ...await original<object>(), listLessonDiscussion: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -2655,40 +2659,149 @@ it('FE18 retained graph sequence reports acknowledged steps and a later refusal 
     await act(async () => { option.click(); }); await flush();
     await act(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
     await click('Content');
+    expect(document.querySelector('[aria-label="Lessons in Control Flow"]')).toBeTruthy();
+    expect(text()).toContain('A sent change is still pending.');
     await act(async () => { reject(http(409)); }); await settle();
-    expect(text()).toContain('Saved: the skill New arrays.');
+    expect(sharedProbe.skillSaveResult?.message).toContain('Saved: the skill New arrays.');
+    expect(text()).not.toContain('Saved: the skill New arrays.');
+    vi.mocked(listLessonDiscussion).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    await click('Q&A');
+    expect(location).toBe(`/teach/courses/${courseId}/qa`);
+    expect([...document.querySelectorAll('[role="region"]')].map(node => node.getAttribute('aria-label'))).toContain('Q&A section');
+    expect(text()).toContain('No questions on this lesson yet.');
+    expect(listLessonDiscussion).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain('Saved: the skill New arrays.');
+    await click('Skills');
+    const retained = [...document.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes('Saved: the skill New arrays.'));
+    expect(retained).toHaveLength(1);
+    expect(retained[0].textContent).toContain('because it would create a cycle');
     expect(text()).not.toContain('Nothing was saved.');
     expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+    expect(getOwnedCourse).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2);
 });
 
 
-it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
-    const made = { id: arrays.id, name: 'Retained arrays', description: null };
-    vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockResolvedValue(graphOf({ skills: [loops, variables, made] }));
-    vi.mocked(createCourseSkill).mockResolvedValue(made);
-    let resolve!: () => void, reject!: (error: unknown) => void;
-    vi.mocked(addCoursePrerequisite).mockImplementationOnce(() => new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
-    await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', made.name);
-    for (const name of ['Variables', 'Loops']) {
-        await type('Prerequisites', name);
-        const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === name)!;
-        await scopedAct(async () => { option.click(); }); await flush();
-    }
+const graphNoticeDestinations = ['Content', 'Assessments', 'Q&A', 'Settings', 'Lesson mapping', 'Adaptive mode', 'Lesson editor', 'Quiz editor', 'Assignment editor'] as const;
+describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolation on %s', destination => {
+    it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
+        const made = { id: arrays.id, name: 'Retained arrays', description: null };
+        const refreshed = graphOf({ skills: [loops, variables, made], prerequisites: outcome === 'acknowledged'
+            ? [...graphOf().prerequisites, { skillId: made.id, prerequisiteSkillId: variables.id }] : graphOf().prerequisites });
+        vi.mocked(getOwnedSkillGraph).mockResolvedValueOnce(graphOf()).mockResolvedValue(refreshed);
+        vi.mocked(createCourseSkill).mockResolvedValue(made);
+        vi.mocked(listLessonDiscussion).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: { courseId, adaptiveEnabled: false, policy: null }, etag: '"scope"' });
+        vi.mocked(readOwnedQuiz).mockResolvedValue(quiz());
+        vi.mocked(readOwnedAssignment).mockResolvedValue(assignment());
+        let resolve!: () => void, reject!: (error: unknown) => void;
+        vi.mocked(addCoursePrerequisite).mockImplementationOnce(() => new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', made.name);
+        for (const name of ['Variables', 'Loops']) {
+            await type('Prerequisites', name);
+            const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent === name)!;
+            await scopedAct(async () => { option.click(); }); await flush();
+        }
+        await scopedAct(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
+        expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+        const sentOptions = vi.mocked(addCoursePrerequisite).mock.calls[0][3]!;
+        await click('Content');
+        if (destination === 'Lesson mapping' || destination === 'Adaptive mode') {
+            await click('Skills'); await click(destination);
+        } else if (destination.endsWith(' editor')) {
+            const path = destination === 'Lesson editor' ? `lessons/${lessonOneId}`
+                : destination === 'Quiz editor' ? `quizzes/${quizId}` : `assignments/${assignmentId}`;
+            await scopedAct(async () => navigateProbe(`/teach/courses/${courseId}/${path}`)); await flush();
+        } else if (destination !== 'Content') await click(destination);
+        const assertDestination = () => {
+            if (destination === 'Content') expect(document.querySelector('[aria-label="Lessons in Control Flow"]')).toBeTruthy();
+            else if (destination === 'Assessments') expect(text()).toContain('Question 1');
+            else if (destination === 'Q&A') {
+                expect(location).toBe(`/teach/courses/${courseId}/qa`);
+                expect([...document.querySelectorAll('[role="region"]')].map(node => node.getAttribute('aria-label'))).toContain('Q&A section');
+                expect(text()).toContain('No questions on this lesson yet.');
+            } else if (destination === 'Settings') expect(field('Course title').value).toBe('Python Foundations');
+            else if (destination === 'Lesson mapping') expect(document.querySelector('[data-mapping-add]')).toBeTruthy();
+            else if (destination === 'Adaptive mode') expect(find('Save settings')).toBeTruthy();
+            else if (destination === 'Lesson editor') expect(field('Lesson title').value).toBe('For Loops');
+            else if (destination === 'Quiz editor') expect(field('Quiz title').value).toBe('Loops check');
+            else expect(field('Assignment title').value).toBe('Loops Lab');
+        };
+        assertDestination();
+        expect(sharedProbe.courseId).toBe(courseId); expect(sharedProbe.mutationPending).toBe(true);
+        expect(sentOptions.signal?.aborted).toBe(false); expect(sentOptions.isCurrent?.()).toBe(true);
+        const hasSharedSafety = destination !== 'Quiz editor';
+        if (hasSharedSafety) expect(text()).toContain('A sent change is still pending.');
+        await scopedAct(async () => { if (outcome === 'acknowledged') resolve(); else reject(outcome === 'refused' ? http(409) : new ApiError('network', 'Unknown edge')); }); await settle(3);
+        assertDestination();
+        const result = sharedProbe.skillSaveResult!;
+        expect(result.message).toContain('Saved: the skill Retained arrays'); expect(result.message).toMatch(/1 (?:other )?change was not attempted/);
+        expect(result.severity).toBe(outcome === 'acknowledged' ? 'info' : 'error');
+        expect(text()).not.toContain('Saved: the skill Retained arrays');
+        expect(text()).not.toContain('because it would create a cycle');
+        expect(text()).not.toContain("We couldn't confirm whether this change was saved");
+        expect(sharedProbe.mutationPending).toBe(false);
+        expect(text()).not.toContain('A sent change is still pending.');
+        // The Questions fixture references Arrays, absent in the initial graph: its one missing-skill read is legitimate.
+        const graphReads = destination === 'Assessments' ? 3 : 2;
+        expect(addCoursePrerequisite).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(graphReads);
+        expect(getOwnedCourse).toHaveBeenCalledTimes(1);
+        expect(sharedProbe.skillGraph.graph).toEqual(refreshed);
+        expect(sharedProbe.skillGraph.graph?.skills.filter(skill => skill.id === made.id)).toHaveLength(1);
+        expect(sharedProbe.mutationUncertain).toBe(outcome === 'unknown');
+        if (outcome === 'unknown' && hasSharedSafety) {
+            expect(text()).toContain('A change had an unknown outcome.');
+            expect(find('Inspect current state')).toBeTruthy();
+        }
+        else expect(text()).not.toContain('A change had an unknown outcome.');
+        if (destination === 'Lesson mapping' || destination === 'Adaptive mode') await click('Skill graph');
+        else { await scopedAct(async () => navigateProbe(`/teach/courses/${courseId}/skills`)); await flush(); }
+        expect(document.querySelector('[aria-label="Course skills"]')).toBeTruthy();
+        const retained = [...document.querySelectorAll('[role="status"], [role="alert"]')].filter(node => node.textContent?.includes('Saved: the skill Retained arrays'));
+        expect(retained).toHaveLength(1); expect(retained[0].textContent).toBe(result.message);
+        expect(retained[0].getAttribute('role')).toBe(outcome === 'acknowledged' ? 'status' : 'alert');
+        if (outcome === 'acknowledged') expect(result.message).toContain('Variables as a prerequisite');
+        else if (outcome === 'refused') expect(result.message).toContain('because it would create a cycle');
+        else expect(result.message).toContain("We couldn't confirm whether this change was saved: Variables as a prerequisite.");
+        expect(text()).not.toContain('Nothing was saved.');
+        expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+        expect(updateCourseSkill).not.toHaveBeenCalled(); expect(removeCoursePrerequisite).not.toHaveBeenCalled();
+        expect(getOwnedSkillGraph).toHaveBeenCalledTimes(graphReads); expect(getOwnedCourse).toHaveBeenCalledTimes(1);
+        await click('Close', retained[0]); expect(sharedProbe.skillSaveResult).toBeNull();
+        await click('Content'); await click('Skills');
+        expect(text()).not.toContain('Saved: the skill Retained arrays');
+        expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+    });
+});
+
+
+it.each(['course', 'session'] as const)('FE18-IR-08 isolates late graph settlement after %s replacement', async boundary => {
+    let finish!: (value: typeof arrays) => void;
+    vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+    vi.mocked(createCourseSkill).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await mountApp(`/teach/courses/${courseId}/skills`); await click('Add skill'); await type('Skill name', 'Obsolete skill');
     await scopedAct(async () => { find('Add skill', document.querySelector('form')!).click(); }); await flush();
-    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
-    await click('Content');
-    await scopedAct(async () => { if (outcome === 'acknowledged') resolve(); else reject(outcome === 'refused' ? http(409) : new ApiError('network', 'Unknown edge')); }); await settle(3);
-    expect(text()).toContain('Saved: the skill Retained arrays'); expect(text()).toMatch(/1 (?:other )?change was not attempted/);
-    expect(addCoursePrerequisite).toHaveBeenCalledTimes(1); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2);
-    expect(sharedProbe.mutationUncertain).toBe(outcome === 'unknown');
-    const retained = [...document.querySelectorAll(outcome === 'acknowledged' ? '[role="status"]' : '[role="alert"]')].find(node => node.textContent?.includes('Saved: the skill Retained arrays'));
-    expect(retained).toBeTruthy();
-    if (outcome === 'unknown') expect(text()).toContain("We couldn't confirm whether this change was saved");
-    else expect(text()).not.toContain('A change had an unknown outcome.');
-    await click('Skills'); expect(text()).toContain('Saved: the skill Retained arrays');
-    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
+    const sent = vi.mocked(createCourseSkill).mock.calls[0][2]!;
+    const obsoleteRecord = sharedProbe.recordSkillSaveResult!;
+    if (boundary === 'course') {
+        vi.mocked(getOwnedCourse).mockResolvedValue(ownedCourseFixture({ id: arrays.id }));
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf({ courseId: arrays.id }));
+        await scopedAct(async () => navigateProbe(`/teach/courses/${arrays.id}/skills`)); await flush();
+        expect(sharedProbe.courseId).toBe(arrays.id);
+    } else {
+        auth = { ...auth, generation: 2, isCurrent: value => value === 2 };
+        await mountApp(`/teach/courses/${courseId}/skills`);
+    }
+    expect(document.querySelector('[aria-label="Course skills"]')).toBeTruthy();
+    expect(sent.signal?.aborted).toBe(true); expect(sent.isCurrent?.()).toBe(false);
+    await scopedAct(async () => {
+        obsoleteRecord({ severity: 'error', message: 'Obsolete graph result' });
+        finish({ ...arrays, name: 'Obsolete skill' });
+    }); await settle(3);
+    expect(sharedProbe.skillSaveResult).toBeNull(); expect(sharedProbe.mutationPending).toBe(false);
+    expect(text()).not.toContain('Obsolete graph result'); expect(text()).not.toContain('Obsolete skill');
+    expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).not.toHaveBeenCalled();
+    expect(getOwnedSkillGraph).toHaveBeenCalledTimes(2); expect(getOwnedCourse).toHaveBeenCalledTimes(2);
 });
-
 
 it('FE18 scopes a retained graph refusal to Graph while Settings has its own refusal', async () => {
     const body = { courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 2 } };

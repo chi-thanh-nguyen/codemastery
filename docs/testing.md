@@ -11528,6 +11528,108 @@ Bash 3.2 command path without a cache and tests argument boundaries directly fro
 the committed production shell, with Docker replaced only by an argument recorder.
 
 
+## FE18 IR-08 targeted notice-scope remediation — 29 November 2026
+
+Refs #203 / PR #318. This record supplements the historical comprehensive review
+below. The subsequent Focused Final Delta Independent Review at
+`ec99c097bf3a51c40f3488fbcd815aaa8cc0fffa` returned **REQUEST_CHANGES**:
+IR-01, IR-02, IR-04, IR-05 and IR-06 were independently `VERIFIED_FIXED`;
+IR-03 was `PARTIALLY_FIXED` solely because of the new P2 **FE18-IR-08**.
+That finding and those historical dispositions are preserved.
+
+### Scope and correction
+
+The refreshed initial main is `ea0d0b33b67196e091c2de48ad1181be41a1df0e`;
+the initial target HEAD is the reviewed `ec99c097` above and already contains
+that main, including FE13 #271, FE14 and FE21 #317. FE22 #319 remains separate
+at `99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; its report-route/header delta
+does not affect this correction. No FE22 source is imported.
+
+`CourseEditorFrame` rendered `skillSaveResult` whenever `tab !== 'skills'`.
+This caused graph-specific acknowledged/refused/unknown results to appear on
+Content, Assessments, Q&A and general Settings. The only production change removes
+that two-line rendering. `CourseSkillsEditor` retains its existing Graph-only
+presentation and status/alert roles. `useSharedCourseState` retains the ledger,
+settlement, course/session identity, mutation owner and reconciliation floors.
+`CourseRefreshAlert` remains byte-identical. No result is cleared on navigation;
+deliberate Graph dismissal still clears it. No Settings, backend, HTTP, permission,
+dependency or test-runner configuration changes are made.
+
+### Regression matrix and executed verification
+
+The parametrized routed test in `assessmentAuthoring.test.tsx` uses a deferred
+first prerequisite request after an acknowledged create, with a second prerequisite
+still unsent. Each of nine destinations is mounted before settlement: Content,
+Assessments, Q&A, general Settings, Lesson mapping, Adaptive mode, and the Lesson,
+Quiz and Assignment editors. API doubles supply data; the real AppRouter,
+Course/session owner and production views run. This is component evidence, not a
+new real-browser/backend qualification.
+
+| Sent prerequisite settlement | Outside Graph | Returning to Graph |
+| --- | --- | --- |
+| Acknowledged | No graph-specific result; shared pending ends | One exact retained status: created skill and acknowledged prerequisite, one unattempted step |
+| Confirmed 409 refusal | No graph-specific result | One exact retained alert: acknowledged create, cycle refusal and one unattempted step |
+| Network/unknown | No graph-specific result; existing shared uncertainty/inspection remains on CourseRefreshAlert consumers | One exact retained unknown-outcome alert; acknowledged create and unattempted step remain distinct |
+
+All 27 cases assert owner currentness and a non-aborted sent request after view
+departure, no next prerequisite, one create, no update/removal, reconciled graph,
+one Course read, and two graph reads (three for Assessments, whose initial Question
+fixture requires its existing missing-skill lookup). Graph return preserves these
+counts, never duplicates a notice, and deliberate dismissal survives another
+Content/Graph round trip. The existing Content reproduction now also mounts real
+Q&A and checks absence before returning to Graph. Two additional deferred cases
+reject stale ledger callbacks and late settlements after course/session replacement.
+The existing Graph-versus-Adaptive refusal test and lifecycle assertions remain.
+
+Commands below ran from `frontend/`, using Node 24.21.0, npm 11.19.0 and the
+unchanged lockfile. Counts overlap and must not be summed.
+
+| Command / checkout | Actual result |
+| --- | --- |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE18 retained graph sequence\|FE18-IR-08\|FE18 scopes a retained graph' --maxWorkers=1` | 29 passed before the two additional identity cases; 208 intentionally unselected |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/pages/adaptiveSettings.test.tsx -t FE18 --maxWorkers=1` | 70 passed in two files; 189 intentionally unselected; includes all 27 scope cases and both identity cases |
+| Final scope oracles copied into an isolated original `ec99c097` checkout; `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE18 retained graph sequence\|FE18-IR-08 retained graph notice isolation' --maxWorkers=1` | Expected exit 1: 13 failures at the graph-result absence oracle (four outer tabs × three outcomes, plus the Content reproduction); 15 passes, 211 unselected |
+| Original independent review's unchanged `finalDeltaIndependent.test.tsx`; `npm test -- src/features/instructor/course-management/pages/finalDeltaIndependent.test.tsx -t 'independent graph partial\|independent Q&A' --maxWorkers=1`, original then corrected production | Original: expected exit 1, all three leak probes failed. Corrected: all three passed; 14 unselected in each. Temporary probe not committed |
+| `npm run build` | Typecheck and production build passed; existing large-chunk advisory remains |
+| `git diff --check` | Passed |
+
+Retained setup attempts: the first Q&A selector did not resolve despite the correct
+route; the corrected oracle inspects actual region labels and loaded discussion
+content. The first expanded matrix correctly exposed the existing Assessments
+missing-skill read and Assignment shared uncertainty message; final assertions
+preserve both. Final validation ran with the temporary independent probe removed.
+No global timeout, retry, isolation or cancellation/drain setting was altered.
+
+### Evidence preservation, self-audit and remaining gates
+
+The complete production delta is presentation-only. Relative to `ec99c097`, the
+backend/N7 producers and oracles, `useCourseEditor.ts`, `useAdaptiveSettings.ts`,
+`useSkillGraph.ts`, `SkillGraphEditorPage.tsx`, transport, routes, FE13 Q&A,
+FE14 Lesson authoring and FE21 implementation are unchanged. Existing test bodies
+outside the two corrected retained-result oracles are unchanged; the file adds
+only a discussion read double and new scoped/identity assertions. The prior
+independent closures of IR-01/02/04/05/06 and IR-03's ownership/form-identity portion
+remain applicable to that unchanged scope. Historical PostgreSQL, Linux, browser,
+responsive and four-feature integration results are reused only within that scope;
+they were not rerun or represented as new evidence.
+
+Full backend, full E2E, responsive geometry and unrelated frontend suites are
+unnecessary for removing one render site and were skipped under explicit task
+authorization. New hosted CI was not awaited. Self-audit checked that no graph
+result is discarded to hide it, shared safety remains, original-leak negative
+controls fail, no sibling source enters the PR, and history/attribution are retained.
+
+**FE18_IR08_TARGETED_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**:
+IR-08 and IR-03's residual presentation condition are `FIXED_AUTHOR_VERIFIED`.
+OpenAI Codex authored this correction and verification; this is not
+`VERIFIED_FIXED_INDEPENDENTLY` and does not approve readiness. A **Focused Final
+Micro-delta Independent Review** must inspect these two presentation dispositions.
+Required exact-head hosted checks, CODEOWNER approval, protected integration,
+QA and deployment remain separate. No approval, merge, Issue closure, Project
+write, protection change or deployment is included. The introducing commit and
+PR evidence identify publication; final remote SHAs are recorded in the delivery
+receipt rather than predicted here.
+
 ## FE18 comprehensive independent review and remediation — 29 November 2026
 
 Refs #203. OpenAI Codex performed this review, the resulting implementation, and
