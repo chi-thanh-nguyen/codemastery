@@ -18367,3 +18367,90 @@ corrections under the Leader's explicit delegation. Git author and committer use
 the original contributor metadata by consent; authenticated pusher is separately
 verified as `chi-thanh-nguyen`. Git metadata is not proof of human implementation,
 legal identity, approval or a cryptographic signature.
+
+
+## PR #321 targeted CodeRabbit remediation — 29 November 2026
+
+### Baseline, authority and finding dispositions
+
+The Leader explicitly authorized verification and direct remediation of every still-valid
+CodeRabbit finding in the existing PR, targeted listener/V11/V12 execution, contributor
+metadata preservation, commit and push. Main was refreshed at
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`; incoming PR HEAD was the supplied
+`f4bad82c5ac33406e0d1b65ad7bb3df5cdc375ed`, containing that main revision.
+The complete GitHub review-thread inventory contained four open, current CodeRabbit
+threads, with no additional comment/thread pages. All four were independently
+confirmed against that source; remediation and its execution below are author-side
+verification, not independent approval. Effective ADR007 §§9–12, ADR011 §§4–5/16
+and ADR012 §§8/9.3 remain unchanged.
+
+Test-source commit: `ab9c456bdf7f336c917338a734730f0d07bef556`. The following documentation-only commit
+changes no tested bytes. Verdict:
+**CODERABBIT_TARGETED_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**.
+
+| CodeRabbit finding | Disposition and exact correction |
+| --- | --- |
+| [V11 fault-stage oracle](https://github.com/chi-thanh-nguyen/codemastery/pull/321#discussion_r4730627002) | VALID → FIXED_AUTHOR_VERIFIED. After the initial 500, require exactly the selected COVERAGE/HISTORY witness. Clear witnesses immediately before the final submission and require exactly a fresh MASTERY_WRITE witness after its 500. Retain disable-through-settings recovery, no-coverage invocation, terminal rollback and prior mastery assertions. |
+| [V12 pre-rollback answers](https://github.com/chi-thanh-nguyen/codemastery/pull/321#discussion_r4730627004) | VALID → FIXED_AUTHOR_VERIFIED. The HISTORY spy calls the real append, retains the physical-transaction/post-write witness, then captures persisted masks, score, terminal state and grading completeness through the same transaction's JDBC connection before throwing. Both schedules require `100.00/true/RRRR/graded` for A's POST. Independent post-rollback reads, B's accepted RRWW save, active Enrollment/no effects, expiry's `50.00/true/RRWW/graded`, mastery/progress/history and duplicate-finalize assertions remain. |
+| [ApplicationListener generic matching](https://github.com/chi-thanh-nguyen/codemastery/pull/321#discussion_r4730627008) | VALID → FIXED_AUTHOR_VERIFIED. Use the existing Javac AST to identify the exact ApplicationListener type and inspect PayloadApplicationEvent's payload type separately from broad ApplicationEvent. Keep raw/broad listeners and quiz payload wrappers; reject unrelated typed wrappers. Twelve independently parsed positive/negative declarations include qualified quiz types, broad payloads, unrelated AssignmentGradedEvent, OtherQuizSubmittedEvent and typed ApplicationEvent payloads. Each case has its own parser invocation so the shared Set marker cannot conceal a false positive. |
+| [Explicit event selectors](https://github.com/chi-thanh-nguyen/codemastery/pull/321#discussion_r4730627012) | VALID → FIXED_AUTHOR_VERIFIED. Nonempty classes/value selectors, including positional value and array forms, determine membership before parameter inference. Only empty/absent selectors fall back to the parameter. Sixteen separate cases preserve bare Object, empty selectors, explicit/qualified quiz selectors, mixed selectors and relevant transactional listeners while rejecting unrelated selectors. |
+
+### Executed verification and discriminating controls
+
+Environment: macOS arm64, Temurin 25.0.4.1, Docker Desktop 29.8.1;
+existing disposable hardened PostgreSQL 17.11 Testcontainers foundation with Flyway.
+From `backend/`:
+
+```bash
+./mvnw -B -q -Dtest=QuizSubmittedEventListenerTest test
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest$Ad13QuizExecution#v11*+v12*'
+```
+
+- Listener: **33 passed**, zero failures/errors/skips (five retained and 28 new
+  discriminating parser cases).
+- PostgreSQL: **5 passed**, zero failures/errors/skips. Raw XML confirms two V11
+  fault-stage cases, the V11 NOWAIT/settings recovery case and both V12 schedules.
+  The passing run was repeated after removing controls; repeats are not added to totals.
+- `git diff --check` passed. Production/build/runtime bytes are identical to incoming
+  HEAD; only the two test files and this verification record change.
+
+Controls, excluded from passing totals:
+
+- Before the scanner fix, the first 27-case listener run had eight expected
+  assertion failures: two independently parsed unrelated wrapper cases and six
+  unrelated selector cases. Zero errors/skips. The final expanded 33-case run passes.
+- Temporary test-only substitutions made the V11 HISTORY case reach COVERAGE instead,
+  made V11's final 500 occur before the mastery write/witness, and submitted B's RRWW
+  body in both V12 schedules. Five PostgreSQL cases ran: four expected assertion
+  failures, zero errors/skips; the NOWAIT case passed. Failures were exactly
+  `[HISTORY]` versus `[COVERAGE]`, `[MASTERY_WRITE]` versus `[]`, and twice
+  `100.00/true/RRRR/graded` versus `50.00/true/RRWW/graded`.
+  All substitutions were removed before final verification and commit. Production
+  source was never mutated for these controls.
+
+### Preservation, attribution and remaining independent scope
+
+AD321-T01–T04 corrections remain intact. The live-context subscriber enumeration,
+registration controls, cleanup ordering and runtime rollback script are unchanged.
+The prior independent evidence and its exact-head/author-phase limits above are
+preserved; these 38 targeted passing cases do not relabel or replace those runs.
+No production defect or contract extension was established. No broader integration,
+full verify, frontend/E2E, runtime-image rebuild or CI polling was necessary for this
+test-only increment.
+
+Independent closure remains the focused oracle/cleanup/runtime/documentation review
+specified above, including this scanner and V11/V12 increment. The current listener
+suite has 33 cases (the earlier five-case recommendation is historical); the five
+V11/V12 cases exercise this increment. Existing CODEOWNER/module and LD-11 review,
+exact-head required CI/protected integration, QA03/QA04, QA05, frontend, IN17,
+operational-risk acceptance, release and deployment gates remain separate.
+CodeRabbit thread resolution is left to the review process; fixing source is not a
+GitHub approval or independent finding closure.
+
+OpenAI Codex verified the findings and authored this test/documentation remediation
+under the explicit assignment. New commits retain original contributor author and
+committer name/email `thanhtran0311 <thanhtran.3112006@gmail.com>` under the confirmed
+consent; authenticated push identity is separately verified as `chi-thanh-nguyen`.
+Existing commit metadata is untouched. These fields do not establish legal identity,
+human authorship, independent approval or signatures. No approval, merge, deployment,
+Issue/Project update or message to reviewers was performed.
