@@ -43,6 +43,7 @@ import { QuizEditor } from '../features/instructor/course-management/pages/QuizE
 import { AssignmentEditor } from '../features/instructor/course-management/pages/AssignmentEditorPage';
 import { useCourseEditorContext } from '../features/instructor/course-management/hooks/useCourseEditor';
 import { CourseSkillsSection } from '../features/instructor/skill-graph-editor/pages/SkillGraphEditorPage';
+import { ProductionAdminCoursesPage } from '../features/admin/course-management/pages/AdminCoursesPage';
 
 import { NotificationBell } from '../features/interaction/components/NotificationBell';
 import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
@@ -286,6 +287,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
         profile: <ProfilePage />,
+        'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,
         teaching: <TeachingHomePage key={auth.generation} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
