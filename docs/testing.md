@@ -16980,3 +16980,36 @@ Final task-owned database readback after both browser commands:
 `course_hidden:1`. The second dismissal is the deliberate external decision used
 for the real 409 case; Course hide belongs only to the disposable latest-FE21
 integration probe. These counts do not qualify a restricted runtime role.
+
+
+### Late FE13 head refresh before publication
+
+The pre-push guard detected FE13 advancing from `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`
+to `22231ac79f5a4182655698ac478d84957cbfd58e`. No FE22/main/FE18/FE21 head changed
+at that check. Its eight-file delta was inspected in full: CT30 text predicate now
+matches Java's whitespace/scalar behavior, and reply drafts survive authoritative
+list remounts while confirmed success clears them. There is no backend, route,
+HTTP transport or FE22 change. Merge into the disposable checkout is clean.
+
+Latest-sibling combined revision:
+`30213e0bbd30d278dc09aeb399d72765e019c9d9` (the earlier FE21-only combined
+revisions above are preserved as dated execution baselines). Commands in its
+`frontend/`:
+
+```bash
+npm test -- src/features/interaction/api/discussionApi.test.ts src/features/interaction/components/discussion.test.tsx src/features/interaction/hooks/useDiscussion.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx --maxWorkers=1
+npm run build
+```
+
+Both PASS: 173 tests / 4 files and production build including typecheck. FE22,
+shared components/transport and backend trees are unchanged from the preceding
+verified combined revision. This targeted rerun addresses the actual late delta.
+
+`node work/fe13-latest-browser.cjs` passes five additional real-browser checks:
+Instructor UI creates a U+FEFF-only post and decodes its real 201; an exact reply
+draft survives an actual discussion refresh; the report form submits U+FEFF through
+real IN06; FE22 displays that exact reason and dismisses the report; preview stays
+network-free. This closes the earlier sibling input-admission discrepancy without
+importing FE13 implementation into PR #319. The additional deliberate dismissal
+adds one `report_dismissed` audit row beyond the prior six-row readback. Protected
+review/QA/merge/deployment and restricted-runtime-role boundaries are unchanged.

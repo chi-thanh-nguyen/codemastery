@@ -3472,8 +3472,10 @@ they do not independently accept the resulting revision.
   (`B7ContentReportWrite`, `B7ModerationReport`) now spell out the existing producer
   predicate. This corrects an inaccurate representation constraint; it changes no
   endpoint, DTO field, backend admission, persisted value, transaction or audit
-  contract. No backend code or sibling implementation is absorbed. The FE13 input
-  control's own stricter invisible-only input admission is outside this FE22 delta.
+  contract. No backend code or sibling implementation is absorbed. At the initial FE13
+  head `182c2a9`, its input controls were stricter for invisible-only text. The
+  concurrent sibling update `22231ac` now matches the producer too; that
+  implementation remains solely in FE13, outside this FE22 delta.
 
 Detailed independent findings, regression sensitivity and newly executed checks
 are recorded in `docs/testing.md`. CODEOWNER review, independent delta review,
