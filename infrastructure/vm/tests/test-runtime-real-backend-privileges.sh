@@ -353,6 +353,50 @@ call GET "$settings" "$token_i"; check "AD08 follow-up GET" "$STATUS" 200
 check_settings_representation
 call PUT "$settings" "$token_i" "$settings_body" "$etag"; check "AD08 stale If-Match fails" "$STATUS" 412
 call GET "$settings" "$token_a"; check "AD08 Learner denial" "$STATUS" 403
+
+echo "== AD13 quiz submission execution under the runtime role (ADR016 §7; ADR011 §§4, 24: no new grant)"
+# The enabled, ready Course above: one published Lesson mapped to skill_q, coverage n=1. The bootstrap
+# administrator publishes the Course (CO06 publication is another capability); everything else is HTTP.
+psql_admin >/dev/null <<<"UPDATE public.courses SET publication_status='published' WHERE id='20000000-0000-0000-0000-0000000000c3';"
+call POST "$graph/quizzes" "$token_i" "{\"title\":\"AD13\",\"kind\":\"practice\",\"timeLimitSeconds\":300,\"questionIds\":[\"$question_a\"]}"
+check "AD13 quiz composed" "$STATUS" 201
+ad13_quiz="$(field id)"
+call PUT "$graph/quizzes/$ad13_quiz/publication" "$token_i" '{"publicationStatus":"published"}'; check "AD13 quiz published" "$STATUS" 200
+call PUT "$graph/membership" "$token_a"; check "AD13 Learner joins" "$STATUS" 200
+call POST "$graph/quizzes/$ad13_quiz/attempts" "$token_a"; check "AD13 attempt start" "$STATUS" 201
+ad13_attempt="$(field attemptId)"
+ad13_answers="{\"answers\":[{\"questionId\":\"$question_a\",\"selectedOptions\":[false,true]}]}"
+call PUT "$graph/quizzes/$ad13_quiz/attempts/$ad13_attempt/answers" "$token_a" "$ad13_answers"; check "AD13 save before submit" "$STATUS" 200
+call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_attempt/submission" "$token_a" "$ad13_answers"
+check "AD13 submit commits through the in-transaction listener" "$STATUS/$(field scorePercentage)" "200/100.0"
+ad13_learner="(SELECT id FROM public.users WHERE email='learner.a@example.test')"
+ad13_history="SELECT count(*) FROM public.path_recommendations r JOIN public.enrollments e ON e.id=r.enrollment_id WHERE e.course_id='20000000-0000-0000-0000-0000000000c3';"
+check "AD13 mastery upsert (INSERT ... ON CONFLICT DO UPDATE)" "$(psql_admin <<<"SELECT string_agg(state, ',') FROM public.learner_skill_masteries WHERE user_id=$ad13_learner AND skill_id='$skill_q';")" "mastered"
+check "AD13 test-out progress and Enrollment completion" "$(psql_admin <<<"SELECT p.completed || '/' || p.mastery_skipped || '/' || e.status FROM public.lesson_progress p JOIN public.enrollments e ON e.id=p.enrollment_id WHERE e.user_id=$ad13_learner AND e.course_id='20000000-0000-0000-0000-0000000000c3' AND p.lesson_id='$graph_lesson';")" "true/true/completed"
+check "AD13 recommendation history (INSERT, execution SELECT)" "$(psql_admin <<<"SELECT string_agg(r.recommendation_type, ',') FROM public.path_recommendations r JOIN public.enrollments e ON e.id=r.enrollment_id WHERE e.user_id=$ad13_learner AND e.course_id='20000000-0000-0000-0000-0000000000c3';")" "skip"
+call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_attempt/submission" "$token_a" "$ad13_answers"
+check "AD13 repeated submit is idempotent" "$STATUS/$(psql_admin <<<"$ad13_history")" "200/1"
+call GET "$graph/mastery-map" "$token_a"; check "AD13 result visible in the Learner Mastery Map" "$STATUS/$(field skills.1.state)$(field skills.0.state)" "200/$([[ "$skill_q" < "$skill_b" ]] && echo "unknownmastered" || echo "masteredunknown")"
+# ADR011 §24: a foreign mapping target is refused under the same runtime role, and nothing commits.
+psql_admin >/dev/null <<<"INSERT INTO public.lesson_skills VALUES (gen_random_uuid(),'40000000-0000-0000-0000-0000000000e1','$skill_q');"
+call POST "$graph/quizzes/$ad13_quiz/attempts" "$token_a"; check "AD13 second attempt" "$STATUS" 201
+ad13_second="$(field attemptId)"
+call POST "$graph/quizzes/$ad13_quiz/attempts/$ad13_second/submission" "$token_a" "$ad13_answers"
+check "AD13 foreign mapping ancestry is a safe 500 with full rollback" "$STATUS/$(psql_admin <<<"SELECT (submitted_at IS NULL)::text FROM public.attempts WHERE id='$ad13_second';")/$(psql_admin <<<"$ad13_history")" "500/true/1"
+denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
+check "AD13 backend log entries reporting permission denied / SQLSTATE 42501" "$denials" 0
+psql_admin >/dev/null <<SQL
+DELETE FROM public.lesson_skills WHERE lesson_id='40000000-0000-0000-0000-0000000000e1' AND skill_id='$skill_q';
+DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE course_id='20000000-0000-0000-0000-0000000000c3');
+DELETE FROM public.lesson_progress WHERE lesson_id='$graph_lesson';
+DELETE FROM public.learner_skill_masteries WHERE skill_id='$skill_q';
+DELETE FROM public.attempt_answers WHERE attempt_id IN (SELECT id FROM public.attempts WHERE quiz_id='$ad13_quiz');
+DELETE FROM public.attempts WHERE quiz_id='$ad13_quiz';
+DELETE FROM public.quiz_questions WHERE quiz_id='$ad13_quiz';
+DELETE FROM public.quizzes WHERE id='$ad13_quiz';
+DELETE FROM public.enrollments WHERE course_id='20000000-0000-0000-0000-0000000000c3';
+UPDATE public.courses SET publication_status='hidden' WHERE id='20000000-0000-0000-0000-0000000000c3';
+SQL
 # Restore only test fixtures for the pre-existing runtime qualification below.
 call DELETE "$graph/lessons/$graph_lesson/skills/$skill_q" "$token_i"; check "AD08 fixture unmap" "$STATUS" 204
 psql_admin >/dev/null <<<"UPDATE public.lessons SET publication_status='hidden' WHERE id='$graph_lesson'; UPDATE public.courses SET adaptive_enabled=false,adaptive_settings=null WHERE id='20000000-0000-0000-0000-0000000000c3';"

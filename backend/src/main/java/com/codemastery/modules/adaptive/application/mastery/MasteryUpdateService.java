@@ -149,6 +149,10 @@ public class MasteryUpdateService {
                 return;
             }
             SkillGraph graph = loadValidatedGraph(courseId, courseSkills);
+            // ADR005 §7.2(2), ADR011 §24: SkillGraph cannot prove Lesson ancestry, and the published
+            // projection cannot tell a valid hidden Lesson from a missing or foreign one. Course proves
+            // every persisted mapping target under the held root before publication filtering.
+            lessonProgress.requireExecutionMappedLessonsInCourse(courseId, mappedLessonIds(graph.mappings()));
             Map<UUID, Set<UUID>> publishedLessonSkills = indexPublishedLessonSkills(state.lessons(), graph.mappings());
             if (publishedLessonSkills.isEmpty()
                     || publishedLessonSkills.values().stream().anyMatch(Set::isEmpty)) {
@@ -255,6 +259,12 @@ public class MasteryUpdateService {
             AttemptService.SkillEvidence entry = evidence.bySkill().get(skillId);
             if (entry == null
                     || !skillId.equals(entry.skillId())
+                    || entry.attemptId() == null
+                    || entry.quizId() == null
+                    || entry.attemptNumber() < 1
+                    || entry.startedAt() == null
+                    || entry.submittedAt() == null
+                    || entry.submittedAt().isBefore(entry.startedAt())
                     || entry.totalCount() <= 0
                     || entry.correctCount() < 0
                     || entry.correctCount() > entry.totalCount()) {
@@ -274,6 +284,14 @@ public class MasteryUpdateService {
         } catch (IllegalArgumentException corrupt) {
             throw new IllegalStateException("Persisted skill graph or mappings are invalid", corrupt);
         }
+    }
+
+    private static Set<UUID> mappedLessonIds(List<LessonSkill> mappings) {
+        Set<UUID> lessonIds = new HashSet<>();
+        for (LessonSkill mapping : mappings) {
+            lessonIds.add(mapping.lessonId());
+        }
+        return Set.copyOf(lessonIds);
     }
 
     private static Map<UUID, Set<UUID>> indexPublishedLessonSkills(

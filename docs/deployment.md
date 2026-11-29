@@ -5890,3 +5890,13 @@ Settings use transaction-local statement and transaction deadlines as recorded
 in ADR005 §17; a hard transaction deadline terminates its PostgreSQL connection,
 which the pool must discard. Reconciliation after uncertain commit remains required.
 Executed local qualification and unexecuted VM obligations are in `docs/testing.md`.
+
+**AD13 quiz execution (PR #321, 29 November 2026): no new revision.** ADR016 §7's
+real-backend quiz-submission case now runs in
+`infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` under the
+restricted runtime login: Attempt grading (r15), the mastery upsert and execution
+reads (r8), CO15 Enrollment/progress participation (r11), history INSERT and the
+execution history read (r18) and the Course root (r19's retained `id` UPDATE). The
+ADR011 §24 mapping-ancestry assertion reuses the existing `lessons`/`chapters`
+SELECT, like §22. The effective matrix is unchanged; no grant is applied to a
+shared or production database. Executed evidence and limits are in `docs/testing.md`.

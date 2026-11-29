@@ -4,7 +4,22 @@ import com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventL
 import com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence;
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreeScanner;
 import java.lang.reflect.Method;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.ToolProvider;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -65,6 +80,81 @@ class QuizSubmittedEventListenerTest {
 
         assertSame(failure, thrown);
         verify(masteryUpdateService).applySubmittedEvidence(event);
+    }
+
+    /**
+     * ADR011 §4 / B6-V04 (source half; the PostgreSQL suite checks the live context): the only
+     * in-transaction subscriber of {@code QuizSubmittedEvent} is this listener. ADR012 §9.3 later admits
+     * exactly one after-commit Interaction member under its own contract; Interaction's listener is still
+     * an empty scaffold here, so any subscriber this scan finds outside Adaptive is unapproved.
+     */
+    @Test
+    void productionSourcesDeclareExactlyTheApprovedQuizSubmittedEventSubscriber() throws Exception {
+        Path root = Path.of("src", "main", "java", "com", "codemastery");
+        Set<String> subscribers = new HashSet<>();
+        try (var files = Files.walk(root)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                String source = Files.readString(file);
+                if (!source.contains("QuizSubmittedEvent")) {
+                    continue;
+                }
+                for (String subscriber : subscribers(source)) {
+                    subscribers.add(file.getFileName() + "#" + subscriber);
+                }
+            }
+        }
+        assertEquals(Set.of("QuizSubmittedEventListener.java#onQuizSubmitted@EventListener"), subscribers);
+    }
+
+    @Test
+    void subscriberScanFindsAnnotatedMethodsAndListenerTypesButNotPublishersOrComments() throws Exception {
+        assertEquals(Set.of("a@EventListener", "b@TransactionalEventListener", "class:ApplicationListener"), subscribers("""
+                class Probe implements ApplicationListener<PayloadApplicationEvent<QuizSubmittedEvent>> {
+                    @EventListener void a(QuizSubmittedEvent event) {}
+                    @org.springframework.transaction.event.TransactionalEventListener void b(QuizSubmittedEvent e) {}
+                    void publish() { publisher.publishEvent(new QuizSubmittedEvent(null)); }
+                    // @EventListener void c(QuizSubmittedEvent event) {}
+                    @EventListener void d(AssignmentGradedEvent event) {}
+                }
+                """));
+    }
+
+    /** Parse only: methods taking QuizSubmittedEvent with a listener annotation, and listener types naming it. */
+    private static Set<String> subscribers(String source) throws java.io.IOException {
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler, "Subscriber scans require the project's JDK");
+        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        var input = new SimpleJavaFileObject(URI.create("string:///Subscriber.java"), JavaFileObject.Kind.SOURCE) {
+            @Override public CharSequence getCharContent(boolean ignoreEncodingErrors) { return source; }
+        };
+        try (var fileManager = compiler.getStandardFileManager(diagnostics, null, null)) {
+            var task = (JavacTask) compiler.getTask(null, fileManager, diagnostics, List.of("-proc:none"), null, List.of(input));
+            Set<String> found = new HashSet<>();
+            var scanner = new TreeScanner<Void, Void>() {
+                @Override public Void visitClass(ClassTree node, Void unused) {
+                    node.getImplementsClause().stream().map(Object::toString)
+                            .filter(type -> type.contains("ApplicationListener") && type.contains("QuizSubmittedEvent"))
+                            .forEach(type -> found.add("class:ApplicationListener"));
+                    return super.visitClass(node, unused);
+                }
+                @Override public Void visitMethod(MethodTree node, Void unused) {
+                    boolean takesEvent = node.getParameters().stream()
+                            .anyMatch(parameter -> parameter.getType().toString().endsWith("QuizSubmittedEvent"));
+                    for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
+                        String name = annotation.getAnnotationType().toString();
+                        String simple = name.substring(name.lastIndexOf('.') + 1);
+                        if (takesEvent && (simple.equals("EventListener") || simple.equals("TransactionalEventListener"))) {
+                            found.add(node.getName() + "@" + simple);
+                        }
+                    }
+                    return super.visitMethod(node, unused);
+                }
+            };
+            for (var unit : task.parse()) scanner.scan(unit, null);
+            assertFalse(diagnostics.getDiagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.ERROR),
+                    () -> "Cannot parse Java source for subscriber scan: " + diagnostics.getDiagnostics());
+            return found;
+        }
     }
 
     private static QuizSubmittedEvent sampleEvent() {
