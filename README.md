@@ -82,6 +82,15 @@ remain separate. The additional CO06 Administrator admission companion is in
 active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
 Independent review, protected integration and deployment are not claimed.
 
+**AD13/AD10 branch update — 29 November 2026:** [PR #321](https://github.com/chi-thanh-nguyen/codemastery/pull/321)
+connects quiz submission and expiry finalization to Adaptive: mastery of exactly
+the assessed skills, test-out progress and explainable recommendation history
+commit or roll back with the quiz result, and a placement diagnostic initializes
+its captured skills through the same path. See the [author verification and
+limitations](docs/testing.md#pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026).
+Independent review, QA acceptance, operational-risk acceptance, protected
+integration and deployment are not claimed.
+
 ### Releases and deployment
 
 The published `v0.1.0-preview.1` is a prerelease. At this snapshot,
