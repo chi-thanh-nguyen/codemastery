@@ -1,3 +1,6 @@
+import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
+import { LessonReportAction } from '../features/interaction/components/ReportContentDialog';
+import { LiveLessonQaPage } from '../features/instructor/course-management/pages/LessonQaPage';
 import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
 import { LiveLessonPage } from '../features/learning/pages/LessonPage';
 import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
@@ -200,7 +203,9 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
         },
     }),[learnerId]);
     const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
-    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
+    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}
+        discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
 }
 /** Consume only after commit, so a render (including StrictMode) cannot discard the one-use return. */
 function StartPage() {
@@ -293,6 +298,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-content-index': <CourseContentTab />,
         'course-content': <CourseContentTab />,
         'course-skills': <CourseSkillsSection />,
+        'course-qa': <LiveLessonQaPage />,
         'course-assessments': <CourseAssessmentsTab />,
         'course-settings': <CourseSettingsTab />,
         'course-lesson': <ProductionLessonEditorPage />,

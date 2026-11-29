@@ -47,11 +47,12 @@ export interface LessonPageProps {
     onDownload?: (materialId: string) => void;
     /** Lesson Q&A (Interaction-owned), composed by the caller. */
     discussion?: ReactNode;
+    reportAction?: ReactNode;
     back?: Crumb;
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, back, liveContent, skillFeedback, lessonHref, prerequisiteNames, completionError, onRefreshProgress }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteNames, completionError, onRefreshProgress }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
@@ -90,6 +91,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
             <MaterialList materials={lesson.materials??[]} onDownload={onDownload} />
         </Box>}
+        {reportAction}
     </Box>;
     return <Page aside={aside} asideLabel="Lesson details" stickyAside>
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
@@ -154,7 +156,7 @@ function RenderedVisit({record,lessonId,attempted}:{record:(id:string)=>Promise<
     useEffect(()=>{ if(!attempted.current){attempted.current=true;void record(lessonId);} },[record,lessonId]);
     return null;
 }
-export function LiveLessonPage({courseId,lessonId,readers}:{courseId:string;lessonId:string;readers:LearningReaders}) {
+export function LiveLessonPage({courseId,lessonId,readers,discussion,reportAction}:{courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
     const auth=useAuth(),generation=auth.generation,navigate=useNavigate();
     const learning=useCourseLearning(courseId,readers);
     const [state,setState]=useState<{data:LearnerLesson|null;loading:boolean;error:unknown}>({data:null,loading:true,error:null});
@@ -191,7 +193,7 @@ export function LiveLessonPage({courseId,lessonId,readers}:{courseId:string;less
     const skills=projection?.skills.filter(s=>s.relatedLessonIds.some(id=>id.toLowerCase()===lesson.id.toLowerCase()))??[];
     // Next follows the server's canonical first incomplete Lesson, never the next array index.
     const next=progress.nextLessonId && progress.nextLessonId.toLowerCase()!==lesson.id.toLowerCase()?progress.nextLessonId:null;
-    return <><LessonPage courseTitle={course.title} chapterTitle={meta.chapterTitle}
+    return <><LessonPage discussion={typeof discussion === 'function' ? discussion(lesson) : discussion} reportAction={reportAction} courseTitle={course.title} chapterTitle={meta.chapterTitle}
         lesson={{id:lesson.id,title:lesson.title,position:meta.position,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started',skills}}
         liveContent={<LiveLessonContent isCurrent={learning.isCurrent} markdown={lesson.contentMarkdown} materials={lesson.materials} download={(id,signal)=>b5DownloadMaterialFile(courseId,lessonId,id,{signal,isCurrent:learning.isCurrent})}/>}
         skillFeedback={learning.projectionError?<Alert severity="warning" action={<Button onClick={learning.refreshProjection}>Try again</Button>}>Couldn't load lesson skills and prerequisite advice.</Alert>:undefined}
