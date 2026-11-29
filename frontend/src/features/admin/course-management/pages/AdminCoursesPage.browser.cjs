@@ -16,8 +16,8 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
         return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id(99), sid: id(99), iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id: id(99), displayName: 'Synthetic Administrator', role } };
     };
     const check = async (name, run) => { if (caseFilter && !name.includes(caseFilter)) return; try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); } };
-    const open = async (width = 1280, preference = 'light', role = 'Administrator') => {
-        const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    const open = async (width = 1280, preference = 'light', role = 'Administrator', height = 1000) => {
+        const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'dark', reducedMotion: 'reduce' });
         await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
         const page = await context.newPage(); page.setDefaultTimeout(6000); page.on('pageerror', error => result.pageErrors.push({ error: String(error), url: page.url(), width, preference, role }));
         const state = { requests: [], writes: [], fail: false, unknown: false, noOp: false, hold: null,
@@ -57,6 +57,38 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
     };
     const hide = async page => { await page.getByRole('button', { name: /^Hide course:/ }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Hide course', exact: true }).click(); };
     try {
+        for (const [width, height] of [[1280, 720], [390, 844]]) for (const preference of ['light', 'dark', 'system']) await check(`VQA targets and first viewport ${width}x${height} ${preference}`, async () => {
+            const x = await open(width, preference, 'Administrator', height), { page, state } = x;
+            try {
+                await ready(page); await geometry(page);
+                for (const target of [page.getByRole('searchbox', { name: 'Search courses' }), page.getByRole('button', { name: /^Hide course:/ }).first()]) {
+                    const box = await target.boundingBox(); assert(box.y >= 0 && box.y + box.height <= height, 'Search and first Hide visible before scroll');
+                }
+                for (const label of ['Published', 'Hidden', 'All']) {
+                    const button = page.getByRole('button', { name: label, exact: true });
+                    const box = await button.boundingBox(); assert(box.width >= 44 && box.height >= 44, `${label} target >=44x44`);
+                    result.measurements.push({ width, height, preference, label, target: box });
+                    for (const [dx, dy] of [[box.width / 2, 1], [box.width / 2, box.height - 1], [1, box.height / 2], [box.width - 1, box.height / 2]]) {
+                        assert(await button.evaluate((n, p) => n.contains(document.elementFromPoint(p.x, p.y)), { x: box.x + dx, y: box.y + dy }), 'boundary belongs to intended segment');
+                        await page.mouse.click(box.x + dx, box.y + dy);
+                        await page.waitForFunction(label => document.querySelector('[aria-label="Publication"] button[aria-pressed="true"]')?.textContent === label, label);
+                    }
+                    const request = state.requests.filter(r => r.startsWith('GET /api/admin/courses')).at(-1);
+                    assert(label === 'All' ? !request.includes('publicationStatus=') : request.includes(`publicationStatus=${label.toLowerCase()}`), 'authoritative filter request');
+                    const boxes = await page.locator('[aria-label="Publication"] button').evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return { x: r.x, right: r.right, y: r.y, bottom: r.bottom }; }));
+                    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert(boxes[i].right <= boxes[j].x || boxes[j].right <= boxes[i].x || boxes[i].bottom <= boxes[j].y || boxes[j].bottom <= boxes[i].y, 'targets do not overlap');
+                }
+                await ready(page); await page.getByRole('button', { name: /^Hide course:/ }).first().click();
+                const dialog = page.getByRole('dialog'); await dialog.waitFor(); assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+                const box = await dialog.boundingBox(); assert(box.y >= 0 && box.y + box.height <= height, 'confirmation inside viewport');
+                const title = await dialog.locator('h2').evaluate(n => ({ client: n.clientWidth, scroll: n.scrollWidth })); assert(title.scroll <= title.client + 1, 'long title wraps');
+                await page.screenshot({ path: path.join(dir, `vqa-${width}-${preference}.png`), animations: 'disabled' });
+                await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' }); assert.equal(state.writes.length, 0);
+                assert(await page.getByRole('button', { name: /^Hide course:/ }).first().evaluate(n => n === document.activeElement), 'Cancel restores trigger');
+                await hide(page); await page.getByText('Course hidden.', { exact: true }).waitFor(); assert.equal(state.writes.length, 1);
+                await dialog.waitFor({ state: 'hidden' }); await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search courses'); await geometry(page);
+            } finally { await x.context.close(); }
+        });
         for (const width of [360, 768, 1024, 1280, 1440]) for (const preference of ['light', 'dark', 'system']) await check(`S24 table/dialog ${width}px ${preference}`, async () => {
             const x = await open(width, preference); const { page } = x;
             try {

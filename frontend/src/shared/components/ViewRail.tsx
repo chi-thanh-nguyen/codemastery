@@ -1,7 +1,7 @@
 import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
-import { control, radius, roles } from '../../app/theme/theme';
+import { control, radius, roles, shadow } from '../../app/theme/theme';
 import { CircleAction } from './Tile';
 
 export interface SegmentOption<T extends string> { value: T; label: string; count?: number; icon?: PresentationIconName }
@@ -18,9 +18,14 @@ export interface SegmentedControlProps<T extends string> {
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
     return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
-        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: 1 } : {} }}>
+        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: 1 } : {} }}>
         {options.map((option) => <ToggleButton key={option.value} value={option.value} disableRipple aria-controls={controls}
-            sx={{ gap: .75, '& svg': { fontSize: 18 } }}>
+            sx={{ position: 'relative', zIndex: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
+                // Full-height, non-overlapping buttons own the 44px track; only the visual pill is inset.
+                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: `${radius.pill}px` },
+                '&:hover': { bgcolor: 'transparent', '&::before': { bgcolor: roles.bg.hover } },
+                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent', boxShadow: 'none', '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
+                '& svg': { fontSize: 18 } }}>
             {option.icon && <PresentationIcon name={option.icon} />}
             {option.label}
             {option.count !== undefined && <Box component="span" className="cm-tabular" sx={{ ml: .25, color: roles.text.secondary, fontWeight: 500 }}>{option.count}</Box>}
