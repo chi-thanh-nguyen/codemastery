@@ -107,7 +107,8 @@ public class AdaptiveSettingsController {
         } catch (ConfigurationPreconditionFailed failed) {
             throw new ErrorResponseException(HttpStatus.PRECONDITION_FAILED);
         } catch (ConfigurationBusy busy) {
-            throw new BusinessRuleException(HttpStatus.CONFLICT, "Course configuration is busy");
+            throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Course configuration is busy",
+                    "Course configuration is busy. Reload settings before trying again.");
         }
 
         // ADR005 §15 (N1): successful transforming PUT MUST NOT emit ETag or Last-Modified.

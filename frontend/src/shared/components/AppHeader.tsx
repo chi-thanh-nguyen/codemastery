@@ -298,7 +298,13 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             // A full count can need more space than the circle. Use the existing compact lockup
             // on phones rather than abbreviating the count or shrinking neighbouring hit targets.
             '@media (max-width:599.95px)': { '&:has([data-wide-header-badge])': { gap: .5,
-                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } } }}>
+                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
+            // FE18-HEADER-2026-11-29-r1: the complete signed-in phone header cannot
+            // fit its wordmark, bell and 52px account target at 360px. Reuse the
+            // existing compact lockup instead of shrinking the account hit area.
+            '@media (max-width:389.95px)': { '&:has([data-header-utility]):has([data-account-menu]) [data-wordmark]': {
+                position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)',
+            } } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
                 sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
             <Box sx={{ flexShrink: 0, minWidth: 0, display: 'flex' }}>
@@ -358,7 +364,7 @@ export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
+            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 0 }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
                 '&:hover': { bgcolor: roles.chrome.raised } }}>
             <Monogram name={displayName} initial={initial} tone="brand" />
             <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
@@ -400,7 +406,7 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
         </IconButton>
     </Tooltip>;
     // Keep the anchor's ancestry stable when an asynchronous count crosses the badge threshold.
-    return <Box component="span" data-wide-header-badge={wideBadge ? '' : undefined} sx={{ display: 'inline-grid', gridTemplateAreas: '"utility"', minWidth: 44, height: 44, flexShrink: 0 }}>
+    return <Box component="span" data-header-utility data-wide-header-badge={wideBadge ? '' : undefined} sx={{ display: 'inline-grid', gridTemplateAreas: '"utility"', minWidth: 44, height: 44, flexShrink: 0 }}>
         {button}
         {/* Above the glyph, inside reserved horizontal space and the compact bar's height.
             Pointer transparency supplements containment; it is not the overlap fix. */}

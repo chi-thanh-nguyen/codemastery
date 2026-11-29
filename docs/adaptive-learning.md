@@ -738,3 +738,15 @@ are synchronized without FE18 screen activation. `docs/testing.md` records autho
 verification. AD13 orchestration remains absent and separate; this implementation
 neither completes the quiz-to-mastery journey nor establishes independent QA04,
 production workload qualification, release or deployment acceptance.
+
+### FE18 Instructor settings consumer — 29 November 2026
+
+FE18 now consumes this AD08 producer in the production Course Skills screen.
+The editor retains a separate draft and paired strong GET body/ETag snapshot,
+sends one deliberate If-Match PUT, and follows acknowledged writes with a fresh
+GET. Readiness is static guidance until the backend evaluates a save; no default
+policy, client readiness computation, mutation replay or learner reclassification
+is added. ADR005 §18 records bounded explainable errors and delegated supporting
+scope; setup/testing record author evidence and limitations. This UI delivery
+does not supply AD13 or establish the complete learner adaptive journey,
+independent acceptance, protected integration or deployment readiness.
