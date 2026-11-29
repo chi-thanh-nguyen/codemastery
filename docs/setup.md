@@ -3436,3 +3436,31 @@ origin, deployment configuration or dependency changes are needed.
 with static guidance and an available switch. No preview imports or fixtures
 enter the production route. Author verification commands/results and remaining
 gates are in testing.md; implementation is not independent QA or release approval.
+
+
+### FE18 independent-review lifecycle corrections — 29 November 2026
+
+Refs #203, PR #318. The independent review of `7f3dbde` required retained
+Settings state, safe partial graph outcomes and complete mapping reconciliation.
+The Course/session provider now owns the lazy S20 model after its first opening:
+leaving a child preserves sent intent, acknowledgment, mandatory GET and deliberate
+comparison; ordinary unsent drafts are discarded only after explicit Leave.
+No Settings request is issued merely by entering Q&A, Content or another Course
+tab. Exact-controller and session/course fences prevent obsolete callbacks from
+releasing or publishing newer work.
+
+A skill sequence retains acknowledged, refused, unknown and unattempted steps in
+the same Course owner. Navigation stops later unsent steps without pretending
+that earlier committed requests rolled back. Graph notices remain scoped to
+Graph (or the outer Course frame after leaving Skills); successful partial
+outcomes use a status region and refusal/unknown messages use alerts. Mapping
+rows retain Saving/Refreshing mappings through the causally eligible graph read,
+including read-failure recovery and keyboard focus restoration.
+
+These corrections implement existing D11-2/D12-3, not a new API/contract revision.
+No environment, dependency, privilege or deployment changes are needed. The
+same-origin review proxy exists only in an isolated disposable rehearsal; it is
+not a new production setting. The comprehensive independent findings, current
+four-PR qualification, failed and successful runs and remaining gates are in the
+new FE18 independent-review section of `docs/testing.md`. All repairs are
+FIXED_AUTHOR_VERIFIED and still require independent delta review.
