@@ -5928,3 +5928,10 @@ a changed deadline, absence of permission failures and unchanged complete grants
 The [IN08 ledger](testing.md#in08-pr-323-author-verification--29-november-2026)
 records actual author-side results; this is no production scheduler timing/pool
 qualification, deployment authorization, independent acceptance, or QA06 completion.
+
+IN08's rendered-Compose follow-up also compares all four reminder settings and the
+three existing quiz-expiry settings with their validated authoritative env-file
+values. An allowed environment name alone does not admit a missing, invalid, or
+different rendered value from an override. Diagnostics name keys only. This uses
+the existing deployed-binding policy and introduces no operator tuning value or
+privilege change; see IN08-F10 in the testing ledger.

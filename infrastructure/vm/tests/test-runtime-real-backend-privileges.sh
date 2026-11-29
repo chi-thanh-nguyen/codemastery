@@ -737,6 +737,9 @@ INSERT INTO enrollments(id,user_id,course_id,status) SELECT gen_random_uuid(),id
 INSERT INTO assignments VALUES ('50000000-0000-0000-0000-0000000000f8','20000000-0000-0000-0000-0000000000f8','40000000-0000-0000-0000-0000000000f8','IN08 Runtime Lab','Instructions',date_trunc('second',now())+interval '10 minutes','published');
 INSERT INTO submissions VALUES ('60000000-0000-0000-0000-0000000000f8','50000000-0000-0000-0000-0000000000f8','10000000-0000-0000-0000-0000000000f4','fixture/key','work.pdf',now(),NULL,NULL,NULL);
 SQL
+# Preserve the existing AU07 permission gate before discarding that container's logs.
+denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
+check "AU07 recovery backend permission errors before reminder restart" "$denials" 0
 cleanup_backend
 # The generated file is synthetic and private; override only this test feature's inputs.
 sed -e 's/^APP_DEADLINE_REMINDER_ENABLED=false$/APP_DEADLINE_REMINDER_ENABLED=true/' \

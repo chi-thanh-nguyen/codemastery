@@ -19696,3 +19696,26 @@ containers are removed. These additions are documentation-only; production code,
 tests, configuration and build inputs remain byte-identical to the verified
 implementation commit. The PR records the exact final published HEAD and any
 exact-head rerun separately; no earlier run is relabelled as a new execution.
+
+### Post-publication CodeRabbit reconciliation — 29 November 2026
+
+The review of `cdb8bad` became available while final delivery was being read back.
+Both new claims were independently checked and retained as valid, irrespective of
+the bot's “Minor” label. The earlier no-remaining-finding statement describes the
+preceding self-audit; these corrections extend it without claiming an independent
+review of the resulting implementation.
+
+| Finding | Concrete counterexample and cause | Correction and verification |
+|---|---|---|
+| IN08-F10, MEDIUM: rendered scheduling bindings | On the real Linux/amd64 preflight, a valid authoritative env file plus a Compose override setting `APP_DEADLINE_REMINDER_LEAD_MINUTES: "0"` returned PREFLIGHT OK. The exact environment-key allowlist admitted the name, but `bindings("backend", ...)` did not compare the effective value with the validated file. | Bind all four reminder inputs to the authoritative file; the same existing quiz-expiry inputs receive identical coherence checks (within the bounded CT38/AS08 support scope). The reproduced zero override is now rejected. Twelve committed cases reject invalid or valid-but-unrecorded values across both feature families, while the valid baseline still passes. Full final-head preflight outcome is recorded in the PR. |
+| IN08-F11, MEDIUM verification regression: outgoing AU07 logs | The reminder phase removed the recovery-worker container before the old final permission-error check, so the check observed only its replacement. | Check the outgoing AU07 container for permission failures immediately before removal, retaining the final reminder-container check. Executing the actual source gate with a clean diagnostic exits 0; injecting `permission denied` / SQLSTATE 42501 exits 1. The real runtime suite now reports both container gates; its final-head outcome is recorded in the PR. |
+
+No backend Java source, test, dependency or image input changes in this follow-up;
+the 1,503 unit / 35 integration execution on exact commit
+`621e970119532ece242ffb9ef99c359803cf7c56` remains the backend evidence, not a new
+execution at the subsequent shell/documentation commit. Reverification follows the
+actual delta: shell syntax, deployment authorization/matrix checks, the complete
+rendered-Compose preflight regression, and the real runtime consumer/upgrade suite.
+No hosted CI wait, real deployment, gate weakening, new operator value, contract
+amendment or unrelated AU07 behavior change is introduced. The two threads may be
+resolved only after their corrected behavior has been verified and published.

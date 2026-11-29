@@ -144,6 +144,20 @@ reject() {
     exit 1
   fi
 }
+# Each effective scheduler input must retain its validated authoritative-file value.
+# Exercise invalid values and valid-but-unrecorded operator choices, with reminders disabled.
+for key in APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE; do
+  if [[ "$key" == *_ENABLED ]]; then values=(true); else values=(0 2147483647); fi
+  for value in "${values[@]}"; do
+    reject "backend effective $key differs from the authoritative env file" "rendered-$key-$value" <<EOF
+services:
+  backend:
+    environment:
+      $key: "$value"
+EOF
+    printf '  refused rendered scheduler override: %s (%s)\n' "$key" "$value"
+  done
+done
 reject "service 'backend' contains unapproved environment variables" unknown-ad08-env <<'EOF'
 services:
   backend:
