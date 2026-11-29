@@ -180,7 +180,7 @@ class EnrollmentServiceTest {
     @Test void joinedLearnerProducerHasOnlyTheBoundedProductionCallers() throws Exception {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
-                "modules/interaction/application/service/DeadlineReminderScheduler.java",
+                "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
                 "modules/interaction/application/service/NotificationEventListener.java");
         try (var files = java.nio.file.Files.walk(root);
              var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {

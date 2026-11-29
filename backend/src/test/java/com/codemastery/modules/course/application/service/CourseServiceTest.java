@@ -970,7 +970,7 @@ class CourseServiceTest {
         var allowed = Set.of(
                 "com/codemastery/modules/course/application/service/CourseCatalogueService.java",
                 "com/codemastery/modules/interaction/application/service/NotificationEventListener.java",
-                "com/codemastery/modules/interaction/application/service/DeadlineReminderScheduler.java",
+                "com/codemastery/modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
                 "com/codemastery/modules/interaction/application/service/DiscussionService.java",
                 "com/codemastery/modules/interaction/application/service/ContentReportService.java",
                 "com/codemastery/modules/admin/application/service/ContentModerationService.java");
