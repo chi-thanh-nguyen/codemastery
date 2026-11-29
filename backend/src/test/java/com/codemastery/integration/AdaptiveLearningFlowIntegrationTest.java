@@ -158,7 +158,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * (B1-O04/O05/O08/O09/O10/O12/O13/O15/O17/O18b/O18c, ETags, If-Match/If-None-Match, NOWAIT
  * contention and submitted-attempt/mastery barriers) are exercised over the production security
  * chain and real Course/Adaptive/Assessment providers; CT08 post-history reclassification and
- * AD13 listener orchestration remain separate.
+ * AD13 listener orchestration is covered by the nested Ad13QuizExecution cases below.
  *
  * <p>AD07 B1-O01/O03/O04/O11 (ADR005 §§3.2, 4, 5, 8): the skill graph through the production
  * security chain, real Course ownership/ancestry, the Course-root guard, PostgreSQL foreign keys
@@ -171,7 +171,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * recommendation-created event of one run commit or roll back with the caller's unit, the event
  * reaches an after-commit subscriber only after commit, a failing subscriber cannot undo the
  * committed history, and de-duplication and the strictly-later clock hold across committed runs.
- * The quiz listener orchestration (AD13) and the history reads (AD16) are not implemented; these
+ * Quiz listener orchestration (AD13) and history reads (AD16) have dedicated cases below; these
  * cases read committed history with SQL as those callers would.
  *
  * <p>AD11 practice recommendation (ADR013 §§19.3, 19.4, 19.8 B8-P01–P09): the production
@@ -285,20 +285,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @AfterEach void cleanup() throws Exception {
-        try {
-            releaseResources(
-                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
-                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
-                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
-                    )).toArray(Runnable[]::new)),
-                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
-        } finally {
-            BEFORE_PREREQUISITES.remove();
-            BEFORE_QUESTION_PAGE.remove();
-            BEFORE_QUIZ_PAGE.remove();
-            BEFORE_MASTERY_READ.remove();
-            RECORDED_SQL.remove();
-        }
+        releaseExecutionResources();
         requireSharedPostgresqlIsolation();
         for (UUID course : jdbc.queryForList("SELECT id FROM public.courses WHERE instructor_id IN (?,?)", UUID.class, OWNER, OTHER)) {
             purgeAssessmentAndGraph(course);
@@ -337,7 +324,26 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.chapters WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.enrollments WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.courses WHERE id IN (?,?,?)", COURSE, SECOND, HIDDEN);
+        jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?)", OWNER, OTHER, LEARNER, ADMIN);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", OWNER, OTHER, LEARNER, ADMIN);
+    }
+
+    private void releaseExecutionResources() {
+        try {
+            releaseResources(
+                    () -> releaseResources(held.stream().flatMap(connection -> java.util.stream.Stream.<Runnable>of(
+                            () -> { try { connection.rollback(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } },
+                            () -> { try { connection.close(); } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); } }
+                    )).toArray(Runnable[]::new)),
+                    () -> shutdownWorkers(workers, java.time.Duration.ofSeconds(WAIT_SECONDS)));
+            held.clear();
+        } finally {
+            BEFORE_PREREQUISITES.remove();
+            BEFORE_QUESTION_PAGE.remove();
+            BEFORE_QUIZ_PAGE.remove();
+            BEFORE_MASTERY_READ.remove();
+            RECORDED_SQL.remove();
+        }
     }
 
     // B1-O14: transaction reality.
@@ -1296,8 +1302,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             noContent(call(new Operation(HttpMethod.PUT, ab, null), owner));
         }
         assertEquals(List.of(a + "->" + b), edgesElsewhere(COURSE));
-        assertProblem(call(new Operation(HttpMethod.PUT, ba, null), owner), 409, "The request conflicts with an existing resource.");
-        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, null);
+        assertProblem(call(new Operation(HttpMethod.PUT, ba, null), owner), 409, "This prerequisite would create a cycle.");
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, "A skill cannot be its own prerequisite.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, "A skill cannot be its own prerequisite.");
         assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + foreignSkill, null), owner), 404, null);
         assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + UUID.randomUUID() + "/prerequisites/" + a, null), owner), 404, null);
         assertEquals(List.of(a + "->" + b), edgesElsewhere(COURSE));
@@ -1319,7 +1326,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(b.toString(), read.get("prerequisites").get(0).get("prerequisiteSkillId").asString());
         assertEquals(lesson.toString(), read.get("mappings").get(0).get("lessonId").asString());
 
-        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner), 409, null);
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner), 409, "A referenced skill cannot be deleted.");
         assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + UUID.randomUUID(), null), owner), 404, null);
         assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + foreignSkill, null), owner), 404, null);
         for (int repeat = 0; repeat < 2; repeat++) {
@@ -1440,6 +1447,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             BusinessRuleException refused = assertThrows(BusinessRuleException.class,
                     () -> as(OWNER, Role.INSTRUCTOR, () -> { graph.deleteSkill(COURSE, referenced); return null; }));
             assertEquals(409, refused.getStatus().value());
+            assertEquals("A referenced skill cannot be deleted.", refused.getPublicDetail());
             assertFalse(rootLockedElsewhere(COURSE), "the refused unit rolled back and released the root");
         }
         assertEquals(before, graphState());
@@ -1895,6 +1903,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 + MediaType.parseMediaType(result.getResponse().getContentType()).getSubtype());
         JsonNode problem = JSON.readTree(result.getResponse().getContentAsString());
         assertEquals(result.getResponse().getStatus(), problem.get("status").asInt());
+        assertEquals("about:blank", problem.get("type").asString());
+        assertEquals(org.springframework.http.HttpStatus.valueOf(result.getResponse().getStatus()).getReasonPhrase(),
+                problem.get("title").asString());
+        assertEquals(result.getRequest().getRequestURI(), problem.get("instance").asString());
     }
 
     private static void assertProblem(MvcResult result, int status, String detail) throws Exception {
@@ -3577,7 +3589,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         // B1-O15: NOWAIT returns 409 ConfigurationBusy when Course root is held elsewhere
         holdRootElsewhere(SECOND);
         MvcResult busy = putSettings(secondPath, owner, settingsBody(false, 1, 2, 3, 4, 3), etagSecond, null);
-        assertProblem(busy, 409, null);
+        assertProblem(busy, 409, "Course configuration is busy. Reload settings before trying again.");
         assertEquals("no-store", busy.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
 
         // CORS preflight & ETag exposure (ADR005 §§13.5, 16.1)
@@ -3973,6 +3985,24 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertProblem(putSettings(path,owner,settingsBody(true,1,2,3,4,1),tag,null),500,"An unexpected error occurred.");
     }
 
+    @Test void fe18GraphPublicRefusalsRemainBoundedAndNeverChangeTheGraph() throws Exception {
+        String owner = bearer(OWNER), base = "/api/courses/" + COURSE;
+        UUID a = skillRow(COURSE, "Private A"), b = skillRow(COURSE, "Private B");
+        edgeRow(COURSE, a, b);
+        UUID questioned = skillRow(COURSE, "Private question skill"); questionRow(questioned);
+        String before = graphState();
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + b + "/prerequisites/" + a, null), owner),
+                409, "This prerequisite would create a cycle.");
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner),
+                400, "A skill cannot be its own prerequisite.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + questioned, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertEquals(before, graphState(),
+                "Existing graph rows must be preserved");
+    }
+
     @Test void ad08RefusesAnExistingLongerTransactionTimerAndPreservesAStricterOne() {
         assertThrows(RuntimeException.class, () -> as(OWNER,Role.INSTRUCTOR,
                 () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED,false).execute(status -> {
@@ -4033,4 +4063,914 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         return "\"sha256-" + HexFormat.of().formatHex(digest) + "\"";
     }
 
+    // ---- AD13 #169 / AD10 #167: real QuizSubmittedEvent execution (ADR011 §§4, 5, 11, 16, 24). ----
+
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+    @interface QuizSubscriberProbe { }
+
+    static class QuizSubscriberOracleProbe {
+        @org.springframework.context.event.EventListener(classes = com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+        public void explicit() { }
+        @org.springframework.context.event.EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class)
+        public void qualified() { }
+        @QuizSubscriberProbe public void composed() { }
+    }
+
+    /** Test-scoped fault points of {@link Ad13QuizExecution}; production has no failure hook (ADR011 §16). */
+    enum Ad13Fault { NONE, COVERAGE, PARTICIPATION, HISTORY, MASTERY_WRITE, PAUSE }
+
+    private static final UUID LEARNER2 = id("learner-2");
+    private static volatile Ad13Fault ad13Fault = Ad13Fault.NONE;
+    private static volatile CountDownLatch ad13Paused, ad13Release;
+
+    private static void ad13Trip(Ad13Fault point) {
+        if (ad13Fault == point) throw new IllegalStateException("AD13 test-scoped fault at " + point);
+    }
+
+    /**
+     * AD13/AD10 B6-V01–V12 and CT25.init cases (ADR011 §16) on real PostgreSQL. Submissions run through the
+     * production HTTP chain or {@code AttemptService} with explicit clocks for expiry, publish the real
+     * {@code QuizSubmittedEvent} and reach Adaptive's in-transaction listener. Outcomes are read on
+     * independent autocommit connections. Faults are test-scoped spy overrides that throw only while a
+     * test selects them; barriers are latches and observed PostgreSQL lock waits, never sleeps.
+     * This is author-side AD evidence in QA03's file; it does not establish QA03/QA04 acceptance.
+     */
+    @org.junit.jupiter.api.Nested
+    class Ad13QuizExecution {
+        private static final String POLICY =
+                "{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":2}";
+
+        @Autowired WebApplicationContext web;
+        @Autowired org.springframework.context.ApplicationContext application;
+        @Autowired com.codemastery.modules.assessment.application.service.AttemptService liveAttempts;
+        @Autowired com.codemastery.modules.assessment.domain.repository.AttemptRepository attemptRepository;
+        @Autowired QuizRepository quizzes;
+        @Autowired com.codemastery.modules.assessment.application.service.QuizGradingService grading;
+        @Autowired com.codemastery.modules.course.application.service.CourseAccessService courseAccess;
+        @Autowired com.codemastery.modules.auth.application.service.UserAccountService identities;
+        @Autowired CourseManagementService courseGuard;
+        @Autowired SkillGraphService skillGraph;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean QuestionBankService coverage;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean LessonProgressService participation;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean RecommendationService history;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.domain.repository.LearnerSkillMasteryRepository masteryRows;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService masteryUpdate;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener quizListener;
+        private final List<String> faultWitnesses = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private UUID executingAttempt;
+        private Long publisherTransaction;
+        private boolean expectCompletionAtFault;
+        private String historyAttemptState;
+
+        private MockMvc http;
+        private String learner;
+        private UUID l1, l2, l3, hidden, s1, s2, s3, q1a, q1b, q2a, q2b, practice, practiceS1, diagnostic, enrollment;
+
+        @BeforeEach void ad13Fixtures() {
+            ad13Fault = Ad13Fault.NONE;
+            ad13Paused = new CountDownLatch(1);
+            ad13Release = new CountDownLatch(1);
+            http = webAppContextSetup(web).addFilters(new DelegatingFilterProxy("springSecurityFilterChain", web)).build();
+            jdbc.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) "
+                    + "VALUES (?,?,'not-a-login-fixture','AD13 learner','learner','active')", LEARNER2, LEARNER2 + "@example.test");
+            jdbc.update("UPDATE public.courses SET adaptive_enabled = true, adaptive_settings = ?::jsonb WHERE id = ?", POLICY, COURSE);
+            UUID chapter = chapter(COURSE, 1);
+            l1 = lesson(chapter, 1); l2 = lesson(chapter, 2); l3 = lesson(chapter, 3); hidden = hiddenLesson(chapter, 4);
+            s1 = skillRow(COURSE, "Variables"); s2 = skillRow(COURSE, "Loops"); s3 = skillRow(COURSE, "Functions");
+            edgeRow(COURSE, s2, s1);
+            edgeRow(COURSE, s3, s2);
+            for (UUID[] pair : List.of(new UUID[] {l1, s1}, new UUID[] {l2, s2}, new UUID[] {l3, s3}, new UUID[] {hidden, s1})) {
+                map(pair[0], pair[1]);
+            }
+            q1a = question(s1, "easy"); q1b = question(s1, "medium"); q2a = question(s2, "easy"); q2b = question(s2, "hard");
+            question(s3, "easy"); question(s3, "medium");
+            practice = practiceQuiz(COURSE, "Practice", "practice", "published", q1a, q1b, q2a, q2b);
+            practiceS1 = practiceQuiz(COURSE, "Practice S1", "practice", "published", q1a, q1b);
+            diagnostic = practiceQuiz(COURSE, "Diagnostic", "diagnostic", "published", q1a, q1b, q2a, q2b);
+            enrollment = enroll(LEARNER, COURSE);
+            learner = bearer(LEARNER);
+
+            faultWitnesses.clear();
+            historyAttemptState = null;
+            org.mockito.Mockito.doAnswer(call -> {
+                var event = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent) call.getArgument(0);
+                executingAttempt = event.attemptId();
+                publisherTransaction = txid();
+                return call.callRealMethod();
+            }).when(spied(quizListener)).onQuizSubmitted(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.doAnswer(call -> {
+                if (ad13Fault == Ad13Fault.PAUSE) {
+                    ad13Paused.countDown();
+                    await(ad13Release);
+                }
+                if (ad13Fault == Ad13Fault.COVERAGE) witnessWrites(Ad13Fault.COVERAGE);
+                ad13Trip(Ad13Fault.COVERAGE);
+                return call.callRealMethod();
+            }).when(spied(coverage)).readCoverageForExecution(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.doAnswer(call -> {
+                Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.PARTICIPATION) witnessWrites(Ad13Fault.PARTICIPATION);
+                ad13Trip(Ad13Fault.PARTICIPATION);
+                return result;
+            }).when(spied(participation)).applyMasterySkips(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.doAnswer(call -> {
+                Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.HISTORY) {
+                    witnessWrites(Ad13Fault.HISTORY);
+                    historyAttemptState = attemptState(executingAttempt);
+                }
+                ad13Trip(Ad13Fault.HISTORY);
+                return result;
+            }).when(spied(history)).appendSelected(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.doAnswer(call -> {
+                Object result = call.callRealMethod();
+                if (ad13Fault == Ad13Fault.MASTERY_WRITE) witnessWrites(Ad13Fault.MASTERY_WRITE);
+                ad13Trip(Ad13Fault.MASTERY_WRITE);
+                return result;
+            }).when(spied(masteryRows)).storeState(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any());
+        }
+
+        @AfterEach void ad13Cleanup() {
+            ad13Fault = Ad13Fault.NONE;
+            ad13Release.countDown();
+            // Nested @AfterEach precedes enclosing cleanup: retire all workers and release their
+            // outer-owned JDBC blockers before touching any shared fixture, including LEARNER2.
+            releaseExecutionResources();
+            requireSharedPostgresqlIsolation();
+            String learnerAttempts = "(SELECT id FROM public.attempts WHERE user_id = ?)";
+            jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN " + learnerAttempts, LEARNER2);
+            jdbc.update("DELETE FROM public.attempts WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.learner_skill_masteries WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.path_recommendations WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
+            jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE user_id = ?)", LEARNER2);
+            jdbc.update("DELETE FROM public.enrollments WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id = ?", LEARNER2);
+            jdbc.update("DELETE FROM public.users WHERE id = ?", LEARNER2);
+        }
+
+        // B6-V01, US-07, AD13 acceptance 1: one commit of result, mastery, test-out progress and history.
+        @Test void v01ManualSubmitCommitsResultMasteryProgressAndHistoryTogetherAndReadsReflectIt() throws Exception {
+            UUID attempt = start(practice, learner);
+            JsonNode result = json(submit(practice, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
+            assertEquals(100.0, result.get("scorePercentage").asDouble());
+
+            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("Lesson 1:true/true,Lesson 2:true/true", progress(enrollment));
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            assertEquals(List.of("Tested out: you have mastered every skill in this lesson (\"Variables\").",
+                    "Tested out: you have mastered every skill in this lesson (\"Loops\").",
+                    "Continue with the next lesson in the course order."), reasons(enrollment));
+            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            // The valid hidden mapping was proved and stayed invisible.
+            assertEquals(0, count("SELECT count(*) FROM public.path_recommendations WHERE lesson_id = ?", hidden)
+                    + count("SELECT count(*) FROM public.lesson_progress WHERE lesson_id = ?", hidden));
+
+            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/mastery-map", null), learner), 200);
+            assertEquals(Map.of(s1.toString(), "mastered", s2.toString(), "mastered", s3.toString(), "unknown"), states(map));
+            JsonNode guidance = guidanceJson(COURSE, learner);
+            assertEquals("continue", guidance.get("currentRecommendation").get("type").asString());
+            assertEquals(l3.toString(), guidance.get("currentRecommendation").get("targetLessonId").asString());
+            assertFalse(guidance.get("placementOffered").asBoolean());
+        }
+
+        // B6-V02: a fault after mastery writes, inside Course participation or in history insertion commits nothing.
+        @ParameterizedTest @CsvSource({"COVERAGE,practice", "PARTICIPATION,practice", "HISTORY,practice",
+                "COVERAGE,diagnostic", "PARTICIPATION,diagnostic", "HISTORY,diagnostic"})
+        void v02AnyParticipantFaultRollsBackTheWholeSubmissionAndADeliberateResubmitCommitsOnce(
+                Ad13Fault point, String kind) throws Exception {
+            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
+            UUID attempt = start(quiz, learner);
+            String saved = answers(practiceQuestions(), true, true, true, true);
+            save(quiz, attempt, learner, saved);
+            ad13Fault = point;
+            assertProblem(submit(quiz, attempt, learner, saved), 500, null);
+
+            assertEquals(List.of(point.name()), faultWitnesses, "the requested post-write stage must actually execute");
+            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("|0", recommendations(enrollment));
+
+            ad13Fault = Ad13Fault.NONE;
+            json(submit(quiz, attempt, learner, saved), 200);
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("Lesson 1:true/true,Lesson 2:true/true", progress(enrollment));
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+        }
+
+        // B6-V03: scheduler finalization uses the same unit; a deterministic fault blocks only its Course.
+        @Test void v03SchedulerRetriesADeterministicFailureAndCommitsExactlyOnceAfterTheFix() throws Exception {
+            UUID attempt = start(practice, learner);
+            save(practice, attempt, learner, answers(practiceQuestions(), true, true, true, true));
+            UUID other = otherCourseAttempt();
+            Instant after = expiresAt(attempt).isAfter(expiresAt(other)) ? expiresAt(attempt) : expiresAt(other);
+            var scheduler = new com.codemastery.modules.assessment.application.scheduler.AttemptAutoSubmitScheduler(
+                    attemptRepository, at(after.plusSeconds(1)), 1000, 10, Clock.fixed(after.plusSeconds(1), ZoneOffset.UTC));
+
+            ad13Fault = Ad13Fault.COVERAGE;
+            scheduler.runPass();
+            assertEquals("true", submitted(other), "another Course's candidate commits");
+            scheduler.runPass();
+            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+
+            ad13Fault = Ad13Fault.NONE; // the simulated released fix
+            scheduler.runPass();
+            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+            assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                    "SELECT submitted_at = expires_at FROM public.attempts WHERE id = ?", Boolean.class, attempt));
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            scheduler.runPass();
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+        }
+
+        // B6-V04: duplicates publish nothing; exactly the approved subscriber set exists in the live context.
+        @Test void v04DuplicateSubmitAndRepeatedFinalizeAddNothingAndBothApprovedListenersSubscribe() throws Exception {
+            org.mockito.Mockito.clearInvocations(spied(quizListener));
+            UUID attempt = start(practice, learner);
+            String all = answers(practiceQuestions(), true, true, true, true);
+            json(submit(practice, attempt, learner, all), 200);
+            String before = masteries(LEARNER) + progress(enrollment) + recommendations(enrollment);
+            json(submit(practice, attempt, learner, answers(practiceQuestions(), false, false, false, false)), 200);
+            at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
+            assertEquals(before, masteries(LEARNER) + progress(enrollment) + recommendations(enrollment));
+            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+
+            var quizEvent = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(attempt, LEARNER,
+                    COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
+                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(
+                            q1a, 1, s1, true)));
+            assertApprovedQuizSubscribers(quizEvent);
+            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(1)).onQuizSubmitted(
+                    org.mockito.ArgumentMatchers.any());
+            UUID expiring = start(practice, learner);
+            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
+            at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
+            org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(2)).onQuizSubmitted(
+                    org.mockito.ArgumentMatchers.any());
+            var graded = new com.codemastery.modules.assessment.application.event.AssignmentGradedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), COURSE, null, LEARNER, "Project", true, false, Instant.EPOCH);
+            assertFalse(matchingListeners(graded).toString().contains("QuizSubmittedEventListener"),
+                    "manual assignment grading never reaches the Adaptive listener");
+        }
+
+        // B6-V05: an overdue older Attempt finalized after a newer submission cannot regress mastery.
+        @Test void v05LateFinalizationOfAnOlderAttemptCannotRegressNewerMastery() {
+            Instant t0 = Instant.now().minus(java.time.Duration.ofHours(2)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+            UUID older = as(LEARNER, Role.LEARNER, () -> at(t0).start(COURSE, practiceS1).attempt().attemptId());
+            as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(5)).saveAnswers(COURSE, practiceS1, older, input(List.of(q1a, q1b), false, false)));
+            UUID newer = as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(120)).start(COURSE, practice).attempt().attemptId());
+            as(LEARNER, Role.LEARNER, () -> at(t0.plusSeconds(130)).submit(COURSE, practice, newer,
+                    input(practiceQuestions(), true, true, true, true)));
+            String afterNewer = recommendations(enrollment);
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+
+            at(t0.plusSeconds(200)).finalizeExpired(older);
+
+            assertEquals("0.00/true/WW/graded", attemptState(older));
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals(afterNewer, recommendations(enrollment), "an unchanged decision appends no history");
+        }
+
+        // B6-V06/R10, V07: valid-policy disabled, not ready or LEFT -> mastery only; null policy -> nothing.
+        @ParameterizedTest @CsvSource({"disabled,practice", "lowCoverage,practice", "unmappedPublished,practice",
+                "nullPolicy,practice", "disabled,diagnostic", "lowCoverage,diagnostic", "unmappedPublished,diagnostic",
+                "nullPolicy,diagnostic"})
+        void v06DisabledNotReadyOrUnconfiguredCoursesProduceOnlyTheirApprovedEffects(String mode, String kind)
+                throws Exception {
+            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
+            switch (mode) {
+                case "disabled" -> jdbc.update("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
+                case "lowCoverage" -> jdbc.update("DELETE FROM public.questions WHERE skill_id = ? AND difficulty = 'medium'", s3);
+                case "unmappedPublished" -> lesson(jdbc.queryForObject(
+                        "SELECT chapter_id FROM public.lessons WHERE id = ?", UUID.class, l1), 5);
+                default -> jdbc.update("UPDATE public.courses SET adaptive_enabled = false, adaptive_settings = NULL WHERE id = ?", COURSE);
+            }
+            org.mockito.Mockito.clearInvocations(spied(coverage), spied(participation));
+            UUID attempt = start(quiz, learner);
+            json(submit(quiz, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
+
+            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+            assertEquals(mode.equals("nullPolicy") ? "" : "Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("|0", recommendations(enrollment));
+            if (mode.equals("disabled") || mode.equals("nullPolicy")) {
+                // A disabled Course runs no readiness, ancestry or coverage code.
+                org.mockito.Mockito.verify(spied(coverage), org.mockito.Mockito.never()).readCoverageForExecution(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+                org.mockito.Mockito.verify(spied(participation), org.mockito.Mockito.never()).requireExecutionMappedLessonsInCourse(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"left", "none"})
+        void v07NonJoinedLearnerFinalizedAfterLeavingGetsMasteryOnly(String membership) throws Exception {
+            UUID attempt = start(practice, learner);
+            save(practice, attempt, learner, answers(practiceQuestions(), true, true, false, false));
+            if (membership.equals("left")) {
+                assertEquals(200, call(new Operation(HttpMethod.DELETE, "/api/courses/" + COURSE + "/membership", null), learner)
+                        .getResponse().getStatus());
+            } else {
+                // Fixture an absent membership; no application deletion or repair operation is introduced.
+                jdbc.update("DELETE FROM public.enrollments WHERE id = ?", enrollment);
+            }
+            at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
+            assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at = expires_at FROM public.attempts WHERE id = ?",
+                    Boolean.class, attempt));
+            assertEquals("Loops=weak,Variables=mastered", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("|0", recommendations(enrollment));
+        }
+
+        // B6-V08: same-Course submissions serialize on the root; a threshold edit after history is refused.
+        @Test void v08ConcurrentSameCourseSubmissionsSerializeOnTheRootAndFreezeThresholds() throws Exception {
+            UUID second = enroll(LEARNER2, COURSE);
+            String learner2 = bearer(LEARNER2);
+            UUID first = start(practice, learner), other = start(practice, learner2);
+            var all = input(practiceQuestions(), true, true, true, true);
+            Connection holder = holdRootElsewhere(COURSE);
+            Future<?> a = workers.submit(() -> as(LEARNER, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, first, all)));
+            Future<?> b = workers.submit(() -> as(LEARNER2, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, other, all)));
+            awaitLockWaiters(2);
+            assertEquals("", masteries(LEARNER) + masteries(LEARNER2));
+            holder.rollback();
+            a.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            b.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER2));
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(second));
+
+            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
+            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+            assertProblem(putSettings(path, owner, settingsBody(true, 1, 3, 4, 5, 2), tag, null), 409,
+                    "Adaptive thresholds cannot be changed after attempts have been submitted.");
+        }
+
+        // AD11 through real submissions (synthetic profiles; QA05 owns the SD03 evaluation): same Course, different paths.
+        @Test void contrastingLearnersOnOneCourseReceiveDifferentExplainableNextSteps() throws Exception {
+            UUID second = enroll(LEARNER2, COURSE);
+            String learner2 = bearer(LEARNER2);
+            json(submit(practice, start(practice, learner), learner, answers(practiceQuestions(), true, true, true, true)), 200);
+            json(submit(practice, start(practice, learner2), learner2, answers(practiceQuestions(), false, false, false, false)), 200);
+
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            assertEquals("Loops=weak,Variables=weak", masteries(LEARNER2));
+            assertEquals("", progress(second));
+            assertEquals("remedial@Lesson 1|1", recommendations(second));
+            assertEquals(List.of("Review this lesson first: your skill \"Loops\" is Weak and its prerequisite \"Variables\" "
+                    + "is not yet Mastered."), reasons(second));
+            assertEquals("remedial", guidanceJson(COURSE, learner2).get("currentRecommendation").get("type").asString());
+        }
+
+        // CT25.init (B6-V10 init half): the server-chosen diagnostic initializes its captured scope only.
+        @Test void diagnosticOfferInitializationIsolationAndRepeatedDelivery() throws Exception {
+            mastery(LEARNER2, s1, "weak");
+            JsonNode offer = guidanceJson(COURSE, learner);
+            assertTrue(offer.get("placementOffered").asBoolean());
+            assertEquals(diagnostic.toString(), offer.get("placementQuizId").asString());
+
+            UUID attempt = start(diagnostic, learner);
+            String body = answers(practiceQuestions(), true, false, true, true);
+            JsonNode result = json(submit(diagnostic, attempt, learner, body), 200);
+            assertEquals(75.0, result.get("scorePercentage").asDouble());
+
+            assertEquals("Loops=mastered,Variables=learning", masteries(LEARNER));
+            assertEquals("Variables=weak", masteries(LEARNER2));
+            assertEquals("Lesson 2:true/true", progress(enrollment));
+            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            JsonNode after = guidanceJson(COURSE, learner);
+            assertFalse(after.get("placementOffered").asBoolean());
+            assertTrue(after.get("placementQuizId").isNull());
+            assertEquals(l1.toString(), after.get("currentRecommendation").get("targetLessonId").asString());
+            JsonNode map = json(call(new Operation(HttpMethod.GET, "/api/courses/" + COURSE + "/mastery-map", null), learner), 200);
+            assertEquals(Map.of(s1.toString(), "learning", s2.toString(), "mastered", s3.toString(), "unknown"), states(map));
+
+            String before = masteries(LEARNER) + progress(enrollment) + recommendations(enrollment);
+            json(submit(diagnostic, attempt, learner, body), 200);
+            assertEquals(before, masteries(LEARNER) + progress(enrollment) + recommendations(enrollment));
+            assertEquals(409, http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(diagnostic)))
+                    .header(HttpHeaders.AUTHORIZATION, learner)).andReturn().getResponse().getStatus(),
+                    "the one-diagnostic gate refuses a second diagnostic attempt");
+        }
+
+        @Test void diagnosticRecomputesInScopeStatesReversiblyAndKeepsOutOfScopeRows() throws Exception {
+            mastery(LEARNER, s1, "mastered");
+            mastery(LEARNER, s3, "weak");
+            UUID attempt = start(diagnostic, learner);
+            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, false, true, true)), 200);
+            assertEquals("Functions=weak,Loops=mastered,Variables=learning", masteries(LEARNER));
+            // Functions is Weak but its prerequisite Loops is Mastered: no remedial candidate.
+            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+        }
+
+        @ParameterizedTest @CsvSource({"0,weak", "1,learning", "2,mastered"})
+        void diagnosticInitializesEveryEvidenceBackedStateAndPreservesOtherCourseRows(int correct, String expected)
+                throws Exception {
+            UUID otherSkill = skillRow(SECOND, "Other Course skill");
+            mastery(LEARNER, otherSkill, "learning");
+            mastery(LEARNER, s3, "weak");
+            UUID attempt = start(diagnostic, learner);
+            json(submit(diagnostic, attempt, learner,
+                    answers(practiceQuestions(), correct >= 1, correct == 2, true, true)), 200);
+            assertEquals(expected, jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
+                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s1));
+            assertEquals("mastered", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
+                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s2));
+            assertEquals("weak", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
+                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, s3));
+            assertEquals("learning", jdbc.queryForObject("SELECT state FROM public.learner_skill_masteries "
+                    + "WHERE user_id = ? AND skill_id = ?", String.class, LEARNER, otherSkill));
+        }
+
+        @Test void diagnosticRepeatedConsumerDeliveryRecomputesFromRealRowsWithoutDuplicateEffects() throws Exception {
+            // A test-scoped interceptor invokes the one registered listener's consumer twice inside
+            // the real Assessment scope. Both runs use real evidence, native upserts and fresh reads.
+            org.mockito.Mockito.doAnswer(call -> {
+                call.callRealMethod();
+                return call.callRealMethod();
+            }).when(spied(masteryUpdate)).applySubmittedEvidence(org.mockito.ArgumentMatchers.any());
+            UUID attempt = start(diagnostic, learner);
+            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, false, true, true)), 200);
+            assertEquals("Loops=mastered,Variables=learning", masteries(LEARNER));
+            assertEquals(2, count("SELECT count(*) FROM public.learner_skill_masteries WHERE user_id = ?", LEARNER));
+            assertEquals("Lesson 2:true/true", progress(enrollment));
+            assertEquals("continue@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            assertEquals(2, count("SELECT count(*) FROM public.path_recommendations WHERE enrollment_id = ?", enrollment));
+        }
+
+        @Test void diagnosticInAnUnconfiguredCourseInitializesNothingButCommitsTheResult() throws Exception {
+            jdbc.update("UPDATE public.courses SET adaptive_enabled = false, adaptive_settings = NULL WHERE id = ?", COURSE);
+            UUID attempt = start(diagnostic, learner);
+            json(submit(diagnostic, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
+            assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+        }
+
+        // AD13-IR-01 (ADR011 §24): a foreign mapping target is an integrity failure; disabled Courses never check it.
+        @Test void foreignMappingAncestryFailsTheWholeSubmissionWhileADisabledCourseCommitsMasteryOnly() throws Exception {
+            UUID foreign = lesson(chapter(SECOND, 1), 1);
+            map(foreign, s1);
+            UUID attempt = start(practice, learner);
+            String all = answers(practiceQuestions(), true, true, true, true);
+            assertProblem(submit(practice, attempt, learner, all), 500, null);
+            assertEquals("false", submitted(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("|0", recommendations(enrollment));
+
+            jdbc.update("UPDATE public.courses SET adaptive_enabled = false WHERE id = ?", COURSE);
+            json(submit(practice, attempt, learner, all), 200);
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+        }
+
+        // B6-V09 for the new participant: no root, wrong Course, read-only snapshot all refuse before any read.
+        @Test void executionAncestryParticipantAdmitsOnlyThisCoursesHeldRoot() throws Exception {
+            UUID foreign = lesson(chapter(SECOND, 1), 1);
+            assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)));
+            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_REPEATABLE_READ, true)
+                    .execute(status -> { participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)); return null; }));
+            assertThrows(IllegalStateException.class, () -> outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false)
+                    .execute(status -> { participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)); return null; }));
+            as(LEARNER, Role.LEARNER, () -> courseGuard.withLearnerAssessmentWrite(COURSE, () -> {
+                participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1, hidden));
+                participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of());
+                Future<?> otherThread = workers.submit(() -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)));
+                try {
+                    assertInstanceOf(IllegalStateException.class, failureOf(otherThread));
+                } catch (Exception failure) {
+                    throw new AssertionError("Execution ancestry must refuse another thread", failure);
+                }
+                assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(SECOND, Set.of()));
+                assertThrows(IllegalStateException.class, () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(foreign)));
+                assertThrows(IllegalStateException.class,
+                        () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1, UUID.randomUUID())));
+                return null;
+            }));
+            assertThrows(IllegalStateException.class,
+                    () -> participation.requireExecutionMappedLessonsInCourse(COURSE, Set.of(l1)),
+                    "the Course guard must not leak after its callback returns");
+        }
+
+        // B6-V11: route (c) relieves step 6-7 failures only; NOWAIT settings contention is visible and repeatable.
+        @ParameterizedTest @ValueSource(strings = {"COVERAGE", "HISTORY"})
+        void v11DisablingThroughSettingsRelievesStepSixAndSevenFaultsButNotStepFiveFaults(String stage) throws Exception {
+            UUID attempt = start(practice, learner);
+            String all = answers(practiceQuestions(), true, true, true, true);
+            ad13Fault = Ad13Fault.valueOf(stage);
+            assertProblem(submit(practice, attempt, learner, all), 500, null);
+            assertEquals(List.of(stage), faultWitnesses, "the selected recovery fault must actually execute");
+            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
+            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+            assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
+            org.mockito.Mockito.clearInvocations(spied(coverage));
+            json(submit(practice, attempt, learner, all), 200);
+            org.mockito.Mockito.verify(spied(coverage), org.mockito.Mockito.never()).readCoverageForExecution(
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+
+            ad13Fault = Ad13Fault.MASTERY_WRITE;
+            UUID next = start(practice, learner);
+            faultWitnesses.clear();
+            assertProblem(submit(practice, next, learner, answers(practiceQuestions(), false, false, false, false)), 500, null);
+            assertEquals(List.of(Ad13Fault.MASTERY_WRITE.name()), faultWitnesses, "a fresh mastery-write fault must block submission");
+            assertEquals("false", submitted(next));
+            assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
+        }
+
+        @Test void v11SettingsEntryMeetsNowaitWhileASubmissionHoldsTheRootAndSucceedsWhenRepeated() throws Exception {
+            UUID attempt = start(practice, learner);
+            var all = input(practiceQuestions(), true, true, true, true);
+            String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
+            String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
+            ad13Fault = Ad13Fault.PAUSE;
+            Future<?> submission = workers.submit(() -> as(LEARNER, Role.LEARNER, () -> liveAttempts.submit(COURSE, practice, attempt, all)));
+            await(ad13Paused);
+            assertEquals(409, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
+            ad13Release.countDown();
+            submission.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
+            assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
+        }
+
+        // B6-V12: another client's accepted save survives the rolled-back POST and is what expiry grades.
+        @ParameterizedTest @ValueSource(booleans = {true, false})
+        void v12FinalizationGradesTheLatestCommittedSaveAfterARolledBackSubmit(boolean otherSaveBeforePost) throws Exception {
+            UUID attempt = start(practice, learner);
+            String m = answers(practiceQuestions(), true, true, true, true), n = answers(practiceQuestions(), true, true, false, false);
+            save(practice, attempt, learner, m);
+            CountDownLatch allowOtherSave = new CountDownLatch(1);
+            Future<?> otherClient = workers.submit(() -> {
+                await(allowOtherSave);
+                save(practice, attempt, learner, n);
+                return null;
+            });
+            try {
+                if (otherSaveBeforePost) {
+                    allowOtherSave.countDown();
+                    otherClient.get(WAIT_SECONDS, TimeUnit.SECONDS); // B received 200 before A POSTs M.
+                }
+                ad13Fault = Ad13Fault.HISTORY;
+                assertProblem(submit(practice, attempt, learner, m), 500, null);
+                assertEquals(List.of(Ad13Fault.HISTORY.name()), faultWitnesses);
+                assertEquals("100.00/true/RRRR/graded", historyAttemptState,
+                        "A's POST must persist and grade its own answers inside the transaction before rollback");
+                assertEquals(otherSaveBeforePost ? "RRWW" : "RRRR", masks(attempt));
+                assertEquals("|0", recommendations(enrollment));
+                if (!otherSaveBeforePost) {
+                    allowOtherSave.countDown();
+                    otherClient.get(WAIT_SECONDS, TimeUnit.SECONDS); // B saves after A's rollback, before expiry.
+                }
+            } finally {
+                allowOtherSave.countDown();
+            }
+            assertEquals("false", submitted(attempt));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("", progress(enrollment));
+            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            ad13Fault = Ad13Fault.NONE;
+
+            var finalizer = at(expiresAt(attempt).plusSeconds(1));
+            finalizer.finalizeExpired(attempt);
+            assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
+            assertEquals("Loops=weak,Variables=mastered", masteries(LEARNER));
+            assertEquals("Lesson 1:true/true", progress(enrollment));
+            assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
+            finalizer.finalizeExpired(attempt);
+            assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
+        }
+
+        @ParameterizedTest @CsvSource({"PARTICIPATION,practice", "HISTORY,practice",
+                "PARTICIPATION,diagnostic", "HISTORY,diagnostic"})
+        void v02EnrollmentCompletionReallyOccursBeforeTheFaultAndRollsBack(Ad13Fault point, String kind) throws Exception {
+            UUID manualRow = UUID.randomUUID();
+            jdbc.update("INSERT INTO public.lesson_progress (id,enrollment_id,lesson_id,completed,mastery_skipped) "
+                    + "VALUES (?,?,?,true,false)", manualRow, enrollment, l3);
+            UUID quiz = kind.equals("diagnostic") ? diagnostic : practice;
+            UUID attempt = start(quiz, learner);
+            String all = answers(practiceQuestions(), true, true, true, true);
+            save(quiz, attempt, learner, all);
+            expectCompletionAtFault = true;
+            ad13Fault = point;
+            assertProblem(submit(quiz, attempt, learner, all), 500, null);
+            assertEquals(List.of(point.name()), faultWitnesses);
+            assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            assertEquals("Lesson 3:true/false", progress(enrollment));
+            assertEquals(manualRow, jdbc.queryForObject("SELECT id FROM public.lesson_progress WHERE enrollment_id=? AND lesson_id=?",
+                    UUID.class, enrollment, l3));
+            assertEquals("", masteries(LEARNER));
+            assertEquals("|0", recommendations(enrollment));
+            assertEquals("-/false/RRRR/ungraded", attemptState(attempt));
+            ad13Fault = Ad13Fault.NONE;
+            json(submit(quiz, attempt, learner, all), 200);
+            assertEquals("completed", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
+            assertEquals("Lesson 1:true/true,Lesson 2:true/true,Lesson 3:true/false", progress(enrollment));
+        }
+
+        @Test void failurePathCleanupRetiresWorkersAndReleasesOuterLocksBeforeFixtureDeletion() throws Exception {
+            enroll(LEARNER2, COURSE);
+            UUID attempt = start(practice, bearer(LEARNER2));
+            Connection holder = dataSource.getConnection(); held.add(holder); holder.setAutoCommit(false);
+            try (var lock = holder.prepareStatement("SELECT id FROM public.attempts WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, attempt); lock.executeQuery().close();
+            }
+            workers.submit(() -> jdbc.update("UPDATE public.attempts SET started_at=started_at WHERE id=?", attempt));
+            awaitLockWaiters(1);
+            try {
+                outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).execute(status -> {
+                    jdbc.execute("SET LOCAL lock_timeout='300ms'");
+                    ad13Cleanup();
+                    return null;
+                });
+                assertTrue(holder.isClosed(), "the outer-owned blocker must be released before nested cleanup SQL");
+                assertTrue(workers.isTerminated(), "cancellation alone does not prove fixture isolation");
+                assertEquals(0, count("SELECT count(*) FROM public.users WHERE id=?", LEARNER2));
+            } finally {
+                if (!holder.isClosed()) { holder.rollback(); holder.close(); held.remove(holder); }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"explicit", "qualified", "composed", "generic", "duplicateIdentity", "securityDelegate"})
+        void v04SubscriberOracleRejectsEveryActualUnapprovedRegistration(String form) throws Exception {
+            Object multicaster = application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) multicaster;
+            var event = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(UUID.randomUUID(), LEARNER,
+                    COURSE, practice, "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
+                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(q1a, 1, s1, true)));
+            var added = new java.util.ArrayList<org.springframework.context.ApplicationListener<?>>();
+            java.util.List<?> securityDelegates = null;
+            Object securityDelegate = null;
+            try {
+                if (form.equals("securityDelegate")) {
+                    var security = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                            .values().iterator().next();
+                    securityDelegate = new org.springframework.context.event.SmartApplicationListener() {
+                        @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) { return true; }
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
+                    };
+                    securityDelegates = (java.util.List<?>) org.springframework.test.util.ReflectionTestUtils.getField(security, "listeners");
+                    security.addListener((org.springframework.context.event.SmartApplicationListener) securityDelegate);
+                } else if (form.equals("generic") || form.equals("duplicateIdentity")) {
+                    int count = form.equals("duplicateIdentity") ? 2 : 1;
+                    for (int i = 0; i < count; i++) added.add(new org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent>() {
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) { }
+                        @Override public String toString() { return "same display identity"; }
+                    });
+                } else {
+                    added.add(new org.springframework.context.event.ApplicationListenerMethodAdapter("oracleProbe", QuizSubscriberOracleProbe.class,
+                            QuizSubscriberOracleProbe.class.getDeclaredMethod(form)));
+                }
+                added.forEach(bus::addApplicationListener);
+                if (form.equals("duplicateIdentity")) assertEquals(4, matchingListeners(event).size(), "do not deduplicate display identities");
+                assertThrows(AssertionError.class, () -> assertApprovedQuizSubscribers(event), form);
+            } finally {
+                added.forEach(bus::removeApplicationListener);
+                if (securityDelegates != null) securityDelegates.remove(securityDelegate);
+            }
+            assertApprovedQuizSubscribers(event);
+        }
+
+        private void witnessWrites(Ad13Fault stage) {
+            assertNotNull(executingAttempt);
+            assertEquals(publisherTransaction, txid(), "all participant writes must use the publisher's physical transaction");
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT submitted_at IS NOT NULL AND score_percentage IS NOT NULL "
+                    + "FROM public.attempts WHERE id=?", Boolean.class, executingAttempt));
+            assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT count(*)>0 AND bool_and(is_correct IS NOT NULL) "
+                    + "FROM public.attempt_answers WHERE attempt_id=?", Boolean.class, executingAttempt));
+            assertFalse(masteries(LEARNER).isEmpty(), "mastery SQL must have executed before the fault");
+            if (stage == Ad13Fault.PARTICIPATION || stage == Ad13Fault.HISTORY) {
+                assertFalse(progress(enrollment).isEmpty(), "Course progress SQL must have executed");
+                if (expectCompletionAtFault) assertEquals("completed", jdbc.queryForObject(
+                        "SELECT status FROM public.enrollments WHERE id=?", String.class, enrollment));
+            }
+            if (stage == Ad13Fault.HISTORY) assertTrue(count(
+                    "SELECT count(*) FROM public.path_recommendations WHERE enrollment_id=?", enrollment)>0,
+                    "real recommendation INSERT must precede this fault");
+            faultWitnesses.add(stage.name());
+        }
+
+        // ---- helpers ----
+
+        /** The spy behind Spring's transactional proxy: stub and verify it, call the proxy. */
+        private static <T> T spied(T bean) { return AopTestUtils.getUltimateTargetObject(bean); }
+
+        private List<UUID> practiceQuestions() { return List.of(q1a, q1b, q2a, q2b); }
+
+        private void map(UUID lesson, UUID skill) {
+            jdbc.update("INSERT INTO public.lesson_skills (id,lesson_id,skill_id) VALUES (?,?,?)", UUID.randomUUID(), lesson, skill);
+        }
+
+        private UUID enroll(UUID user, UUID course) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO public.enrollments (id,user_id,course_id,status) VALUES (?,?,?,'active')", id, user, course);
+            return id;
+        }
+
+        private void mastery(UUID user, UUID skill, String state) {
+            jdbc.update("INSERT INTO public.learner_skill_masteries (id,user_id,skill_id,state) VALUES (?,?,?,?)",
+                    UUID.randomUUID(), user, skill, state);
+        }
+
+        private UUID otherCourseAttempt() throws Exception {
+            UUID skill = skillRow(SECOND, "Other"), question = question(skill, "easy");
+            UUID quiz = practiceQuiz(SECOND, "Other", "practice", "published", question);
+            enroll(LEARNER, SECOND);
+            MvcResult started = http.perform(request(HttpMethod.POST, java.net.URI.create("/api/courses/" + SECOND + "/quizzes/"
+                    + quiz + "/attempts")).header(HttpHeaders.AUTHORIZATION, learner)).andReturn();
+            assertEquals(201, started.getResponse().getStatus(), started.getResponse().getContentAsString());
+            return jdbc.queryForObject("SELECT id FROM public.attempts WHERE quiz_id = ?", UUID.class, quiz);
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService at(Instant now) {
+            return new com.codemastery.modules.assessment.application.service.AttemptService(attemptRepository, quizzes, grading,
+                    courseAccess, identities, courseGuard, skillGraph, Clock.fixed(now, ZoneOffset.UTC), application);
+        }
+
+        private com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput input(
+                List<UUID> questions, boolean... correct) {
+            var items = new ArrayList<com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput>();
+            for (int i = 0; i < questions.size(); i++) {
+                items.add(new com.codemastery.modules.assessment.application.service.AttemptService.AnswerInput(
+                        questions.get(i), correct[i] ? List.of(true, false) : List.of(false, true)));
+            }
+            return new com.codemastery.modules.assessment.application.service.AttemptService.AnswersInput(items);
+        }
+
+        /** True/false keys are [true,false]; a wrong answer selects the other option. */
+        private String answers(List<UUID> questions, boolean... correct) {
+            var entries = new ArrayList<String>();
+            for (int i = 0; i < questions.size(); i++) {
+                entries.add("{\"questionId\":\"" + questions.get(i) + "\",\"selectedOptions\":"
+                        + (correct[i] ? "[true,false]" : "[false,true]") + "}");
+            }
+            return "{\"answers\":[" + String.join(",", entries) + "]}";
+        }
+
+        private String attemptsPath(UUID quiz) { return "/api/courses/" + COURSE + "/quizzes/" + quiz + "/attempts"; }
+
+        private UUID start(UUID quiz, String token) throws Exception {
+            MvcResult result = http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(quiz)))
+                    .header(HttpHeaders.AUTHORIZATION, token)).andReturn();
+            assertEquals(201, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+            return UUID.fromString(JSON.readTree(result.getResponse().getContentAsString()).get("attemptId").asString());
+        }
+
+        private void save(UUID quiz, UUID attempt, String token, String body) throws Exception {
+            MvcResult result = http.perform(request(HttpMethod.PUT, java.net.URI.create(attemptsPath(quiz) + "/" + attempt + "/answers"))
+                    .header(HttpHeaders.AUTHORIZATION, token).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+            assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        }
+
+        private MvcResult submit(UUID quiz, UUID attempt, String token, String body) throws Exception {
+            return http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(quiz) + "/" + attempt + "/submission"))
+                    .header(HttpHeaders.AUTHORIZATION, token).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+        }
+
+        private Instant expiresAt(UUID attempt) {
+            return jdbc.queryForObject("SELECT expires_at FROM public.attempts WHERE id = ?", OffsetDateTime.class, attempt).toInstant();
+        }
+
+        private String submitted(UUID attempt) {
+            return String.valueOf(jdbc.queryForObject("SELECT submitted_at IS NOT NULL FROM public.attempts WHERE id = ?",
+                    Boolean.class, attempt));
+        }
+
+        private int count(String sql, UUID parameter) { return jdbc.queryForObject(sql, Integer.class, parameter); }
+
+        /** Masks visible to the current connection (including uncommitted hook reads): R = key, W = wrong. */
+        private String masks(UUID attempt) {
+            return jdbc.queryForObject("SELECT string_agg(CASE WHEN selected_options = ARRAY[true,false] THEN 'R' "
+                    + "WHEN selected_options = ARRAY[false,true] THEN 'W' ELSE '?' END, '' ORDER BY position) "
+                    + "FROM public.attempt_answers WHERE attempt_id = ?", String.class, attempt);
+        }
+
+        private String attemptState(UUID attempt) {
+            return jdbc.queryForObject("SELECT coalesce(a.score_percentage::text, '-') || '/' || (a.submitted_at IS NOT NULL) "
+                    + "|| '/' || ? || '/' || CASE WHEN bool_and(x.is_correct IS NOT NULL) THEN 'graded' "
+                    + "WHEN bool_and(x.is_correct IS NULL) THEN 'ungraded' ELSE 'mixed' END "
+                    + "FROM public.attempts a JOIN public.attempt_answers x ON x.attempt_id = a.id WHERE a.id = ? "
+                    + "GROUP BY a.id", String.class, masks(attempt), attempt);
+        }
+
+        private String masteries(UUID user) {
+            return jdbc.queryForObject("SELECT coalesce(string_agg(s.name || '=' || m.state, ',' ORDER BY s.name), '') "
+                    + "FROM public.learner_skill_masteries m JOIN public.skills s ON s.id = m.skill_id "
+                    + "WHERE m.user_id = ? AND s.course_id = ?", String.class, user, COURSE);
+        }
+
+        private String progress(UUID enrollmentId) {
+            return jdbc.queryForObject("SELECT coalesce(string_agg(l.title || ':' || p.completed || '/' || p.mastery_skipped, ',' "
+                    + "ORDER BY l.position), '') FROM public.lesson_progress p JOIN public.lessons l ON l.id = p.lesson_id "
+                    + "WHERE p.enrollment_id = ?", String.class, enrollmentId);
+        }
+
+        /** Rows by type@title in a stable text order, then the number of distinct run instants. */
+        private String recommendations(UUID enrollmentId) {
+            return jdbc.queryForObject("SELECT coalesce(string_agg(r.recommendation_type || '@' || l.title, ',' "
+                    + "ORDER BY r.recommendation_type, l.position), '') || '|' || count(DISTINCT r.recommended_at) "
+                    + "FROM public.path_recommendations r JOIN public.lessons l ON l.id = r.lesson_id "
+                    + "WHERE r.enrollment_id = ?", String.class, enrollmentId);
+        }
+
+        private List<String> reasons(UUID enrollmentId) {
+            return jdbc.queryForList("SELECT r.reason FROM public.path_recommendations r JOIN public.lessons l ON l.id = r.lesson_id "
+                    + "WHERE r.enrollment_id = ? ORDER BY (r.recommendation_type <> 'skip'), l.position", String.class, enrollmentId);
+        }
+
+        private Map<String, String> states(JsonNode map) {
+            var result = new java.util.HashMap<String, String>();
+            map.get("skills").forEach(skill -> result.put(skill.get("id").asString(), skill.get("state").asString()));
+            return result;
+        }
+
+        /** Every matching registration counts, including generic listeners. Only the exact security
+         * infrastructure instance is exempted, after checking its delegates cannot consume this payload. */
+        private List<Object> matchingListeners(Object payload) {
+            Object multicaster = application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster.getClass());
+            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "taskExecutor"));
+            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "errorHandler"));
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            java.util.Collection<?> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
+                    "getApplicationListeners", event, event.getResolvableType());
+            var result = new java.util.ArrayList<Object>();
+            for (Object listener : selected) {
+                if (listener.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
+                        && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                                .containsValue(listener)) {
+                    var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils
+                            .getField(listener, "listeners");
+                    assertNotNull(delegates);
+                    for (Object delegate : delegates) {
+                        var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
+                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(application.getClass()),
+                                "Security infrastructure must not conceal a matching business subscriber: " + delegate);
+                    }
+                } else result.add(listener);
+            }
+            return result;
+        }
+
+        private void assertApprovedQuizSubscribers(Object payload) throws NoSuchMethodException {
+            var selected = matchingListeners(payload);
+            assertEquals(2, selected.size(), selected::toString);
+            assertQuizSubscriber(selected, "quizSubmittedEventListener",
+                    com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class, false);
+            assertQuizSubscriber(selected, "notificationEventListener",
+                    com.codemastery.modules.interaction.application.listener.NotificationEventListener.class, true);
+        }
+
+        private void assertQuizSubscriber(List<Object> selected, String beanName, Class<?> type,
+                boolean afterCommit) throws NoSuchMethodException {
+            var expected = type.getMethod("onQuizSubmitted",
+                    com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
+            var members = selected.stream().filter(listener -> beanName.equals(
+                    org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"))).toList();
+            assertEquals(1, members.size(), beanName);
+            Object listener = members.getFirst();
+            assertEquals(afterCommit
+                    ? org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class
+                    : org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
+            assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
+            assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(application.getBean(beanName)));
+            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                    org.springframework.scheduling.annotation.Async.class));
+            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(type,
+                    org.springframework.scheduling.annotation.Async.class));
+            if (afterCommit) {
+                var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) listener;
+                assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
+                var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(expected,
+                        org.springframework.transaction.event.TransactionalEventListener.class);
+                assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
+                var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(expected, type);
+                assertNotNull(attribute);
+                assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
+                assertFalse(attribute.isReadOnly());
+                assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
+            } else {
+                assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                        org.springframework.transaction.event.TransactionalEventListener.class));
+            }
+        }
+    }
 }

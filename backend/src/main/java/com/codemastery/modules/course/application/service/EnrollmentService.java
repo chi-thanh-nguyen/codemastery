@@ -107,16 +107,6 @@ public class EnrollmentService {
     }
 
     /**
-     * CT22.active-learners (ADR012 section 3.2): the IDs of the learners joined to one Course (active or completed
-     * memberships), empty when the Course has none or does not exist. Actorless: the callers are Interaction's
-     * NotificationEventListener and DeadlineReminderScheduler, which admit the Course first. It takes no lock and
-     * writes nothing; it joins the caller's transaction and otherwise runs read-only at READ COMMITTED.
-     */
-    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-    public Set<UUID> joinedLearnerIds(UUID courseId) {
-        if (courseId == null) throw new IllegalArgumentException("Identifier must not be null");
-        return Set.copyOf(enrollments.joinedLearnerIds(List.of(courseId)).getOrDefault(courseId, Set.of()));
-    }
      * CT22-ACTIVE-LEARNERS-2026-11-15-r2: actorless statement snapshot, no lock.
      * Only DeadlineReminderScheduler and NotificationEventListener's CT27 handler may consume it.
      * Missing Courses have no memberships and return an immutable empty set.

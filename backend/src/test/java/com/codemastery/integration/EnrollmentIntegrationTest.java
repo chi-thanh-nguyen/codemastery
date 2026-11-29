@@ -129,6 +129,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.courses WHERE id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT id FROM public.refresh_sessions WHERE user_id IN (?,?,?,?))", OWNER, LEARNER, OTHER, ADMIN);
         jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
+        jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
     }
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, UUID actor) { return request.header("Authorization", "Bearer " + tokens.createToken(actor, refreshSession(actor))); }

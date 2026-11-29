@@ -1,3 +1,51 @@
+## FE13 production Q&A integration — 29 November 2026
+
+Refs #198, PR #271. The Project Leader explicitly authorized completion,
+production composition, bounded technical decisions and direct remediation.
+The existing FE13 history is retained; OpenAI Codex performed this implementation
+and author-side audit under the agreed task-scoped contributor metadata.
+
+- Learner Q&A mounts only after FE08 admits and renders the Lesson. Route-owned
+  composition uses its `discussion` and `reportAction` seams; report failures
+  remain local to Interaction. No preview data enters these routes.
+- `/teach/courses/:courseId/qa` shares FE14's Course editor provider, owned tree
+  and navigation guards. `lessonId` is FE13's query key: absent selects the first
+  canonical Lesson, a supplied invalid/duplicate value selects none, and deliberate
+  selection participates in Back/Forward. Hidden Lessons are marked `(hidden)`.
+- **FE13-DECISIONS-2026-11-29-r1:** CT30 grants the same creation/report operations
+  to admitted Learners and owning Instructors. S18c therefore exposes the question
+  composer and Lesson report as well as replies/post reports, rather than imposing
+  an undocumented Instructor-only restriction. These are presentation/composition
+  choices under the explicit task delegation; no public contract is amended.
+- Every operation owns its Course, Lesson, session, effect lifetime and request.
+  Synchronous admission serializes competing mutations. Stopping a request never
+  means rollback. Unknown outcomes retain drafts and require a deliberate
+  `Allow another attempt`; nothing is replayed automatically.
+- **Independent-review remediation:** reply drafts now live in the keyed discussion
+  panel across transient list remounts, and are cleared after a confirmed current
+  success. Concealed targets have no controls; Course/Lesson/session replacement
+  still disposes the scope. Nonblank text matches the CT30 Java producer rather
+  than ECMAScript `trim`: FEFF is valid content, NEL and U+001C–001F are whitespace.
+  Text is never normalized and NUL/unpaired-surrogate protections remain.
+- Successful posts reconcile from page zero. `Show more questions` re-reads the
+  requested offset-page prefix, checking changed totals, duplicate identities and
+  ordering; observed movement asks for refresh. CT30 supplies no cross-request
+  snapshot, so undetectable changes between reads remain possible. `Refresh
+  questions` provides explicit re-admission after external moderation; no polling,
+  push channel or frontend moderation model is introduced.
+
+FE18 graph/settings and FE21/FE22 management/moderation remain independently owned.
+The earlier README-only/local-snapshot inspection is historical. The subsequent
+independent review inspected substantive public FE18 `7f3dbde`, FE21 `fae726b`
+(and its follow-up `96605b7`) and FE22 `3b388c6` in isolated combined trials.
+Integration must retain one Administrator group with Courses and Reports and
+reconcile route-activation fixtures. FE22's report-reason decoder still rejects
+producer-valid FEFF-only reasons (`FE13-IR-03`, PR #319); no FE22 implementation
+is imported into this PR. Exact verification and limitations are in the delivery evidence.
+Independent review, hosted CI, protected integration, cross-Issue acceptance and
+release/deployment remain separate gates. Earlier dated delivery notes below are
+historical snapshots, not statements about this candidate.
+
 # Development Setup
 
 
@@ -3462,3 +3510,63 @@ the backend. ADR005 §17 records the engineering basis, compatible outer-transac
 rules, PostgreSQL cancellation and pool cleanup obligations. These are failure
 bounds, not a production capacity guarantee or mastery policy defaults. Changing
 values requires workload qualification; timeout failures are never retried implicitly.
+
+## FE18 production graph, mapping and settings — 29 November 2026
+
+Refs #203; ADR005 §18 (`FE18-N7-2026-11-29-r1`,
+`FE18-SETTINGS-2026-11-29-r1`). The full FE18 instruction explicitly authorizes
+implementation and these bounded supporting decisions. OpenAI Codex performed
+the implementation and author-side audit under the task's agreed Git metadata;
+that arrangement proves neither legal identity nor independent acceptance.
+
+The delivered Course Skills route has Skill graph, Lesson mapping and Adaptive
+mode sections. Production uses the existing shared Course context, graph owner,
+HTTP client and theme. Adaptive mode uses AD08's GET/PUT, exact rational inputs,
+paired strong GET ETags and deliberate reconciliation; no frontend readiness
+computation or default policy. Dirty settings participate in Course and inner-tab
+navigation guards. The shell retains sent operations across child remounts, and
+settings begun during a retained write are re-read after it settles. Multi-step
+skill edits remain independent commits with explicit partial-outcome messages.
+
+N7 admits only ADR005 §18's operation/status-specific safe text. Mapping and
+unspecified validation details use safe fallbacks. Existing A14 support is reused:
+GET-only decoded metadata, If-Match, explicit no-content 204 and 412/428, with
+approved-origin CORS allowing If-Match and exposing ETag. No environment variable,
+origin, deployment configuration or dependency changes are needed.
+
+`/preview` remains fixture-only; its obsolete computed-readiness gate was replaced
+with static guidance and an available switch. No preview imports or fixtures
+enter the production route. Author verification commands/results and remaining
+gates are in testing.md; implementation is not independent QA or release approval.
+
+
+### FE18 independent-review lifecycle corrections — 29 November 2026
+
+Refs #203, PR #318. The independent review of `7f3dbde` required retained
+Settings state, safe partial graph outcomes and complete mapping reconciliation.
+The Course/session provider now owns the lazy S20 model after its first opening:
+leaving a child preserves sent intent, acknowledgment, mandatory GET and deliberate
+comparison; ordinary unsent drafts are discarded only after explicit Leave.
+No Settings request is issued merely by entering Q&A, Content or another Course
+tab. Exact-controller and session/course fences prevent obsolete callbacks from
+releasing or publishing newer work.
+
+A skill sequence retains acknowledged, refused, unknown and unattempted steps in
+the same Course owner. Navigation stops later unsent steps without pretending
+that earlier committed requests rolled back. Graph-specific results remain owned
+by the Course/session but are presented only in Graph, including on return after
+navigation; acknowledged partial outcomes use a status region and refusal/unknown
+messages use alerts. Shared Course-level pending, uncertainty and reconciliation
+messages remain available to their existing consumers through CourseRefreshAlert.
+Unrelated Course tabs, nested editors, Lesson mapping and Adaptive mode do not
+present the retained graph-specific result. Mapping
+rows retain Saving/Refreshing mappings through the causally eligible graph read,
+including read-failure recovery and keyboard focus restoration.
+
+These corrections implement existing D11-2/D12-3, not a new API/contract revision.
+No environment, dependency, privilege or deployment changes are needed. The
+same-origin review proxy exists only in an isolated disposable rehearsal; it is
+not a new production setting. The comprehensive independent findings, current
+four-PR qualification, failed and successful runs and remaining gates are in the
+new FE18 independent-review section of `docs/testing.md`. All repairs are
+FIXED_AUTHOR_VERIFIED and still require independent delta review.

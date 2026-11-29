@@ -1105,3 +1105,100 @@ AD08, AD13, Admin reporting orchestration, notification consumers, frontend scre
 whole-flow QA and independent acceptance remain separate. Two Windows caller tests
 normalize separators only; their exact allowlists are preserved (with the explicit
 execution handoff extension above in the participant test).
+
+## 24. AD13 execution mapping ancestry and completion — 29 November 2026
+
+**CT08-EXECUTION-MAPPING-ANCESTRY-2026-11-29-r1; DELEGATED_APPROVED.** The Project
+Leader/Owner's explicit "PR #321 — Full AD13 & Adaptive Module Implementation
+Completion, AD10 Diagnostic Initialization, Bounded Upstream Remediation, Delegated
+Contract Decisions & Comprehensive Final Audit" assignment delegates the technical
+decisions and narrowly justified contract corrections needed to complete AD13.
+The pre-existing local remediation was recorded as Claude Code (Anthropic)-assisted.
+OpenAI Codex inspected and incorporated it in an isolated worktree, completed the
+verification and test gaps, and owns this author-side audit under the same delegation.
+It is delegated technical approval, not personal Leader review, independent
+finding closure, CODEOWNER approval, QA acceptance, integration or deployment.
+
+**Deficiency (AD13-IR-01).** §4 step 6 and §7 require readiness from Adaptive's
+graph and mappings and make corrupt persisted mappings integrity failures (ADR005
+§§4.1, 4.3, 7.2(2)). `SkillGraph` cannot prove Lesson ancestry (ADR005 §4.1), and
+§3's `lessons` list only published Lessons. PR #321's first revision (`b3504c4`)
+therefore discarded a persisted mapping to a foreign-Course Lesson exactly like a
+valid hidden same-Course mapping. Reproduced on real PostgreSQL: a submission with
+a committed foreign mapping returned 200 and committed mastery, test-out progress
+and history, while AD08 enablement (owner structure) and AD16 guidance (§22) both
+treat the same row as corruption. §§22 and 23.1 cannot be reused: both require the
+caller's read-only REPEATABLE READ snapshot, and §22 applies current-Learner
+admission, whereas execution is actorless, read-write READ COMMITTED and admitted
+by the held Course root (§3).
+
+**Decision.** Add to existing `LessonProgressService` (Course; no new file):
+
+```java
+public void requireExecutionMappedLessonsInCourse(UUID courseId, Set<UUID> lessonIds);
+```
+
+It is assertion-only and actorless. Before any read it requires non-null
+identifiers and the same held-root proof as §3 (actual read-write transaction,
+PostgreSQL-recorded READ COMMITTED, this Course's held root marker). An empty set
+still verifies the held root but does no ancestry query. Otherwise one set-based read through Course's existing internal
+`CourseContentRepository.findLessonCourseIds` proves every Lesson → Chapter →
+Course path regardless of publication; a missing or foreign target is
+`IllegalStateException` (safe 500, whole unit rolled back, §5). It returns nothing,
+takes no lock, writes nothing and confers no admission. Its only production caller
+is `MasteryUpdateService.applySubmittedEvidence`, in step 6 only after membership
+and the stored `adaptiveEnabled` flag hold, with the Lesson IDs of Adaptive's
+persisted Course-scoped mappings, **before** filtering them to §3's published
+Lessons. Valid hidden same-Course mappings succeed and stay excluded from routing,
+test-out and history. Disabled, LEFT/absent-membership and unconfigured Courses
+never run it (§4: no readiness code). This extends §3's Course caller set by one
+read-only assertion; `readExecutionState`/`applyMasterySkips` callers, the lock
+order and every write path are unchanged.
+
+Rejected: reusing §22/§23.1 (incompatible transaction and admission contracts);
+exposing hidden identities in `LearnerCourseState` (widens a settled projection);
+Adaptive reading Course tables (ADR001); a cross-table schema constraint or
+trigger (migration and ownership change for an application responsibility, ADR005
+§4.3); placing the method in `CourseStructureService` (it would need a second copy
+of §3's held-root guard). Existing CT17 SELECT on `lessons(id, chapter_id)` and
+`chapters(id, course_id)` covers the query (as in §22); no grant, schema, migration,
+event, REST, dependency or configuration change is introduced.
+
+**Owning upstream scope.** This is a bounded extension of CO15.participant
+([#178](https://github.com/chi-thanh-nguyen/codemastery/issues/178)), estimated at
+10–15% of that Issue's complete behavior and implementation complexity. CO15
+already owns execution-state assembly, Course-root admission, Enrollment/progress
+locking, monotonic progress writes and completion reconciliation. This extension
+adds only an assertion using that same admission and an existing Course-owned
+ancestry query; it adds no read projection, write behavior, lock policy, role,
+transport or schema. The estimate is behavioral, not a changed-line ratio. The
+CO06 ancestry query is reused unchanged. No large non-AD upstream capability is
+required or concealed.
+
+**Supersession and retained clauses.** This additive revision completes §4 step 6's
+proof of ADR005 §7.2(2); it supersedes any interpretation of §3's published-only
+projection as sufficient ancestry evidence. It changes none of §§22–23's reporting
+transaction requirements or caller allowlists, none of §3's existing participant
+semantics, and none of §§4–5's disabled-mode, lock-order, atomicity or recovery
+obligations. No canonical original or mandatory acceptance criterion changes.
+
+**Conformance (not a contract change).** AD13 also verifies the §12 evidence
+identity it consumes (Attempt, Quiz, positive attempt number, `startedAt` ≤
+`submittedAt`, counts) before any mastery write (AD13-IR-02); classification still
+uses exact captured counts, never `scorePercentage`.
+
+**Test placement.** §16 names QA04's `MasteryProgressTransactionIntegrationTest`
+for atomicity. That file is the subject of another contributor's open PR #299, so
+the AD13/AD10 real-PostgreSQL cases are added as a nested class in QA03's existing
+`AdaptiveLearningFlowIntegrationTest` (no new file). They are author evidence for
+AD13/AD10 and do not claim QA03/QA04 acceptance; QA04 may consolidate them.
+
+**Verification obligations.** Unit tests for refusal before any read, same-Course
+acceptance, empty-set and foreign/missing failures and the exact allowlist; AD13
+unit tests proving the call precedes publication filtering, coverage and effects;
+real PostgreSQL proving foreign-target rollback, hidden-target success, disabled
+bypass and held-root admission; a runtime-role HTTP case; and a source-baseline
+negative control that fails. Executed evidence is recorded in `docs/testing.md`.
+§5's operational risks remain **PENDING_LEADER_RISK_ACCEPTANCE**; LD-11's joint
+owner review, independent and CODEOWNER review, CI, protected integration, QA03,
+QA04, QA05 and deployment remain separate.

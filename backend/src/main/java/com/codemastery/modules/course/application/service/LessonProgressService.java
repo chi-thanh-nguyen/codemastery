@@ -12,6 +12,7 @@ import com.codemastery.modules.course.domain.repository.EnrollmentRepository;
 import com.codemastery.modules.course.domain.repository.EnrollmentRepository.LessonDetailPlacement;
 import com.codemastery.modules.course.domain.repository.EnrollmentRepository.LessonFlags;
 import com.codemastery.modules.course.domain.repository.EnrollmentRepository.LessonPlacement;
+import com.codemastery.modules.course.domain.repository.CourseContentRepository;
 import com.codemastery.modules.course.domain.repository.CourseRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,13 +38,15 @@ public class LessonProgressService {
     private final UserAccountService identities;
     private final CourseAccessService access;
     private final CourseRepository courses;
+    private final CourseContentRepository content;
 
     public LessonProgressService(EnrollmentRepository enrollments, UserAccountService identities, CourseAccessService access,
-                                 CourseRepository courses) {
+                                 CourseRepository courses, CourseContentRepository content) {
         this.enrollments = Objects.requireNonNull(enrollments);
         this.identities = Objects.requireNonNull(identities);
         this.access = Objects.requireNonNull(access);
         this.courses = Objects.requireNonNull(courses);
+        this.content = Objects.requireNonNull(content);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -226,6 +229,31 @@ public class LessonProgressService {
         return executionState(courseId, learnerId, enrollments.find(learnerId, courseId).orElse(null));
     }
 
+    /**
+     * CT08-EXECUTION-MAPPING-ANCESTRY-2026-11-29-r1 (ADR011 §24): actorless, assertion-only execution
+     * companion of ADR011 §§22/23.1 for ADR005 §7.2 readiness predicate 2. Only Adaptive's
+     * MasteryUpdateService calls it, inside this Course's held write root, with the Lesson IDs of
+     * Adaptive's persisted Course-scoped mappings, before it filters them to published Lessons. It proves
+     * every Lesson → Chapter → Course path regardless of publication in one set-based read; a missing or
+     * foreign target is an integrity failure. It returns nothing, takes no lock and writes nothing, so a
+     * valid hidden same-Course mapping stays invisible to the caller's published projection.
+     */
+    public void requireExecutionMappedLessonsInCourse(UUID courseId, Set<UUID> lessonIds) {
+        requireId(courseId);
+        if (lessonIds == null || lessonIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("Lesson identifiers must not be null");
+        }
+        requireHeldRoot(courseId);
+        Set<UUID> requested = Set.copyOf(lessonIds);
+        if (requested.isEmpty()) return;
+        Map<UUID, UUID> ancestry = content.findLessonCourseIds(requested);
+        if (ancestry == null) throw new IllegalStateException("Lesson ancestry provider returned null");
+        for (UUID lessonId : requested) {
+            if (!courseId.equals(ancestry.get(lessonId))) {
+                throw new IllegalStateException("Persisted Lesson mapping is outside the Course");
+            }
+        }
+    }
 
     /** ADR011 §3: monotonic skips in the caller's transaction; failures must propagate to that caller. */
     public LearnerCourseState applyMasterySkips(UUID courseId, UUID learnerId, Set<UUID> lessonIds) {

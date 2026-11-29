@@ -102,7 +102,9 @@ class NotificationEventListenerTest {
 
         assertEquals(Set.of("onContentPublished", "onAssignmentGraded", "onQuizSubmitted", "onRecommendationCreated"),
                 handlers.stream().map(Method::getName).collect(java.util.stream.Collectors.toSet()));
+        assertFalse(NotificationEventListener.class.isAnnotationPresent(org.springframework.scheduling.annotation.Async.class));
         for (Method handler : handlers) {
+            assertFalse(handler.isAnnotationPresent(org.springframework.scheduling.annotation.Async.class));
             assertEquals(TransactionPhase.AFTER_COMMIT, handler.getAnnotation(TransactionalEventListener.class).phase());
             assertFalse(handler.getAnnotation(TransactionalEventListener.class).fallbackExecution());
             Transactional tx = handler.getAnnotation(Transactional.class);
@@ -147,6 +149,15 @@ class NotificationEventListenerTest {
         }
 
         verify(notifications, never()).create(anyCollection());
+    }
+
+    @Test void timestampIdentitiesNormalizeProducerNanosecondsToMicroseconds() {
+        Instant nanos = AT.plusNanos(789);
+        when(catalogue.readCourseContext(COURSE, Set.of(LESSON)))
+                .thenReturn(Optional.of(course("published", lesson(LESSON, "Loops", "published"))));
+        listener.onContentPublished(new ContentPublishedEvent(COURSE, LESSON, nanos, List.of(LEARNER)));
+        assertEquals(NotificationService.derivedId("content-published", LESSON.toString(), AT.toString(), LEARNER.toString()),
+                created().getFirst().id());
     }
 
     // ------------------------------------------------------------------------------- CT27

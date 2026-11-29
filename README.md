@@ -31,6 +31,13 @@ Adaptive learning is rule-based inside the Java backend. It uses no ML model,
 external AI inference service or separate Python service. Python Fundamentals is
 sample course content, not the backend language.
 
+**IN15 branch update — 29 November 2026:** [PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)
+implements all four approved notification subscriptions (CT26–CT29). They run after
+producer commit in separate transactions, with deterministic identities and current
+visibility/admission checks. The [IN15 verification record](docs/testing.md#in15-full-scope-author-verification--29-november-2026)
+distinguishes local author evidence from independent review, CI, QA06, protected
+integration and operational/release gates. The dated snapshot below remains historical.
+
 ## Quick links
 
 | Resource | Where to start |
@@ -81,6 +88,15 @@ orchestration, AD08 settings, Admin reporting orchestration and frontend deliver
 remain separate. The additional CO06 Administrator admission companion is in
 active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
 Independent review, protected integration and deployment are not claimed.
+
+**AD13/AD10 branch update — 29 November 2026:** [PR #321](https://github.com/chi-thanh-nguyen/codemastery/pull/321)
+connects quiz submission and expiry finalization to Adaptive: mastery of exactly
+the assessed skills, test-out progress and explainable recommendation history
+commit or roll back with the quiz result, and a placement diagnostic initializes
+its captured skills through the same path. See the [author verification and
+limitations](docs/testing.md#pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026).
+Independent review, QA acceptance, operational-risk acceptance, protected
+integration and deployment are not claimed.
 
 ### Releases and deployment
 
@@ -236,6 +252,12 @@ The frontend visual reference and its non-reuse boundaries are credited in
 recorded in the [sample-data guide](sample-data/README.md#content-provenance).
 
 ## AI and third-party service disclosure
+
+OpenAI Codex reconciled and verified IN15 in PR #320: contract/source inspection,
+main integration, caller/subscriber guards, PostgreSQL transaction and concurrency
+tests, documentation and author-side audit. Original listener/unit-test work used
+Claude as disclosed by the contributor. This records AI-assisted development, not
+an independent approval or a change to the rule-based runtime.
 
 OpenAI Codex assisted the AS09 completion in PR #297: source/contract inspection,
 bounded Auth/Course implementation, regression testing, runtime-privilege

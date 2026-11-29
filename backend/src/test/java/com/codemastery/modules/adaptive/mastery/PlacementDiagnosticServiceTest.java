@@ -283,16 +283,22 @@ class PlacementDiagnosticServiceTest {
     @Test
     void placementAndGuidanceHaveOnlyTheApprovedProductionCallers() throws Exception {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
-        var allowed = Map.of(
-                "readMyPlacementQuizId", Set.of("modules/adaptive/application/mastery/PlacementDiagnosticService.java"),
-                "readPlacementOffer", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
-                "readAdaptiveGuidance", Set.of("modules/adaptive/api/controller/MasteryController.java"),
-                "requireLearnerMappedLessonsInCourse", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
-                "findCurrentGuidance", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
-                "requireAdmittedMappedLessonsInCourses", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java"),
-                "findExecutionCurrentGuidance", Set.of("modules/adaptive/application/recommendation/RecommendationService.java"),
-                "findLatestHistoryInstant", Set.of("modules/adaptive/application/recommendation/RecommendationService.java",
-                        "modules/adaptive/infrastructure/persistence/repository/PathRecommendationRepositoryImpl.java"));
+        var allowed = Map.ofEntries(
+                Map.entry("readMyPlacementQuizId", Set.of("modules/adaptive/application/mastery/PlacementDiagnosticService.java")),
+                Map.entry("readPlacementOffer", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java")),
+                Map.entry("readAdaptiveGuidance", Set.of("modules/adaptive/api/controller/MasteryController.java")),
+                Map.entry("requireLearnerMappedLessonsInCourse", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java")),
+                Map.entry("findCurrentGuidance", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java")),
+                Map.entry("requireAdmittedMappedLessonsInCourses", Set.of("modules/adaptive/application/mastery/MasteryQueryService.java")),
+                Map.entry("findExecutionCurrentGuidance", Set.of("modules/adaptive/application/recommendation/RecommendationService.java")),
+                Map.entry("findLatestHistoryInstant", Set.of("modules/adaptive/application/recommendation/RecommendationService.java",
+                        "modules/adaptive/infrastructure/persistence/repository/PathRecommendationRepositoryImpl.java")),
+                // AD13 execution seams (ADR011 §§4, 23.2, 24): only the in-transaction listener path reaches them.
+                Map.entry("applySubmittedEvidence", Set.of("modules/adaptive/application/listener/QuizSubmittedEventListener.java")),
+                Map.entry("readExecutionHistory", Set.of("modules/adaptive/application/mastery/MasteryUpdateService.java")),
+                Map.entry("recordAndPublish", Set.of("modules/adaptive/application/mastery/MasteryUpdateService.java")),
+                Map.entry("appendSelected", Set.of("modules/adaptive/application/decision/AdaptiveDecisionService.java")),
+                Map.entry("requireExecutionMappedLessonsInCourse", Set.of("modules/adaptive/application/mastery/MasteryUpdateService.java")));
         Map<String, Set<String>> actual = new HashMap<>();
         allowed.keySet().forEach(name -> actual.put(name, new java.util.TreeSet<>()));
         try (var files = java.nio.file.Files.walk(root)) {
