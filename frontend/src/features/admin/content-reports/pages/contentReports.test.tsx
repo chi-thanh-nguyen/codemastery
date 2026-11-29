@@ -101,6 +101,16 @@ describe('CT32 authenticated runtime boundary', () => {
         for (const [number, size] of [[-1, 20], [0, 101], [0, 0], [2147483648, 20]]) await expect(listContentReports('open', number, size)).rejects.toMatchObject({ kind: 'validation' });
         await expect(decideContentReport('invalid', { decision: 'hide' })).rejects.toMatchObject({ kind: 'validation' }); expect(fetcher).not.toHaveBeenCalled();
     });
+    it('keeps the sent decision snapshot when its caller mutates the input object', async () => {
+        const response = deferred<Response>(); fetcher.mockReturnValueOnce(response.promise);
+        const body: { decision: 'hide' | 'dismiss' } = { decision: 'hide' };
+        const work = decideContentReport(id, body); body.decision = 'dismiss'; response.resolve(json(outcome()));
+        expect((await work).decision).toBe('hide'); expect(writes()[0][1].body).toBe('{"decision":"hide"}');
+    });
+    it('invalidates the current session on 401 without replaying a decision', async () => {
+        fetcher.mockResolvedValueOnce(json({}, 401)); await expect(decideContentReport(id, { decision: 'hide' })).rejects.toMatchObject({ status: 401 });
+        expect(generation).toBe(2); expect(writes()).toHaveLength(1);
+    });
     it('rejects cancelled, superseded and replaced-session reads', async () => {
         const old = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise);
         const work = listContentReports(); generation++; old.resolve(json(page())); await expect(work).rejects.toMatchObject({ kind: 'cancelled' });
@@ -156,6 +166,14 @@ describe('queue ownership and authoritative reconciliation', () => {
     it.each([400, 403, 404])('shows safe HTTP %s failure and reloads without replay', async status => {
         await mount(); await act(async () => queue.open(id)); fetcher.mockResolvedValueOnce(json({ detail: 'unsafe diagnostic' }, status)).mockResolvedValueOnce(json(page()));
         await act(async () => queue.decide(id, 'dismiss')); expect(queue.feedback?.severity).toBe('error'); expect(queue.feedback?.message).not.toContain('unsafe'); expect(writes()).toHaveLength(1);
+    });
+    it('keeps unknown outcome distinct from a failed reconciliation and blocks stale actions', async () => {
+        await mount(); await act(async () => queue.open(id));
+        fetcher.mockRejectedValueOnce(new TypeError('lost response')).mockResolvedValueOnce(json({}, 500));
+        await act(async () => queue.decide(id, 'hide'));
+        expect(queue.feedback?.severity).toBe('warning'); expect(queue.error).toBeTruthy(); expect(queue.data).toBeUndefined();
+        await act(async () => queue.decide(id, 'hide')); expect(writes()).toHaveLength(1);
+        await act(async () => queue.refresh()); expect(queue.data?.content).toEqual([row]); expect(writes()).toHaveLength(1);
     });
     it('retires old session reads and writes without publishing stale feedback', async () => {
         await mount(); await act(async () => queue.open(id)); const old = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise);

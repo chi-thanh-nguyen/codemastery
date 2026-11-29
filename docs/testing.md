@@ -16658,3 +16658,122 @@ conflict resolution and d817c02's consumer oracle. Required final-head CI (inclu
 unmodified Linux preflight), eligible CODEOWNER approval, focused independent
 closure, protected integration, AD13/downstream QA and operational acceptance remain.
 No PR #314 merge, approving review, main push or production operation is performed.
+
+## FE22 moderation author verification — 29 November 2026
+
+Refs #207, PR #319. Base: `7a2639dd66cd28d61cad75ab7cadf1401de85e94`.
+These are author-side results, not independent review, QA08 acceptance, hosted CI,
+protected integration or deployment. OpenAI Codex implemented and audited the
+feature under the Project Leader's explicit task, including supporting tests/docs.
+No upstream supplementation or public-contract correction was necessary.
+
+### Standalone FE22
+
+Executed from `frontend/` (Node 24.21.0, Vitest 5.0.5):
+
+| Command | Result |
+| --- | --- |
+| `npm test -- src/features/admin/content-reports/pages/contentReports.test.tsx` | PASS, 61 tests: CT32 exact requests/status/media, malformed and inconsistent wire data, nullability, paging, immutable sent decision, session/abort ownership, synchronous duplicate/confirmation admission, reconciliation/409/unknown outcome, terminal/plain-text presentation and preview isolation |
+| `npm test -- src/routes/index.test.tsx` | PASS, 212 tests, including delivered Administrator Reports, active navigation, anonymous/wrong-role non-mounting and preservation of undelivered destinations |
+| `npm test -- src/app/preview/PreviewApp.test.tsx --maxWorkers=1 --testTimeout=15000` | PASS, 44 tests, no assertion removed or changed; default-timeout runs initially timed out in theme/preview tests under concurrent local load |
+| `npm test -- src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx` | PASS, 209 tests |
+| `npm run build` | PASS, includes TypeScript checking; existing large-chunk warning remains advisory |
+| `git diff --check` | PASS |
+
+Three initial component failures came from one incorrect harness selector:
+Tooltip's labelled wrapper was clicked instead of its nested button. Selectors now target
+the actual review button. This was a test-harness defect, not a production fix.
+The older Administrator navigation expectations were deliberately updated only
+for delivered Reports. Still-undelivered destinations retain their assertions.
+
+### Real backend and browser
+
+Built the unchanged base backend with `docker build --iidfile ... -t
+codemastery-fe22/backend:20261129 backend`. Exact image:
+`sha256:a14d04428cf43423b417c1f676ee52fd426c9f99eea5622897b9a51297b99a98`.
+A task-labelled disposable Docker network, PostgreSQL 17.11 and backend used
+only loopback exposure, generated credentials and synthetic accounts/content.
+Flyway initialized the database. The test database owner login was used; this
+is not restricted-runtime-role or production-environment qualification.
+
+A scratch `setup-fe22-runtime.py` created synthetic accounts through Auth REST,
+seeded a Course/Chapter/Lesson and produced four reports through actual IN06
+post/Lesson REST. `fe22-browser.cjs` drove Chrome through the configured production
+Vite build (Playwright 1.63.0, temporary browser context). It verified:
+
+- Real Administrator sign-in, GET queue, side-sheet content verbatim (HTML and
+  Markdown-like input stays plain text), context and server ordering.
+- Light/Dark/System at 360, 768, 1024, 1280 and 1440 px: no page/sheet overflow;
+  both moderation buttons stay in the viewport; Escape restores trigger focus.
+- Additional read-only browser checks passed at 320×720 and 390×844 and with
+  200% text scaling, without horizontal page overflow. This is a text-scaling
+  check, not a claim about browser zoom or screen-reader conformance.
+- System follows live OS light/dark changes without reload. Destructive confirmation
+  focuses Cancel first; Tab/Enter performs Hide.
+- Hide resolves both open reports of one post; the refreshed queue loses both;
+  Resolved displays hidden text, decision time and no mutation actions.
+- An enrolled Learner could read the post and Lesson before hiding. The post
+  disappears from its actual discussion read after hiding. Lesson hide later
+  makes the admitted Learner's Lesson read return 404.
+- Dismiss changes only its selected report and leaves its post unhidden.
+- A separate API context decides the Lesson while the UI confirmation is open;
+  the UI receives actual 409 and shows `This report was already decided.` then
+  reloads the queue. API probes use a separate cookie jar so they cannot replace
+  the browser Administrator's refresh session.
+- Database readback: `report_post_hidden:2`, `report_dismissed:1`,
+  `report_lesson_hidden:1`. No frontend audit request exists.
+- Learner/Instructor direct routes deny access without moderation requests;
+  a fresh preview document makes no API request. No browser page error.
+
+Scratch harnesses and generated credentials, images, browser artifacts and
+containers are local evidence, excluded from the PR. Playwright CLI additionally
+opened a named isolated Chrome session, inspected the real Sign-in accessibility
+snapshot and closed only that session. The complete workflow above ran through
+Playwright's Node API, not the CLI snapshot alone.
+
+### Parallel integration rehearsal
+
+Disposable checkout only; sibling commits never enter PR #319:
+
+- FE21 #317: `6da6e31ffaed5f3a4993bf51c38f641c0b9a6825`.
+- FE13 #271: `182c2a900bb9aa4a8ba78e3fc161a99bdf49dded`.
+- FE18 #318: `7f3dbde46107691d99cb6119e141bf1b5873dbbc`.
+
+FE21 overlaps route registration/tests and docs. Resolve the route conflict by
+retaining one `administrator` group with both children; navigation expectations
+become Courses, Reports, Catalogue. Keep `/admin`, Users and Audit unregistered.
+FE13 overlaps imports/route composition and documentation; retain all independent
+imports/children and preview-versus-wire type separation. FE18 overlaps docs;
+its shared transport changes are operation-bound authoring error admissions and
+preserve FE22's JSON/session semantics and existing metadata support.
+
+The composed checkout passed `npm run build` and 627 tests in 11 files:
+`contentReports.test.tsx`, FE21 API/hook/page tests, FE13 API/hook/component tests,
+`skillGraphApi.test.ts`, `adaptiveSettings.test.tsx`, `httpClient.test.ts` and
+`routes/index.test.tsx`, with `--maxWorkers=1 --testTimeout=15000`.
+An earlier FE21 plus historical FE13 rehearsal passed 363 tests; that is not the
+final sibling revision evidence. Sibling backend changes were not independently
+requalified, and the combined browser/backend stack was not deployed or claimed.
+
+### Comprehensive author audit and remediation
+
+The final pass reinspected the entire FE22 checkpoint/criteria, effective CT32/
+CT31/CT16/ADR014 boundaries, actual producer transaction paths, decoded data,
+mutation/read ownership, routes, preview isolation, theme/accessibility, test
+oracles, documentation, attribution and the complete scoped diff.
+
+| Finding | Evidence / impact | Disposition |
+| --- | --- | --- |
+| P1, synchronous stale-confirmation admission | `useReportQueue`: selecting another report or refreshing could otherwise leave an old rendered handler eligible until React renders | Fixed with immediate selection/read invalidation and the feature-owned mutation lock; focused interleaving tests pass |
+| P2, mobile side-sheet action placement | `ReportDetailDialog`: rendered full details could push actions below the viewport | Fixed by a bounded scrollable body and separate action region; final 15 width/theme cases verify both actions in viewport and Escape focus return |
+| P2, sent-body ownership | `adminReportApi`: a caller-owned decision object must not change the response oracle after dispatch | Fixed by capturing the decision value; explicit mutated-input regression passes |
+| P2, table information order | `ReportTable`: Course must follow Type per S24 | Corrected to Reported item, Type, Course, Reporter, Reported at, Status |
+
+No actionable FE22 implementation finding remains in this author pass. The three
+additional negative-path tests cover immutable dispatch, current-session 401 and
+failed unknown-outcome reconciliation without replay. Mechanical Impeccable source
+detection returned no finding (`[]`); rendered inspection remains separate evidence.
+Screen-reader conformance, independent cross-feature QA, full backend/E2E suites,
+hosted CI, protected merge and deployment are not asserted. Backend suites were
+not rerun indiscriminately because backend source/contracts are unchanged and the
+actual consumer flow was exercised in the isolated HTTP/browser environment.
