@@ -336,7 +336,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
                     </Box>)}
                 </Box>
             </Box>}
-            {navItems.length === 0 && <Box sx={{ flex: 1 }} />}
+            {navItems.length === 0 && <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
             {search && <Box sx={{ flex: '0 1 320px', minWidth: 0, display: { xs: 'none', md: 'block' } }}>{search}</Box>}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 1 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
                 ...(denseNavigation ? { '& [data-account-menu]': { gap: .5, pr: 1 } } : {}) }}>

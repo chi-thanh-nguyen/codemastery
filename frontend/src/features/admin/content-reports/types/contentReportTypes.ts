@@ -55,9 +55,11 @@ export interface ModerationDecision {
 export function reportRow(report: ModerationReport): ReportRow {
     const date = (value: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
     const post = report.targetType === 'discussion_post';
+    const label = post ? Array.from(report.postContent!) : [];
+
     return {
         id: report.reportId, status: report.status, targetType: post ? 'Post' : 'Lesson',
-        targetLabel: post ? (report.postContent!.length > 100 ? `${report.postContent!.slice(0, 100)}…` : report.postContent!) : report.lessonTitle ?? 'Title unavailable',
+        targetLabel: post ? (label.length > 100 ? `${label.slice(0, 100).join('')}…` : report.postContent!) : report.lessonTitle ?? 'Title unavailable',
         excerpt: post ? report.postContent! : report.lessonTitle ?? 'Title unavailable',
         courseTitle: report.courseTitle ?? 'Title unavailable', reporter: report.reporterDisplayName ?? 'Name unavailable',
         reportedAtLabel: date(report.createdAt), resolvedAtLabel: report.resolvedAt ? date(report.resolvedAt) : undefined,

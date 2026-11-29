@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { ThemeProvider } from '@mui/material';
@@ -9,14 +10,14 @@ import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
 import { appTheme } from '../../../../app/theme/theme';
 import { bindAuthSession } from '../../../../shared/api/httpClient';
 import { listContentReports, decideContentReport } from '../api/adminReportApi';
-import { useReportQueue } from '../hooks/useReportQueue';
+import { REPORT_REQUEST_DEADLINE_MS, useReportQueue } from '../hooks/useReportQueue';
 import { ContentReportQueuePage, ProductionContentReportQueuePage } from './ContentReportQueuePage';
 import { ReportDetailDialog } from '../components/ReportDetailDialog';
 import { reportRow } from '../types/contentReportTypes';
 import type { ModerationReport, ModerationReportPage } from '../types/contentReportTypes';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const id = '00000000-0000-4000-8000-000000000001', other = '00000000-0000-4000-8000-000000000002';
+const id = 'abcdefab-cdef-4abc-8def-abcdefabcdef', other = '00000000-0000-4000-8000-000000000002';
 const row: ModerationReport = {
     reportId: id, status: 'open', reason: 'Please review\nthis report', createdAt: '2026-11-29T01:00:00.123456Z', resolvedAt: null,
     reporterId: id, reporterDisplayName: 'Reporter', targetType: 'discussion_post', postId: id,
@@ -49,7 +50,7 @@ beforeEach(() => {
     vi.stubGlobal('fetch', fetcher);
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); unbind(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); unbind(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('CT32 authenticated runtime boundary', () => {
     it('uses exact GET and PUT paths, query, headers and JSON without replay', async () => {
@@ -356,4 +357,179 @@ describe('independent retained callback probes', () => {
     it.each(['2026-11-29t01:00:00.123456z', '2026-11-29T03:00:00.123456+02:00', '2024-02-29T00:00:00Z'])('accepts valid timestamp %s', async createdAt => {
         fetcher.mockResolvedValueOnce(json(page([{ ...row, createdAt }]))); expect((await listContentReports()).content[0].createdAt).toBe(createdAt);
     });
+});
+
+
+describe('CodeRabbit lifecycle regressions through the actual CT16 transport', () => {
+    function rotatingSession() {
+        unbind();
+        const signal = new AbortController().signal, expiresAt = Date.now() + 1000;
+        let token = { generation, accessToken: 'token-A', expiresAt, signal };
+        unbind = bindAuthSession({ capture: () => token, isCurrent: value => value === generation, invalidate: () => { generation++; } });
+        return () => { token = { ...token, accessToken: 'token-B', expiresAt: expiresAt + 900000 }; };
+    }
+    it.each(['read', 'write'])('token A expiry after same-session renewal gives recoverable owned %s cancellation', async kind => {
+        vi.useFakeTimers(); const renew = rotatingSession();
+        const response = deferred<Response>();
+        let work: Promise<void> | undefined;
+        if (kind === 'read') { fetcher.mockReturnValueOnce(response.promise); await mount(); }
+        else {
+            await mount(); await act(async () => queue.open(id)); fetcher.mockReturnValueOnce(response.promise);
+            await act(async () => { work = queue.decide(id, 'hide'); });
+        }
+        const request = fetcher.mock.calls.at(-1)![1];
+        expect(request.headers.get('Authorization')).toBe('Bearer token-A');
+        renew(); await act(async () => vi.advanceTimersByTimeAsync(1001));
+        expect(generation).toBe(1); expect(auth.isCurrent(1)).toBe(true); expect(request.signal.aborted).toBe(false);
+        fetcher.mockResolvedValueOnce(json(page([])));
+        await act(async () => { response.resolve(json(kind === 'read' ? page() : outcome())); await work; });
+        expect(queue.loading).toBe(false); expect(queue.pending).toBeNull();
+        if (kind === 'read') {
+            expect(queue.error).toContain('interrupted'); expect(queue.data).toBeUndefined();
+            await act(async () => queue.refresh()); expect(queue.error).toBeUndefined();
+        } else {
+            expect(queue.feedback?.severity).toBe('warning'); expect(queue.feedback?.message).toContain('outcome is unknown');
+            expect(writes()).toHaveLength(1); expect(queue.data?.content).toEqual([]);
+        }
+        expect(fetcher.mock.calls.at(-1)![1].headers.get('Authorization')).toBe('Bearer token-B');
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('a superseded read cancellation cannot replace the new snapshot or retry state', async () => {
+        vi.useFakeTimers(); const renew = rotatingSession(), old = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise);
+        await mount(); renew(); await act(async () => queue.refresh()); const current = queue.data;
+        await act(async () => { await vi.advanceTimersByTimeAsync(1001); old.resolve(json(page())); });
+        expect(queue.data).toBe(current); expect(queue.error).toBeUndefined(); expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each(['fetch', 'body'])('stalled write %s has one deadline, unknown outcome and one authoritative reconciliation without replay', async stage => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        const late = deferred<Response>(); let stream!: ReadableStreamDefaultController<Uint8Array>;
+        const response = stage === 'fetch' ? late.promise : Promise.resolve(new Response(new ReadableStream({ start(controller) { stream = controller; } }), { headers: { 'Content-Type': 'application/json' } }));
+        fetcher.mockReturnValueOnce(response); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); });
+        expect(queue.pending).toBe(id); expect(vi.getTimerCount()).toBe(1);
+        const signal = writes()[0][1].signal; fetcher.mockResolvedValueOnce(json(page([])));
+        await act(async () => { await vi.advanceTimersByTimeAsync(REPORT_REQUEST_DEADLINE_MS); await work; });
+        expect(signal.aborted).toBe(true); expect(queue.pending).toBeNull(); expect(queue.feedback?.severity).toBe('warning');
+        expect(queue.data?.content).toEqual([]); expect(fetcher).toHaveBeenCalledTimes(3); expect(writes()).toHaveLength(1); expect(vi.getTimerCount()).toBe(0);
+        const data = queue.data, feedback = queue.feedback;
+        await act(async () => {
+            if (stage === 'fetch') late.resolve(json(outcome()));
+            else { stream.enqueue(new TextEncoder().encode(JSON.stringify(outcome()))); stream.close(); }
+        });
+        expect(queue.data).toBe(data); expect(queue.feedback).toBe(feedback); expect(fetcher).toHaveBeenCalledTimes(3);
+    });
+    it('a successful response before the deadline clears timer and transport resources', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        await act(async () => queue.decide(id, 'hide'));
+        const feedback = queue.feedback; expect(feedback?.severity).toBe('success'); expect(vi.getTimerCount()).toBe(0);
+        expect(writes()[0][1].signal.aborted).toBe(true);
+        await act(async () => vi.advanceTimersByTimeAsync(REPORT_REQUEST_DEADLINE_MS));
+        expect(queue.feedback).toBe(feedback); expect(writes()).toHaveLength(1);
+    });
+    it.each(['fetch', 'body'])('stalled reconciliation %s releases loading to an explicit recoverable retry', async stage => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        fetcher.mockResolvedValueOnce(json(outcome())).mockReturnValueOnce(stage === 'fetch' ? new Promise(() => {}) : Promise.resolve(new Response(new ReadableStream(), { headers: { 'Content-Type': 'application/json' } })));
+        await act(async () => queue.decide(id, 'hide')); expect(queue.loading).toBe(true);
+        const signal = fetcher.mock.calls.at(-1)![1].signal;
+        await act(async () => vi.advanceTimersByTimeAsync(REPORT_REQUEST_DEADLINE_MS));
+        expect(queue.loading).toBe(false); expect(queue.error).toContain('timed out'); expect(queue.feedback?.severity).toBe('success');
+        expect(signal.aborted).toBe(true); expect(vi.getTimerCount()).toBe(0);
+        await act(async () => queue.refresh()); expect(queue.data).toBeDefined(); expect(writes()).toHaveLength(1);
+    });
+    it('late completion after timeout cannot clear a newer write or overwrite its feedback', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        const old = deferred<Response>(), next = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise); let first!: Promise<void>, second!: Promise<void>;
+        await act(async () => { first = queue.decide(id, 'hide'); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(REPORT_REQUEST_DEADLINE_MS); await first; });
+        await act(async () => queue.open(id)); fetcher.mockReturnValueOnce(next.promise);
+        await act(async () => { second = queue.decide(id, 'dismiss'); });
+        await act(async () => old.resolve(json(outcome()))); expect(queue.pending).toBe(id); expect(queue.feedback).toBeNull();
+        await act(async () => { next.resolve(json(outcome('dismiss'))); await second; });
+        expect(queue.feedback?.message).toContain('Report dismissed.'); expect(writes()).toHaveLength(2); expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each(['replacement', 'logout', 'unmount'])('owner %s clears the deadline and suppresses obsolete timeout/feedback', async change => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        const old = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); }); const signal = writes()[0][1].signal;
+        if (change === 'unmount') await act(async () => root.render(null));
+        else { generation++; if (change === 'logout') auth = { ...auth, isCurrent: () => false }; await mount(); }
+        await act(async () => work); expect(signal.aborted).toBe(true); expect(vi.getTimerCount()).toBe(0);
+        await act(async () => { await vi.advanceTimersByTimeAsync(REPORT_REQUEST_DEADLINE_MS); old.resolve(json(outcome())); });
+        expect(queue.feedback).toBeNull(); expect(writes()).toHaveLength(1);
+    });
+    it('cancelled admission from a stale selection dispatches no PUT', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id)); const old = queue.decide;
+        await act(async () => queue.refresh()); await act(async () => old(id, 'hide'));
+        expect(writes()).toHaveLength(0); expect(queue.feedback).toBeNull(); expect(vi.getTimerCount()).toBe(0);
+    });
+});
+
+describe('CodeRabbit Unicode and UUID regression integrity', () => {
+    it.each([
+        ['a'.repeat(99) + '😀', 'a'.repeat(99) + '😀'],
+        ['a'.repeat(100), 'a'.repeat(100)],
+        ['a'.repeat(101), 'a'.repeat(100) + '…'],
+        ['a'.repeat(99) + '😀x', 'a'.repeat(99) + '😀…'],
+        ['😀'.repeat(101), '😀'.repeat(100) + '…'],
+    ])('preserves scalar boundaries and full detail for presentation %#', (text, label) => {
+        const result = reportRow({ ...row, postContent: text }); expect(result.targetLabel).toBe(label); expect(result.excerpt).toBe(text);
+        expect(Array.from(result.targetLabel).some(c => c.codePointAt(0)! >= 0xd800 && c.codePointAt(0)! <= 0xdfff)).toBe(false);
+    });
+    it('accepts case-equivalent requested-ID membership but rejects mixed-case resolved-ID duplicates', async () => {
+        expect(id.toUpperCase()).not.toBe(id);
+        fetcher.mockResolvedValueOnce(json(outcome('hide', [id.toUpperCase()])));
+        expect((await decideContentReport(id, { decision: 'hide' })).resolvedReportIds).toEqual([id.toUpperCase()]);
+        fetcher.mockResolvedValueOnce(json(outcome('hide', [id, id.toUpperCase()])));
+        await expect(decideContentReport(id, { decision: 'hide' })).rejects.toMatchObject({ kind: 'protocol' });
+    });
+});
+
+
+describe('CodeRabbit same-session route departure recovery', () => {
+    it('warns on return-before-commit, blocks duplicate admission, and reads again at the original deadline', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        const late = deferred<Response>(); fetcher.mockReturnValueOnce(late.promise); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); });
+        const signal = writes()[0][1].signal;
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); root.render(null); }); await work;
+        expect(signal.aborted).toBe(true); expect(vi.getTimerCount()).toBe(0);
+        // The server has admitted the write but has not committed: entry GET still says open.
+        await mount(); expect(queue.data?.content).toEqual([row]); expect(queue.feedback?.severity).toBe('warning'); expect(queue.pending).toBe('reconciling');
+        await act(async () => { queue.open(id); void queue.decide(id, 'dismiss'); queue.refresh(); });
+        expect(queue.selected).toBeNull(); expect(writes()).toHaveLength(1);
+        // Server commits after re-entry, before the original deadline. This is not a PUT replay.
+        fetcher.mockResolvedValueOnce(json(page([])));
+        await act(async () => vi.advanceTimersByTimeAsync(25000));
+        expect(queue.pending).toBeNull(); expect(queue.data?.content).toEqual([]); expect(queue.feedback?.severity).toBe('warning');
+        expect(fetcher).toHaveBeenCalledTimes(4); expect(writes()).toHaveLength(1); expect(vi.getTimerCount()).toBe(0);
+        const data = queue.data, feedback = queue.feedback;
+        await act(async () => late.resolve(json(outcome()))); expect(queue.data).toBe(data); expect(queue.feedback).toBe(feedback);
+    });
+    it('a departed write receipt does not cross replacement with the same user', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        fetcher.mockReturnValueOnce(new Promise(() => {})); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); });
+        await act(async () => root.render(null)); await work; generation++;
+        await mount(); expect(queue.pending).toBeNull(); expect(queue.feedback).toBeNull(); expect(vi.getTimerCount()).toBe(0);
+        await act(async () => queue.open(id)); fetcher.mockResolvedValueOnce(json(outcome('dismiss'))); await act(async () => queue.decide(id, 'dismiss'));
+        expect(writes()).toHaveLength(2); expect(queue.feedback?.message).toContain('Report dismissed.');
+    });
+    it('a second departure preserves the original deadline, and re-entry after it is bounded', async () => {
+        vi.useFakeTimers(); await mount(); await act(async () => queue.open(id));
+        fetcher.mockReturnValueOnce(new Promise(() => {})); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); });
+        await act(async () => root.render(null)); await work; await mount();
+        await act(async () => { await vi.advanceTimersByTimeAsync(10000); root.render(null); }); expect(vi.getTimerCount()).toBe(0);
+        await act(async () => vi.advanceTimersByTimeAsync(25000));
+        await mount(); await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(queue.pending).toBeNull(); expect(queue.feedback?.severity).toBe('warning'); expect(queue.loading).toBe(false); expect(vi.getTimerCount()).toBe(0);
+        expect(writes()).toHaveLength(1);
+    });
+});
+
+it('route cleanup before dispatch creates no PUT and no unknown-outcome departure receipt', async () => {
+    vi.useFakeTimers(); await mount(); await act(async () => queue.open(id)); let work!: Promise<void>;
+    await act(async () => { work = queue.decide(id, 'hide'); flushSync(() => root.render(null)); }); await work;
+    expect(writes()).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
+    await mount(); expect(queue.feedback).toBeNull(); expect(queue.pending).toBeNull(); expect(queue.loading).toBe(false);
 });

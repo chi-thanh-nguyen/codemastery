@@ -6,7 +6,7 @@ import { FactList } from '../../../../shared/components/Tile';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { reportStatus } from './ReportTable';
 import type { ReportRow } from '../types/contentReportTypes';
-import { radius, roles, shadow } from '../../../../app/theme/theme';
+import { focusRing, radius, roles, shadow } from '../../../../app/theme/theme';
 
 interface Confirmation { id: string; decision: 'hide' | 'dismiss'; lifetime: object }
 
@@ -48,7 +48,9 @@ export function ReportDetailDialog({ report, onClose, onHide, onDismiss, busy = 
                 <Typography id={titleId} variant="h3" component="h2">Report details</Typography>
                 <IconButton aria-label="Close report details" onClick={close} disabled={busy}><PresentationIcon name="close" /></IconButton>
             </Box>
-            <Box sx={{ display: 'grid', alignContent: 'start', gap: 3, flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            <Box role="region" aria-label="Report content and context" tabIndex={0}
+                sx={{ display: 'grid', alignContent: 'start', gap: 3, flex: 1, minHeight: 0, overflowY: 'auto',
+                    borderRadius: `${radius.sm}px`, '&:focus-visible': { ...focusRing, outlineOffset: -2 } }}>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                     <StatusPill tone={reportStatus[report.status].tone} icon={reportStatus[report.status].icon}>{reportStatus[report.status].label}</StatusPill>
                     {report.postHidden && <StatusPill tone="neutral" icon="eye-off">Hidden</StatusPill>}

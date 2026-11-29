@@ -18058,7 +18058,7 @@ shown). Node 24.21.0, npm lockfile installs, Java Temurin 25.0.4.1. No new depen
 | `npm --prefix frontend test -- src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx --maxWorkers=2` | Initial 402/402 |
 | Same selection plus FE21 AdminCoursesPage.test.tsx and PreviewApp.test.tsx | 468/468 in five files, including added scalar cases |
 | Final shared/presentation + FE21 page + preview after non-shrinking correction | 147/147; overlaps the 468, not additive |
-| Composed FE18 assessmentAuthoring.test.tsx, `-t 'FE18 production route and shell navigation|N6: keyboard focus' --maxWorkers=2` | 4 pass, 235 deliberately unselected |
+| Composed FE18 assessmentAuthoring.test.tsx, `-t 'FE18 production route and shell navigation\|N6: keyboard focus' --maxWorkers=2` | 4 pass, 235 deliberately unselected |
 | `VITE_API_BASE_URL=/api npm --prefix frontend run build` | Standalone and FE18 composition pass (typecheck included); existing large-chunk advisory |
 | Direct extracted old/new decoder predicates vs Java-generated isWhitespace/isSpaceChar/U+0085 table and scalar admission | 1,114,112 code points + 680 sequence/boundary cases; zero mismatches; 29 Java blank scalars |
 | Harness `node --check`, strict OpenAPI parsing, `git diff --check`, Impeccable detector | Pass; detector zero findings before the final intrinsic-width correction |
@@ -18595,3 +18595,163 @@ the independently reviewed revision: IR-03/04 need a new focused independent del
 closure before Leader approval. Unaffected comprehensive evidence is preserved;
 required exact-head CI, eligible CODEOWNER approval, integrated QA/acceptance and
 protected integration remain separate.
+
+
+## PR #319 CodeRabbit remediation — author verification, 29 November 2026
+
+### Authority, revision and finding inventory
+
+The Project Leader explicitly authorized investigation, bounded correction, regression
+coverage, documentation, commit and normal push to PR #319. This record is author-side
+verification by Codex, not independent approval. No merge, Issue acceptance/Project
+write, protection change, deployment, CodeRabbit Autofix/Autopilot or review-thread
+resolution was performed.
+
+Incoming PR HEAD: `7674cee77073d69c635167276e14d561ed7ff5b4`; refreshed main:
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`, an ancestor (17 commits, 20 PR-owned
+files at intake). GitHub review `6102057860` and summary comment `7252957184` both
+cover that complete revision: 11 inline findings, one embedded nitpick, one retained
+architecture concern. Paginated REST collections and GraphQL review threads were
+retrieved: one review, 11 threads, all initially unresolved/not outdated, two
+conversation comments, no further page. Generated bot sections are preserved.
+
+`CONFIRMED_FIXED_AUTHOR_VERIFIED` below means the concrete correction and evidence
+are complete within the stated bounds; final independent delta closure remains open.
+Paths are relative to `frontend/src/` except the documentation row. These are
+independently selected severities, not inherited bot labels.
+
+| ID / review comment | Confirmed trigger / severity | Correction in this change | Regression and remaining bound |
+| --- | --- | --- | --- |
+| CR-01 / 4730620784 | Unescaped pipe splits a historical results row; P3 | `docs/testing.md`: escape the selector pipe | Actual GFM parser gives two cells and the original selector/result; provenance unchanged |
+| CR-02 / 4730620786 | WebKit cannot Tab into overflowing report content; P2 | `ReportDetailDialog.tsx`: named focusable region, semantic inset focus outline | Real Tab, End, offscreen-to-visible content, nested Cancel-first, Escape and trigger restoration at 390/1024px in both engines; no screen-reader acceptance claim |
+| CR-03 / 4730620788 | Token A expires after same-session renewal B while owned GET completes; P2 | `useReportQueue.ts`: current cancellation becomes retry error | Actual CT16 transport, stable generation/signal, changed bearer; obsolete reads still rejected; no automatic read retry |
+| CR-04 / 4730620789 | Fetch/body can stall PUT or reconciliation GET indefinitely; P2 | `useReportQueue.ts`: separate ownership/transport, 30-second total operation deadline | Controlled fetch/body, late response, success-before-deadline, reconciliation, cleanup and replacement tests; timeout is not rollback |
+| CR-05 / 4730620791 | Current PUT cancellation hides an uncertain committed result; P2 | `useReportQueue.ts`: unknown-outcome warning and fresh GET | Actual captured-token expiry after renewal, exactly one PUT, no replay; obsolete owner/session feedback suppressed |
+| CR-06 / 4730620794 | UTF-16 cutoff bisects a supplementary character; P3 | `contentReportTypes.ts`: 100 Unicode scalar label limit with ellipsis only when exceeded | 99 ASCII + emoji, exact limits and excess; full excerpt unchanged; UTF-16 negative variant fails three cases |
+| CR-07 / 4730620797 | FE21 VQA can measure the wrong effective scheme; P2 evidence defect | `AdminCoursesPage.browser.cjs`: both VQA families wait for effective scheme | Stored Light→light, Dark→dark, System→dark under fixture dark OS; forced colours preserved; historical labelled schemes not retroactively proved |
+| CR-08 / 4730620799 | Empty navigation spacer halves available phone brand width; P3 supported-component defect | `AppHeader.tsx`: hide spacer below md, preserve desktop flex | Rendered existing FE32 fixture with `navigation=none`: discriminating 390px plus 599/1280px and 200% genuine non-fit; current production navigation lists are nonempty |
+| CR-09 / 4730620803 | FE28 metadata-only selection passes without opening a page; P2 evidence defect | `presentation.browser.cjs` / `.test.ts`: unconditional diagnostics outside substantive accounting | Launch/close-only subprocess stub exits 1, zero passes, explicit no-scenario reason; one real FE28 scenario per engine still passes; FE28 business logic unchanged |
+| CR-10 / 4730620807 | Already-exposed pre-key target could falsely prove recovery; P2 evidence defect | `presentation.browser.cjs`: every resize case requires inadequate horizontal clearance | Same focused DOM node, real scrolling layout, pre/post same 4px clearance with 1px tolerance; four-edge paint retained; 10 disabled-handler negatives fail per engine |
+| CR-11 / 4730620808 | General fallback can conceal preview API GET; P2 evidence defect | `presentation.browser.cjs`: log every preview API request before fallback | Whole horizontal ViewRail journey remains network-free; injected unread-count GET fails both engines; production endpoint logs remain separate |
+| CR-12 / review-body nitpick | Numeric-only UUID cannot detect case-sensitive comparison; P3 test defect | `contentReports.test.tsx`: UUID with letters and explicit case-equivalent membership/duplicate assertions | Separate incorrect membership and duplicate variants each fail; correct production normalization unchanged |
+| CR-13 / architecture retained concern | Same session returns before an abandoned server write commits; P3 recoverable reliability defect | `useReportQueue.ts`: feature-local, memory-only session-generation departure receipt | Entry warning/GET, block duplicate admission until original deadline, then one fresh GET; same-user replacement, second departure, late completion and pre-dispatch cleanup tested; server commit beyond deadline remains uncertain |
+
+All 13 rows have disposition **CONFIRMED_FIXED_AUTHOR_VERIFIED**, with the explicit
+CR-13 bounded recovery limitation. No finding was silently dropped because it was
+outside the newest commit. CR-10/12 correct tests rather than changing already
+correct segmented exposure or UUID production semantics.
+
+### Moderation operation lifecycle and remaining bound
+
+CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
+ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
+without replacing generation/signal; its existing real-provider renewal test is
+included. The new queue tests bind synthetic A/B captures to the actual shared HTTP
+client: expiry rejects A's completion even while B keeps the owning session current.
+No shared HTTP/authentication source, backend authorization or moderation transaction
+was changed.
+
+Each GET and admitted PUT has a **30,000ms total client liveness budget** from start
+through fetch, response body and asynchronous decode completion. It is a feature
+policy selected under this task's explicit technical authorization, not a measured
+server SLA or a shared transport default. CT16 explicitly permits an authorized
+operation-specific deadline. No effective repository total moderation deadline or
+explicit ingress total deadline was found. Nginx inactivity/default behavior, fetch
+headers, Spring READ COMMITTED transactions and row locks do not establish one.
+Thirty seconds bounds an interactive stall while permitting ordinary lock/network
+latency; it never establishes that the server transaction rolled back.
+
+The timer rejects distinctly before aborting the transport. The ownership controller
+stays current for warning/reconciliation, and completion/abort releases the timer and
+listener. A current cancelled read exposes explicit retry; a current uncertain write
+clears pending, warns and requests one authoritative GET, without PUT replay. A
+stalled reconciliation GET reaches retry after its own deadline. Late fetch/body
+completion cannot publish success, release a newer reservation or cross sessions.
+The exact 409 text remains `This report was already decided.`
+
+A departure receipt stores only provider-predicate identity, generation and original
+deadline in a feature-local WeakMap: no bearer, report ID/content or durable storage.
+On same-session re-entry, GET may initially return pre-commit state; the receipt
+blocks new write admission until the original deadline and then invalidates that
+snapshot before the single follow-up GET. Further departure retains the original
+budget; replacement generations ignore/delete the receipt. Cleanup before dispatch
+creates neither PUT nor uncertainty receipt. This is bounded same-document recovery,
+not durable transaction tracking: a full reload discards it, a backgrounded timer
+runs when the event loop resumes, and a server commit later than the client budget
+can still require explicit Refresh. The warning persists; no result or rollback is
+invented. An eventual-completion guarantee would require a separately specified
+server budget/status mechanism. There is no polling or automatic write replay.
+
+### Executed verification and negative controls
+
+Node 24.21.0; existing lockfile dependencies, no dependency change. Commands below
+ran from this isolated checkout; `PW` denotes the installed pinned
+`/Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test`.
+Rendered API responses are controlled test doubles, not live backend evidence.
+
+| Check | Actual final result |
+| --- | --- |
+| `npm --prefix frontend test -- src/shared/components/presentation.browser.test.ts src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/features/admin/content-reports/pages/contentReports.test.tsx src/app/providers/AuthProvider.test.tsx src/shared/api/httpClient.test.ts src/features/admin/course-management/pages/AdminCoursesPage.test.tsx --maxWorkers=2` | 821/821 in seven files; queue subset 126, orchestration subset 12, included rather than additive |
+| `VITE_API_BASE_URL=/api npm --prefix frontend run build` | Pass, including typecheck; existing large-chunk advisory |
+| `npm --prefix frontend run test:browser -- --fe22-targeted --case segmented --engine chromium,webkit --playwright "$PW"` | Chromium 153.0.8010.12: 25 pass; WebKit 26.6: 19 pass; final shared production build, complete paint/retained-pointer/shared-caller checks |
+| Same runner, `--case 'report details keyboard'` | Two pass per engine, genuinely overflowing reason/post, native scrolling and nested modal cleanup |
+| Same runner, `--case 'header no-navigation' --fixture-url <owned fixture URL>` | Four pass per engine; generated existing `createFE32Fixture`, `navigation=none`; fixture only, no production route activation |
+| Same runner, `--case 360px` | Ten pass per engine: anonymous/Administrator/Learner/Instructor, 100/200% text and wide badge |
+| Runner `--fe21 --case VQA` | Chromium 10 pass, WebKit 8 pass, effective schemes asserted before both VQA families; forced colours in Chromium |
+| Runner `--fe28-remediation --case 'FE28-R01 keyboard single-all'` | One actual browser scenario per engine; clean diagnostics do not add a pass |
+| Owned-cancellation suppression negative variant | Two deterministic A-expiry regressions fail through actual transport |
+| UTF-16 truncation negative variant | Three fail / two pass among five selected scalar-label cases |
+| Incorrect UUID duplicate / membership negative variants | One failure each against the relevant explicit assertion |
+| Disabled retained-key exposure negative variant | Ten failures per engine, including clipped four-edge focus paint; production ViewRail restored/unchanged |
+| Injected otherwise-unobserved preview GET negative variant | One request-isolation failure per engine |
+| Removed explicit scroll-region tab stop negative variant | WebKit two failures at actual Tab entry; Chromium two passes through native automatic scroll-container focus, an expected browser distinction |
+| Historical FE28 metadata-only filter with launch/close stub | Exit 1; zero substantive passes; explicit `case selection` error; no real browser/page execution claimed |
+| GFM table parser, both harness `node --check`, `git diff --check`, Impeccable detector | Pass; original row has two cells; detector returns `[]` |
+
+Counts above are separate selections/variants and are **not** summed as unique
+coverage. Initial readiness tests hit sandbox loopback EPERM (eight failures); the
+same orchestration suite and full final selection passed with permitted sockets.
+Early scroll/header oracle attempts failed on font/retiring-modal settlement; those
+were investigated and corrected, with no weakening of actual keyboard/paint/geometry
+assertions. Negative variants run in a separate clone and never enter this PR.
+
+Full backend/E2E and exhaustive FE18 matrices were deliberately not rerun: no
+backend, shared transport/auth, FE13/FE18 business source, reason-validation semantics
+or dependency changed. Existing exhaustive reason Unicode parity is preserved,
+not claimed as rerun. Physical devices, native zoom and screen-reader/formal QA
+acceptance remain outside these controlled browser checks.
+
+### Earlier independent evidence, author audit and handoff
+
+Earlier independent conclusions retain their exact revision scope: `b662bb8` keeps
+FE21-IR-01/02/03/04, FE21-VQA-01, FE22-IR-01/02/03/04/05/07, anonymous-header reflow,
+FE22-D1 and S6324 as previously recorded. Its FE22-IR-06 verdict remains
+`PARTIALLY_FIXED`; `7674cee` subsequently supplied author evidence for the final
+retained-focus correction, never independent closure. ViewRail's production file
+is byte-identical to incoming `7674cee`.
+
+Independent refresh must cover the new queue ownership/deadline/departure paths
+(FE22-IR-01), scroll-region tab/focus containment (FE22-IR-03), supported no-navigation
+allocation and representative header preservation (FE22-IR-04/05), strengthened
+retained-focus oracle and the still-author-only final FE22-IR-06 correction, both
+FE21 effective-scheme VQA families, FE28 substantive accounting and preview request
+isolation. Historical VQA labels alone did not establish effective theme and are
+not retroactively strengthened. Unchanged reason decoding/D1 and untouched FE21
+business logic do not require a new unrestricted audit.
+
+The focused author audit additionally caught and corrected the pre-dispatch
+uncertainty-receipt edge; its deterministic regression is in the 821 total. It checked
+one-PUT admission, original deadlines, snapshot invalidation, late owner rejection,
+timer/controller cleanup and exact 409 behavior. This is not independent acceptance.
+The external handoff receipt contains final Git/source/build SHA-256 hashes, separate
+positive/negative reports, execution logs and prepared thread replies. It is delivered
+with the author report, not committed as browser artifacts.
+
+At intake SonarCloud's gate was successful: S6324 is live CLOSED/FIXED; three S7773
+style issues were OPEN. The VM continuous-deployment/recovery job on `7674cee` passed
+48 tooling unit tests, then failed disposable SSH-host image provisioning at
+`apt-get` (exit 100); the log does not establish a frontend regression or a more
+specific package/network root cause. No VM/CI workaround was made. The final PR/body
+handoff reports the refreshed exact-head check snapshot without waiting for CI.
+Eligible independent CODEOWNER approval, required thread resolution, hosted checks,
+protected integration, Issue acceptance, integrated QA and deployment remain separate.

@@ -40,6 +40,7 @@ describe('browser harness readiness', () => {
     it.each([
         ['--fe22-targeted', '__NO_MATCH__'], ['--fe21', '__NO_MATCH__'],
         ['--fe21', 'no uncaught page errors'],
+        ['--fe28-remediation', 'supplemental no uncaught page errors'],
     ])('fails when %s selects no substantive scenarios with %s', (mode, caseFilter) => {
         const temp = mkdtempSync(join(tmpdir(), 'codemastery-harness-selection-'));
         cleanups.push(() => rmSync(temp, { recursive: true, force: true }));

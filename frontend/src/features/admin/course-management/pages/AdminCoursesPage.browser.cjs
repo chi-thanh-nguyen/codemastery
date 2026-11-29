@@ -62,7 +62,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter,
                 const x = await open(390, preference, 'Administrator', 844), { page } = x;
                 try {
                     if (forcedColors) await page.emulateMedia({ forcedColors: 'active' });
-                    await ready(page); await page.evaluate(() => document.fonts.ready);
+                    await ready(page); await page.waitForFunction(expected => document.documentElement.dataset.colorScheme === expected, preference === 'system' ? 'dark' : preference); await page.evaluate(() => document.fonts.ready);
                     await page.getByRole('button', { name: 'Search', exact: true }).focus(); await page.keyboard.press('Tab');
                     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'All');
                     for (const [label, selected] of [['All', true], ['Published', false], ['Published', true], ['Hidden', false], ['Hidden', true]]) {
@@ -79,7 +79,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter,
         for (const [width, height] of [[1280, 720], [390, 844]]) for (const preference of ['light', 'dark', 'system']) await check(`VQA targets and first viewport ${width}x${height} ${preference}`, async () => {
             const x = await open(width, preference, 'Administrator', height), { page, state } = x;
             try {
-                await ready(page); await geometry(page);
+                await ready(page); await page.waitForFunction(expected => document.documentElement.dataset.colorScheme === expected, preference === 'system' ? 'dark' : preference); await geometry(page);
                 for (const target of [page.getByRole('searchbox', { name: 'Search courses' }), page.getByRole('button', { name: /^Hide course:/ }).first()]) {
                     const box = await target.boundingBox(); assert(box.y >= 0 && box.y + box.height <= height, 'Search and first Hide visible before scroll');
                 }
