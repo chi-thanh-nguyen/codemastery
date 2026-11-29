@@ -60,6 +60,28 @@ class EnrollmentServiceTest {
         learner(); when(repository.lockPublishedCourse(course)).thenReturn(true); when(repository.find(actor, course)).thenReturn(Optional.empty());
         assertEquals("none", service.leave(course).status()); verify(repository, never()).insert(any()); verify(repository, never()).updateStatus(any(),any());
     }
+    @ParameterizedTest @EnumSource(EnrollmentStatus.class)
+    void ownerNamesIncludeHistoricalMembershipAndFilterNonmembers(EnrollmentStatus status) {
+        UUID stranger = UUID.randomUUID();
+        when(repository.find(stranger, course)).thenReturn(Optional.empty());
+        when(repository.find(actor, course)).thenReturn(Optional.of(new Enrollment(row, actor, course, status, resume)));
+        when(identities.learnerDisplayNames(java.util.Set.of(actor))).thenReturn(java.util.Map.of(actor, "Stored name"));
+        assertEquals(java.util.Map.of(actor, "Stored name"), service.learnerDisplayNames(course, java.util.Set.of(actor, stranger)));
+        var ordered = inOrder(access, repository, identities);
+        ordered.verify(access).requireCourseOwnership(course);
+        verify(identities).learnerDisplayNames(java.util.Set.of(actor));
+        verify(identities, never()).learnerDisplayNames(java.util.Set.of(stranger));
+    }
+    @Test void namesEnforceOwnershipBeforeLookupAndBoundThePage() {
+        doThrow(new AccessDeniedException("Access denied")).when(access).requireCourseOwnership(course);
+        assertThrows(AccessDeniedException.class, () -> service.learnerDisplayNames(course, java.util.Set.of(actor)));
+        verifyNoInteractions(repository, identities);
+        reset(access);
+        var ids = java.util.stream.IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID()).collect(java.util.stream.Collectors.toSet());
+        assertThrows(IllegalArgumentException.class, () -> service.learnerDisplayNames(course, ids));
+        assertEquals(java.util.Map.of(), service.learnerDisplayNames(course, java.util.Set.of()));
+        verifyNoInteractions(repository, identities);
+    }
     // CO16 / CT13.reads (ADR012 §13): actorless Course-owned enrolment and completion figures.
     private static EnrollmentRepository.EnrollmentMetricsRow metricsRow(UUID id, String title, String visibility, long active, long completed, long left, long done) {
         return new EnrollmentRepository.EnrollmentMetricsRow(id, title, visibility, active, completed, left, done);
@@ -154,4 +176,51 @@ class EnrollmentServiceTest {
         verifyNoInteractions(application);
     }
 
+
+    @Test void joinedLearnerProducerHasOnlyTheBoundedProductionCallers() throws Exception {
+        var root = java.nio.file.Path.of("src/main/java/com/codemastery");
+        var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
+                "modules/interaction/application/service/DeadlineReminderScheduler.java",
+                "modules/interaction/application/service/NotificationEventListener.java");
+        try (var files = java.nio.file.Files.walk(root);
+             var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
+            var paths = files.filter(p -> p.toString().endsWith(".java")).toList();
+            var task = (com.sun.source.util.JavacTask) javax.tools.ToolProvider.getSystemJavaCompiler().getTask(
+                    null, manager, null, java.util.List.of("-proc:none"), null, manager.getJavaFileObjectsFromPaths(paths));
+            for (var unit : task.parse()) {
+                String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath())
+                        .toString().replace('\\', '/');
+                // The Course-private repository has a Collection overload with the same name.
+                // Identify its typed receiver so its pre-existing CT13/CT26 callers are not confused
+                // with the public EnrollmentService(UUID) producer governed by this allowlist.
+                var repositoryReceivers = new java.util.HashSet<String>();
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    @Override public Void visitVariable(com.sun.source.tree.VariableTree node, Void unused) {
+                        if (node.getType() != null && node.getType().toString().equals("EnrollmentRepository"))
+                            repositoryReceivers.add(node.getName().toString());
+                        return super.visitVariable(node, unused);
+                    }
+                }.scan(unit, null);
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    private void check(String name) {
+                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path), () -> "Unapproved CT22 joined-learner caller: " + path);
+                    }
+                    @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
+                        var select = node.getMethodSelect();
+                        if (!(select instanceof com.sun.source.tree.MemberSelectTree member
+                                && path.startsWith("modules/course/")
+                                && repositoryReceivers.contains(member.getExpression().toString()))) {
+                            check(select instanceof com.sun.source.tree.MemberSelectTree member ? member.getIdentifier().toString() : select.toString());
+                        }
+                        return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree node, Void unused) {
+                        if (!(path.startsWith("modules/course/") && repositoryReceivers.contains(node.getQualifierExpression().toString())))
+                            check(node.getName().toString());
+                        return super.visitMemberReference(node, unused);
+                    }
+                }.scan(unit, null);
+            }
+        }
+    }
 }

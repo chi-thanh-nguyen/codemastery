@@ -68,11 +68,53 @@ public interface EnrollmentRepository {
 
     /** One summary per ACTIVE Enrollment of a published Course, title COLLATE "C" then id. */
     Page<ProgressSummary> activeProgress(UUID userId, Pageable page);
+    Page<ProgressSummary> activeProgress(UUID userId, Pageable page, java.util.List<UUID> courseIds);
 
     /** Latest valid recorded visit: ACTIVE, published Course, published same-Course Lesson, non-null time. */
     Optional<VisitPosition> latestVisit(UUID userId);
 
+    /** Like {@link #publishedLessonFlags} with Chapter/Lesson placement; a null enrollmentId gives false/false flags. */
+    List<LessonPlacement> publishedLessonPlacements(UUID courseId, UUID enrollmentId);
+
+    /** Locks the Enrollment's existing progress rows (after its Enrollment row), in lesson-id order. */
+    void lockProgress(UUID enrollmentId);
+
+    /** Absent row → completed and skipped; incomplete row → both true; a completed row is left unchanged. */
+    void markMasterySkipped(UUID enrollmentId, UUID lessonId);
+
     record LessonFlags(UUID lessonId, boolean completed, boolean masterySkipped) {}
+    record LessonPlacement(UUID lessonId, UUID chapterId, int chapterPosition, int lessonPosition,
+            boolean completed, boolean masterySkipped) {}
     record ProgressSummary(UUID courseId, String title, long totalLessons, long completedLessons, UUID nextLessonId) {}
     record VisitPosition(UUID courseId, UUID lessonId, Instant lastVisitedAt) {}
+
+    // CT33.rest & CT33.insights (ADR011 §§14, 15): read-only set-based Course queries.
+
+    /** Total ACTIVE Enrollments of published Courses for one Learner (same population as activeProgress). */
+    long countActiveAdaptiveEnrollments(UUID userId);
+
+    /** One page of ACTIVE Enrollments of published Courses, ordered by title COLLATE "C" ASC, course id ASC. */
+    List<AdaptiveEnrollmentRow> findActiveAdaptiveEnrollments(UUID userId, int page, int size);
+
+    /**
+     * Published Lessons in canonical (Chapter.position, Lesson.position) order with titles and progress flags,
+     * grouped by enrollmentId in one query.
+     */
+    java.util.Map<UUID, List<LessonDetailPlacement>> publishedLessonDetailsByEnrollment(
+            java.util.Collection<UUID> enrollmentIds);
+
+    /** Total ACTIVE or COMPLETED Enrollments in a Course. */
+    long countJoinedLearners(UUID courseId);
+
+    /** One page of ACTIVE/COMPLETED learners of a Course with CT22 progress counts, ordered by user_id ASC. */
+    List<JoinedLearnerRow> findJoinedLearners(UUID courseId, int page, int size);
+
+    /** One ACTIVE/COMPLETED learner of a Course with CT22 progress counts; empty for LEFT, absent or foreign. */
+    Optional<JoinedLearnerRow> findJoinedLearner(UUID courseId, UUID learnerId);
+
+    record AdaptiveEnrollmentRow(UUID courseId, String courseTitle, UUID enrollmentId, boolean adaptiveEnabled) {}
+    record LessonDetailPlacement(UUID lessonId, String lessonTitle, UUID chapterId, int chapterPosition,
+            int lessonPosition, boolean completed, boolean masterySkipped) {}
+    record JoinedLearnerRow(UUID learnerId, EnrollmentStatus status, UUID enrollmentId,
+            long completedLessons, long totalLessons) {}
 }

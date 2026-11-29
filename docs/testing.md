@@ -1,5 +1,1364 @@
 # Testing
 
+## FE16-R-B01 causal refusal recovery — 27 November 2026
+
+Refs #201, PR #270. Reviewed baseline `d4867a38c82b9d4f071ee78e5cb90db29261181f`,
+tree `08b99e15c2dede59b9eb60f9672efbb3430bbc30`; main/merge-base
+`fe3160d535b33652587e14e2fc55ca267f6a5222`. All six published commits remain ancestors.
+Authority: the Project Leader's explicit R-B01 implementation, focused testing,
+verification-record update and direct incremental publication instruction.
+OpenAI Codex implemented and author-verified this correction. Git attribution to
+heizseung does not establish personal implementation, signing or independent review.
+The complete latest independent report and its original causal/26-case probes
+were recovered and read; none is claimed unavailable or independently superseded.
+
+### Negative control and correction
+
+Before production edits the **unmodified original causal probe** ran on the exact
+reviewed source: **2 PASS / 1 FAIL / 0 SKIP**. Actual UI Settings Save (PUT pending)
+→ Assessments → Leave → Assignments → New assignment → related-Lesson Create404
+→ Course403 → Lessons Try again (A pending). The late Settings PUT resolves outside
+act, schedules floor 4 through acknowledgeSettings/revalidateCourse, then a queued
+microtask resolves A while GET count=3 and A.isCurrent()=true. A is accepted with
+successfulRead=3, refusal disappears; B starts at 4 and fails503. Read-only=false,
+assignmentWritesBlocked=false, explicit Create produces **POST 2, expected 1**.
+The paired A-after-B-initiation and coalesced scheduling controls passed.
+
+The same unmodified probe after correction: **3 PASS / 0 FAIL / 0 SKIP**. In the
+pre-initiation render success=3/floor=4 now retains refusal403 and the write barrier;
+after B503 read-only=true and actual POST count remains **1**. The production delta
+adds only scheduled-floor eligibility to the existing denial-clear predicate.
+Identity, decoded-success, error/loading and owner-read currentness remain in force.
+No added GET, retry, mutation replay or parallel state owner is introduced.
+
+Nine durable regressions live in the existing assessmentAuthoring suite. They
+preserve the actual late Settings UI path and outside-act network settlement,
+assert accepted A **before** B initiation (a changed scheduling order cannot pass),
+and cover 403/404, B pending/network/protocol/503 versus eligible B success, actual
+Create/Save/Publish/Hide request counts, open confirmation handlers, grading
+availability, retained drafts, Stay/unload and repeated/coalesced scheduling.
+Eligible success4 clears refusal and Settings reconciliation, permits explicit
+Create, and sends nothing automatically. Coalesced reload/revalidate/reload all
+return floor3 and issue one GET; explicit success4 recovers without a permanent lock.
+Before the production fix these durable cases gave **7 FAIL / 2 PASS** at the
+in-gap refusal oracle. The original POST-count failing assertion is retained in
+external evidence. Existing regressions cover ordinary recovery, initial transient
+failures, direct-write refusal, missing/present Lesson, obsolete success,
+same-owner child remount/draft disposal, Course/session replacement and sign-out.
+
+### Executed verification and applicability
+
+Node 24.21.0, Vitest 5.0.5. Locked dependencies reused in an isolated clone after
+package-lock equality; no package/configuration changes. Commands from repository root:
+
+```sh
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE16-R-B01|FE16-R-A01|FE16-IR Course refusal|grading handoff' --maxWorkers=1 --testTimeout=15000
+# 45 PASS / 0 FAIL / 144 deliberately unselected; includes all nine new cases.
+
+npm --prefix frontend test -- src/features/instructor/course-management/pages/fe16CausalIndependent.probe.test.tsx src/features/instructor/course-management/pages/fe16DeltaIndependent.probe.test.tsx --maxWorkers=1 --testTimeout=15000 --reporter=verbose
+# 29 PASS / 0 FAIL / 0 SKIP: original causal3 plus unmodified prior26.
+# Temporary probe files were moved outside the checkout before publication.
+
+npm --prefix frontend test -- src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/routes/index.test.tsx -t 'owner list reads|U2:|D1-R1|D1-R2|FE14-IR-01|owner read|Course.*read|Settings|D1|N3|N4|N5|N6|grading|Assignment|assignment' --maxWorkers=1 --testTimeout=15000
+# 45 PASS / 0 FAIL / 231 deliberately unselected; files disjoint from above.
+
+npm --prefix frontend run build
+# Typecheck and production build PASS; existing chunk-size advisory only.
+```
+
+These final selections total 119 executed cases across disjoint files. Repeated
+runs/filters are not added. The source bytes are bound to the final commit in the
+external delivery manifest; documentation-only updates do not alter tested source.
+Early author test runs exposed incomplete fixtures for the successful Create's
+follow-up read (and an expected second 404 legitimately scheduling GET5); the final
+fixture returns an acknowledged creation and its route read, keeping the exact
+four-GET oracle. Typecheck required a typed test-only React act-environment flag.
+Neither correction changes production scheduling or weakens a refusal assertion.
+
+FE14/FE15 shared acknowledgment, mutation obligations, floors and owner-read source
+remain byte-identical. Both S19 Grade/Open grading handoffs pass in the selected
+committed tests. FE17 production and FE13 are untouched; AS12/backend remains equal
+to integrated main. Deadline API/parser, exact intent/editor/native fallback,
+formatter, E2E source, contracts, routes and browser matrix are byte-identical to
+reviewed HEAD. IR-01/IR-03/R-A02/R-A03 independent dispositions remain applicable.
+Historical independently inspected run [45998514619, job 140503896015](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45998514619/job/140503896015),
+at merge `8120bea9fd8209f35c7c6c4a801c5a921f63fc0e`, tree identical to reviewed
+HEAD: **149 PASS / 0 FAIL / 11 SKIP**, exact boundary scenario passed on Chromium
+desktop/mobile, Firefox desktop and WebKit desktop/mobile, no affected skip.
+This is reused historical evidence, not fresh execution on this incremental commit.
+
+The bounded self-audit traces every Course scheduler (reload, revalidate, Settings
+acknowledgment and shared mutation recovery). Scheduled floor closes the barrier
+synchronously; accepted older A cannot clear refusal, B transient cannot remove
+it, and eligible current B clears it. Coalescing never advances an unreachable
+floor; identity replacement discards refusal under existing owner lifetime rules.
+Default fsck encounters the inherited optional commit-graph cache inconsistency;
+full object fsck with core.commitGraph=false passes and reachable objects are present.
+No source/history cache repair or other session resource change was performed.
+
+Author outcome: **FIXED_AUTHOR_VERIFIED**. No remaining R-B01 defect was reproduced.
+Latest independent REQUEST_CHANGES, R-A01/IR-02 partial acceptance and AC1/4/6 /
+FE16.author dispositions are not independently updated here. Existing formal AC10
+AT/device/zoom/contrast qualification remains. Independent closure, exact-head
+hosted CI, CODEOWNER/QA, protected integration, release and deployment remain separate.
+No new browser/REST stack, five-project matrix, full 460-case selection, unrelated
+frontend/backend/FE17/AS12 suites, CI dispatch/wait, merge or Project/Issue write:
+the unchanged paths have applicable prior evidence; the new causal path is covered
+directly. All historical records below remain unchanged.
+
+## FE16-R-A01 / R-A02 / R-A03 targeted remediation — 27 November 2026
+
+Refs #201, PR #270. Reviewed/published baseline:
+`d8b021ba55738335a43f1bd2d5f0958ef8da2996` (tree
+`3cd876dd3988b056d1cc4f92e1713aa530ab72b7`); refreshed main and merge-base:
+`fe3160d535b33652587e14e2fc55ca267f6a5222`. The existing five commits include
+AS12. This is incremental author remediation, not a new independent acceptance.
+OpenAI Codex implemented and author-verified the change under the Leader's
+explicit instruction. All earlier FE16/FE17/AS12 records below remain historical.
+
+### Negative evidence and corrected invariants
+
+The complete final narrow independent report/archive and prior author remediation
+archive were accessible and inspected. Before production edits, its unmodified
+26-case component probe was run on exact baseline: **15 PASS / 11 FAIL / 0 SKIP**.
+Failures were six 403/404 × network/protocol/503 Create retries, three equivalent
+Save/Publish/Hide boundaries and two year-zero current-version presentations.
+After the production correction the same unmodified probe passed **26/26**.
+The probes use actual AppRouter → CourseEditorShell → useSharedCourseState →
+useOwnerRead → CourseAssignmentEditor → AssignmentEditor, with controlled feature
+responses and the real Lessons Try again control. They are not REST acceptance.
+
+Hosted run [45978295528, job 140435509480](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45978295528/job/140435509480)
+was inspected directly: **147 PASS / 2 FAIL / 11 SKIP** at baseline. Both
+`FE16-IR boundary deadlines retain exact UTC instants and allow deliberate native replacement`
+failures are WebKit desktop/mobile, missing the exact
+`9999-12-31T23:59:59.999999Z` fallback. The prior independent real WebKit and native
+engine evidence identifies whole-string fractional rounding into UTC year 10000.
+This is historical real-browser negative evidence, not a fresh local browser run.
+
+- R-A01: refusal lives in the existing Course/session owner, survives pending and
+  transient retries and same-owner editor remount, and clears only on a later
+  current decoded GET. A synchronous scheduling barrier guards stale callbacks
+  and open publication confirmations. Six original Create cases retain **one**
+  POST after the attempted retry; the three original existing-editor cases send
+  **zero** refused PUTs. Current success permits only a deliberate next write.
+  Additional cases cover repeated refusal, initial transient controls, obsolete
+  same-Course/Course/session success, direct-write refusal, sign-out, read-only
+  drafts, grading availability, Stay/Leave and unload protection.
+- R-A02: numeric calendar validation, fraction-free UTC seconds, offset arithmetic
+  and separate microseconds admit exact UTC 0000–9999 without native fractional
+  parsing. Tests exercise lower/upper controls, leap/early years, offset crossings,
+  invalid calendars/times/offsets/ranges, 1..6-digit response grammar and trailing
+  line-break rejection. Backend request parsing may admit zero digits below the
+  microsecond; strict frontend response admission still rejects those spellings.
+  Every owner response boundary preserves the original string and PUT payload.
+  A Date negative control throws if complete microsecond text reaches Date in
+  decoding, native-input or display paths. FE17 tests use the actual shared
+  HTTP/decoder for both current-page and bounded direct-read selector cases,
+  preserving Course/Assignment identity, pagination and no unintended grade write.
+- R-A03: authoritative current-version year 0000 and equivalent-offset forms use
+  unambiguous exact UTC. Local year-zero/negative/10000 crossings are covered;
+  positive year 0001 and ordinary localized/relative display remain distinct.
+  A different retained draft stays unsaved and sends its original exact deadline
+  on the next explicit Save. Shared Assignments-list rows remain usable with
+  grading identities. Native replacement assertions remain unchanged.
+
+The original IR-01 draft/persisted/sent state model is preserved. Existing tests
+cover `.123456Z` versus `.123999Z`, both New York fold occurrences, newer unsent
+edits, later deliberate changes, no obsolete precision, differing/failed recovery
+and dirty Publish/Hide. This rerun does not create a new independent IR-01 closure.
+
+### Executed author verification
+
+Node 24.21.0; locked packages and pinned Playwright 1.63.0 were reused only after
+lockfile equality. No dependency was changed. Commands below ran from repository
+root on the remediation working tree; published source/tree hashes are recorded
+in the external delivery manifest.
+
+```sh
+# Before/after: the same temporary independent probe, removed before commit.
+npm --prefix frontend test -- src/features/instructor/course-management/pages/fe16DeltaIndependent.probe.test.tsx --maxWorkers=1
+# Before 15 PASS / 11 FAIL; after 26 PASS / 0 FAIL; 0 SKIP in each.
+
+npm --prefix frontend test -- \
+  src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx \
+  src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts \
+  src/features/instructor/grading/pages/grading.test.tsx \
+  --maxWorkers=1 --testTimeout=15000
+# 326 PASS / 0 FAIL / 0 SKIP, three affected suites; 69 new tests.
+
+npm --prefix frontend test -- \
+  src/features/instructor/course-management/hooks/assessmentHooks.test.tsx \
+  src/features/instructor/course-management/pages/fe14Authoring.test.tsx \
+  src/routes/index.test.tsx \
+  -t 'owner|Course|course|Settings|refresh|Assignment|assignment|grading|Instructor|session|FE16|N[1-6]|D1' --maxWorkers=2
+# 134 PASS / 0 FAIL / 142 deliberately unselected, three other suites.
+
+npm --prefix frontend run build
+# PASS: TypeScript and production build; existing >500 kB chunk advisory only.
+```
+
+The 326 and 134 selections use disjoint files. Filtered debugging selections and
+26 independent probes overlap their requirements and are not added to those
+counts. The prior 468/559/759 selections were not mechanically repeated. The
+unchanged production grading/route/backend/E2E blobs, FE13 remote head and
+historical documentation preservation are checked separately before publication.
+Impeccable context/harden guidance and the once-run detector (`[]`) were used;
+Graphify's old graph supplied no useful current relationships, so source was
+inspected directly. Neither tool is acceptance or browser evidence.
+
+Initial new-test failures exposed fixture assumptions: a failed Course shell has
+no New assignment button, upper UTC can require a local-year fallback, and grading
+query order is not identity. The tests now assert actual navigation, exact fallback
+and parsed query identities. The first actual-decoder FE17 fixture omitted the
+required public API origin; it now supplies/restores a test-only origin. One broad
+run used Vitest's default 5-second component timeout while other selections ran,
+timed out in an unchanged repeated-Settings-navigation case, and produced cascading
+act failures. That case and all new lifecycle cases passed in isolation; the final
+serial affected-suite run uses the same 15-second component timeout as the previous
+author evidence. No product assertion or E2E timeout was weakened.
+
+### Real-browser / REST execution limitation
+
+The unchanged boundary scenario and all five hosted projects remain intact. The
+requested local WebKit desktop/mobile invocation was attempted with external URL,
+image and account overrides unset. First, sandbox write denial stopped the runner
+before admission. After narrowly granting its required registry permission, run
+`cm-e2e-1a21cebc34c-b180fe` was admitted but setup failed before tests: Docker
+Buildx could not write its activity file. The narrow Buildx permission was then
+granted. However sandbox also denies `kern.boottime`; the unmodified lifecycle
+requires a non-null boot identity and correctly refuses to recover its inventory.
+`npm --prefix e2e run stack:down` was attempted and remains incomplete for that
+reason. Do not erase the record or bypass the guard. Exact run-label inspection
+finds zero containers, images, volumes or networks; its temporary build directory
+and incomplete inventory are preserved, not falsely reported as cleaned.
+
+Direct pinned WebKit, Chromium and Firefox launches were also attempted; all
+aborted in this sandbox. Chromium explicitly reports Mach bootstrap permission
+denied; WebKit/Firefox abort before a page opens. Thus **no new local real-browser
+or REST E2E test completed**: WebKit desktop, WebKit mobile, Chromium desktop and
+Firefox remain **UNVERIFIED**. Source-level rounding dependence is removed and
+controlled tests pass, but the same hosted failure is not claimed eliminated by
+fresh engine execution. The unchanged real REST test must still verify creation,
+read, exact fallback, PUT, reload, publication and replacement in a permissive
+approved disposable environment. Local success is never substituted for hosted CI.
+
+Author dispositions: **R-A01 FIXED_AUTHOR_VERIFIED; R-A02 FIXED_VERIFICATION_LIMITED;
+R-A03 FIXED_AUTHOR_VERIFIED**. Overall
+**FE16_TARGETED_REMEDIATION_COMPLETE_VERIFICATION_LIMITED**. Independent
+VERIFIED_FIXED, formal AT/device/zoom QA, exact-head required CI and protected
+integration remain separate. No backend/AS12 full suite, unrelated learner,
+release/infrastructure qualification, broad screenshot matrix, manual CI dispatch,
+merge, self-approval, Issue closure, Project state change, release, deployment or
+hosted-CI waiting.
+
+## FE16-IR-01/02/03 targeted remediation — 27 November 2026
+
+**FE16_TARGETED_REMEDIATION_COMPLETE_AUTHOR_VERIFIED.** Refs #201, PR #270.
+OpenAI Codex implemented and performed the bounded author self-audit under the
+Project Leader's explicit instruction. Each finding is **FIXED_AUTHOR_VERIFIED**;
+independent `VERIFIED_FIXED` remains reserved for the next reviewer. The earlier
+full-scope author assertions below are historical; the supplied independent
+review subsequently found two P2 and one P3 at `bd742f4` and requested changes.
+
+### Baseline and negative controls
+
+Reviewed HEAD `bd742f4c2774105675234ed2bbe250e3fd87fe26`; refreshed main and
+merge-base `e2106f68c612468f1d6e4eb5f86c086256010bc7`; PR open on main.
+The supplied complete report/archive, probes and all ten prior dispositions were
+inspected. Its eight independent probes were run on the unchanged reviewed source:
+**6 FAIL / 2 PASS / 0 SKIP**, reproducing all three findings. UTC lost `.123456`;
+New York's second fold occurrence changed from `06:30:00.123456Z` to
+`05:30:00.000Z`; both definitive Course refusals admitted a second POST; native
+year-zero deadlines rendered blank. Paired pre-confirmation payload controls
+passed. Original failure logs/probe source are retained outside tracked files.
+
+### Corrections and affected preservation
+
+| Finding | Root cause and bounded correction | Positive evidence |
+| --- | --- | --- |
+| IR-01 P2 | A mutable persisted baseline also interpreted the retained native draft. Keep draft-owned exact intent separate from persisted Assignment and immutable sent binding; capture deliberate edits against current persisted state | 14 new payload/recovery cases: original/changed/sent deadline, both fold occurrences, sub-millisecond differences, differing and failed GET. Existing PS-A01 cases prove later deliberate return does not resurrect old microseconds |
+| IR-02 P2 | FE16 discarded error classification at CourseLessonSource and blamed a selected Lesson before Course read settlement. Add optional error/loading visibility from the existing shared owner read; current 403/404 and pending reads guard actual mutation handlers and controls | 11 new actual AppRouter/shared-context cases: 403/404 read-only/POST count 1, successful missing/present Lesson, network/protocol/503 correction, pending repeated clicks/no replay, obsolete Course/session/sign-out response, Stay/Leave and unload |
+| IR-03 P3 | UTC representability exceeds positive four-digit local/native support. Exact labeled UTC fallback retains the draft binding; deliberate replacement focuses the native control and validates normally | 9 new component cases for year 0000/microseconds, lower/upper timezone crossings, years 0001/0050/9999, unrelated edits/Hide and empty/invalid replacement; two additional dirty Publish/Hide recovery and explicit Save cases |
+
+**36 new regressions** in the existing authoring suite. The six earlier A01–A06
+and PS-A01–A04 affected cases remain covered by the passing complete authoring
+suite: exact dirty-Hide payload, no false deletion/Saved, Preview validation/focus,
+calendar/DST-gap checks, unchanged no-Lesson refusal and departure protection.
+No automatic mutation replay, synchronization validator, private persistence,
+backend/public contract, shared decoder, dependency or route activation change.
+
+N7 keeps local validation/safe form-level fallback. FE14/shared-context and FE15
+consumers run in the focused selection; Course read bounds remain enforced.
+Accepted FE17 HEAD `b69e4acd` and main `e2106f68` share tree
+`27ca5f24e9f94ddcd123a8b19a84a83ad4d114cd`. Grading files, shared decoder,
+HTTP/operation hooks, production route registration and accepted browser harness
+remain unchanged. IR-01/02/03/R-A01 grading invariants retain the prior independent
+evidence; both S19 handoff scenarios were rerun. FE13 #271 remains exactly
+`c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2`; #288 remains merged and untouched.
+
+### Actual focused execution
+
+Run in the isolated remediation checkout based on `bd742f4`; the final delivery
+commit and published HEAD are identified in PR #270 rather than self-referentially
+embedded here. Existing lockfiles matched the prior review checkout before APFS
+copy of locked dependencies; no installation/manifest change. All test-local TZ
+changes restore the original environment in finally blocks.
+
+```sh
+npm --prefix frontend test -- src/features/instructor/course-management/pages/fe16Independent.probe.test.tsx --maxWorkers=1
+# Reviewed source: 6 FAIL / 2 PASS. Temporary probe moved outside source afterwards.
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/routes/index.test.tsx --maxWorkers=2 --testTimeout=15000
+# 466 PASS / 0 FAIL / 0 SKIP, 5 files, including 34 newly added tests.
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE16-IR keeps a boundary' --maxWorkers=1
+# Two subsequently added recovery cases: 2 PASS / 146 intentionally unselected.
+# 468 distinct focused tests have applicable passing evidence, not a fresh 468-test run.
+npm --prefix frontend run build
+# Final source/test tree: typecheck and production build PASS; existing >500kB advisory.
+npm --prefix frontend run test:browser -- --fe17 --case S19 --engine chromium --out ../evidence/handoff
+# 2 PASS / 0 FAIL; 2 unrelated scenarios not exercised. CONTROLLED HTTP, not REST persistence.
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts --grep FE16-IR --project=chromium-desktop --workers=1
+# 1 PASS / 0 FAIL / 0 SKIP. Real disposable frontend/backend/PostgreSQL/MinIO; no HTTP interception.
+git diff --check
+git fsck --full --no-dangling
+```
+
+Real browser test runs three independent timezone contexts (UTC, America/New_York,
+Pacific/Kiritimati), actual year-zero/early-year/upper-boundary persistence, exact
+outgoing PUT, reload, Publish/dirty Hide, labeled fallback and focused empty/valid
+replacement including nonzero seconds. It rejects real out-of-UTC-range and
+sub-microsecond writes with 400. Six geometry observations at 360x600/1440x720,
+System light/dark, assert no overflow, accessible fallback and >=44px replacement
+action, and enabled Save center hit. Browser engine: Chromium 153.0.8010.12.
+Run `cm-e2e-1a21c548088-a81b4e` verified all seven owned Docker resources absent,
+plus preview/build/runner/finalizer cleanup. The first two runs also cleaned up.
+Separate isolated Playwright CLI Chrome native DOM evidence confirms year zero
+and negative local year sanitize blank, while 0001 and positive 10000 are accepted.
+
+Preserved harness failures: initial new component assertions assumed jsdom's
+seconds serialization omitted `.000`, and attempted to invoke a disabled MUI
+wrapper without its event. Fixtures were corrected to compare incidental native
+serialization and exercise actual pending-click/POST behavior; product was not
+changed for those assumptions. First E2E measured before the responsive header
+commit; use the existing header-mode wait and retain strict geometry. Second
+E2E used a label selector inconsistent with the actual accessible native textbox;
+use its role/name. Final real run passes; no product assertion was weakened.
+Impeccable context/hardening guidance and detector were used (detector `[]`);
+Graphify navigation was stale and source-verified, not correctness evidence.
+The local clone inherited a stale commit-graph cache: object-only full fsck passed;
+a reachable commit-graph rebuild restored ordinary full fsck, without changing
+objects, refs, source history or the original repository.
+
+### Bounded author self-audit and remaining gates
+
+Challenged draft reinterpretation, stale-precision resurrection, same-display
+instants, immutable recovery snapshots, pending/unknown/definitive Course reads,
+wrong-resource/session settlement, mutation eligibility, fallback blanks/range,
+validation/focus/navigation and shared consumers. No confirmed remediation defect
+remains. Existing historical 559/759-test, REST and broad geometry evidence was
+inspected/reused only for unchanged behavior, never counted as fresh execution.
+Omitted as disproportionate: full backend/frontend/history selections, complete
+FE14/15/17 browser matrices, unrelated learners, infrastructure/release tests and
+hosted-CI waiting. New native-boundary verification uses Chromium; WebKit/Firefox,
+human AT, physical devices and formal zoom/conformance acceptance were not rerun.
+Formal independent narrow review, CODEOWNER/QA, exact-head hosted gates, protected
+integration, release and deployment remain separate; no merge, self-approval,
+Issue/Project write, CI dispatch, release or deployment is performed.
+
+## FE16 post-squash completion and full-scope author verification — 27 November 2026
+
+**Disposition: FE16_IMPLEMENTATION_COMPLETE_RESTACKED_AUTHOR_VERIFIED.** Refs #201,
+PR #270. Explicit Leader authorization covers implementation completion, isolated
+restack, task-local decisions, direct remediation and publication. OpenAI Codex
+performed this implementation-author audit; it is not independent review or QA.
+The earlier stacked FE16 and FE17 records below retain their original revisions,
+counts and limitations. None is represented as a fresh execution here.
+
+### Baseline, recoverability and preserved scope
+
+Refreshed main `e2106f68c612468f1d6e4eb5f86c086256010bc7` and independently
+accepted FE17 `b69e4acd4713ce1750b941002d1607e2f4a92acd` have identical tree
+`27ca5f24e9f94ddcd123a8b19a84a83ad4d114cd`. Original FE16 remote HEAD is
+`28ad6ffa321c4772f93d7e594a15a497dd47d21d`; original effective FE16 range is
+`11ba8e49..28ad6ffa`. The obsolete displayed main comparison was not used to
+choose ownership. Its two commits transplant as `1f47061` and `b0ee5c4`.
+Initial effective delta is exactly seven files, +673/-18; range-diff changes only
+document insertion context and every non-document blob initially equals original
+FE16. Setup/testing conflicts preserve both complete FE16 and FE17 records.
+
+A new backup `refs/heads/backup/fe16-post-squash-20261127-pre-restack`, existing
+reconstruction backups, original metadata/history/binary patch and a verified
+complete Git bundle preserve recovery. FE13 #271 remains at
+`c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2`. No open PR consumes #270's branch.
+No FE13 source or #271/#288 metadata, main, contract, dependency, backend or
+migration is modified. Publication/final SHA are recorded in PR #270 to avoid a
+self-referential commit hash. The final effective scope is nine files.
+
+### Upstream assessment on integrated main
+
+| Owning Issue | Consumed implemented slice | New cumulative functional scope |
+|---|---|---|
+| AS09 #160 | Strict owner Assignment list/read/create/replace/publication and counts; ownership/row locks and safe errors | 0% |
+| CO06 #172 | Decoded owned Course/Chapter/Lesson tree in canonical order, hidden rows included | 0% |
+| FE14 #199 | Production Course shell, shared context, retained data and refresh/refusal lifecycle | 0% |
+| FE15 #200 | Shared Assessments route, view URL replacement, pagination and Assignments host; G7 confirmation in live #201 | 0% |
+| FE08 #193 | Existing approved CT37 AST renderer and dependency decision | 0% |
+| FE03 #56 | Shared authenticated HTTP/runtime decoding, safe errors, session generation and cancellation | 0% |
+| FE32 #224 | Instructor route registration, destination activation and workspace navigation | 0% |
+| FE34 #255 | Shared semantic Light/Dark/System foundation; no local theme state | 0% |
+| FE17 #202 | Accepted grading destinations, exact query names/identities and both S19 handoffs | 0% |
+
+These are consumed capabilities, not whole-Issue completion claims. No missing
+upstream implementation or approximately-20% authorization decision is needed.
+
+### Live #201 acceptance inventory and FE16.author
+
+The complete live Issue has **13 acceptance criteria**. Checkboxes are not used
+as implementation proof. All 13 are implemented/reachable in production bindings
+of this PR; independent acceptance remains separate.
+
+| AC | Current criterion | Implementation and evidence | Limit |
+|---|---|---|---|
+| 1 | Owner create/edit/publish with deadline | Strict CT10 client, Assignment editor, real 201/PUT/publication/hide/reload | Owner QA separate |
+| 2 | English; desktop/mobile responsive | English UI; five widths in two engines, long content and short-height Save geometry | No physical-device acceptance |
+| 3 | Approved REST through shared client | Operation URLs/statuses/identities and runtime decoders; client/HTTP tests, real REST | Guards do not replace server ownership |
+| 4 | Loading/empty/error conventions | Shared views, initial/refused/recovery cases, controlled failures and real empty/list | No production failure injection |
+| 5 | Ordered Assignments/S19 columns/counts/actions; G7 | API-order/pagination, canonical Lesson labels, literal new, count/activation gated Grade; final list and handoff evidence | G7's recorded confirmation retained, not re-invented |
+| 6 | Canonical grouped Lessons, hidden/unavailable/failed states | Owned tree/select, bounded reread, draft/lessonId retention; focused cases | No lesson deletion feature assumed |
+| 7 | URL replacement, full replacement/last-save-wins, unknown outcomes | Real new/reload; deferred recovery, retry, later draft and baseline regressions | No automatic replay; unknown creation needs deliberate list review |
+| 8 | No Assignment deletion | No UI/client deletion operation | Unchanged ADR010 exclusion |
+| 9 | Native deadline and explicit timezone | Native input/helper, past/microsecond real REST; normalization, early-year, UTC bounds and DST gap/fold tests | DST fold edits use native earlier-offset interpretation; unchanged instants remain exact |
+| 10 | Current DESIGN and prescribed responsive/keyboard behavior | Actual production editor/list in Light/Dark/System at 360/768/1024/1280/1440; validation, keyboard/Space, focus return; 62 action measurements | No human AT, physical devices or formal zoom QA |
+| 11 | Markdown Instructions/Preview | Shared renderer, unsaved draft, literal HTML, safe links, tables/code and no external image requests; component and real browser | Existing CT37 feature set only |
+| 12 | Semantic roles and shared theme | No local colours/state; real three-preference and live OS-change checks; detector [] | Formal contrast/AT conformance separate |
+| 13 | Decoded production reuse, preview isolation, activated routes | Registered Instructor guards, production REST, no fixture data imports; route tests and real direct/reload entry | No unsupported route activated |
+
+**Implementation completion: 13/13; FE16.author implemented and author verified.**
+This does not tick Issue criteria, close it, set Done or establish protected merge.
+
+### Distinct full-scope self-audit and direct remediation
+
+After the initial verification, the author audit reinspected all criteria and
+production journey, inherited list/API/hook/context/route/renderer boundaries,
+ADR010/CT21/CT16/CT18, N7, cancellation/identity, publication, exact deadlines,
+unknown outcomes, lesson recovery, navigation, rendered geometry and Git scope.
+Additional deferred tests challenge pending recovery locks, repeated failed Hide
+reads, departure into another Assignment, and a newer deliberate save after an
+unconfirmed read; these neither replay mutations nor add a synchronization rule.
+
+| Finding | Severity / requirement | Reproduced root cause | Correction and negative sensitivity |
+|---|---|---|---|
+| FE16-PS-A01 | P2; AC7/9, draft/deadline integrity | Confirmed recovery left the old persisted deadline baseline. After saving a different date, returning explicitly to the old displayed date resurrected its stale microseconds | Adopt confirmed body for unchanged draft, or advance the persisted baseline while retaining newer dirty edits. Two old-production assertions fail with `.123456Z` instead of newly selected `.000Z`; both pass corrected |
+| FE16-PS-A02 | P2; AC1/4/7 refusal | Create 404 without a Lesson only showed a generic error and stayed writable although the Course is definitively unavailable | Keep creation draft read-only, safe Course-unavailable notice and catalogue departure; old-production lock assertion fails, corrected passes |
+| FE16-PS-A03 | P3; AC3/9 strict decoding | Decoder checked the written year but not the UTC year after an offset | Enforce UTC 0000–9999; two out-of-range response negative controls resolve incorrectly before fix and reject after it. No backend contract expansion |
+| FE16-PS-A04 | P2; AC4/7, S19 navigation | noAccess disabled dirty navigation/unload protection; catalogue link bypassed the guard, silently discarding retained drafts | Retain existing Stay/Leave and unload protection after refusal; two 403/404 controls fail before fix and pass after. Fields/mutations stay locked; no persistent private draft |
+
+These are author corrections, not independent closure. All seven negative
+assertions failed on the relevant pre-fix production states. No confirmed
+remediable in-scope finding or contract/decision blocker remains after correction.
+No speculative concern, unrelated cleanup or optional enhancement is reported as
+a defect. Genuine limitations are stated below rather than deferred remediation.
+
+The **six previous findings** were explicitly reopened as audit questions and
+reinspected, not inferred closed from test names:
+
+| Previous finding | Final author disposition and evidence |
+|---|---|
+| A01 dirty deadline after Hide | Retained exact baseline on publication and unknown Hide recovery; direct and repeated-failure regressions pass |
+| A02 failed GET after Lesson refusal | Only definitive 404 establishes missing Assignment; network/5xx keeps draft; regression passes |
+| A03 old save marks newer draft Saved | Sent/current draft comparison retains newer dirty edits; stronger confirmed-baseline tests and deliberate-next-save case pass |
+| A04 invalid Instructions hidden by Preview | Reveal editor, summary, linked field error and first-invalid focus; component and short real viewport pass |
+| A05 inaccessible save below long content | One sticky semantic save region; both engines/three preferences/five widths/600–720px heights and long Preview; 62 visible/unobscured 48px action observations |
+| A06 native calendar/year normalization | Calendar roundtrip rejects invalid date/DST gap; early year padding, exact server precision and DST-fold baseline preservation pass |
+
+### Accepted FE17 preservation
+
+The final independent review report at accepted `b69e4acd` was read, including
+FE17-R-A01's exact repeated-reload readiness correction and negative control.
+All FE17 grading source/test blobs, accepted browser harness, shared HTTP,
+useAssessmentEditor, route registration and FE14/15 production consumers are
+unchanged from main unless explicitly listed as FE16 remediation above.
+FE17-IR-01 keeps reviewed evidence separate from authoritative/read/download
+state and enforces it at PUT; IR-02 keeps selected summaries beyond page windows;
+IR-03 keeps one native form-associated grading action; R-A01 increments each read
+identity. These accepted behaviors are not modified or independently reopened.
+The current 98 grading tests pass in the focused selection. Controlled browser
+S19 Grade/Open grading and IR02 handoff pass twice per engine (4 total); real
+protected download/409/grade/regrade pass once per engine. RT02's binary
+version-token limitation remains. Current final route/editor tests cover dirty
+handoff, identity, activation and role guards. No prior accepted FE17-owned
+implementation evidence is invalidated.
+
+### Actual verification, failures and limits
+
+Environment: macOS, Node 24.21.0, npm 11.19.0, Chromium 153.0.8010.12, WebKit 26.6.
+Existing locked dependency installations were cloned locally after exact lockfile
+comparison; no manifest, lock or package change. Commands ran in this isolated
+worktree; external logs/backup are excluded from tracked files.
+
+```sh
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/grading src/shared/components/MarkdownRenderer.test.tsx src/shared/api/httpClient.test.ts src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=2 --testTimeout=15000
+# 753/753 PASS, 10 suites, after the first three corrections.
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=2 --testTimeout=15000
+# Final affected rerun: 357/357 PASS, 3 suites (112 authoring, 201 routes, 44 preview).
+# The other 402 tests retain applicable passing evidence from this session;
+# 759 distinct selected tests have passing evidence. Not a new 10-suite rerun.
+npm --prefix frontend run build
+# Includes npm run typecheck: PASS at final production/test source.
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts instructor-grading.spec.ts --grep 'FE16 complete|FE17 protected' --project=chromium-desktop --project=webkit-desktop --workers=1
+# 4/4 PASS: real disposable backend/PostgreSQL/MinIO, no HTTP interception.
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts --grep 'FE16 complete' --project=chromium-desktop --project=webkit-desktop --workers=1
+# Final stronger FE16 case: 2/2 PASS, 0 skips; 62 short-height geometry observations.
+npm --prefix frontend run test:browser -- --fe17 --case S19 --engine chromium,webkit --out ../evidence/handoff-browser
+# Controlled HTTP only: 2/2 scenarios each engine. Output moved outside source.
+# Impeccable context and detect --json AssignmentEditorPage.tsx: detector [].
+git range-diff 11ba8e49..28ad6ffa origin/main..b0ee5c4
+git diff --check
+git bundle verify <external-evidence>/fe16-pre-restack.bundle
+```
+
+The final FE16 E2E run `cm-e2e-1a21c1bc64c-64efa8` verified all seven owned Docker
+resources, preview/build and runner absent after teardown. The initial combined
+run also cleaned up all seven resources. Long editor/list screenshot matrices
+cover 30 states per surface, plus 320px list reflow. Stronger final geometry adds
+600px heights at 360/768 and 720px at 1024/1280/1440 with long title/instructions,
+initial and scrolled Preview states, then invalid Instructions focus at 360×600.
+
+Failures are preserved: five initial pre-fix regressions failed; two later
+read-only-navigation regressions failed before correction. The first stronger
+geometry run failed only its disabled-button hit oracle in both engines: MUI uses
+pointer-events:none for disabled controls. Correct the oracle to admit the
+containing action region only for disabled buttons, and also exercise enabled
+unsaved actions; no enabled action assertion or product behavior was weakened.
+The next real run passes. Vite's existing >500kB advisory and jsdom document
+navigation notices remain. Initial sandbox networking/Docker access failed;
+authorized network/socket calls succeeded. No product failure is hidden.
+
+Unchanged backend suites, unrelated FE17/browser/E2E scenarios, infrastructure,
+security/release qualification and hosted-CI waiting were omitted by risk-based
+authority. The old 717-test evidence is historical, not this run's count. Human
+screen-reader, physical-device, Firefox and formal 200% zoom QA were not executed;
+component refusal/busy evidence and controlled fault tests are not production
+failure injection or a conformance claim. Protected integration, independent
+CODEOWNER review, formal QA, exact-head hosted CI, release and deployment remain
+separate. No self-approval, merge, Issue/Project write or deployment occurs here.
+
+## FE16 complete authoring and FE13 preservation — 27 November 2026
+
+**Authority and provenance.** Refs #201, #198; PR #270 is repurposed for FE16
+under the Project Leader's explicit consolidation, implementation, scoped
+technical-decision, author self-audit and publication instruction. OpenAI Codex
+authored these changes and performed this self-audit. It is not independent QA,
+CODEOWNER review, acceptance, merge readiness, release or deployment evidence.
+
+**Exact integration baseline:** FE17 #288 HEAD
+`11ba8e49be6af16f5114d264e8bb1cc16b8bdbd1`, which contains main
+`13d9ca7e58ead77ecc66efc8408199059d57588a`. FE16 #270 targets
+`feature/learning-progress-ui`; #288 must integrate first, with a subsequent
+FE16-only restack/retarget if squash merging. Refreshed main AS16 #301 changes
+no consumed Assignment-authoring/frontend contract. No FE17 or FE13 production
+file, route, dependency manifest, backend code or public API is modified here.
+The final commit is identified by Git and the PR; this record describes its
+working tree without a self-referential commit hash.
+
+### FE13 lossless preservation
+
+Original #270 `1e0953023c70982859087a4490d714dac8b6a4be` is an ancestor of
+retained #271 `c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2` (ahead 1, behind 0).
+Both have merge-base `e9d6da15b3fe4d581765d1c733abb70698dac779` with refreshed
+main. The API blob is `cdc63a3970bcef8df384cd06f54bdf3404a3a87c` and the hook
+blob `7e321c86c64b659d2da986bd3a5f039e67e1af13` at both HEADs. The types delta
+only adds the optional `mine` property; #271's additional UI commit is retained.
+No cherry-pick, duplicate merge, FE13 remediation or independent FE13 audit is
+performed. PR #271's description consolidates API/types/hooks/UI and uses
+`Refs #198`, preserving dated historical evidence without claiming completion.
+
+Durable refs `refs/heads/backup/fe16-20261127-pr270-original`,
+`refs/heads/backup/fe16-20261127-pr271-original` and
+`refs/heads/backup/fe16-20261127-pr288-original` resolve to those original HEADs.
+A complete-history bundle passed `git bundle verify`; original PR JSON,
+authorship/commit lists and binary effective patches are retained outside Git.
+The nine-open-PR inventory found only #271 consuming old #270 and #288 consuming
+its own HEAD, besides each branch itself. Remote heads/consumers and backup refs
+are checked again before explicit-SHA force-with-lease publication of #270.
+
+### Consumed upstream inventory
+
+Incomplete whole Issues do not block available consumed slices. Every row below
+has actual production code on the verified baseline. **Required upstream
+functional additions: none; cumulative relative scope 0% for each Issue.**
+No approximately-20% exception is needed and no upstream completion is claimed.
+
+| Upstream | Available consumed capability and inspected evidence | Verification / remaining boundary |
+|---|---|---|
+| AS09 #160 | `AssignmentController`, `AssignmentRequests`, `AssignmentService`, `AssignmentRepositoryImpl`: owner list/read/create/replace/publication; coherent counts; backend ownership and C-collation title/UUID order | Real owner REST and browser save/publication; no AS09 reimplementation |
+| CO06 #172 | `instructorCourseApi.getOwnedCourse`, backend owner-course read: canonical Chapters/Lessons, including hidden Lessons | Strict client, course-context and stale-tree regressions; actual Course read |
+| FE14 #199 | `CourseEditorShell`, `useSharedCourseState`, `CourseRefreshAlert`: shared owned Course, generation isolation and refresh retention | FE14 and assessment hook/component regressions; no new shell behavior |
+| FE15 #200 | `AssessmentsPage`/`AssignmentsView` in `QuestionBankPage.tsx`: query selection, paging, columns, API order, resource actions | G7 is Leader-reported owner confirmation in live #201 (25 November); component and real list evidence |
+| FE08 #193 | Shared `MarkdownRenderer`, approved dependency selection in setup, CT37 link policy and CodeBlock | Renderer security suite plus actual Instructions Preview; broader FE08 unclaimed |
+| FE03 #56 | Shared `httpClient`, `AuthProvider`, route guards: authenticated transport, no replay, generation/cancellation isolation | Transport/hook/route tests; actual cookie restore and deep-link reload. Test-only route fixture supplies browser APIs for lazy landing illustration |
+| FE32 #224 | `WORKSPACE_ROUTES`, Dashboard Instructor navigation/guard | Route tests, real grading destination; unauthorized roles in FE17 harness |
+| FE34 #255 | Root theme preference, semantic roles and Theme control | Real Light/Dark/System geometry; live System OS switch; no local theme state |
+| FE17 #202 | `gradingPath`, registered grading pages, `useSubmissions`, `gradingApi`, existing Grade/Open grading handoffs | G4's existing delegated selection of both query names is preserved; real FE17 regression and controlled handoff tests |
+
+### Explicit completion denominator
+
+Live Issue #201 contains **13 acceptance criteria**, plus the `FE16.author`
+checkpoint. Final production implementation is **13/13**, checkpoint implemented.
+Author verification covers each row below; independent acceptance is **not
+established for any row by this session**. The denominator is Issue criteria,
+not LOC, test count or entire-upstream completion. Human assistive-technology,
+physical-device, full WCAG and release QA remain separate.
+
+| # | Current criterion | Final implementation and author evidence |
+|---|---|---|
+| 1 | Owned-course Assignment create/edit/publish/deadline | Existing approved owner client/editor completed; real REST create/full replace/publish/hide |
+| 2 | English and desktop/mobile responsiveness | English labels/statuses, semantic sticky save; two-engine geometry and screenshots |
+| 3 | Approved REST via CT16; backend authorization | Unchanged strict clients/transport/backend ownership; client/route tests and real requests |
+| 4 | Loading/empty/error presentation | Shared status views, safe form fallback, field summary/focus, draft-visible refusals; components/empty real list |
+| 5 | Assignments columns/order/actions, Grade gating, G7 | Existing AssignmentsView and FE17 handoff preserved; component list, controlled Grade identity/count conditions, real list |
+| 6 | Canonical grouped optional Lesson, hidden/stale/failure rules | Existing course-tree selector; new missing-tree single-read and load-failure preservation regressions |
+| 7 | Creation URL replacement, full replace/last-save-wins, unknown recovery/no replay | Real creation/reload; exact microsecond save; unknown create/save and later reconciliation regressions |
+| 8 | No Assignment deletion | No operation/control added; source inventory and production journey |
+| 9 | Native date-time, timezone, no picker dependency | Existing native input; unchanged precise server deadline, padded years, invalid-calendar refusal, past real deadline |
+| 10 | Current DESIGN shared/S19 screen and QA rules | Preview, form recovery, sticky action, dialog focus/keyboard; prescribed-width/theme evidence below. No human conformance claim |
+| 11 | Markdown Instructions and CT37 Preview | Shared renderer; CommonMark/table/code, literal HTML, safe links, no image loads/scripts; exact draft retained across modes |
+| 12 | Semantic Light/Dark/System | Consumes FE34 and shared roles; five widths in each preference, live OS change |
+| 13 | Preview isolation and production activation | Real registered authoring routes consume decoded REST; existing separate fixture preview and route/preview regression suites |
+
+### Separate implementation-author self-audit and remediation
+
+After initial implementation and the passing 712-test consumer selection, one
+full-scope author audit inspected the 13 criteria, checkpoint, effective
+ADR010/CT21/CT37/CT16/CT18/ADR014 slices, upstream producers/callers, strict
+decoding, route/session generations, single-flight/cancellation, refused/unknown
+mutations, exact deadlines, Markdown, drafts, responsive/theme/keyboard states,
+preview isolation, documentation, FE13 preservation and stacked Git attribution.
+Confirmed issues below were corrected within FE16; test-harness issues are
+classified separately. No confirmed remediable in-scope production defect remains
+after the regression checks. This statement is author verification only.
+
+| ID | Severity / trigger | Root cause and correction | Verification |
+|---|---|---|---|
+| FE16-A01 | P2: dirty Assignment, Hide returns a concurrently changed deadline | `applyLoaded(false)` replaced the retained draft's exact precision baseline; now only an overwritten draft receives a new baseline | Hide/concurrent-deadline regression asserts original `.123456Z` PUT |
+| FE16-A02 | P2: save with changed Lesson gets 404, then owner GET fails | Failed refresh was treated as missing Assignment; now retain editable draft and report the refusal/failed refresh | 404→network regression, no fabricated unavailable state |
+| FE16-A03 | P2: unknown save, failed reread, newer edit, later retry confirms old write | Old confirmation cleared dirty state for the newer draft; compare sent/current snapshot and keep newer edits explicitly unsaved | Exact interleaving component regression; one mutation only |
+| FE16-A04 | P2: invalid Instructions while Preview is selected | Field could remain hidden and submit lacked summary/focus; reveal Instructions, show summary and focus first invalid field | Blank Preview submit asserts focus and aria-invalid/description |
+| FE16-A05 | P3: long form on a short viewport | Save action only after long content; reuse Lesson editor semantic sticky save pattern | Real responsive screenshots and keyboard controls |
+| FE16-A06 | P3: four-digit early year or normalized invalid native date | Local helper omitted year padding and accepted Date normalization; pad year, reject normalized calendar/UTC-range overflow, retain untouched exact server instant | Helper regression and real past/microsecond journey |
+
+A final keyboard probe initially assumed arrow navigation automatically selected
+the new mode. Inspection and browser evidence showed MUI already implements
+roving focus with explicit Space activation; that assumption was a test defect,
+not a confirmed production finding. A trial extra handler conflicted with MUI
+and was removed before publication. Final component and real-browser checks
+exercise Arrow focus followed by explicit activation and retained draft bytes.
+
+N7 is a **resolved FE16 contract/presentation mismatch**, not an unimplemented
+server-error API. Actual backend 400 evidence has safe detail and no field errors;
+the transport intentionally replaces diagnostics. `FE16-N7-2026-11-27-r1`
+selects local field validation plus the safe F14 form-level fallback and keeps
+drafts. Its authority, alternatives, security compatibility and exclusions are
+in setup; the narrowly scoped S19 clarification changes neither CT18 nor any
+broader FE15/S20 disposition.
+
+### Executed verification and limitations
+
+Commands run in this isolated worktree based on the exact FE17 HEAD above:
+
+```bash
+npm --prefix frontend ci --ignore-scripts
+npm --prefix e2e ci --ignore-scripts
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/grading src/shared/components/MarkdownRenderer.test.tsx src/shared/api/httpClient.test.ts src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=2 --testTimeout=15000
+npm --prefix frontend test -- src/routes/index.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx --maxWorkers=1 --testTimeout=15000
+npm --prefix frontend run test:browser -- --fe17 --engine chromium,webkit --playwright <this-worktree>/e2e/node_modules/@playwright/test --out <external-evidence>/fe17-browser
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts instructor-grading.spec.ts --grep 'FE16 complete|FE17 protected' --project=chromium-desktop --project=webkit-desktop --workers=1
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts --grep 'FE16 complete' --project=chromium-desktop --project=webkit-desktop --workers=1
+git diff --check
+git bundle verify <external-evidence>/original-heads.bundle
+```
+
+- Locked installs passed without manifest changes. Typecheck and production
+  build passed after correcting a test element's `HTMLButtonElement` annotation.
+  Vite's existing >500 kB advisory remains; no performance claim is invented.
+- Initial consumer selection: **712/712, 10 files**. After four further FE16
+  regressions, the selection was **715 passed/1 failed of 716**: unrelated lazy
+  landing illustration timing exposed missing `ResizeObserver` in root route
+  fixtures. Supply the same browser API doubles already used by the landing
+  test at suite setup; no route or product behavior/assertion is weakened.
+  Before the additional keyboard regression, the affected-suite rerun passed
+  **303/303, 2 files** (201 route + 102 authoring). The final rerun passed
+  **304/304** (201 route + 103 authoring).
+  The other **413** unchanged consumer tests passed in the preceding selection.
+  Thus all **717 distinct selected tests** have passing final applicable
+  evidence; the rerun is not falsely described as a new 10-suite execution.
+- Controlled browser harness: **24/24 Chromium 153.0.8010.12 and 24/24 WebKit
+  26.6**, no failed scenario. `page.route` doubles cover Grade/Open grading
+  identity/count/route checks, roles, unknown outcomes and grading lifecycle;
+  they do not establish real backend integration. Two explicit unexercised
+  categories per engine: real backend/storage, and VoiceOver/NVDA/physical devices.
+- Real REST/browser FE17 regression: **2/2**, Chromium/WebKit, no interceptions.
+  Real FE16 final journey: **2/2**, same engines, no interceptions: empty/list,
+  `/new`/201 URL replacement, exact instructions, safe Preview, reload/session
+  restore, past and microsecond deadlines, PUT, publish/hide, dirty grading
+  guard and actual destination. Actual invalid Assignment REST returns 400
+  `The request is invalid.` with no field errors. Synthetic credentials are
+  generated by the disposable fixture and are never committed.
+- FE16 editor: **5 widths × 3 preferences × 2 engines = 30 screenshot states**,
+  Preview and Instructions geometry, table/code/link safety, keyboard Space,
+  confirmation focus, live System preference change. List: the same 30 geometry
+  states plus 320 px. A stronger geometry probe initially flagged intentionally
+  scrollable segmented navigation; it now proves each control can be revealed
+  inside its permitted scroll surface, while retaining failure for hidden
+  clipping. Snapshot scroll-to-top prevents sticky headers obscuring titles.
+- Initial E2E failures were test setup defects: sending `displayName` to the
+  closed login DTO and using an exact native date-time label locator. Correct
+  request shape/native-input targeting; keep all feature assertions. All
+  disposable runs verified their owned resources absent after teardown.
+- No backend source changed, so unrelated backend suites, infrastructure/release
+  qualification, unrelated E2E, redundant full frontend reruns and hosted-CI
+  waiting were omitted under the explicit focused-verification authority.
+  Human screen-reader, physical-device and formal 200% browser-zoom conformance
+  were not executed; responsive widths do not substitute for those checks.
+
+Independent CODEOWNER review/QA, exact-head hosted CI, protected integration,
+release and deployment gates remain. No Issue is closed, no Project item is
+marked Done, no approval or merge is issued, and no deployment is performed.
+
+## FE17 targeted independent-finding remediation and author delta verification — 27 November 2026
+
+**Disposition: REMEDIATION_COMPLETE_AUTHOR_VERIFIED.** Explicit Project Leader
+instruction for PR #288 / Issue #202 authorizes IR-01 (P1), IR-02 (P2), IR-03 (P3),
+ordinary main integration, focused regressions, directly related corrections and
+normal publication to the existing branch. This is OpenAI Codex implementation-
+author verification, not independent closure, CODEOWNER approval, QA acceptance,
+merge, release or operational-risk acceptance. Claude Code did not execute this
+remediation session. Historical implementation/self-audit records below describe
+their original baseline; they do not establish that `11ba8e49` was defect-free.
+
+### Exact baseline and integration accounting
+
+The complete preceding focused independent review and its component, browser and
+real-persistence evidence were accessible and inspected. Its REQUEST_CHANGES
+baseline is `11ba8e49be6af16f5114d264e8bb1cc16b8bdbd1`, original merge-base
+`13d9ca7e58ead77ecc66efc8408199059d57588a`: 1 effective commit, 19 files, +914/-75.
+The pre-edit live PR still named that HEAD; 16/16 hosted checks were successful
+there. Those checks are historical evidence for that SHA only.
+
+Verified remote main `daddc507f1bb109f66c988537c00cab7bc08f256` adds exactly AS16's
+five backend production/test files and 282 lines in `docs/testing.md` (+987/-16
+over the original merge-base). Ordinary merge
+`4e3a6260feca544d42f1d85723b60f3f35455aab` has parents `11ba8e49...` then
+`daddc507...`. There were no conflicts. Git combined the independent FE17 top
+record and appended AS16 records without losing either; no manual resolution.
+Every backend blob equals main. AS16 insight reads do not modify FE17's
+submission, grading, storage or ownership producers. The original FE17 commit,
+reconstruction backup ref and PR #286 are preserved. Remediation below is a
+separate delta from that merge, not an attribution of inherited AS16 code.
+
+### Finding corrections and reviewed-evidence invariant
+
+| Finding | Confirmed root cause | Targeted correction | Author disposition |
+|---|---|---|---|
+| FE17-IR-01 (P1) | Unknown-outcome recovery replaced the row and allowed acknowledgement without replacement review; the next PUT used the new row token with the old draft | GradeController keeps eligible reviewed evidence separately from current authoritative data and completed-download evidence. Evidence binds generation, Course, Assignment, Submission, learner, filename and exact opaque token. GET/retry/download cannot promote eligibility. Changed evidence requires a current successful download and explicit acknowledgement; save independently compares both current data and reviewed evidence before PUT | Remediated; focused author regressions pass |
+| FE17-IR-02 (P2) | Selected labels existed only in current paginated responses | Retain one current-identity summary independent of page windows. Seed it from a decoded page row, otherwise use one approved `getOwnedCourse` / `b5ReadOwnedAssignment` supporting owner read. Abort/identity/generation checks reject stale settlements; explicit errors/refusals never borrow another title. No collection scan or cross-session persistent cache | Remediated; component and rendered navigation regressions pass |
+| FE17-IR-03 (P3) | The only primary action followed all form content below both required initial viewports | Put one primary action before the title/notices in a bounded S21 action region. Native `form` association uses a unique React ID; validation, first-invalid focus, confirmation, locks and Save/Update labels remain shared with preview | Remediated; both exact viewport heights pass |
+
+Before: reviewed A/T1 + retained draft → unknown/uncommitted PUT → GET B/T2 →
+acknowledge result → PUT T2 with A's draft. After: GET B/T2 updates authoritative
+state while eligible reviewed evidence remains A/T1; save and acknowledgement
+are locked until download B completes and the Instructor explicitly acknowledges
+B. Download alone never promotes T2. The next deliberate PUT echoes T2 exactly;
+a further replacement still produces backend 409. Same filenames are irrelevant
+to version equality. Unknown-result copy and current saved/ungraded evidence
+remain visible until deliberate acknowledgement; no automatic replay or inferred
+success. Initial grading/regrading retains its accepted semantics without a new
+mandatory initial-download rule.
+
+ADR010 §11's binary download has no authoritative version token and can serve a
+replacement during re-admission. Completion therefore does not prove that actual
+bytes match the captured frontend token. No header/endpoint/DTO/database change
+or stronger guarantee is claimed; RT02 exact precondition protection remains.
+
+### Focused execution evidence
+
+Environment: macOS, Node 24.21.0 / npm 11.19.0, copied existing locked dependency
+installs (no manifest/lock/dependency changes), Chromium 153.0.8010.12 and WebKit
+26.6. Commands run from the isolated PR worktree unless stated otherwise.
+
+```sh
+npm --prefix frontend test -- src/features/instructor/grading
+# Final: 98 PASS / 2 suites.
+npm --prefix frontend test -- src/routes/index.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/shared/components/presentation.test.tsx src/app/preview/PreviewApp.test.tsx
+# Final: 420 PASS / 4 suites.
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+VITE_API_BASE_URL=/api npm --prefix frontend run build -- --outDir <private-cli-build>
+# PASS; final command also typechecks final source. Existing >500 kB advisory remains.
+npm --prefix frontend run test:browser -- --fe17 --engine chromium,webkit --out <private-evidence>/browser-final
+# 33/33 PASS each engine; controlled HTTP, not real backend evidence.
+# 76 action geometry observations across both engines.
+(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE
+ E2E_WORKERS=1 npm --prefix e2e test -- instructor-grading.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=1)
+# Final: 4/4 PASS, real disposable backend/PostgreSQL/MinIO/production frontend.
+git diff --check
+```
+
+IR-01 deterministic coverage includes network/5xx/protocol unknown outcomes with
+same/different-name uncommitted replacements, unchanged-token recovery, original
+mutation committed (unchanged token, no impossible learner replacement), repeated
+unknown outcomes, replacement during recovery, A→B→C, failed/cancelled/stale
+Blob settlement, read failure/retry/unknown lookup, route departure/session
+replacement, confirmation single flight and exact token/verbatim draft retention.
+A protocol failure models an unconfirmed transport/proxy response; it does not
+claim that the real backend successfully commits and then permits replacement.
+The strict API and original A03 response-identity tests remain in the same run.
+
+The new real negative E2E case makes only the browser offline for the first PUT,
+proves the authoritative persisted row is ungraded, uploads distinct same-name B
+through real learner REST/storage, then retries the owner read. It asserts no B
+PUT or persisted grade before download/review, keeps the draft verbatim, downloads
+actual B bytes, requires acknowledgement, and verifies the final persisted
+83.25/feedback/T2 plus exactly two deliberate grade requests and two downloads.
+The original real download/409/grade/regrade case also passes in both engines.
+Final lifecycle run `cm-e2e-1a219bf7cfd-8dbe36` completed; all 7 owned Docker
+resources and the private preview/build were verified absent. An earlier run
+before the read-revision correction also passed 4/4 and completed cleanup;
+`cm-e2e-1a219bdcedf-782d0e` is not substituted for the final-source result.
+
+IR-02 verifies legitimate 20-of-21 page windows, later-page selection, paging away,
+exact scoped supporting requests, no repeated owner reads during paging, S19
+handoff, refresh/new document, Back/Forward, pending Course/Assignment switches,
+failed supporting reads/retry, 403/404 and generation replacement. Existing A02
+false-empty and A04 page-2 selection assertions remain.
+
+IR-03 initial scrollY=0 action bounds in **both engines and all preferences**:
+1280×720: x=993.03125, y=120, width=126.96875, height=48 (bottom=168).
+390×844: x=247.03125, y=88, width=126.96875, height=48 (bottom=136).
+Draft, busy, unknown recovery, prefilled regrade and long-content observations
+also fit with no clipping; enabled actions have an unobstructed hit target.
+The matrix covers Light/Dark/System and live OS change, 201-character title,
+254-byte filename, long display name/feedback, keyboard Enter, first-invalid
+focus and dialog confirmation/Escape. Existing five-width 360/768/1024/1280/1440
+checks also pass. Playwright CLI Chrome independently measured the same initial
+bounds against the final private production build, with native form association;
+the named session and preview were closed. Screenshots were inspected visually.
+
+### Targeted author delta self-audit and corrections
+
+**FE17-R-A01 (directly related recovery readiness).** The old fresh boolean changed
+read identity only once. A repeated reload could expose retained data as ready
+until the new read effect ran. A layout-effect regression
+on a separate source copy with the original hook fails (1 expected failure,
+64 tests unselected): it observes stale readiness in the repeated-read commit.
+Each recovery/retry now increments the hook's read identity, synchronously
+withdrawing authoritative data/readiness; the controller retains the last visible
+row and draft separately. The same assertion passes in the final 98-test run,
+and final browser/real integration was repeated after this correction.
+
+Author audit challenged eligibility at both acknowledgement and mutation,
+opaque microseconds, composed failures, async/session identity, selected-summary
+read counts/refusals, native form/focus, geometry, AS16 preservation and final
+scope. A01 validation/focus, A02 false-empty, A03 response identities, A04 course
+page retention and A05 notice spacing remain reverified by relevant component,
+shared/preview and rendered cases. RT02–RT04 controls for download re-admission's
+limited guarantee, successive conflicts and stale/unmounted/session settlement
+were retained/adapted from independent probes and executed as author evidence.
+No further confirmed directly related product defect remains in this audit scope.
+
+Initial added pagination tests failed because their new locator assumed noun-
+specific labels; corrected to the actual existing MUI labels without weakening
+assertions. Initial geometry checks ran before the closing confirmation overlay
+was detached; the final checks wait for that observable layout settlement before
+asserting unobscured geometry. First browser run: 27 pass / 6 test-timing failures
+each engine; final: 33/33 each. The initial consumer command misspelled the preview
+filename and ran only 376 tests/3 suites; final corrected command runs 420/4.
+Original baseline independent probes were rerun before fixes: 12/12 pass their
+defect-observation/control assertions, not remediation acceptance assertions.
+jsdom document-navigation notices and E2E NO_COLOR/FORCE_COLOR warnings remain.
+
+Impeccable context/adapt/craft guidance was applied to the existing S21 surface;
+its final source detector reports 0 mechanical findings. The older Graphify graph
+has only scaffold FE17 nodes; its query was navigation only, with current source
+inspection supplying the actual relationships. Neither tool grants acceptance.
+Firefox was not repeated after the preceding review's profile launch failure;
+physical devices, screen readers, native zoom/full contrast and real storage-
+re-admission fault injection were not newly exercised. No full Maven, unrelated
+backend/module/consumer/browser suites, release/VM/security scans or hosted CI
+was dispatched or awaited. CI/reviews remain exact-head external gates.
+
+Final source scope: two grading pages + their existing read hook; existing FE17
+component test, shared browser harness (FE17 branch only), real grading E2E and
+these two existing documentation records. No shared runtime layout/widget, API,
+backend behavior, contract, dependency, migration, DESIGN or unrelated screen
+change. New commit metadata is the Leader-authorized verified heizseung identity;
+OpenAI Codex performed remediation/self-audit and chi-thanh-nguyen publishes.
+Independent narrow delta review, human CODEOWNER/QA, protected main integration,
+IN15 downstream acceptance and operational acceptance remain separate gates.
+
+
+## FE17 full implementation and author self-audit — 27 November 2026
+
+**Scope/authority.** Refs #202, PR #288; explicit Project Leader instruction
+“FE17 Full Implementation, PR #288 Reconstruction, Bounded Upstream Completion
+and Full-Scope Self-Audit”. OpenAI Codex-assisted implementation and author
+self-audit, not independent QA, owner review or approval. Baseline is main
+`13d9ca7e58ead77ecc66efc8408199059d57588a`; commands below exercised the effective
+FE17 working tree based on that commit. The published commit SHA is recorded in
+Git/PR metadata rather than creating a self-referential SHA here.
+
+**Effective basis:** ADR010 CT09.authorization/lifecycle/rest/widget,
+CT10.grading/rest and CT01 learner-name projection; ADR012 §§8, 9.2, 19.5;
+CT16.routes and shared HTTP/session behavior; current OpenAPI six S21 operations;
+DESIGN S21/F12/F14, S19 handoffs, D9-4/D10-2/D11-3 and shared theme/accessibility.
+G4 and bounded FE16 decisions/authority are recorded in `docs/setup.md`.
+
+### Acceptance inventory (production implementation, 14 explicit Issue criteria)
+
+Initial scaffold/preview is not production completion. COMPLETE criterion count
+is initially 0/14 (0%), finally 14/14 (100%) implemented with author evidence.
+This denominator excludes whole-US-13 downstream notification acceptance and
+independent Definition of Done gates. Browser/synthetic and real integration
+coverage are distinguished below; 100% is not a WCAG or release acceptance claim.
+
+| # | Issue criterion | Initial | Final / production source | Verification |
+|---|---|---|---|---|
+| 1 | Owned courses only: list/download | MISSING | Implemented: reused owned-course/assignment clients, gradingApi, backend ownership | strict API tests, real protected download and wrong-role 403 |
+| 2 | Grade+feedback confirmation | PARTIAL preview | Implemented: GradeSubmissionPage | component and real browser save |
+| 3 | English, desktop/mobile | PARTIAL preview | Implemented: both grading pages, semantic shared presentation | 5 widths × 3 preferences × 2 engines |
+| 4 | Approved REST through CT16 | MISSING | Implemented: six approved operations, shared request/binary transport | request/decoder tests and real REST |
+| 5 | Loading/empty/error states | PARTIAL preview | Implemented: owner reads, shared status views | component failures, lookup recovery and browser |
+| 6 | Exact submittedAt, 409 refresh/draft | MISSING | Implemented: gradingApi, useReviewedSubmission, GradeController | precision tests; synthetic and real replacement conflict |
+| 7 | Grade saved.; no delivery promise | MISSING | Implemented: success only after validated PUT result | component, browser, real Learner read |
+| 8 | Route identities / invalid link | MISSING | Implemented: G4 query names, production wrappers | malformed/duplicate/missing identities, role/route tests |
+| 9 | Document-scoped state / bounded scan / title | MISSING | Implemented: useSubmissions context map and first-page bound | context/session tests, scan cancellation, browser reload |
+| 10 | API order, no page filter, counts | MISSING | Implemented: SubmissionTable, course→assignment list | decoder and rendering tests; browser count/order journey |
+| 11 | Validation, plain feedback, regrade | PARTIAL preview | Implemented: editable prefilled form and F12 dialog | numeric boundary tests, real grade/regrade |
+| 12 | DESIGN screen/shared rules | PARTIAL preview | Implemented within delegated S21/S19 scope | rendered geometry/keyboard/dialog checks; human screen-reader QA pending |
+| 13 | Semantic Light/Dark/System | PARTIAL preview | Implemented: consumes FE34; no local theme state | 15 responsive/theme combinations per engine, live System switch |
+| 14 | Production/preview isolation, route activation | MISSING | Implemented: WORKSPACE_ROUTES and separate preview entry | route/preview regression suites; real production E2E |
+
+`FE17.list` and `FE17.grade` are implemented. Production completeness is separate
+from hosted CI, independent review, QA and protected integration. Upstream
+capabilities AS09/SH05/CO06/FE32/FE34 were already present. FE16 absorbs only the
+estimated 5% handoff in two existing page files. IN15 is not expanded.
+
+### One focused full-scope author self-audit and remediation
+
+Re-read the effective diff and API producers, shared transport and lifecycle,
+route registry/guards, preview consumers and tests. Audit covered all 14 criteria,
+DTOs, microseconds, authorization/file handling, identities/document trust,
+pagination, cancellation/session races, mutations/conflicts, integration,
+English/theme/accessibility, traceability and history/attribution.
+
+| Finding | Severity / source | Reproduction or evidence / impact | Correction / regression |
+|---|---|---|---|
+| FE17-A01 | P2, GradeSubmissionPage form validation | Invalid submit associated field messages but lacked DESIGN's error summary and first-error focus | Add an alert summary and focus the first invalid field; component regression asserts summary, focus, aria-invalid and aria-describedby |
+| FE17-A02 | P2, SubmissionListPage read failures | A failed initial GET with no data also rendered No submissions/assignments yet, falsely implying an empty collection | Suppress the empty table when the read failed without a body; keep explicit retry; network-error regression |
+| FE17-A03 | P2, GradeController save settlement | A structurally valid PUT body could retain Submission ID/token while changing learner/file identity, then be shown as confirmed | Compare immutable learner and filename against the reviewed row before applying success; mismatch enters unconfirmed-result read/review, never success; component regression |
+| FE17-A04 | P2, GradingSelection remount key | Choosing an owned Course on page 2 remounted the selector at page 0, making the chosen Course disappear from its control | Retain Course paging across selection; reset only assignment paging by Course identity; browser regression chooses a Course beyond the first page |
+| FE17-A05 | P3, GradeController notice container | An empty notice wrapper retained a bottom margin, adding an unnecessary gap before the detail surface | Render the wrapper only when there is a notice/recovery/loading state; inspect responsive form screenshots |
+
+All five confirmed in-scope findings are fixed and author-verified. No confirmed
+remediable FE17 defect remains after the delta inspection. The direct-link bounded
+scan can still miss an existing row in a changing ordering: that is the explicit
+contract limitation, represented as unknown, not an implementation defect.
+
+Additional adversarial checks cover malformed DTOs, duplicate rows/learners,
+unknown grade outcomes, draft retention after a failed conflict refresh, no mutation
+replay, single-flight saves and late settlement after session replacement,
+protected-download failure and URL cleanup, title fallback and refusal states.
+No backend behavior, schema, ownership or notification subscriber changed.
+
+### Executed author verification
+
+Commands run from the isolated FE17 checkout unless stated otherwise:
+
+```bash
+npm --prefix frontend ci --ignore-scripts
+npm --prefix frontend test -- src/features/instructor/grading
+npm --prefix frontend test -- src/features/instructor/grading src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx src/shared/components/presentation.test.tsx src/shared/api/httpClient.test.ts src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/shared/components/presentation.browser.test.ts --maxWorkers=1 --testTimeout=15000
+npm --prefix frontend test -- src/features/instructor/grading src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx src/shared/components/presentation.test.tsx src/shared/api/httpClient.test.ts src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts src/features/instructor/course-management/hooks/assessmentHooks.test.tsx
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend run test:browser -- --fe17 --engine chromium,webkit --playwright /Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test --out <external-evidence-directory>
+E2E_WORKERS=1 npm --prefix e2e test -- instructor-grading.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=1
+git diff --check
+```
+
+Locked dependency install succeeded without manifest/lockfile changes.
+The pre-audit focused selection passed 689 tests in 10 suites; after remediation,
+the 9-suite consumer selection passed 690 tests and the final two FE17 suites
+passed 67 tests. Browser-harness lifecycle tests were separately included in the
+689-test run; their local socket tests require execution outside the restrictive
+sandbox. Typecheck and production build passed. The existing Vite >500 kB chunk
+advisory and jsdom document-navigation messages are reported, not suppressed.
+
+The focused `--fe17` harness checks actual production UI with **controlled
+page.route HTTP responses**: Chromium 153.0.8010.12 and WebKit 26.6, 24 scenarios passed in each engine, five widths
+360/768/1024/1280/1440 in Light/Dark/System, explicit OS preference change,
+keyboard focus/tabbing and dialogs, protected ZIP, exact-token save/regrade,
+409/new-file review, unknown-outcome gate/no replay, document-reload recovery,
+S19 handoffs, invalid links and Learner/Administrator isolation. Screenshot
+capture scrolls to the top after dialog focus restoration so sticky header
+position does not obscure the title in a full-page artifact.
+
+The real E2E case passed in Chromium and WebKit (2/2), using backend and
+PostgreSQL built from this checkout plus Compose-pinned MinIO/initializer,
+random disposable accounts, actual authenticated REST and actual PDF bytes.
+It covers download-byte equality, real replacement 409/draft preservation,
+current-file review, grade/regrade, learner-visible result, refreshed table,
+wrong-role protected download refusal and graded-file replacement refusal.
+No response is intercepted. The coordinator verified all seven owned resources
+absent at completion. The initial fixture attempt returned 401 because two
+logins shared a cookie jar (ADR014 login replaces the prior session); isolated
+API login contexts corrected that fixture, without changing application auth.
+
+Initial harness locator failures used an exact Feedback label despite its
+required marker, counted hidden navigation, or inspected a closing dialog's
+button. Their corrections preserve the intended assertions. They are not
+reported as product defects or passing executions. Impeccable's mechanical
+detector reported zero findings; source and rendered review still performed
+separately. Graphify's existing graph was used only to orient navigation and
+its results were checked against current source.
+
+**Limitations/skips:** no hosted CI wait or dispatch; no broad backend/database,
+release, recovery, infrastructure/security or unrelated E2E suites were repeated
+for this frontend-only change. Firefox, VoiceOver/NVDA, physical devices and
+whole-US-13 IN15 delivery acceptance were not executed here. These are author
+checks, not independent acceptance, WCAG conformance, production storage-risk
+acceptance, deployment or release authority. Public OpenAPI and DESIGN remain
+unchanged. Original PR history is backed up as described in setup and the PR;
+old FE08 commits are excluded from the reconstructed effective history.
+
+
+## AS09 safe main integration and targeted self-audit — 27 November 2026
+
+**Scope and authority.** The Project Leader's explicit AS09 safe-integration task
+permits normal main integration, conflict and directly related semantic fixes,
+focused tests, commit/push to existing PR #297 and synchronization of its body.
+This is OpenAI Codex-assisted implementation-agent verification, not independent
+acceptance. No merge, Issue/Project change, production grant or deployment occurs.
+
+**Exact parents.** AS09/P3 parent: `b36d9397a6f2f37a38b491cda49be633051e0d60`;
+verified main/AS08 parent: `114aeec3c6ec5a14eeaa0cf556774e87a7136a8c`;
+previous merge-base: `3f1831198982b712bfdaa91381e447d39978d550`.
+Remote PR was OPEN with `mergeable=false`, `mergeable_state=dirty`. A clean,
+isolated clone preserves the occupied repository/worktrees. The delivery commit
+is the normal two-parent merge whose parents are above; its exact SHA is recorded
+by Git and the PR body, avoiding a self-referential SHA in this file.
+
+**Conflict inventory and correction.** Actual textual conflicts are only
+`infrastructure/vm/deploy.sh` and
+`infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh`.
+Nine files overlap: those two, SecurityConfig, OpenAPI, deployment/setup/testing
+and the PostgreSQL containment/real-backend runtime scripts. Both privilege
+extensions are required. Keep merged AS08
+`CT17-P6-PRIVILEGES-2026-11-26-r15`; renumber the unmerged AS09 extension to
+`CT17-P6-PRIVILEGES-2026-11-27-r16`. Preserve the authorized Submission row and
+all AS08 Attempt/Answer rows. Reconcile behavioral probes, contract overlay,
+revision provenance, current OpenAPI/setup references, diagnostics and test labels.
+The contract test now also rejects duplicate revision numbers across dates; a
+scratch duplicate-r15 mutant was rejected by that exact assertion. Historical
+AS09 r15 and exact-SHA execution records below remain unchanged as history.
+
+**Static preservation/self-audit.** Full comparisons against both parents and the
+merge-base verified 658 files without overlapping edits are byte-identical to
+the appropriate parent; only the nine overlapping files need reconciliation.
+No Java production or test source was manually changed in this integration.
+SecurityConfig retains both exact parent matcher groups: AS08's owner result
+matcher precedes the Learner attempt group; AS09's authenticated bindings defer
+role/error precedence to its application admission. Material protection, lazy
+multipart handling, connection-close transport and default deny remain intact.
+The OpenAPI tree equals the semantic three-way union plus five AS09 r16 wording
+updates: seven modified operation objects from each feature, all 946 internal
+references resolved, duplicate keys rejected, normative shapes unchanged.
+Documentation additions from both parents survive; recorded historical evidence
+is not reassigned to this tree. The matrix is the exact parent-row union over
+27 relations, within ADR012 §19.2. No new identity UPDATE, DELETE, DDL, grant
+option, future-object or broader privilege is introduced; existing unrelated
+privileges and restrictions remain unchanged. AS08 scheduler settings, fail-closed
+validation, Compose bindings and explicit disabled test/harness inputs come from
+main unchanged. No additional scheduler consumer is enabled by this work.
+
+**Executed focused Maven verification**, from `backend/`, Java 25.0.4.1,
+Docker Desktop, disposable hardened PostgreSQL 17.11 and Compose-pinned MinIO:
+
+```bash
+./mvnw -q '-Dtest=SubmissionServiceTest#notificationAdmissionRejectsInvalidTransactionBeforeRepositoryAccess,AppConfigTest' '-Dit.test=FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission+as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock+as09RestrictedRuntimeConsumerUsesTheExecutableMatrix+as09RealTomcatAdmissionRawMultipartAndGradeContracts+co09RealTomcatMultipartPrecedenceAndBinaryHeaders,AuthorizationIntegrationTest$AssignmentAuthoringEndpoints,AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#realRuntimeMatrixPermitsOnlyTheImplementedAttemptOperations+httpSecurityClosedBodiesNoStoreAndResultConfidentialityUseTheRealStack+exactDeadlineAndLogicalExpiryUseOnlyTheLastCommittedSavedMasks+manualSaveAndExpiryRacesProduceOneImmutableTerminalResult' verify
+```
+
+PASS: **44 unit cases + 12 integration tests**, zero failures/errors/skips,
+from Surefire/Failsafe XML. This compiles all production/test sources and verifies
+application wiring, startup input validation, both feature security paths,
+material/submission multipart transport, both actual restricted-role consumers,
+AS08 expiry/manual-save races and exact deadline, and AS09-R01's proxy/transaction
+and PostgreSQL current-state/shared-lock regressions.
+
+**Repository-root checks:**
+
+```bash
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+BUILDX_CONFIG=../buildx BUILDKIT_PROGRESS=plain docker build -t codemastery-backend:as09-as08-integration-20261127 backend
+BACKEND_IMAGE=codemastery-backend:as09-as08-integration-20261127 BACKEND_PORT=18097 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+git diff --check
+```
+
+Contract/shell/diff/build checks PASS. PostgreSQL containment PASS:
+**121 operation probes + 36 expected rejection checks**, including idempotence,
+excess-grant drift, PUBLIC/role/ownership/default-privilege escalation, unknown
+objects/columns, V008-to-V009 and V006-to-V009 upgrades, failed-stop reporting and
+fail-closed application containment. Packaged real-backend harness PASS: **198 assertions**, actual runtime consumer
+HTTP/SQL checks and real Flyway V008-to-V009 upgrade, with zero backend permission
+errors/SQLSTATE 42501 entries. The image is built from the integrated backend tree;
+no container image from a previous revision is reused as verification evidence.
+Built image ID: `sha256:d49fda50a96b857b2185e7649b8584492bffb2834b358b5bc86dc8bb2d245bb4`.
+
+**Finding dispositions and retained inventory.** The actual conflict, duplicate
+r15 sequence, stale AS09 references and incomplete diagnostics are resolved.
+No other confirmed actionable integration defect remains after the focused
+source audit and completed checks. AS09-R01/F08 remain FIXED_AUTHOR_VERIFIED:
+exact IllegalStateException outside an active read-write transaction, no repository
+access or implicit transaction on refusal, caller transaction identity, current
+rereads, FOR SHARE lifetime and release are retained. AssignmentService,
+repositories, SubmissionService and their regressions are byte-identical to the
+P3 parent. The prior remediation's **29/29 author inventory remains applicable**;
+this is preservation plus targeted revalidation, not a new comprehensive or
+independent 29-unit execution. The earlier 110 independent passing executions
+remain historical baseline evidence; the former failing oracle was rerun through
+the preserved corrected regression.
+
+**Deliberate omissions and remaining gates.** No comprehensive AS09/AS08 suite,
+all browsers, complete repository suite, frontend rebuild or release qualification
+is repeated: frontend/types, feature implementation and unrelated sources are
+parent-preserved, and focused real SQL/HTTP/lock checks exercise the changed
+integration boundaries. The packaged runtime harness is justified specifically
+by the merged privilege probes and new required AS08 startup inputs; its existing
+unrelated consumer checks were retained. Hosted CI is not awaited or dispatched.
+Final narrow independent review must cover P3 `21bb06cd..b36d9397` plus this main
+integration, both parent comparisons and r15/r16/security/API/operational-test
+coexistence. Independent acceptance, required exact-head CI, eligible CODEOWNER
+approval, QA, protected integration, notification consumers, operational tuning,
+privilege provisioning, hostile-file risk acceptance and deployment remain
+separate gates.
+
+## AS09 targeted P3 remediation — 27 November 2026
+
+**Authority and baseline.** The Project Leader explicitly authorized independent
+finding validation, targeted remediation, tests, commit and push to existing
+PR #297 (`feat/as09-assignment-submissions`). Initial/reviewed HEAD is
+`21bb06cd963f3b8e00d1b8583981f24b9e0bcfd3`; live main and merge-base are
+`3f1831198982b712bfdaa91381e447d39978d550`. No intervening PR commits were found.
+This record is remediation-agent verification with OpenAI Codex assistance;
+independent acceptance remains pending.
+
+**Confirmed AS09-R01 / P3.** ADR012 §3.3,
+`CT10-REMINDER-READ-2026-11-15-r2`, requires `IllegalStateException` without an
+active read-write transaction. The Spring `MANDATORY` interceptor instead threw
+`IllegalTransactionStateException` before the explicit guard. Changing the existing
+integration oracle to `assertThrowsExactly(IllegalStateException.class, ...)` and
+running it against the unchanged production service reproduced **one assertion
+failure, zero errors/skips**, through the actual Spring-managed bean.
+
+**Correction.** Remove only the method's `MANDATORY` annotation and unused import;
+retain its active/read-only guard and document why it owns the exception contract.
+There is no class-level transaction annotation. The method opens no transaction:
+the existing repository `FOR SHARE`, entity refresh and subsequent submitter query
+remain in the caller's transaction. No authorization, SQL, lock order, persistence,
+consumer, dependency, migration or technical-contract change is made.
+
+**Executed commands**, from `backend/` with Java 25.0.4.1 and disposable hardened
+PostgreSQL 17.11 / pinned MinIO using the existing integration foundation:
+
+```bash
+# Corrected oracle, unchanged production code: expected reproduction failure.
+./mvnw -q '-Dtest=SubmissionServiceTest#noSuchTest' -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission' verify
+# Remediated code: PASS, 2 unit cases + 2 integration tests, no failures/errors/skips.
+./mvnw -q '-Dtest=SubmissionServiceTest#notificationAdmissionRejectsInvalidTransactionBeforeRepositoryAccess' '-Dit.test=FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission+as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock' verify
+# Repository root: PASS.
+git diff --check
+```
+
+The two parameterized unit cases use the real annotation-driven Spring interceptor
+and transaction manager: absent/read-only transaction rejection has the exact Java
+exception, zero repository/Course access and no JDBC work or transaction creation
+by admission. Real integration tests exercise the autowired service's absent,
+read-only and valid caller-owned transactions; discovery bounds/cursor, hidden
+Assignment exclusion and a competing publication edit remain covered. The retained
+reviewer current-state probe is adapted from the supplied test-only patch, with
+additional caller transaction-ID equality and post-completion lock release checks.
+It preloads an old entity, commits title/Lesson/deadline/submission changes from
+another connection, verifies current fields/submitters and immutability, and proves
+that a competing `FOR UPDATE` gets SQLSTATE `55P03` until the caller completes.
+
+**Focused self-audit.** AS09-R01 and F08's remaining exception discrepancy are
+remediated in author verification. Using the supplied independent review's
+29-unit inventory, unchanged units 1–26/28–29 retain their baseline evidence;
+unit 27 now meets the missing obligation. The resulting author assessment is
+**29/29**, pending Final Narrow Delta-focused Independent Review. This does not
+claim independent closure or repeat comprehensive verification. The earlier
+25/25 inventory and closure statements below are historical author claims; the
+independent review corrected them to 28/29 at `21bb06cd` before this remediation.
+
+**Omissions and gates.** The 110 prior passing executions, full backend suite,
+browser/E2E, unrelated upstream/provider/runtime-privilege suites and release
+qualification were not rerun: their production paths are unchanged and the focused
+set exercises the affected proxy, guard and real lock boundaries. Hosted CI was
+not awaited. Independent delta review, applicable human/CODEOWNER approval,
+required CI, QA, notification-consumer integration, protected integration and
+release/deployment authority remain separate; no merge, Issue closure, approval,
+production grant or deployment is performed.
+
+
+## AS09 full-scope author verification — 27 November 2026
+
+**Scope and authority.** The Project Leader's explicit “CodeMastery — AS09 Full-Scope
+Completion, Bounded Upstream Implementation, and Post-Implementation Audit” task
+covers Issue #160 in existing PR #297, the bounded AU06/CO07 slices below, necessary
+supporting files and CT17 consumer synchronization. This is implementation-agent
+self-audit with Codex assistance, not independent CODEOWNER review or acceptance.
+No mandatory requirement, effective ADR, schema, dependency or production resource
+is changed. CT09/CT10/CT18 use ADR010's r1 revisions including §§16–18 corrections;
+CT01 learner names use `CT01-LEARNER-NAMES-2026-11-12-r1`; CT27 and the Assessment-owned
+notification reads use ADR012 §§3.3/9.2/19, including r2 concurrency corrections.
+
+**Git baseline.** Initial PR HEAD `5af4f4b96ad56b57d5a3ad2c64e4479b54175ba1`;
+remote main `23402754743e0d35048e74cbabebfa133e5e6da3`; initial PR base and merge-base
+`cc6cb54ddedf226966a51c9614fc5fc5756267bb`. Main was integrated by an ordinary merge,
+preserving the contributor commit and attribution. PR #273's owner authoring and
+PR #289's SH05 adapter were verified integrated and reused.
+
+**Implementation inventory.** These are functional units, not lines or test counts.
+Before/after states compare the initial PR against the delivered candidate.
+`COMPLETE` means its implementation obligation is met; verification and acceptance
+remain distinct below. The completed-unit ratio is 12/25 before (48%, with partial
+units deliberately not assigned fractional credit), 25/25 after (100%). This is an
+explicit inventory measure, not an estimate of how many lines already existed.
+
+| Unit | Checkpoint | Before | After | Concrete implementation evidence |
+|---|---|---|---|---|
+| Assignment schema mapping and exact UTC deadlines | persist | COMPLETE | COMPLETE | `AssignmentEntity.DeadlineJdbcType`, `AssignmentRepositoryImpl`, existing owner integration tests |
+| Submission persistence, null grades, immutable identities and targeted SQL | persist | COMPLETE | COMPLETE | `SubmissionEntity`, `SubmissionJpaRepository`, real PostgreSQL consumer test |
+| Five owner Assignment authoring/read operations | persist | COMPLETE | COMPLETE | `AssignmentController`, `AssignmentService.create/replace/setPublication/readOwned/listOwned` |
+| Deterministic owner order and submission/grade counts | persist | COMPLETE | COMPLETE | `AssignmentJpaRepository.findPageInCourse`, `SubmissionJpaRepository.countByAssignmentIds` |
+| Learner visibility filtering, order, total and pagination | persist | INCORRECT | COMPLETE | `AssignmentService.listForLearner`, Assessment-only candidate queries, Course access gates |
+| Learner detail admission and own submission projection | persist | PARTIAL | COMPLETE | `AssignmentService.readForLearner`: one strongest CT03 Course/Lesson gate |
+| Coherent read snapshots | persist | COMPLETE | COMPLETE | REPEATABLE READ service/transaction templates for admission, rows and counts |
+| All implemented HTTP bindings, default-deny elsewhere | submit/grade | MISSING | COMPLETE | exact method/path `ASSIGNMENT_OPERATIONS` in Auth `SecurityConfig` |
+| Multipart admission, request-shape precedence and unread-body transport | submit | PARTIAL | COMPLETE | lazy resolution, deferred part accessor, raw query parser, form-filter exclusions and `Connection: close` |
+| File signature, filename, extension, size and byte preservation | submit | COMPLETE | COMPLETE | `SubmissionService` validation, SH05 real MinIO adapter, raw Tomcat round trip |
+| First submission, exclusive deadline and post-lock microsecond clock | submit | COMPLETE | COMPLETE | `submitOrReplace`; real deadline-minus-1µs/equality and upload-crossing tests |
+| Replacement, stable row ID, monotonic version and lock order | submit | COMPLETE | COMPLETE | Assignment-before-Submission `FOR UPDATE`; concurrent-first and replacement/grade barriers |
+| Store/transaction/compensation and unknown commit outcome | submit | COMPLETE | COMPLETE | `Outcome` callbacks, explicit flush, real JDBC commit-before/after fault injection |
+| Learner protected download | submit | PARTIAL | COMPLETE | strongest CT03 admission; current-user row, re-admitted replacement retry |
+| Owner protected download, attachment headers and resource closure | grade | COMPLETE | COMPLETE | `downloadSubmissionForOwner`, `streamAttachment`, no transaction during storage/copy |
+| Owner submission page and stored learner names | grade | PARTIAL | COMPLETE | `listSubmissionsForOwner` → `EnrollmentService` → `UserAccountService` |
+| Grade/regrade, precise version, exact decimal and feedback validation | grade | PARTIAL | COMPLETE | `gradeSubmission`, strict `AssignmentRequests` BigDecimal parsing and Unicode-whitespace rejection |
+| Learner grade/feedback visibility | grade | COMPLETE | COMPLETE | `LearnerSubmissionResponse`; null before grade and visible only to admitted self |
+| AU06 stored learner-name read | grade | MISSING | COMPLETE | `UserAccountService.learnerDisplayNames`; role/status independent, immutable, page bounded |
+| CO07 ownership/enrollment-filtered learner-name read | grade | MISSING | COMPLETE | `EnrollmentService.learnerDisplayNames`; includes LEFT and excludes nonmembers |
+| CT27 payload, flush-before-publication and successful grade/regrade | event | COMPLETE | COMPLETE | `AssignmentGradedEvent`, locked grade producer and real after-commit/rollback tests |
+| Assessment-owned reminder discovery | event | MISSING | COMPLETE | `findReminderCandidates`, exclusive/inclusive window and strict keyset order |
+| Locked current notification state handoff | event | MISSING | COMPLETE | `lockNotificationState`, active read-write transaction, `FOR SHARE`, current submitters |
+| Restricted runtime database consumer | all | MISSING | COMPLETE | CT17-P6 r15; executable matrix, real restricted-role consumer and PostgreSQL containment |
+| OpenAPI status, wire types and documentation synchronization | all | PARTIAL | COMPLETE | seven AS09 operation statuses/descriptions; existing assessment/grading types, setup/testing/deployment docs |
+
+**Bounded upstream accounting.** AU06 #53 adds only its approved stored-name
+projection (estimated 5–8% of its registration/login/profile/session/account-handoff
+responsibilities). CO07 #173 adds only an owner-admitted, at-most-100-ID enrollment
+filter/name facade (estimated 10–15% compared with join/leave/rejoin, membership,
+My Courses and stored-status filtering). These are cumulative functional estimates
+per Issue, not file/line percentages. Both reuse existing repositories, with no
+new REST operation, schema, directory or dependency. No other upstream Issue is
+implemented. Course remains the sole direct Auth learner-name consumer.
+
+**Implementation choices and exclusions.** No unresolved technical contract needed
+replacement. Learner pages scan Assessment-owned published candidates in bounded
+100-row chunks and cache each bound Lesson's CT03 result in the same read snapshot;
+filtering precedes counting and paging. This avoids cross-module SQL or an unapproved
+new structural interface. Cost is proportional to published Assignment candidates
+and distinct Lessons in that Course, while name lookup remains output-page bounded.
+The ADR012 Assessment-owned producer reads ship here; Interaction notification
+consumers/schedulers, unrelated reporting, frontend screens, timed quizzes and
+Adaptive orchestration remain separately owned. CT17 r15 is a dated consumer matrix
+extension inside the existing ceiling; it grants no actual production privilege.
+
+**Confirmed findings and remediation.**
+
+| ID | Severity | Failure trigger and correction | Regression evidence |
+|---|---|---|---|
+| AS09-F01 | P1 | Learner/submission/grading URLs hit default-deny despite implemented handlers; add exact authenticated bindings, leaving role decisions to CT03 | Real Tomcat success, role/media/UUID/page precedence and unsupported-method checks |
+| AS09-F02 | P2 | Learner list queried nonexistent `lessons.course_id` and reached into Course tables; use Assessment candidates and public Course gates before paging | Real PostgreSQL learner list and unit hidden-Lesson/page/count oracle |
+| AS09-F03 | P2 | Name seam always returned empty; implement the approved Course→Auth chain with historical enrollment semantics | Auth/Course unit tests and real cross-module stored-name/status/role tests |
+| AS09-F04 | P1 | Current runtime role could not insert/read/update/lock full Submission rows; ship r15 without identity UPDATE, DELETE or DDL | Actual service SQL under restricted PostgreSQL SET ROLE plus deployment containment harness |
+| AS09-F05 | P2 | PUT form parsing / GET `@RequestParam` resolution could touch multipart before admission; exclude exact routes from form filtering and parse URL query only | Malformed/oversized denied uploads, hostile GET and encoded unread-body socket oracle |
+| AS09-F06 | P2 | Detail/upload called redundant Course+Lesson gates; select the strongest gate from stored Assignment context and preserve Course concealment for missing rows | Unit gate selection and real HTTP Course/Lesson/Assignment/LEFT/role concealment matrix |
+| AS09-F07 | P2 | JSON float nodes could round a long grade fraction to an allowed decimal; feedback validation admitted Unicode-only whitespace; service grade shape preceded Submission scope | BigDecimal tree parsing, Unicode-space validation and resource-before-shape regressions |
+| AS09-F08 | P2 | Assessment's approved current notification-state/discovery producer handoffs were absent | Real cursor/window/read-only rejection and shared-lock-vs-edit tests |
+| AS09-F09 | P3 | OpenAPI still said learner/submission/grade operations unimplemented; grading view-model comment incorrectly said grades immutable | Description/status-only OpenAPI semantic diff, exact wire types and TypeScript check |
+
+The final audit covers retained authoring, entities/repositories, all REST operations,
+real Course/Auth/storage callers, clock/lock ordering, transaction outcomes, streaming,
+configuration, privilege ceiling, event producers and every new upstream addition.
+It finds no remaining confirmed actionable in-scope implementation defect. This is
+an author self-audit, not an independent review. Corrupted historical-row repair and
+real production risk/configuration acceptance are excluded.
+
+**Executed verification (isolated local environment).** Java 25.0.4.1, repository
+Maven wrapper, Docker Desktop 29.8.1, disposable hardened PostgreSQL 17.11 with all
+nine Flyway migrations and the exact Compose-pinned MinIO server/client digests.
+FileStorage uses an isolated bucket-scoped application identity; no production
+resources or credentials are used. Fault injection and SET ROLE are test-only.
+
+```bash
+# backend/: focused unit tests and real database/storage/HTTP tests
+./mvnw -q '-Dtest=SubmissionServiceTest,EnrollmentServiceTest,AuthServiceTest$LearnerNames,AuthServiceTest$PublicInstructorNames,AuthServiceTest$UserSummaries' '-Dit.test=FileStorageIntegrationTest#as09*,AuthorizationIntegrationTest$AssignmentAuthoringEndpoints' verify
+# repository root:
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+npm --prefix frontend run typecheck
+# backend/: final additional Unicode-space assertion, same 50 AS09 unit cases
+./mvnw -q -Dtest=SubmissionServiceTest test
+git diff --check
+```
+
+Final Maven result: **PASS — 87 unit tests and 14 integration tests, zero failures,
+errors or skips**. The integration set includes HTTP concealment and a paused download
+with only one pool connection. Matrix contract and full PostgreSQL containment
+(including V006→V009, drift, PUBLIC/inherited permissions and failure containment)
+passed. TypeScript passed. A duplicate-key-rejecting OpenAPI semantic probe found
+only 14 approved description/status changes, 946 resolved internal references and
+no schema changes. An initial sandbox-only Mockito attach failure was environmental;
+unsandboxed focused execution works. Intermediate test/setup failures were corrected;
+only final executed results establish delivery evidence.
+
+**Unexecuted checks and remaining gates.** The separate Docker-packaged
+`test-runtime-real-backend-privileges.sh` has AS09 r15 consumer assertions and passed
+shell syntax checking; its whole unrelated-consumer/upgrade suite was not rerun.
+Restricted-role AS09 application SQL is instead executed in the approved real
+PostgreSQL/MinIO integration suite. No frontend runtime behavior changed, so no
+browser/UI/E2E suite was needed. Unaffected adapter/full-repository/release suites
+and hosted CI were not awaited or claimed. Independent Auth/Course/Assessment/
+storage/infrastructure CODEOWNER review, required CI, protected integration,
+functional QA acceptance and actual notification-consumer integration remain gates.
+Operator-recorded upload/ingress/tmpfs settings, production privilege provisioning,
+hostile-download residual-risk acceptance, release and deployment remain separate.
+
+**Attribution.** Original contributor commit remains unchanged. Contributor metadata
+is `minhtan29042006 <tan.buikhmt0429@hcmut.edu.vn>`. Follow-up work retains the actual
+configured identity `Nguyen Chi Thanh <ctnguyen20072006@gmail.com>` under
+CONTRIBUTING's truthful-attribution rule; original-contributor consent to substitute
+follow-up metadata was not established. The Leader's task explicitly permits this
+fallback. Authenticated GitHub pusher is `chi-thanh-nguyen`. Codex inspected,
+implemented, tested and self-audited these additions; no human review or contributor
+consent is fabricated.
+
+
 **Post-PR231 integration update — 10 November 2026:** ADR008, including CP-030 r2,
 is merged; ADR009's two r2 approvals remain pending #233 protected integration.
 Batch 4 is **8/8 technically approved**. [ADR009 section 10](decisions/009-ct17-final-runtime-recovery.md#10-post-pr231-integration-and-azure-evidence--10-november-2026)
@@ -22,6 +1381,597 @@ and CT39's selection of no shared Clock binding. Six decisions are
 checks and protected integration. This records design, not newly executed tests.
 CT17's two Batch 4 operational checkpoints remain pending Leader inputs.
 Earlier dated records below retain their approval scope and history.
+
+## CO09 / IN07 integration verification — 26 November 2026
+
+Under the Project Leader's explicit integration task, Codex merged current main
+`34d5803266cc4b6b7e4253bb085ce6fdd0cedf63` (PR #292 squash) into PR #291
+at `821dbe76737e2f691473f70be8d85d08fbe07776`; merge-base was
+`87344dfffbf7e6d1fec4d9affb464b4d3b4648f4`. The four conflicts were in
+deployment.md, deploy.sh, the matrix-contract test and the real-backend privilege
+test. Both complete consumers and their containment checks are retained.
+
+The effective matrix is now [CO09 r14](deployment.md#ct17-p6-privileges-2026-11-26-r14--co09-learning-materials-within-adr012-192-26-november-2026),
+based on integrated IN07 r13. CO09's historical r13 candidate is renumbered solely
+because PR #292 consumed r13 first. The earlier CO09 r13 references and dated test
+results below describe that historical candidate; they are not new r14 results.
+IN07's r13 record remains verbatim. No ceiling, reviewed column inventory,
+migration, dependency, shared/production privilege or operational value changes.
+
+Executed in an isolated clone, with host Java 25.0.4.1, Maven Wrapper 3.9.16,
+Boot 4.1.1 and Docker Desktop (linux/arm64). Maven used the existing disposable
+DP01 PostgreSQL 17.11, Compose-pinned MinIO and real Tomcat test infrastructure.
+The shell qualifications used disposable PostgreSQL 17.11-bookworm clusters.
+From `backend/`:
+
+```sh
+./mvnw verify -Dtest=CourseServiceTest,NotificationServiceTest -Dit.test='FileStorageIntegrationTest#co09*,AuthorizationIntegrationTest#co09*,AuthorizationIntegrationTest$NotificationEndpoints,NotificationRepositoryIntegrationTest'
+```
+
+**PASS, exit 0:** 97 unit tests (83 Course, 14 Notification) and 44 integration
+cases (27 CO09 FileStorage/HTTP, 3 CO09 authorization, 6 NotificationEndpoints,
+8 NotificationRepository), zero failures, errors or skips. The existing CO12
+Course test contribution is retained; material tests retain their event-silence
+assertions. No comprehensive independent review is claimed.
+
+From repository root (scratch BUILDX_CONFIG is outside the checkout):
+
+```sh
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+BUILDX_CONFIG=../buildx BUILDKIT_PROGRESS=plain docker build -t codemastery-backend:co09-in07-integration-20261126 backend
+BACKEND_IMAGE=codemastery-backend:co09-in07-integration-20261126 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+git diff --check
+```
+
+All commands above exited **0**. Matrix contract: exact equality across historical
+r1–r14 (r9 changes no row), 27 relations, exact independent IN07/CO09 ceiling
+assertions, unchanged historical assertions and malformed-input rejection.
+PostgreSQL containment: 115 operation probes and 36 expected rejection checks;
+multi-version predecessor and both failure-containment outcomes passed.
+Real backend: both CO09 relational-material and IN07 owner-scoped notification
+exercises passed, followed by real Flyway V008-to-V009 upgrade and drift rejection;
+no permission-denied/SQLSTATE 42501 backend log entry. Both runtime and upgrade
+exercises consumed the configured image. Image ID:
+`sha256:9d254679ef2fa167fb254d887fb96252817183188971cd26ded93cca6f0dbfc9`.
+
+Additional source/structure checks exited **0**: the complete OpenAPI equals the
+structured three-way union of both parents, all 946 internal references resolve,
+and the exact eight CO09/four IN07 operation objects, schemas and responses survive.
+Security keeps both matcher groups, notification no-store, material form exclusion,
+upload transport, current-account checks, filter ordering and default-deny.
+All Authorization test methods and the entire NotificationEndpoints suite survive.
+Eleven CO09 and eight IN07 one-sided backend/frontend files are byte-identical to
+their originating parent; all 361 backend/infrastructure files identical in both
+parents remain identical. Matrix changes against each parent are exactly the other
+consumer's row, with all reviewed columns unchanged. No material event production
+was introduced. There are no merge markers, unresolved index entries or local
+artifacts in the committed tree.
+
+A preliminary matrix-contract invocation from the scratch parent directory exited
+127 and ran no tests; its correctly located execution passed. The initial scratch
+OpenAPI checker assumed the marker was exactly IMPLEMENTED; it was corrected to
+recognize the existing IMPLEMENTED_IN_PR_291 marker, then passed. No repository
+implementation or test was weakened for either invocation error.
+
+These are integration-author checks. Historical independent CO09 review is not
+independent approval of this merged revision. Exact-new-HEAD CI, applicable owning
+module/infrastructure/Leader CODEOWNER approval, resolved review threads, protected
+integration, downstream QA and operational/release acceptance remain separate gates.
+No remote CI dispatch, approval, merge into main, Issue closure or deployed-system
+operation was performed; CI was not awaited. Historical records below are retained.
+
+## CO09 / CO12 synchronization verification — 26 November 2026
+
+Under the Project Leader's explicit integration task, Codex merged main
+`87344dfffbf7e6d1fec4d9affb464b4d3b4648f4` into PR #291 starting at
+`e01224c7e6728e564da0be394b51eb02c2f1766d` (merge-base `31d92889`). The two
+content conflicts were resolved by preserving both complete test contributions,
+main's publisher constructor arguments and fixed Clock, and separate CO09/CO12
+evidence sections. No new production behavior or infrastructure correction was
+introduced; reviewed CO09, integrated CO12, SH05 and PR #293 corrections remain.
+
+Executed from `backend/` with Java 25.0.4.1 and the existing disposable
+PostgreSQL/MinIO/Tomcat test infrastructure:
+
+```sh
+./mvnw verify -Dtest=CourseServiceTest -Dit.test='InteractionAdminIntegrationTest#co12*,EnrollmentIntegrationTest#co12*+instructorAuthorsOwnedContentAndLessonPublicationReconcilesLearnerCompletion+coursePublicationChangeReconcilesJoinedCompletionWithoutCascadeOrAdaptiveRewrite+learnerCompletionWaitsBehindAnInstructorLessonPublicationAndCountsTheNewRequiredSet+instructorPublicationAndAdministratorHideSerializeOnTheRootAndTheLastCommitWins,FileStorageIntegrationTest#co09AllEightOperationsAndRealStorage+co09Ir01AllEncodedBindingsAndUnreadBodyTransport+co09UnknownCommitRetainsBothObjects'
+```
+
+**PASS, exit 0:** 83 Course unit tests and 11 integration tests (5 Enrollment,
+4 FileStorage including both unknown-commit parameters, 2 Interaction/Admin),
+with zero failures, errors or skips. The combined cases preserve Lesson event
+behavior and material creation/edit/replacement/publication silence.
+`git diff --check` passed. These are integration-author checks, distinct from
+historical independent review; full-suite, frontend, release and operational
+acceptance are not claimed. Exact-new-HEAD CI, applicable CODEOWNER approval,
+resolved review threads and protected integration remain gates. Remote CI was
+not awaited or manually rerun. Historical records below are unchanged.
+
+## CO09 protected materials qualification — 25 November 2026
+
+PR #291 delivers backend CO09.file/video/rest, all eight material operations and
+the narrowly required shared file transport. Consumed records: CT03 r1, CT01's
+current ADR014 session integration, CT18.minimum and `CT18-B5-ERRORS-2026-11-12-r1`,
+`CT21-AUTHORING-2026-11-09-r1`, CT37.embed (ADR006 §6), CT09 authorization/lifecycle/
+config/interface/rest r1 (ADR010 §§4–7/11/14, corrections §§16–18), CT37.widget r1
+only for transport boundaries, CT38 validation and ADR012 §§19.2–19.3. The current
+r12 privilege matrix is extended by consumer-specific r13 in deployment.md; no real
+host grant or new operational value is selected.
+
+### Focused independent-review remediation — 25 November 2026
+
+This dated record qualifies the earlier implementation and automated-audit claims
+below; it does not erase them. The subsequent independent review of PR #291 at
+`52eb2f9b8eb1fb8cc7faf71da79ed4914739f44b` reported 27/30 functional requirement
+groups, two P2 findings and one P3, with CO09-R02 only partially closed. This
+remediation is the author's verification, **not independent closure or approval**.
+
+Live starting main was `1e4c54be01c78b14aa4734eb6e6e50426dbe3fe6`; initial PR HEAD
+was still `52eb2f9`, merge-base `c5b9ac0ac04b057cef7ee7f62fdcb8143202bc9a`, effective
+diff 21 files / +1342 / -46. Main had advanced only by FE32 PR #272. It was merged
+without conflicts in isolated checkout synchronization commit `a8536fb`; both
+documentation additions were preserved. CO12 PR #290 remained open and was not
+modified or incorporated. The backend has no new dependency on its implementation.
+
+| Finding | Confirmed before remediation | Correction | Durable regression evidence |
+|---|---|---|---|
+| CO09-IR01 P2; remaining CO09-R02 | Real Tomcat encoded `%66ile-materials` and encoded hyphen replacement paths returned 401 instead of 415 for a valid bearer and malformed form body. Encoded uploads also lost `Connection: close`. | `SecurityConfig` shares exact method/path `PathPatternRequestMatcher` instances between authorization, the ordered form-filter exclusion and upload transport. Spring Security 7.1.1 uses Spring 7.0.9's segment-aware request path parser. No custom URI decoding, normalization, firewall changes or global filter disablement. | `FileStorageIntegrationTest.co09Ir01*`: canonical/encoded segments, all eight successful encoded bindings, malformed forms/multipart, valid/invalid/missing bearer, denied actors, media precedence, exact default-deny surface, actual configured unrelated form processing, prohibited paths, and real TCP uploads whose body is never sent before the 403/close response. |
+| CO09-IR02 P2 | Both relational PUT operations returned 400 for `{}` and a missing material instead of descendant-scope 404. | `LearningMaterialService.requireOwnedRelational` performs preliminary coherent read admission using the existing `owned` predicate. The controller completes it before reading/validating JSON. Writers still independently recheck under the unchanged Course-root guard. File on relational routes retains 400; relational material on file routes retains 404. | Real HTTP update/publication: missing material, another Lesson, another Course, owned/wrong-type material, absent/empty/malformed/incomplete/invalid JSON, role/ownership/concealment, unchanged rows after refusal and valid mutations. `AuthorizationIntegrationTest.co09RelationalInvalidJsonKeepsRoleConcealmentAndScopePrecedence` adds the role/concealment matrix; the real-PostgreSQL guard probe removes a material after preliminary admission and both guarded writers still reject it. |
+| CO09-IR03 P3 | Raw 0xFF in file title returned 200. The same lossy-decoding defect accepted relational create (201) and update (200). | All five material JSON handlers read bytes only after admission and use a local UTF-8 decoder with both error actions set to REPORT, then the existing strict closed JSON parsers. Multipart/title/file handling is unchanged. | `FileStorageIntegrationTest.co09Ir03StrictUtf8BytesAndUnicodeOnRealHttp`: actual HTTP bytes 0xFF, incomplete multibyte, overlong and surrogate encodings; 400 and unchanged PostgreSQL rows; wrong-role 403/missing material 404 first; empty/malformed JSON, Vietnamese, supplementary Unicode and genuinely encoded U+FFFD. `CourseServiceTest.co09JsonAdmissionNeverReadsARejectedBody` proves all five rejected handlers never access the input stream or reader. |
+
+All three findings are `FIXED_AND_VERIFIED_BY_REMEDIATION_AUTHOR`. CO09-R02 now has
+the same disposition; it is the same defect as IR01 and is not counted twice.
+The prior 27/30 accounting becomes **30/30 (100% authorized functional code)** on
+the basis of closing these three gaps, inspecting their adjacent manifestations,
+and preserving the previously implemented scope. This is not a new comprehensive
+independent review, downstream UI/QA completion, CODEOWNER approval or release claim.
+
+Execution used Java 25.0.4.1, Spring Boot 4.1.1 / Spring 7.0.9 / Security 7.1.1,
+Tomcat 11.0.27, Docker Desktop 29.8.1, disposable DP01 PostgreSQL 17.11 and the
+existing Compose-pinned MinIO digest. Containers, bucket and credentials were
+ephemeral. No shared or production database/storage was used. Commands ran
+serially from `backend/`:
+
+```sh
+# Before changing production, new regressions only:
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#co09Ir*'
+# Exact encoded PUT counterexample, still before changing production:
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#co09Ir01*'
+# Same first regression selection after the production correction:
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#co09Ir*'
+# Prohibited-path baseline: temporarily restore only the original SecurityConfig,
+# then restore the correction before the final run:
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#co09Ir01FirewallRejectionIsPreserved'
+# Final affected regression selection:
+./mvnw verify -Dtest=CourseServiceTest,JwtTokenProviderTest -Dit.test='FileStorageIntegrationTest#co09*,AuthorizationIntegrationTest#co09*+protectedOperationStillRequiresValidBearerForActiveAccount,AuthorizationIntegrationTest$RefreshSessions#loginIssuesAnHttpOnlyCookieStoresOnlyItsDigestAndBindsTheAccessToken+refreshRotatesTheTokenKeepsTheSessionAndReturnsTheLoginRepresentation+logoutRevokesTheSessionAndItsAccessTokensAndAlwaysDeletesTheCookie'
+git diff --check
+```
+
+| Execution | Actual result | Exit |
+|---|---|---|
+| Initial failing-before selection | 11 tests: 9 failures, 0 errors, 0 skips; one IR01 assertion first exposed the lost close header | 1 |
+| Exact encoded replacement before fix | 4 tests: 3 failures (415 expected, 401 observed), 0 errors/skips; canonical case passed | 1 |
+| Original 11-case selection after fix | 11 passed, 0 failures/errors/skips | 0 |
+| Original SecurityConfig prohibited-path baseline | 4 passed: `%25` and semicolon paths retain current HTTP 401; Tomcat rejects encoded slash/backslash with 400 | 0 |
+| Expanded first run | 77 Course unit tests passed; 23 integration cases had 1 failure from an incorrect test expectation of 400 for the existing firewall/error-dispatch 401 | 1 |
+| Expanded second run | 192 unit tests passed; 31 integration cases had 1 fixture failure because `/file-materials/unknown` is an allowed `{materialId}` route with malformed UUID (400), rather than an unsupported route (403) | 1 |
+| Final selection above | **192 unit tests passed** (82 Course, 110 JWT/Security); **34 integration tests passed** (27 storage/real-HTTP CO09; 4 Course authorization/bearer plus 3 login/refresh/logout). 0 failures, errors or skips | 0 |
+
+The two expanded-run fixture assertions were corrected without changing production
+semantics. A preliminary command invoked `./mvnw` from the repository root and
+exited 127; it ran no tests and is excluded from PASS counts. Empty enclosing
+JUnit suites are not counted as executed tests; the final counts come from
+Surefire/Failsafe cases, including the selected nested session tests. Only the
+three changed production files and the three existing test files are qualified by
+this remediation, plus this documentation update; no test file was added.
+
+Focused self-audit checked the complete remediation delta, route/method parity,
+single decoding, admission/JSON precedence, persisted state after refusals,
+guarded revalidation, valid Unicode, storage/transaction invariants and scope.
+No further confirmed in-scope production defect remains. Previously closed R03,
+R05 and R07 are exercised by the final HTTP/unit selection. R06's unchanged safe
+operation logging and unknown outcomes were exercised; R01's unchanged frontend
+transport and R04's unchanged JDBC diagnostic filter retain their historical
+qualification and were not rerun as part of this delta. No independent reclosure
+is inferred from these author checks. The TCP probe qualifies the early unread-body
+response, not every disconnect during a committed download or production ingress.
+
+Remaining gates: independent delta review, applicable CODEOWNER approval, exact-new-
+HEAD CI, protected integration, downstream QA and operator/release qualification.
+The starting HEAD's refreshed `VM HTTPS ingress` check was SUCCESS; the historical
+libexpat resolution blocker was not current evidence at session start. No Dockerfile,
+dependency pin or workflow was changed, and no remote CI job was manually rerun or
+awaited. Runtime r13 privileges, storage lifecycle, OpenAPI operation/payload shapes
+and the prohibition on material `ContentPublishedEvent` emission remain unchanged.
+
+### Requirement-to-evidence matrix
+
+All rows below are implemented; operational and downstream acceptance are separate.
+`LearningMaterialService` is the application code location unless another owner is named.
+
+| Effective requirement | Production location | Executed evidence | Remaining gate |
+|---|---|---|---|
+| Relational create | `createRelationalMaterial`, strict `CourseStructureRequests.relationalMaterialWrite` | Course unit shape matrix; real Tomcat POST and PostgreSQL | Independent review |
+| Relational update | `updateRelationalMaterial`, existing six-column repository SQL; immutable type/ancestry | Real service and HTTP PUT, runtime-role real backend | Independent review |
+| Relational publication | `setRelationalMaterialPublication` | Service/HTTP PUT, runtime-role backend | Independent review |
+| File create, hidden default | `createFileMaterial`, guarded store-then-write | Real Tomcat POST, PostgreSQL + pinned MinIO | Operational upload/storage qualification |
+| File title update | `updateFileMaterialTitle` | Service/HTTP JSON PUT | Independent review |
+| File replacement | `replaceFileMaterialFile` | Service/HTTP multipart PUT, fresh keys and old-object removal | Operational qualification |
+| File publication | `setFileMaterialPublication` | Service/HTTP JSON PUT, Learner download after publication | Independent review |
+| Protected download | `downloadMaterialFile`, controller synchronous try-with-resources | Raw Tomcat byte/header readback; authorized owner and Learner | QA10/operational acceptance |
+| Strict text/video shapes, verbatim Markdown, exact canonical video | DTO parser and `relational`, `canonicalVideo` | `CourseServiceTest.co09ClosedShapesCanonicalVideoAndUtf8Filenames`; real text/video persistence | FE14 rendering is separate |
+| Authentication, role, ownership, concealment, membership and ancestry | Existing CT01/CT03, exact material URL rules in `SecurityConfig` | `AuthorizationIntegrationTest.co09DownloadAuthorizationConcealmentAndScopeMatrix`; deferred accessor refusal | Independent security review |
+| Admission before every part; exact parts/multiplicity; error precedence | Lazy multipart, deferred Servlet Parts, query-only request access, narrowly bypassed ordered form filter | Actual Tomcat unauthenticated401, wrong-media415 before role, malformed unauthorized403, malformed admitted400, oversized unauthorized403 and admitted413; hostile GET remains404 | Ingress transport remains operational |
+| Filename UTF-8 byte bound, PDF extension/signature, nonempty/size limit, client type ignored | `validateFilename`, buffered five-byte signature read, per-file check | Unit boundary matrix, real consumer invalid-part test, PDF sent as text/plain, raw UTF-8 filename | Explicit operator limit required |
+| No key/filename/URL metadata exposure; fresh UUIDv4 keys | Existing `Material` DTO, generated material keys | Real response checks; fresh-key/version assertion | Independent review |
+| No object key diagnostics | Existing `S3FileStorage.ProviderDiagnosticsFilter`, extended for JDBC/driver/bind/error output | Actual StatementCreatorUtils TRACE through Boot default and ECS output qualification | Application-owned output configuration only |
+| Three transaction outcomes; explicit flush; reject outer transaction | `storeThenWrite`, `Outcome`, existing Course-root guard | Real PostgreSQL COMMIT executed then lost ACK, commit-phase failure before COMMIT, injected precommit statement fault; both uncertain cases retain both objects; outer-call refusal | Operational recovery remains separate |
+| Failed store and best-effort deletion | Same lifecycle and safe cleanup | Real adapter + test-scoped faults; fresh-key delete attempted; cleanup failure leaves an unserved orphan | No orphan sweeper authorized |
+| Read-only REPEATABLE READ, release connection before open/write | `downloadRow`, programmatic snapshot | Actual PostgreSQL SHOW assertions; paused real object stream with Hikari maximum1 while another SQL request completes | Runtime pool/concurrency sizing remains separate |
+| Retry exactly once only for superseded ObjectNotFound | `downloadMaterialFile` | Real MinIO delete/replacement race, unchanged missing key, provider failure without retry | Independent review |
+| Checked closure, suppressed exceptions, header/copy/disconnect failure | Controller try-with-resources, response reset before commitment | `CourseServiceTest.co09DownloadOwnsStreamAcrossHeadersCopyDisconnectAndCloseFailure`; title close-failure regression | Real network disconnect behavior remains a QA transport gate |
+| Raw multipart/Blob transport, safe names, generation/cancellation/error semantics | Existing shared `httpClient.ts`, additive contract types | 121 HTTP transport tests and TypeScript check, including File/Blob, 413, unknown upload outcome and no replay | FE14/learner material UI not integrated here |
+| Runtime least privilege and immutable-field denial | r13 matrix, existing deploy qualification | Matrix contract sync; disposable PostgreSQL containment; real backend consumer and upgrade mechanism | No grants on shared/production DB |
+| No progress/adaptive/event side effects | No such application call in material methods | Existing Course regression and production call-path audit; combined checkout records no ContentPublishedEvent from material operations | CO12/IN15 independent review |
+
+### Executed commands and scope
+
+Java25/Maven Wrapper, disposable DP01 PostgreSQL, the pinned Compose MinIO digest
+`8793e960474071520bdb91bb9a6d1793eb229fdbc9dcb7ec75ad836b69bbab40`, ephemeral
+bucket/application identity, real loopback Tomcat, Node24 and repository Vitest were used.
+No shared database or storage was touched. Run Maven commands serially per checkout;
+a concurrent recompilation during another JVM's component scan caused one discarded
+harness startup failure, resolved by a serial rerun with no production change.
+
+```sh
+cd backend
+./mvnw -Dtest=CourseServiceTest test
+./mvnw -Dtest='CourseServiceTest#co09*' test
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#co09*'
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='AuthorizationIntegrationTest#co09*'
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='FileStorageIntegrationTest#diagnosticConfidentialityDuringConcurrentLoggingInIsolatedJvm+co09RealTomcatMultipartPrecedenceAndBinaryHeaders'
+cd ../frontend
+npm ci --ignore-scripts
+npm test -- src/shared/api/httpClient.test.ts
+npm run typecheck
+cd ..
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+BUILDKIT_PROGRESS=plain docker build -t codemastery-backend:privilege-test backend
+bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+```
+
+These are targeted commands, not a whole-suite qualification. Initial consumer execution
+ran 7 cases (6 passed; the statement-fault test double needed correction). The corrected
+case passed 1/1. The later 2-case size/HTTP run exposed R07 below; remediation passed 2/2.
+The final 2-case download/HTTP run passed 2/2 (UTF-8 filename, all eight HTTP bindings,
+raw bytes, snapshot and paused one-connection pool). Authorization passed 1/1. The
+logging/HTTP audit pair passed 2/2. Course unit coverage passed 76/76, followed by the
+three CO09-specific cases passing 3/3 after the title-close regression was added.
+Transport passed 121/121; TypeScript passed. Zero skips in successful targeted runs.
+The runtime script's first run passed the CO09 operations but failed synthetic FK
+cleanup; the fixture was corrected. The final consumer and Flyway-upgrade runs both
+passed, with zero permission-denied/42501 backend log entries. The final logging/
+consumer pair passed 2/2 after translated transaction-exception diagnostics were
+added to the output-boundary regression.
+A premature selector before the new test source existed ran 0 tests and is not evidence.
+Unchanged unrelated suites and remote CI were not repeated or awaited.
+
+### B5 oracle allocation
+
+| Oracles | CO09 ownership and evidence |
+|---|---|
+| O01–O04 | Applicable authorization, keys, PDF/filename/signature/size and precedence; unit, authorization and actual Tomcat consumer cases above |
+| O05(a)–(g) | Applicable lifecycle; real PostgreSQL/MinIO with test-only statement, store/delete and connection COMMIT faults; unknown outcomes retain both objects |
+| O06–O09 | Assignment deadlines, grading, first-submission and replacement lifecycle are AS09-owned and excluded |
+| O10 | Applicable headers and exactly one missing-superseded-object reread; real MinIO and Tomcat |
+| O11 | Assignment grading-to-quiz side effects are excluded; material no-progress/no-event behavior is checked separately |
+| O12 | FE widget/unknown-outcome UI and grading-token clauses are downstream; shared transport handling alone is delivered |
+| O13 | Applicable lazy binding and full staged precedence; raw Tomcat includes default form-filter and hostile multipart GET regressions |
+| O14 | Applicable read-only REPEATABLE READ and no connection while streaming; real one-connection pause/SQL barrier |
+| O15 | Applicable resource ownership, checked close and suppression; production copy/header paths plus real storage boundary |
+| O16 | File/Blob bytes and filename transport plus raw server byte readback apply; ZIP/submission and full widget/browser qualification remain downstream |
+
+### Comprehensive automated audit and remediation
+
+One isolated automated review covered both complete effective PR diffs, followed by
+closure checks after corrections. It is not human CODEOWNER approval.
+
+| Finding | Severity | Confirmed scenario | Correction and regression |
+|---|---|---|---|
+| CO09-R01 | P2 | Lost 201 response body classified as ordinary protocol failure | Every unusable multipart success representation is unknown outcome; response-stream rejection regression |
+| CO09-R02 | P2 | Default FormContentFilter parses malformed form PUT before authentication | Skip only material routes using OrderedFormContentFilter; real Tomcat malformed percent body yields401/415 |
+| CO09-R03 | P2 | Download query binding resolves hostile multipart before admission | Raw request/query-only access; actual GET malformed multipart yields admission404 |
+| CO09-R04 | P2 | JDBC TRACE prints private bound object key | Extend existing output deny boundary; actual JDBC TRACE default/ECS probe |
+| CO09-R05 | P3 | Title close failure strands a file stream opened for a canceled return | Close title before acquiring file; unit proves file stream never acquired |
+| CO09-R06 | P3 | Unknown-outcome log omits operation name | Constant create-file/replace-file plus row/correlation IDs, without key/filename/exception |
+| CO09-R07 | P2 | BusinessRuleException rejects413, producing500 | Use Spring MaxUploadSizeExceededException; real admitted oversized upload and direct per-file size tests pass 413 |
+
+All seven confirmed in-scope findings are corrected. No confirmed CO12 production
+defect was found. No unresolved fixable production defect is retained.
+
+### Necessary upstream additions and completion boundaries
+
+FE03 #56 owns the existing shared HTTP transport. The required multipart/binary
+extension is a small slice, estimated 10–15% of FE03's effective responsibilities:
+it extends part of one shared-HTTP responsibility while leaving routing, provider,
+guards, Auth flows, session coordination and UI intact. Existing approved files only:
+httpClient.ts, its tests and apiTypes.ts; 7 new transport cases among 121, plus typecheck.
+SH05 #154 receives only the necessary JDBC diagnostic extension in its existing
+filter and dual-format test, estimated 5–10% of its 26 functional/qualification
+responsibilities. No storage API or adapter lifecycle is substituted. These estimates
+use responsibilities, complexity and verification, not lines of code. They are the
+aggregate additions across the two PRs. No CO03/CO06/CO16 upstream slice was missing;
+the existing repository methods, guard, authoring operation and joined query are reused.
+
+AI-assisted work: Codex implemented/remediated and verified the change under the
+Project Leader's explicit task. An isolated automated reviewer reproduced defects
+and checked closure. The Leader explicitly requested TamiaoNguyen metadata using the
+verified existing associated email, with chi-thanh-nguyen as authenticated pusher.
+Original contributor commits are preserved; no independent human acceptance is claimed.
+Backend code, shared transport and API persistence availability are distinct from
+FE14/learner UI, AS09, QA10, formal review, CI and operational/release acceptance.
+
+## CO12 publication producer qualification — 25 November 2026
+
+PR #290 implements CO12.event under `CT26-EVENT-2026-11-15-r1` and consumes
+`CT26-SUBSCRIPTION-2026-11-15-r1` only as the producer's transaction boundary
+(ADR012 §§8–9.1, B7-O02). CT21 authoring r1, ADR006 §§3/5, ADR005's unchanged
+Course-root guard, CT14 placement and CT39's negative global-Clock selection apply.
+The actual publication call is `CourseStructureService.setCourseLessonPublication`;
+`CourseManagementService.publishLessonPublished` checks the held root, flushes,
+reads the current Course and joined recipients, then publishes inside that unit.
+
+| Requirement | Production evidence | Executed oracle |
+|---|---|---|
+| Actual hidden-to-published Lesson of a published Course only | Structure publication calls helper only in the changed-to-published branch; helper checks Course status | `InteractionAdminIntegrationTest.co12PublicationReconcilesThenDeliversOnlyAfterCommitAndConsumerFailureIsIsolated` |
+| Reconciliation and flush precede event; recipient set is active/completed, unsigned UUID ascending, distinct and immutable | Existing JDBC reconciliation/joined query, explicit persistence flush, UUID-string ordering and event defensive copy | Same integration case; `CourseServiceTest.co12PayloadUsesOperationClockUnsignedUuidOrderAndFlushBeforeEvent` uses high-bit UUIDs and verifies order of calls |
+| UTC operation-local injectable Clock, exact microseconds, no global bean | Management constructor delegates to local Clock seam and truncates to MICROS | Fixed nanosecond Clock unit test |
+| No-op, hiding, Course publication, edits, Chapter changes and reorder are silent | Sole production helper call is the Lesson transition branch | Interaction case and `EnrollmentIntegrationTest.co12UnauthorizedForeignAndNonPublicationMutationsAreSilent` |
+| Unauthorized, missing and foreign-scoped publication has no event | Existing CT03 admission and authoritative guard precede the branch | Enrollment negative cases and affected authoring regression |
+| Rollback silence, no recipients, committed producer survives listener failure | Spring transactional event synchronization; no production subscriber is added | Two `InteractionAdminIntegrationTest#co12*` cases; test-only AFTER_COMMIT + REQUIRES_NEW probe reads published state on a separate connection before deliberately failing |
+
+Executed with Java 25.0.4.1, the Maven Wrapper and disposable DP01 PostgreSQL:
+
+```sh
+cd backend
+./mvnw -Dtest=CourseServiceTest test
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='InteractionAdminIntegrationTest#co12*,EnrollmentIntegrationTest#co12*+instructorAuthorsOwnedContentAndLessonPublicationReconcilesLearnerCompletion+coursePublicationChangeReconcilesJoinedCompletionWithoutCascadeOrAdaptiveRewrite+learnerCompletionWaitsBehindAnInstructorLessonPublicationAndCountsTheNewRequiredSet+instructorPublicationAndAdministratorHideSerializeOnTheRootAndTheLastCommitWins'
+```
+
+The unit run passed 75/75. The final integration selection passed 7/7: two event
+transaction cases in InteractionAdminIntegrationTest, the negative publication
+case and four affected authoring/reconciliation/root-serialization regressions in
+EnrollmentIntegrationTest. No failures, errors or skips remained. Earlier iterations exercised the same producer with three passing
+Course integration cases; transaction cases now live in ADR012 §19.3's dedicated
+Interaction/Admin suite. The deliberate after-commit error is expected evidence,
+not a producer failure. Tests use committed FK-safe fixtures and no shared database.
+
+The comprehensive automated audit of PR #290/#291 found no confirmed CO12
+production defect. This is author-side automated verification, not independent
+human CODEOWNER acceptance. IN15's actual production subscriber, notification
+persistence, pool-capacity operational qualification, QA and protected integration
+remain separate gates. No notification workflow, broker, outbox or global Clock
+was implemented. No remote CI run was awaited or dispatched.
+
+AI-assisted work: Codex implemented and tested the producer under the Project
+Leader's explicit instruction; an isolated automated reviewer inspected both full
+diffs. The Leader explicitly requested TamiaoNguyen author/committer metadata,
+with the verified existing associated email and the Leader's authenticated push.
+Original skeleton attribution is preserved; no human review is claimed.
+
+## SH05 storage adapter qualification — 25 November 2026
+
+`FileStorageIntegrationTest` implements the SH05 portion of ADR012 §19.3 at its
+approved path. It extends `AbstractIntegrationTest`, starts the exact Compose
+MinIO digest in an isolated Testcontainers network, provisions a random bucket
+and a separate ephemeral application identity using the pinned Compose `mc`, and
+executes production store/open/delete through that bucket-scoped identity. Root
+credentials are used only by the test's bootstrap client. No shared environment
+or persistent container reuse is used. Its Spring datasource pool is private to
+this suite's context (maximum two, zero minimum idle, 10-second idle timeout),
+so the adapter tests do not retain a default ten-connection pool in the shared JVM.
+
+The first `./mvnw -o verify` execution after test compilation passed **1,104 unit
+tests** and **74 SH05 integration cases**. The full integration phase failed in
+`SampleDataSeedIntegrationTest` with PostgreSQL `too many clients already`
+(573 cases, one failure and 44 errors); it is not a passing full verification.
+The first pool adjustment used a maximum of one and failed during Flyway
+initialization (74 SH05 context errors); Flyway needs a second connection while
+holding its migration lock. Self-audit finding SH05-A01 corrects the suite's
+maximum to two, with zero minimum idle and a 10-second idle timeout. The complete
+integration phase then passed **572 cases, zero failures/errors/skips**, including
+all **74 SH05 cases** and **47 seed cases**, using:
+
+```bash
+./mvnw -o test-compile failsafe:integration-test failsafe:verify jacoco:report
+```
+
+This reran the materially affected integration phase; the already passed 1,104
+unit tests and production source were unchanged. It is separate execution evidence,
+not a claim that the earlier `./mvnw -o verify` invocation passed. The passing
+MinIO container was `e032f3db685bb99130fffd9a78f5d4b0b4fa5b938f8e2a12037abb4e933d25d6`,
+with image/config identity
+`sha256:8793e960474071520bdb91bb9a6d1793eb229fdbc9dcb7ec75ad836b69bbab40`.
+PostgreSQL 17.11 was built by the shared DP01 foundation; Java was Temurin 25.0.4.1
+and Docker Engine 29.8.1 on the local ARM64 host. No deployment was performed.
+
+The PR-wide author self-audit inspected the exact interface and exception hierarchy,
+key/type rules, upload truncation/underflow and non-repeatable streams, provider
+code/status classification, safe logging and IO errors, metadata-abort ownership,
+configuration validation/lazy startup, transport/client cleanup, and architecture,
+placement and scope. SH05-A01 was the confirmed actionable finding; no production
+contract defect was confirmed. Its final delta review includes the corrected pool
+and this evidence update. This is not independent review or acceptance.
+
+Real-provider cases cover three PDF/ZIP prefix combinations with over 2 MiB of
+exact streamed bytes, metadata, missing keys, repeated deletion, no cross-bucket
+access, and short/overlong streams including lengths above the SDK's 128 KiB
+reset buffer. Upload ownership is checked with a non-repeatable stream. Controlled
+HTTP cases qualify one request per operation at 301/307/403/404/429/500/503,
+finite timeouts and suppressed provider DEBUG/TRACE diagnostics with an application
+logging positive control. Mockito cases separately cover provider code/status
+classification, TLS/connection/timeout failures, malformed metadata with response
+abort, checked read/close errors and shutdown cleanup. These doubles are not
+MinIO interoperability evidence.
+
+This does not implement the downstream B5-O05 transaction fault matrix,
+B5-O10 REST admission/replacement re-read or B5-O14 download/database-pool case.
+Those need CO09/AS09 and QA10. Authorization, filename/signature checks and upload
+limits remain consumer responsibilities. Independent review, required remote CI,
+runtime provisioning, exposure-risk acceptance and release/deployment are separate.
+
+### SH05-R01 first lifecycle remediation — 25 November 2026 (historical)
+
+**Superseded by round 2 below.** The following records the first author-side
+remediation and its executed evidence; the subsequent independent concurrency
+review found its continuous-confidentiality claim incomplete.
+
+An independent full-PR review of `bba812e` confirmed P2 SH05-R01: Boot logging
+initialization removed the constructor-installed filter, and a retained adapter
+then emitted SDK/Apache diagnostics containing the synthetic object key and access
+identity. Raw secret-key disclosure was not established. That head's passing CI
+did not cover logging reinitialization.
+
+The remediation keeps one context-owned filter/reset listener. Logback 1.5.38
+detaches appenders, stops and clears turbo filters, then fires reset callbacks.
+Boot 4.1.1 additionally stops the context first, which removes even reset-resistant
+context listeners. The filter's stop hook re-registers its listener before the next
+reset callback restores source denial, before new output is attached. No per-call
+repair, background thread, new namespace suppression or changed storage behavior
+is introduced. The guard is not removed when an individual adapter/context closes.
+
+`diagnosticConfidentialitySurvivesLoggingLifecycleInIsolatedJvm` runs its nested
+`LoggingLifecycleProbe` in a child JVM. It retains the same real adapters through
+four actual Boot initializations (including ECS), Joran XML reconfiguration and
+twenty Logback resets, with explicit SDK/Apache TRACE child levels. Two Spring
+contexts, closing one while the other remains usable, invalid consumed config,
+concurrent DELETE failures and an active returned download are exercised against
+an ephemeral loopback HTTP fixture. A barrier admits a DELETE and pauses its response
+before Boot initialization while the returned download is also active; neither
+requires operation-entry repair. Captured provider events are zero; generated
+key/access/secret strings and signed Authorization diagnostics are absent, while
+application-log positive controls remain present. The fixture's own JDK HTTP-server
+JUL request logging is disabled only in this child; production SDK/Apache TRACE
+remains enabled. One filter/listener remains after repeated initialization.
+
+The child owns and closes its server, workers, contexts and streams. The parent
+bounds/terminates it and deletes its temporary output. Process-wide logging resets,
+levels, appenders, console capture and listeners cannot contaminate another suite.
+The final regression was also executed with the original `bba812e` adapter compiled
+into isolated classes: it failed on observable provider diagnostic emission after
+Boot initialization. It therefore detects the original defect rather than merely
+checking for a named filter.
+
+Executed after remediation from `backend/`:
+
+```bash
+./mvnw -o -DskipTests test-compile
+./mvnw -o '-Dit.test=FileStorageIntegrationTest#diagnosticConfidentialitySurvivesLoggingLifecycleInIsolatedJvm+syntheticHttpFailuresAreNotRetriedOrLoggedEvenAtTrace+contextShutdownClosesClientAndTransportEvenWhenClientCloseFails+simulatedTransportAndUnclassified404FailuresAreSafeAndNeverMissingObjects+simulatedReadAndCloseFailuresKeepCheckedSemanticsWithoutProviderDiagnostics+unusedAdapterDoesNotResolveOptionalConfigurationAndConsumptionFailsClosed+consumptionRejectsMissingPlaceholderAndUnresolvableConfiguration' test-compile failsafe:integration-test failsafe:verify
+```
+
+Compilation and all 18 selected cases passed, with zero failures/errors/skips.
+The lifecycle case was rerun alone and passed after tightening child cleanup and
+adding the final in-flight Boot barriers. The nested probe also passed directly.
+Development candidates that used
+only a reset listener, or restored a listener from status callbacks, failed this
+regression and were replaced before commit; they are not passing evidence.
+This is remediation-author verification and a delta-focused self-audit, not fresh
+independent acceptance. No new JaCoCo percentage or complete local verify is claimed.
+The earlier 1,104-unit/572-integration CI pass belongs to the pre-remediation tree.
+Interface, streaming, metadata/error mapping, timeout/retry, upload/download close
+and SH05-A01 pool code are byte-identical outside the diagnostic guard. Unaffected
+storage matrices and unrelated backend/frontend/E2E/VM suites were not repeated.
+Fresh independent delta review and required new-head CI remain integration gates;
+remote CI is not awaited or manually rerun.
+
+
+### SH05-R01 round 2: output-boundary confidentiality — 25 November 2026
+
+The independent delta review of `1ba256d3504b8879ce4d26b805585be3a022460e`
+classified SH05-R01 as **PARTIALLY_FIXED**, P2. Source restoration after reset was
+correct but did not prevent a logging call admitted while turbo filters were
+absent from reaching a newly attached appender. Its network-free synthetic
+check recorded 999 provider events during 10,000 resets, with initial denial,
+application controls and one final filter/listener. This established provider
+event escape, not disclosure of actual credentials or protected data.
+
+The Leader authorized the bounded round-2 correction and explicitly added
+`backend/src/main/resources/logback-spring.xml` plus its single repository-tree
+entry to the allowed file scope. The supplied console configuration installs
+`S3FileStorage.ProviderDiagnosticsFilter` before starting/attaching output, using
+the existing Boot defaults and `logging.structured.format.console` setting.
+Pattern output and ECS remain available. The filter denies exactly the previously
+suppressed SDK/Apache namespaces and returns NEUTRAL for application logging.
+No dependency, environment variable, destination or storage-interface change is
+introduced. Constructor-time TurboFilter/listener registration is removed.
+
+Correctness depends on delivery, not eventual filter registration: Logback 1.5.38
+`AppenderBase`/`UnsynchronizedAppenderBase.doAppend` checks each appender's filter
+chain before output. Every live old/new sink has its own stateless deny filter;
+stopping/detaching an old sink does not remove its chain, and Joran constructs
+and configures a replacement before starting/attaching it. A provider event
+admitted before/during reset is therefore denied even when delivered afterwards.
+There is no adapter-owned hook, shared listener list, callback lock or repair
+thread. Alternative Joran/programmatic outputs must retain this boundary first in every filter chain;
+arbitrary unfiltered output or deliberate hook removal remains outside scope.
+
+`diagnosticConfidentialityDuringConcurrentLoggingInIsolatedJvm` launches the
+network-free `LoggingConcurrencyProbe`. Its principal check pauses an ordinary
+synthetic provider log using Logback's public sequence-number hook, which runs
+inside event construction after source admission and before appender lookup.
+It completes actual Boot reconfiguration, then releases delivery to the new
+output. Both default and ECS output deny the pending diagnostic and emit the
+application positive control; the encoder type is also checked. This uses
+barriers rather than relying on repetition to hit the scheduling gap.
+
+The same child checks an already-admitted event against unfiltered (must capture)
+and guarded (must deny) sinks, exact provider namespace boundaries, and application
+output. Four ordinary provider-logging workers then overlap 1,000 lock-protected
+resets with fresh guarded sinks: zero provider output, application controls present
+and one confidentiality filter per active appender. The parent enforces its
+60-second bound, forced termination and temporary-output deletion. The child
+releases barriers before closing its executor and stops its logging context.
+No parent-JVM logging state or outer container fixture is initialized by the child.
+
+The existing lifecycle child retains real SDK requests against a synthetic loopback
+server, default/ECS Boot initialization, Joran, twenty resets, retained adapters,
+two Spring contexts, context closure, invalid consumed settings, an active returned
+stream and a barrier-admitted DELETE. As in supported application startup, initial
+output is configured before consuming the adapter; the same adapters then survive
+all four reinitializations. Its test sinks carry the same output filter as production.
+The original sensitive-string assertions and application positive controls remain.
+The shared PostgreSQL foundation and SH05-A01 pool configuration are unchanged.
+
+Executed from `backend/` during round 2:
+
+```bash
+./mvnw -o -DskipTests test-compile
+./mvnw -o '-Dit.test=FileStorageIntegrationTest#diagnosticConfidentialityDuringConcurrentLoggingInIsolatedJvm+diagnosticConfidentialitySurvivesLoggingLifecycleInIsolatedJvm+syntheticHttpFailuresAreNotRetriedOrLoggedEvenAtTrace+contextShutdownClosesClientAndTransportEvenWhenClientCloseFails+simulatedTransportAndUnclassified404FailuresAreSafeAndNeverMissingObjects+simulatedReadAndCloseFailuresKeepCheckedSemanticsWithoutProviderDiagnostics+unusedAdapterDoesNotResolveOptionalConfigurationAndConsumptionFailsClosed+consumptionRejectsMissingPlaceholderAndUnresolvableConfiguration' test-compile failsafe:integration-test failsafe:verify
+```
+
+Compilation and 19 selected cases passed, zero failures/errors/skips. The final
+two lifecycle/concurrency cases were rerun through Failsafe after tightening the
+observable-output assertion ordering; both passed. Both children also passed directly. A scratch-only mutation removed the output filters from a
+classpath copy of the XML: the final concurrency child failed on observable
+**Deferred provider event reached new output**, before registration-count checks.
+This supplements the historical first-remediation failure; it is an output-boundary
+omission control, not a claim to rerun the entire earlier revision. No tracked file
+or PR history was changed for the negative control.
+
+Non-logging adapter text (normalizing only logging imports/guard/call) and the exact
+interface remain byte-identical to `1ba256d`; the POM, configuration bindings,
+timeouts/retry, IO/stream ownership and test pool are unchanged. Unaffected full
+backend, streaming/MinIO, frontend/E2E and VM matrices were not repeated. No complete
+local verify or new JaCoCo percentage is claimed. The 16 successful checks at
+`1ba256d` are historical baseline evidence, not checks of this correction.
+
+Author-side obligation assessment after the focused audit: interface 6/6, adapter
+20/20, overall 26/26. This is remediation-author verification, not fresh independent
+acceptance. Independent delta review, eligible protected approval, final-head CI,
+current-main requirements and downstream/operational qualification remain separate.
 
 ## Purpose
 
@@ -54,7 +2004,7 @@ verification is separate work.
 | Frontend unit/component | Vitest 5 with jsdom and real React DOM; `frontend/src/**/*.test.ts(x)` | Yes (`Frontend`) | Client, provider, router, page, design-preview and presentation behavior against controlled responses | A real backend, browser layout or assistive-technology output |
 | Optional browser harness | `npm run test:browser` (`presentation.browser.cjs`), using the Playwright installed in `e2e/` | No | Chromium/WebKit/Firefox layout at ten widths and 200% zoom, contrast, focus, dialogs, drawer, reduced motion, font loading and preview isolation, with controlled API responses ([interface](#browser-harness-and-e2e-suite)) | Live API integration, screen-reader output |
 | E2E stack lifecycle | `node --test fixtures/*.test.mjs` from `e2e/` (`lifecycle.test.mjs`, `run-inventory.test.mjs`, `stack-recovery.test.mjs`, `preview-control.test.mjs`, `local-stack.test.mjs`, `stack-down.test.mjs`); Python 3 (standard library only) and Node 22.18+ or 24; the coordinator tests use disposable fake checkouts and the real per-account registry, the recovery tests an injected fake Docker CLI, the other tests a stub `docker` on `PATH`, a stub Vite build entry point and a stub Vite preview module | Yes — the `E2E` check of `CI E2E` | CT34 r2: exclusive ownership taken and persisted before Playwright starts; same-checkout and path-alias conflicts refused without touching outputs; isolated checkouts concurrent; nonterminal, corrupt, widened-mode or earlier-device-identity records block reuse; a stale or exported hand-down is refused; unsafe output roots refused; birth-identity process classification (PID reuse never signalled); cooperative preview shutdown over the private channel with no PID fallback; no build or Docker removal while a writer lives; endpoint-bound Docker calls and daemon-confirmed absence (a lost daemon socket is never absence; recorded states are re-verified); interrupted-intent reconciliation; volume associations and unaccounted volumes; verified temporary-path removal; bounded idempotent retry; readiness marker and backend diagnostics | Real Docker, Vite, browsers or the E2E flows themselves ([real-Docker record](#fe24-ct34-r2-lifecycle-implementation--13-november-2026)) |
-| Playwright E2E | `e2e/` (`@playwright/test` 1.63.0, `playwright.config.ts`, `fixtures/`, `tests/learner-flow.spec.ts`), run locally with `npm test` from `e2e/` and by the `E2E` job of `CI E2E`, a required check ([interface](#browser-harness-and-e2e-suite)) | Yes — the `E2E` check of `CI E2E` | Browser → production frontend build → REST → PostgreSQL for the landing page, registration, sign-in, session-ended notice, catalogue, detail, membership, Learner home, My courses, Profile, sign-out, role denial and not-found, on a disposable local stack | Deployed Nginx/TLS behavior, production data; `tests/adaptive-flow.spec.ts` is empty |
+| Playwright E2E | `e2e/` (`@playwright/test` 1.63.0, `playwright.config.ts`, `fixtures/`, `tests/learner-flow.spec.ts`), run locally with `npm test` from `e2e/` and by the `E2E` job of `CI E2E`, a required check ([interface](#browser-harness-and-e2e-suite)) | Yes — the `E2E` check of `CI E2E` | Browser → production frontend build → REST → PostgreSQL for the landing page, registration, sign-in, session-ended notice, catalogue, detail, membership, Learner home, My courses, Profile, sign-out, role denial, not-found, and Instructor course, skill-graph and assessment authoring (Teaching, Course Editor, Skills, Question bank, Quizzes and Assignments), on a disposable local stack | Deployed Nginx/TLS behavior, production data; `tests/adaptive-flow.spec.ts` is empty |
 | VM deployment tests | Six `VM …` CI jobs exercising `deploy.sh`, the VM override, the frontend `release` image and the MinIO initializer image against real containers on the runner | Yes | Script guards, runtime privilege matrix, image identity, HTTPS ingress behavior and MinIO initializer provisioning against disposable MinIO servers on the runner | Any deployment, the real VM or outside-network access |
 | Independent verification | QA01/QA02/QA07/QA13/QA14, DP02 and DP03 procedures by their owners | No | Acceptance on the named environment, when recorded | — |
 
@@ -62,16 +2012,18 @@ verification is separate work.
 
 | Suite | Added by | What it exercises |
 | --- | --- | --- |
+| `FileStorageIntegrationTest` | SH05, 25 November 2026 | Real pinned Compose MinIO store/open/delete with an ephemeral bucket-scoped application identity; exact stream lengths and metadata; safe configuration, lifecycle and exceptions; simulated provider faults and controlled HTTP retry/timeout/logging cases. Extends `AbstractIntegrationTest` under ADR012 §19.3. CO09/AS09 transactions, authorization and QA10 acceptance remain downstream. See [SH05 qualification](#sh05-storage-adapter-qualification--25-november-2026). |
 | `AuthorizationIntegrationTest` | QA01 tests, PR #117 | Registration persists a canonical-email Learner with a verifiable `$2b$` cost-14 BCrypt hash; invalid input, caller-supplied role/status and duplicate or concurrent registrations are rejected without changing stored accounts; invalid credentials get a generic 401. DP01 additions: anonymous nondetailed `/actuator/health` UP/503 DOWN, default-deny for the other Actuator and API-documentation paths, invalid/locked-account JWT 401 and Learner-only 403 ([record](#dp01-private-health-probe-verification--1-november-2026)). AU07 additions (PR #239): digest-only issuance and single-use confirmation; identical 202s for unknown/locked/repeated requests, with only eligible accounts issued; delivery after commit without a held User lock; two concurrent confirmations yield exactly one success; rollback when consumption fails; re-check after the User-lock wait; generic 400 for expired, future, locked and reused capabilities; unchanged CT01 bearer validity; a nested context with unconfigured delivery, where health, registration and login work and nothing is issued; and the production 415 for both recovery operations plus the deny-by-default 403 in the full application context (test-only controllers are `@TestComponent`s and are not component-scanned). `AuthServiceTest` adds real SMTP exchanges with an isolated loopback STARTTLS server: delivery only after STARTTLS and successful AUTH, and no message for a server that does not offer AUTH, rejected credentials, missing STARTTLS, or an untrusted or wrongly named certificate. Uses an ephemeral JWT secret. |
 | `repository/CourseRepositoryIntegrationTest` | QA02 tests, PR #119; CO03/CO14, PR #262; CO06 | Course → Chapter → Lesson → LearningMaterial round trip after flush/clear, published-only catalogue filtering, and database constraint and referential-integrity violations; CO03.content owner rows, scoped reads, appends, reorders and materials, and CO14 adaptive-field storage ([record](#co03-and-co14-course-persistence-and-configuration-guard-verification--21-november-2026)) |
 | `AdaptiveLearningFlowIntegrationTest` | CO14, PR #262 | The Course part of B1-O14/B1-O15: the configuration guard's real transactions, root lock lifetime, outer joining, incompatible contexts, stale managed state, contention with enrollment and NOWAIT, plus the Course storage handoff. Adaptive (AD08) cases are not implemented ([record](#co03-and-co14-course-persistence-and-configuration-guard-verification--21-november-2026)) |
 | `CourseCatalogueIntegrationTest` | CO04/CO05, PRs #96 and #113 | Course access assertions bound to real Auth account checks, catalogue ordering and pagination, hidden-content concealment and snapshot consistency under concurrent publication changes |
-| `EnrollmentIntegrationTest` | FE07, PR #101; CO08, PR #248; CO06 | Catalogue search/filter/paging validation, login binding and JWT, role and authentication precedence, hidden-versus-missing concealment, membership join/leave idempotency and concurrency, rollback, My Courses and CORS for the membership methods. CO08 additions: V009 column shape; CT22 progress calculation, idempotent completion, completion reconciliation and zero-Lesson Courses; admission precedence and concealment without writes; the ACTIVE-only progress summary; per-Course and account-level resume; rollback of progress, status, pointer and visit time together; concurrent completion; Course-root serialization against leave and publication ([record](#co08-progress-completion-and-resume-verification--17-november-2026)). CO06 additions: Instructor authoring over HTTP, Course and Lesson publication reconciliation, the CT12.course Administrator handoff as a Course-root participant, and authoring, Administrator and Learner races on the Course root ([record](#co06-instructor-authoring-and-administrator-course-handoff-verification--22-november-2026)); after the independent re-review, text the database rejects or cannot store, the JSON-only 415 for empty requests, owner success paths, settings NOWAIT versus authoring, and the CT40 structure projection ([record](#pr-265-independent-re-review-remediation-and-ct40-structure-projection--22-november-2026)) |
-| `SampleDataSeedIntegrationTest` | SD01/SD02, PR #116 | Seed loading, reruns, conflicts, target attestation and its consumers ([record](#sd01sd02-seed-verification--30-october-2026)) |
+| `EnrollmentIntegrationTest` | FE07, PR #101; CO08, PR #248; CO06; CO15 and bounded AD11 Course read, PR #285 | Catalogue search/filter/paging validation, login binding and JWT, role and authentication precedence, hidden-versus-missing concealment, membership join/leave idempotency and concurrency, rollback, My Courses and CORS for the membership methods. CO08 additions: V009 column shape; CT22 progress calculation, idempotent completion, completion reconciliation and zero-Lesson Courses; admission precedence and concealment without writes; the ACTIVE-only progress summary; per-Course and account-level resume; rollback of progress, status, pointer and visit time together; concurrent completion; Course-root serialization against leave and publication ([record](#co08-progress-completion-and-resume-verification--17-november-2026)). CO06 additions: Instructor authoring over HTTP, Course and Lesson publication reconciliation, the CT12.course Administrator handoff as a Course-root participant, and authoring, Administrator and Learner races on the Course root ([record](#co06-instructor-authoring-and-administrator-course-handoff-verification--22-november-2026)); after the independent re-review, text the database rejects or cannot store, the JSON-only 415 for empty requests, owner success paths, settings NOWAIT versus authoring, and the CT40 structure projection ([record](#pr-265-independent-re-review-remediation-and-ct40-structure-projection--22-november-2026)). CO15/AD11: held-root skips, rollback, restricted runtime privileges, admitted read-only snapshots and concurrent manual completion ([record](#co15-atomic-lessonprogress-participant-verification--24-november-2026)) |
+| `SampleDataSeedIntegrationTest` | SD01/SD02, PR #116; SD01–SD03 Final, PR #310 | `interim-v1` and `final-v1` seed loading, reruns, conflicts, target attestation, concurrency, rule-level CT36 routes and its consumers, including the CT09 L01 slide upload and protected readback against an isolated MinIO ([record](#sd01sd02-seed-verification--30-october-2026), [Final record](#sd01sd03-final-dataset-completion-and-author-self-audit--28-november-2026)) |
+| `repository/AssessmentPersistenceIntegrationTest` | AS05/AS06; AS07, PR #287; AS09 owner slice, PR #273 | PostgreSQL persistence, constraints, locks and runtime column-privilege ceilings for `questions`, `quizzes`, `quiz_questions`, `assignments` and `submissions` (`COLLATE "C"` + UUID paging, native `SELECT ... FOR UPDATE` blocking concurrent `INSERT INTO submissions` with `55P03`, `AS07` practice quiz profile snapshots, and `ADR012 §19.2` column-privilege checks) |
 | `SharedRestInfrastructureIntegrationTest` | SH01, PR #78 | Spring MVC ProblemDetail, validation and paging with test-only routes; it does not start PostgreSQL or the security chain |
 
-`AdaptiveLearningFlowIntegrationTest.java` and
-`MasteryProgressTransactionIntegrationTest.java` are empty scaffolds.
+`AdaptiveLearningFlowIntegrationTest.java` currently covers Course configuration guards only;
+`MasteryProgressTransactionIntegrationTest.java` remains an empty scaffold.
 
 Merged test code does not complete QA01 or QA02: each Issue's own acceptance
 criteria, independent review and any environment-specific evidence remain open.
@@ -162,8 +2114,9 @@ naming patterns, with explicit exclusions for `**/integration/**` and `**/*$*`.
 Place unit tests in the approved module test locations outside `integration`.
 Current unit suites are under `modules/auth/`, `modules/course/` (including
 `application/service/`), `modules/assessment/` (`AssessmentRepresentationsTest`,
-`QuestionBankServiceTest`, `QuizGradingServiceTest` and the AS06 quiz authoring cases in
-`AttemptServiceTest`), `modules/adaptive/mastery/` and the shared
+`QuestionBankServiceTest`, `QuizGradingServiceTest`, `QuestionSelectionServiceTest`,
+`PracticeQuizProfilesTest`, the AS06 quiz authoring cases in
+`AttemptServiceTest` and the AS09 owner assignment cases in `SubmissionServiceTest`), `modules/adaptive/mastery/` and the shared
 `support/` package. The other module test files are empty scaffolds. The integration base
 class is compiled but is not initialized by this unit-test lifecycle, so
 `./mvnw test` needs no Docker.
@@ -184,6 +2137,44 @@ construction assertions do not verify US-02/04/10 business acceptance, enrollmen
 or progress decisions, adaptive behavior, Spring contexts or PostgreSQL. Later
 dataset-dependent, behavioral and integration consumers retain separate approval
 and execution checkpoints.
+
+### FT02 structural fixture verification — 26 November 2026
+
+[SkillGraphTest.StructuralFixtures](../backend/src/test/java/com/codemastery/modules/adaptive/skillgraph/SkillGraphTest.java)
+is the authorized FT02 structural consumer of
+[SkillGraphFixtures](../backend/src/test/java/com/codemastery/support/fixtures/SkillGraphFixtures.java).
+It consumes the AD01 `Skill`, `SkillPrerequisite` and `LessonSkill` records and,
+separately, AD07's immutable
+`SkillGraph(UUID, List<Skill>, List<SkillPrerequisite>, List<LessonSkill>)`
+under `CT05-REPRESENTATION-2026-11-08-r1` (ADR005 §4.1).
+
+The 14 cases check every caller field, course-qualified prerequisite direction,
+lesson mapping identity, factory/builder equivalence, nullable descriptions,
+reference-only construction without defaults or fixture validation, builder reuse,
+graph reference forwarding, defensive collection copying and immutability, valid
+empty drafts, and explicit null forwarding to production container validation.
+Local UUID sentinels are not seed identities or approved scenario datasets.
+The existing `Representation` group owns graph-invariant oracles; fixtures do not
+duplicate that validation or establish Course lesson ancestry.
+
+Executed by Codex in an isolated PR #295 checkout based on
+`677a6df15f257dd7162f1979f7ec77326ab4a201`, with the FT02 completion changes,
+host Java 25.0.4.1, Boot 4.1.1 and Surefire 3.5.6. From `backend/`:
+
+```sh
+./mvnw -B test -Dtest='SkillGraphTest$StructuralFixtures'
+./mvnw -B test -Dtest='SkillGraphTest$StructuralFixtures,SkillGraphTest$Representation'
+```
+
+**PASS:** the focused run executed 14 structural tests; the final run executed
+24 tests (14 structural and 10 existing representation cases), all with zero failures,
+errors or skips, confirmed in Surefire XML. Application and test compilation also
+passed. The additional representation run checks compatibility with the consumed
+container; it is not new FT02 behavioral coverage. No Docker, Spring context or database
+was used by these cases. This is implementation-author structural verification,
+not independent acceptance, CT05 behavioral/concurrency qualification, CT15 datasets,
+CT36 evaluation, QA03, or production Adaptive flow verification. Those gates and
+required CI/protected integration remain separate.
 
 ## Integration-Test Lifecycle
 
@@ -390,6 +2381,20 @@ npm run report                   # open the last HTML report (read-only; needs n
 python3 fixtures/lifecycle.py inspect  # print this checkout's run record(s) (read-only)
 node --test fixtures/*.test.mjs  # lifecycle regression tests (no real Docker, Vite or browser)
 ```
+
+**Shared catalogue isolation.** Population/pagination-sensitive cases use the
+`@catalogue-reader` tag; cases publishing a test-owned Course use
+`@catalogue-writer`. The automatic fixture in `auth-fixture.ts` uses
+`catalogue-isolation.mjs` to hold a shared/exclusive kernel lock in the disposable
+stack's temporary directory. Readers may overlap; publishers retain exclusivity
+through cleanup. Other cases retain normal parallel scheduling. Publishers register
+each created Course immediately with `catalogue.track(id, ownerHeaders)` and call
+`catalogue.recordPopulation()` after publication. Teardown hides every registered
+Course through the owner API, verifies public concealment and catalogue exclusion,
+and checks the original population. Test and cleanup errors are both retained.
+External targets never acquire this lock or run this cleanup. Kernel exclusion,
+cleanup failures/idempotency and method/path authorization classification are tested
+in `fixtures/catalogue-isolation.test.mjs` by the command above.
 
 **Run lifecycle (`CT34-FIXTURES-2026-11-10-r2`).** `npm test`, `npm run test:chromium`
 and `npm run stack:down` enter through `fixtures/lifecycle.py` (Python 3, standard
@@ -621,7 +2626,7 @@ Together they define eight independent jobs on `ubuntu-24.04`:
 
 | Job display name (ID) | What it runs |
 | --- | --- |
-| Backend (`backend`) | Temurin 25; `./mvnw verify` from `backend/`, including the Testcontainers integration tests on the runner's Docker |
+| Backend (`backend`) | `infrastructure/vm/tests/test-maven-wrapper-pins.sh` (offline host Maven Wrapper pin regression, [record](#pr-293-host-wrapper-pin-remediation-ir293-sec-01--26-november-2026)); then Temurin 25 and `./mvnw verify` from `backend/`, including the Testcontainers integration tests on the runner's Docker |
 | Frontend (`frontend`) | Node 22; `npm ci`, `npm test`, then `npm run build` from `frontend/` |
 | VM deployment script (`deployment-script`) | Checks of `infrastructure/vm/deploy.sh` without starting the application: shell syntax, authorization gates, Compose and provisioning guards, the runtime privilege matrix, env-file custody, preflight against rendered Compose, release-archive identity models and image identity through a real `docker save`/`load` round trip |
 | VM deployment PostgreSQL and containment tests (`deployment-script-postgres`) | The runtime privilege matrix on the real migrated schema, failure containment and published-port verification against real containers |
@@ -756,17 +2761,22 @@ and the earlier steps remain the gate.
 The following are not covered by any executable test in the repository. No
 test-count or coverage-percentage claim is made for them.
 
-- **Empty scaffolds.** Assessment `SubmissionServiceTest` (`AttemptServiceTest` holds
-  only the AS06 quiz authoring cases; its attempt cases wait for AS08);
+- **Empty scaffolds.** Assessment: `AttemptServiceTest` holds only the AS06 quiz
+  authoring cases (its attempt cases wait for AS08) and `SubmissionServiceTest` holds
+  only the AS09 owner assignment authoring/read cases (its submission and grading
+  cases wait for the remaining AS09 slice);
   Interaction and Admin unit tests; Adaptive
-  decision, evaluation, listener, settings, mastery-update, placement and skill-graph
-  tests; `LessonProgressServiceTest`; `AdaptiveLearningFlowIntegrationTest`;
-  `MasteryProgressTransactionIntegrationTest`; `ScenarioLoader`, `TestClockConfig`,
-  `SkillGraphFixtures` and the three adaptive scenario JSON files. They wait for
-  their features and approved contracts.
+  evaluation, listener, settings, mastery-update and placement
+  tests (the decision suites hold the AD11 oracles,
+  [record](#ad11-adaptive-decision-rules-verification--25-november-2026));
+  `MasteryProgressTransactionIntegrationTest`; `ScenarioLoader`, `TestClockConfig`
+  and the three adaptive scenario JSON files. `SkillGraphFixtures` has the bounded
+  [FT02 structural verification](#ft02-structural-fixture-verification--26-november-2026)
+  above; the remaining scaffolds wait for their features and approved contracts.
 - **E2E.** The Playwright suite runs locally with Docker and in the required `E2E`
   check of the `CI E2E` workflow ([CI](#ci)), on all five projects against a disposable
-  stack. It covers only the existing learner cases; `e2e/tests/adaptive-flow.spec.ts`
+  stack. It covers the implemented learner flows and the Instructor course, skill-graph
+  and assessment authoring journey; `e2e/tests/adaptive-flow.spec.ts`
   is empty, and new cases wait for their features and the CT19/CT35 selections.
   `firefox-desktop` first completed a recorded run in CI
   ([SH07 first executions](#sh07-e2e-ci-first-executions--13-november-2026)); it
@@ -779,8 +2789,10 @@ test-count or coverage-percentage claim is made for them.
 - **Deployment.** No test reaches the real VM or checks outside-network access
   (DP01 #71, DP03 #72). The private `/actuator/health` probe is verified only
   locally and in CI ([record](#dp01-private-health-probe-verification--1-november-2026)).
-- **Object storage.** No backend storage adapter exists, so no test covers file
-  upload or delivery (CT09).
+- **Object storage.** SH05 qualifies the backend storage adapter as described in
+  [its scoped record](#sh05-storage-adapter-qualification--25-november-2026).
+  CO09/AS09 file upload/download REST, authorization and transaction lifecycle
+  verification remain downstream QA10 work.
 - **Assistive technology.** No test establishes actual screen-reader output; no
   manual VoiceOver, NVDA or TalkBack session has been recorded.
 - **DESIGN r12 behavior.** FE34 (#255, PR #261) adds unit, component and browser-harness
@@ -1998,6 +4010,403 @@ QA13 acceptance on the team's verification environment, frontend sign-in, MinIO
 object provisioning or file-material delivery. Those gates remain open. This
 implementation and its verification were AI-assisted under the Leader's
 delegation; review remains with the CODEOWNERs.
+
+## SD01–SD03 Final dataset completion and author self-audit — 28 November 2026
+
+Scope: SD01 #59, SD02 #60 and SD03 #190 in PR #310, under the Project Leader's
+“Comprehensive Implementation Completion and Remediation Audit — PR #310”
+instruction, which authorizes completing SD01–SD03 in full and delegates bounded
+technical decisions. Implemented and audited with AI assistance (Claude Code). This
+is an author self-audit, not independent CODEOWNER review, QA13 acceptance or Issue
+closure. Incoming PR HEAD `f2e8ede` (contributor commit kept unchanged), based on
+`main` `e76b375`, which was still current; no integration was needed.
+
+**Effective contracts.** `CT15-F-ADMIN-ACCOUNT-2026-11-15-r1` (ADR013 §3),
+`CT15-F-ADAPTIVE-2026-11-15-r1` completed by r2 (ADR013 §§4.1–4.2, §16.1), ADR002
+CT15.I-data and `CT15-SD-2026-10-30-r3` (T1–T3, M1, M2, V1) for `interim-v1`, ADR005
+§6.2 (policy schema), ADR010 §§4, 11 (CT09 authorization and REST), CT36.F-scenarios
+(ADR013 §5) as the rule-level oracle, and CT01 hashing (`$2b$`, cost 14).
+
+### Incoming assessment (PR #310 at `f2e8ede`)
+
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| IN-01 | P1 | `02` required the three adaptive-policy inputs on every run. The unchanged ADR002 `interim-v1` invocation (target identifier only) now failed with `Required input adaptive_weak is missing.`; the test hid it by always supplying the policy and by filtering `course/python` out of the Interim assertions | Fixed: dataset selector (decision below); Interim tests restored to their `main` form |
+| IN-02 | P1 | The SD01 `final-v1` extension (Administrator, P1–P3) was missing, so `05` could not load from the real seeds; the positive tests inserted the three profiles by direct SQL, all with one shared hash | Fixed: four accounts in `01-users.sql`; the substitute fixture is removed |
+| IN-03 | P2 | L01's PDF provisioning (ADR013 §4.2) was neither documented nor verified; the README still said CT09 was not implemented, although SH05 (#289) and CO09 (#291) are on `main` | Fixed: README Step 6 and an automated CT09 upload/readback |
+| IN-04 | P2 | No concurrency, Final process-argument or Final untrusted-target coverage for the new code paths | Fixed: tests below |
+| IN-05 | P3 | README Step 1 listed migrations V001–V006; `main` has V001–V009 | Fixed |
+
+The PR's `course/python`, graph and Enrollment rows were re-derived independently
+(every UUIDv5, all 20 Lessons and skills, 24 edges, 20 mappings, 3 Enrollments) and
+match ADR013 §4.2; the twenty text materials were checked for technical accuracy.
+They are kept unchanged.
+
+### Delegated decision `SD-F-DATASET-SELECTOR-2026-11-28-r1`
+
+`01` and `02` take one optional input, `seed_dataset` /
+`CODEMASTERY_SEED_DATASET`. Unset or `interim-v1`: exactly the ADR002 inputs and
+rows, unchanged. `final-v1`: additionally the four hashes
+(`CODEMASTERY_SEED_ADMIN_PASSWORD_HASH`, `..._P1_...`, `..._P2_...`, `..._P3_...`)
+and the three policy inputs are required. Any other value is rejected, and so is any
+`final-v1` input supplied without the selector, so a forgotten selector cannot
+silently load only `interim-v1`. `final-v1` also rejects a hash reused for two
+accounts (ADR013 §3: a distinct password per account). The selection is a literal
+comparison before the transaction; it reads no table and takes no lock, and the
+T1 guard order (READ COMMITTED, guard, locks, writes) is unchanged.
+
+Alternatives: always requiring the Final inputs (IN-01, breaks ADR002 T2); inferring
+the dataset from which inputs are present (a forgotten input silently loads
+`interim-v1`); separate Final files (ADR013 places the rows in the existing files and
+excludes new loaders). Authority: the Leader's delegation for SD01/SD02 inputs; it
+changes no schema, API, ADR or application behavior. `03` and `05` are
+`final-v1`-only and unchanged except `05`'s message naming the SD01 selector.
+
+### Implemented
+
+- `01-users.sql`: `user/admin` `admin@example.test` “Administrator Demo” `admin`;
+  `user/p1`–`p3` with the ADR013 display names, all `active`, UUIDv5 in the `final-v1`
+  namespace (`db59a121-…`, `f53df771-…`, `f21a06a2-…`, `e2b24374-…`); the
+  `interim-v1` Instructor and Learner are reused, never duplicated.
+- `02-course-python-fundamentals.sql`: the selector; `course/python` and its policy
+  only in `final-v1`.
+- `sample-data/README.md`: both loading procedures, Final hash generation, Step 6
+  (CT09 upload, publication and protected download with SHA-256), SD04 handoff IDs,
+  messages and limitations.
+
+### Automated test
+
+`SampleDataSeedIntegrationTest` (existing V1 file): **94 cases**. Every positive
+`final-v1` load uses the real `01-users.sql`; no profile account is inserted by a
+fixture.
+
+| Group | Cases | What is asserted |
+| --- | --- | --- |
+| `interim-v1` load, rerun, conflicts | 1 + 1 + 9 | Unchanged from `main`: exactly the Interim rows (3 Courses, no `course/python`) with the ADR002 inputs only; identical reruns by environment and psql variables keep values and `xmin` |
+| Inputs | 18 | The nine Interim cases plus unknown and empty selector, a `final-v1` hash without the selector, missing admin/P3 hashes, `$2a$` and truncated Final hashes, a hash reused from the Interim Learner and one shared by two profiles; each rejected before any write |
+| Upgrade and reload | 1 | `interim-v1` then `final-v1`: every Interim row keeps its values and `xmin`; exact six Users (hashes as supplied, six distinct), `course/python`, 6 Chapters, L01–L20, 20 materials, S01–S20, 24 edges, 20 mappings, 3 Enrollments with NULL resume and visit; every other table empty (no mastery, attempt, answer, progress or recommendation); Final reruns by both input mechanisms and an Interim rerun change nothing |
+| Policy | 1 + 16 | Reduction to canonical pairs; ADR005 §6.2 rejections, a changed policy, a policy without the selector and a wrongly cased selector |
+| Final conflicts | 15 | Admin email taken, P3 ID taken, changed P2 hash, graph without Course, renamed skill, extra skill/edge/mapping, cross-Course mapping, hidden Lesson, profiles without Course, without SD01 profiles (Interim `01`), wrong role, locked profile, left Enrollment; each rolls back completely |
+| Rule level (CT36) | 1 | The graph read back from the database, given to the existing `AdaptiveDecisionEngine`: P1 `skip` L01–L10 then `continue` L11; P2 `skip` L01–L07 then `remedial` L08 with the exact ADR013 §5 reason; P2-R; P3 `remedial` L01; G01–G24 and G′01–G′24 `remedial` to L(p) |
+| Untrusted targets | 14 | As on `main` for all four files, plus `01`/`02` in `final-v1`, all rejected while `ACCESS EXCLUSIVE` locks are held |
+| Concurrency | 6 | READ COMMITTED, REPEATABLE READ and SERIALIZABLE inherited defaults × both datasets (`final-v1` covers `03` on `skills` and `05` on `enrollments`); exact counts `2/3/2/4/5` and `6/4/8/24/25/20/24/20/3` |
+| Process arguments, detector, diagnostics | 2 + 4 + 3 | No password, hash, salt or checksum in any argv, Interim and Final; detector non-vacuity cases and redaction unchanged |
+| Consumers (harness database, isolated MinIO) | 1 | Sign-in of all six accounts with ID, role (`Administrator` for admin) and display name; 401 for another account's password; skill graph 20/24/20; membership `active` for P1–P3 and `none` for the Interim Learner; Interim catalogue still exactly two Courses. CT09: the instructor uploads `sample-slides.pdf` to L01 (201, hidden, no key or filename in JSON, application-chosen ID); P1 gets 404 while hidden; publication; P1's Lesson read lists it; P1's download is `application/pdf`, `no-store` and byte-identical (SHA-256); the Interim Learner gets 403 (ADR010 §4) and anonymous 401. All rows, sessions and the object are removed afterwards; a cleanup failure records isolation loss |
+| Slides | 1 | Recorded SHA-256, PDF markers, 12 pages, author |
+
+The MinIO server and client are the pinned Compose images (the test asserts it),
+with an application identity limited to its own bucket, as in
+`FileStorageIntegrationTest`.
+
+### Executed commands and results
+
+Executed on 28 November 2026 (ICT) with OpenJDK 25.0.4.1 and Docker 29.8.1 on
+macOS, in a separate worktree of the PR branch.
+
+- `cd backend && ./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=SampleDataSeedIntegrationTest`:
+  run 1 had 2 failures, both test defects (a case whose name selected the Final
+  environment, and a 404 oracle where ADR010 §4 specifies 403); after correcting them,
+  94/94 passed (runs 2 and 3, the latter with the Final untrusted-target cases),
+  0 skipped.
+- Fault injection, reverted afterwards: reversing edge S10 → S08 in `03` failed the
+  upgrade and rule-level tests (P2 routed to L10 instead of L08); removing the
+  distinct-hash check failed the two reused-hash cases; removing the selector guard
+  failed the forgotten-selector case.
+- `-Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest -Dfailsafe.runOrder=reversealphabetical`:
+  223/223 passed (seed test first, 94; then `EnrollmentIntegrationTest` 115 and
+  `CourseCatalogueIntegrationTest` 14), so the harness cleanup leaves their exact totals intact.
+- README walkthrough over real HTTP: a disposable PostgreSQL 17 container, the
+  pinned MinIO with a bucket-scoped identity, and the backend jar of this revision
+  (`./mvnw -DskipTests package`) on a free loopback port. The README's bash blocks
+  for Steps 1–6 were extracted and run verbatim, with `compose` mapped to the
+  container and Step 6's `api=` pointed at the port. Flyway applied V001–V009;
+  six `$2b$14$` hashes from six distinct random passwords; the `final-v1` load and an
+  identical rerun exited 0; Step 5 matched (four Courses, six accounts, 20/24/20/3/0);
+  Step 6 uploaded and published the PDF, and P1's download had SHA-256
+  `c4b05622…935d`. The backend logged no error. Containers, volumes and passwords
+  were removed. The `interim-v1` commands were not walked through by hand; the
+  automated tests run the same files with the same inputs.
+
+Not run: the full backend, frontend, E2E, browser, VM or release suites (no
+production, schema, API or frontend change); hosted CI.
+
+### Post-implementation self-audit
+
+The final diff was re-read adversarially against the contracts above: SQL and schema
+consistency, UUIDv5 references, target guard order, isolation and locking, exact-match
+idempotence, credential handling, graph ancestry and direction, Enrollment identity,
+Interim compatibility, policy representation, CT09 lifecycle, documentation and test
+oracles. Confirmed findings, all remediated in this PR:
+
+| ID | Severity | Finding | Remediation and verification |
+| --- | --- | --- | --- |
+| SA-01 | P2 | The README's Final hash block ran after the Interim block's `unset CODEMASTERY_SEED_PASSWORD`, which drops the export, so `jshell` would see no password | `export` added; the README walkthrough generated all six hashes |
+| SA-02 | P3 | The README told operators to unset only the selector before a later Interim load, but the still-exported Final inputs would trip the forgotten-selector guard | The complete `unset` command is documented |
+| SA-03 | P3 | Two test oracles were wrong in run 1 (case naming; 404 instead of ADR010 §4's 403) | Corrected; runs 2–3 pass |
+
+No other actionable finding remains within this scope. Observation, not a defect:
+ADR013 §4.2 places the slides on L01 “Program Output”, while the deck covers
+variables and naming (closer to L02); the approved placement is followed and the
+README states it.
+
+### Remaining dependencies and limits
+
+- **SD04 #191** (`04`, empty): questions, quizzes and assignments. The handoff IDs
+  are in the README.
+- **AD13 #169** (quiz listener and mastery/progress orchestration; empty
+  `QuizSubmittedEventListener`, `MasteryUpdateService`), **AD10 #167** (placement;
+  open PR #304) and **AD08 #166** (settings REST): needed before P1–P3 acquire their
+  states through real Quiz submissions. Each is a substantial Issue and is not
+  absorbed here.
+- **QA05 #217**: the integrated CT36 evaluation and its independently reviewed
+  scenario files; the rule-level check above does not replace it.
+- QA13 acceptance, CODEOWNER reviews and protected integration; deployment-target
+  seeding stays unauthorized (ADR013 §3).
+
+## SD01–SD03 residual lifecycle remediation — 28 November 2026
+
+### Authority, integration and historical review
+
+The Project Leader's **“Targeted Remediation — SD-F-IR-02 Residual, IR-07–IR-08,
+Outer Teardown Quiescence, Isolation-Loss Preservation and MinIO IAM Ownership”**
+instruction authorizes implementation, focused verification, normal main integration,
+commit, push to PR #310's existing branch and a PR-description update. Codex
+(OpenAI) implements this change with AI assistance. Both parties explicitly consented
+to retaining contributor Git author/committer identity `Nguyen Anh Tai
+<anhtaimh01092006@gmail.com>`; authenticated pusher remains `chi-thanh-nguyen`.
+This is remediation-author verification, **FIXED_AUTHOR_VERIFIED**, not independent
+reviewer acceptance, human CODEOWNER approval, QA05/QA13, protected merge or deployment.
+
+The independent final delta review of `ca17dd9283d70fcdda3eef886b703b2914f06780`
+returned **REQUEST_CHANGES**: IR-02 was partially fixed and IR-07/IR-08 were new P2
+findings. It independently ran 146 seed tests, 512 affected cross-suite tests,
+12 diagnostic tests and a three-test compatibility smoke after main advanced to
+`42efe235f90b6fc3c46853eb2a29d6f172e8c9a2`. Its actual outer-teardown, unrelated-loss
+and forced-IAM-collision probes demonstrated the remaining defects. Historical
+review artifacts `sd-final-independent-review-evidence.json` and
+`sd-final-independent-review-probes.zip` are preserved unchanged outside the repository.
+The earlier six-finding review and its REQUEST_CHANGES verdict remain historical.
+
+This remediation integrates main `42efe235f90b6fc3c46853eb2a29d6f172e8c9a2` in the
+separate normal merge commit `4382de6`; the targeted commit adds no production code,
+API, migration, seed, material or governance change. AD10's integration in main does
+not absorb SD04/AD13 or their acceptance into this work.
+
+### Root causes and bounded fixes
+
+| Finding | Remediation | Disposition |
+| --- | --- | --- |
+| IR-02 residual | Every test executor is registered with its database dependencies; unknown attribution conservatively blocks all database cleanup. `shutdownPool` also enrolls previously unregistered executors. Consumer shutdown confirms context inactivity and termination of its captured Tomcat executors. Storage/database deletion requires quiescence as well as ownership; outer cleanup may clean independent quiescent fixtures but cannot bypass a failed inner shutdown. Unknown remote psql completion remains tracked after its Java caller exits. Roles are conservatively preserved while consumers/workers/processes may use them. Incomplete teardown fails. | FIXED_AUTHOR_VERIFIED |
+| IR-07 | Qualification captures exact sanitized failure tokens only within explicitly asserted fault actions and proves the intended checkpoint. Cleanup must succeed before clearing. A shared immutable CAS ledger retains later failures while admission still reports the original first failure; clearing requires the exact first token and an explicitly identified set covering every recorded loss. No global failure snapshot is treated as proof of simulation ownership. An expected teardown refusal cannot claim a genuine provider failure, even on the same thread; per-stage failures are recorded individually. | FIXED_AUTHOR_VERIFIED |
+| IR-08 | Storage has separate bucket/user/policy/attachment states: unattempted, attempted, acknowledged, verified-owned, unknown, deleting, unknown-deletion and removed. All existing-resource checks precede writes. A JVM lifecycle lock and retained name reservations serialize the exclusively owned MinIO instance. Unknown creation never authorizes deletion by name; each successful stage is tracked independently. Cleanup reconciles absent completed deletions only with execution-settlement evidence, without replay, and keeps unresolved stages registered. | FIXED_AUTHOR_VERIFIED |
+
+`AbstractIntegrationTest` changes only because a first-token CAS alone cannot detect
+an unrelated later loss recorded during a simulation: clearing the first token would
+otherwise erase admission's only evidence. The ledger preserves first-failure
+semantics, the old single-token clearing API and all genuine losses; it adds no reset
+or permissive admission. Existing Assessment persistence qualifications that use the
+shared API are exercised separately as affected callers.
+
+MinIO/mc remain pinned to Compose digests. One JVM-owned mc administrator container
+executes quiet, serialized stage operations; each exec owns a unique config/policy
+directory with an exit trap. Raw mc JSON containing access keys or provider failures
+never reaches reports. The qualified missing-user/policy and intentional invalid-secret/missing-policy rejection codes come from actual
+pinned mc/server responses; an unrelated transport failure cannot impersonate the intended server rejection. No developer/deployed storage or database is contacted.
+No distributed production lock or new API idempotency contract is introduced.
+
+### Durable regressions, negative controls and final verification
+
+Regressions exercise the actual outer teardown with failed context shutdown, an active
+JDBC worker, multiple fixtures, independent cleanup and retained roles; scoped,
+unattributed and initially unregistered non-terminating executors; safe retry after
+termination; and unknown remote psql completion after the caller has returned.
+Token tests cover unrelated failures before, during and after the intended first
+simulation, a provider failure inside an expected teardown action, exact-token cleanup and later shared-admission refusal. MinIO tests use
+the real pinned provider for registered and provider-only bucket/user/policy collisions,
+unchanged original credential access and object bytes, all four provisioning stages
+at pre-operation/lost-ack/acknowledged fault boundaries, actual user-creation and policy-
+attachment rejection, and unknown deletion with non-replayed retry. Resource absence alone cannot prove a remote deletion has settled; a transport-unknown execution retains its reservation and fails cleanup.
+
+The qualification probes may reconcile only resources for which that probe separately
+observed the actual operation settle; ordinary cleanup has no such privilege. Failed
+or unknown provisioning remains a failure until ownership and safe disposition can be
+established, or the owned disposable JVM/container lifecycle is discarded.
+
+Executed with Temurin 25.0.4.1, Docker Engine 29.8.1, Testcontainers 2.0.5,
+PostgreSQL 17.11 and the repository-pinned MinIO/mc digests. From `backend/`:
+
+```bash
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest
+
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest \
+  -Dfailsafe.runOrder=reversealphabetical
+```
+
+- Standalone seed: **181 run, 0 failures, 0 errors, 0 skipped**, before the last two exact-rejection witness guards. Both guards subsequently pass their **2-case focused run**; the final combined run re-executes every seed case at the delivered blobs.
+- Final combined execution on the delivered behavioral blobs: **547 run, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**. Actual order: seed **181** → FileStorage **116** → Enrollment **115** → CourseCatalogue **14** → Authorization **121**.
+- Focused lifecycle/token/provider-close and existing shared-harness qualification:
+  **46 run, 0 failures/errors/skips** (43 seed cases plus 3 existing Assessment
+  nested cases); the later exact server-rejection witnesses are covered by the final seed run.
+- Controlled negative mutations: removing the database quiescence gate fails all
+  **3** scoped/unattributed/unregistered worker cases; restoring unsafe loss clearing
+  fails all **4** unrelated-loss cases; bypassing IAM admission triggers the admission
+  assertion and then shared-admission/outer-teardown refusal (**7 Failsafe completed,
+  1 failure, 4 errors**, including the class teardown). These are intentional failing
+  mutation runs, not passing verification. Both source files are restored byte-for-byte.
+
+The first IAM mutation run exposed a diagnostic-oracle problem: cleanup could mask
+its primary admission assertion. The test now preserves that assertion and attaches
+only safe cleanup failures; the final negative run discriminates the adoption defect.
+An initial Docker-sandbox access failure, earlier focused/development runs and the
+pre-final 178/179-case seed and 545-case cross-suite runs are retained as development
+evidence, not used as final-source qualification. An outer-class method selector did
+not select the nested Assessment callers; the corrected wildcard selector executed
+all three, whose actual testcase counts were checked.
+
+Behavioral blobs qualified by the final runs: seed integration test
+`c6f66508f86655712d56ec0808d77404e3db67b5`; shared base
+`c46b627d25b92a8daa24664448f537573b533761`. No behavioral source changes follow the
+final verification start. Authorization XML's header undercounts nested cases;
+Failsafe completed totals and actual testcase elements establish the reported counts.
+
+A single focused adversarial delta self-audit covered quiescence gates, active and
+unknown resource registries, stage ownership, retries, token attribution, concurrent
+loss preservation, diagnostic safety and the actual regression oracles. It identified
+and addressed the later-loss ledger and remote-process/deletion-settlement, qualification-witness, same-action provider-loss and safe provider-close boundaries before
+final verification. The whole shared/backend/frontend/E2E/release/deployment suites
+were not run; hosted workflows were not manually dispatched, rerun or awaited.
+
+### Preservation and remaining gates
+
+IR-01 and IR-03–IR-06 retain their independent VERIFIED_FIXED dispositions at the
+reviewed baseline; this author verification does not reissue independent approval.
+All seed SQL, PDF, identities, dataset literals, policy and README procedures are
+byte-identical to `ca17dd9`. The final seed suite preserves Interim compatibility,
+Final loading and rerun, graph/profile invariants, password handling, actual client/
+server diagnostic controls, and CT09 upload/publication/protected byte readback.
+
+SD01/SD02/SD03 are code-complete within their owned seed/data scope, author-verified.
+The smallest next independent review is the lifecycle/ledger/ownership micro-delta and
+its targeted regressions, not another comprehensive dataset review. Human CODEOWNER
+acceptance, protected integration, QA05 submitted-Quiz evaluation, QA13 and deployment
+remain separate. The initial PDF upload still requires once-per-database operator
+serialization; PostgreSQL diagnostic qualification remains standard PostgreSQL 17
+without extra audit/tracing extensions. Genuinely unknown ownership or quiescence is
+preserved and reported rather than converted into successful teardown.
+
+## SD01–SD03 targeted remediation of SD-F-IR-01–IR-06 — 28 November 2026
+
+### Authority and preserved independent-review baseline
+
+The Project Leader's **“Targeted Remediation — PR #310, SD-F-IR-01–IR-06”**
+instruction explicitly authorizes implementation, focused verification, commit,
+push to `feature/sd03-adaptive-graph-profiles` and PR-description updates. Codex
+(OpenAI) performed this remediation with AI assistance. The original contributor's
+Git author/committer identity is preserved with both parties' explicit consent;
+the authenticated pusher is `chi-thanh-nguyen`. No global Git configuration,
+existing history, production logging, application API, schema or upstream feature
+is changed. Human CODEOWNER acceptance, protected integration, QA05/QA13 and
+production/deployment authorization remain separate.
+
+**Historical evidence remains historical.** The independent comprehensive review
+of `535cc6cc289e0a11b973bf362f8d204c9eff38bc` returned `REQUEST_CHANGES` with six P2
+findings. It independently ran 94 seed cases, a 460-case seed/storage/Enrollment/
+catalogue/authorization cross-suite run and contract-derived rule-level oracles.
+Its GUC, pre-existing-record, lost-response, password, symlink and server-log
+probes demonstrated gaps despite green existing tests. The preceding author
+self-audit and its 94/223 counts are retained above as evidence for that earlier
+revision; its “no other actionable finding” conclusion is not the current verdict.
+The inherited server-log issue was not introduced by PR #310.
+
+The author of this remediation now verifies their own work. All six dispositions
+below mean **FIXED_AUTHOR_VERIFIED**, never independently `VERIFIED_FIXED`.
+
+### Findings and bounded remediation
+
+| Finding | Remediation | Durable discriminating evidence |
+| --- | --- | --- |
+| SD-F-IR-01 (P2) | `01` sets the transaction-local dataset from the validated selector for both modes; no ambient GUC controls validation | Six inherited-setting cases (default/explicit Interim, PGOPTIONS, session/repeated invocation, role and database); equal Interim hashes remain accepted and Final duplicate hashes remain rejected |
+| SD-F-IR-02 (P2) | Consumer tests use a private UUID-named database, private bucket/application identity and their own Spring context. No fixed-ID cleanup or attestation mutation touches the shared harness database. Database/role catalog OIDs bind cleanup ownership; unresolved CREATE acknowledgements stay in a pending registry that forbids successful teardown. Tracked partial bootstrap, orphan-object enumeration, writer completion and sanitized failure boundaries cover teardown | Pre-existing Users/Course/Chapter/Lesson/material/Enrollment/session/token identities and row versions/settings survive; zero-to-four committed-file partial loads; actual closed-connection outer failure, unacknowledged creation and database replacement; MinIO bootstrap collision/nonempty-bucket deletion failure; context shutdown and partial bootstrap failures; later shared-test admission refuses isolation loss |
+| SD-F-IR-03 (P2) | Literal README Python procedure uses checked HTTP statuses, strict JSON/identity/metadata validation, no redirects/proxies or mutation replay, and explicit inspect/upload/resume actions. Unknown uploads require reconciliation; existing hidden bytes are verified before publication | 24 HTTP/parsing/metadata/publication/download/digest/header fault cases, explicit recovery without a second POST, interrupted upload, and real CT09 upload/inspect/resume/duplicate refusal |
+| SD-F-IR-04 (P2) | Every interactive hash read preserves IFS whitespace; JSON encoding preserves exact passwords. Passwords/tokens travel through process memory/stdin/environment, never argv or credential files | Literal README hash blocks round-trip six exact passwords, including 15 spaces, quotes/backslashes, Unicode, a 15-code-point emoji value and 72 UTF-8 bytes; fake and real HTTP clients exercise exact special-character passwords |
+| SD-F-IR-05 (P2) | PDF readback is checked in memory; the procedure creates no download, credential or temporary files | Existing symlink/sentinel target and directory contents survive every procedure fault; concurrent existing-material verification and interruption create no files |
+| SD-F-IR-06 (P2, inherited) | After target attestation and before credential-bearing SQL, `01` applies privileged transaction-local built-in PostgreSQL diagnostic controls and disables psql echo. It fails before hash interpolation if those controls are not permitted; commit/rollback restores settings | Real PostgreSQL client/container logs under inherited statement/duration/debug logging: constraint and statement DETAIL faults, successful load/rerun, insufficient privilege, non-vacuous before/after log markers and same-session restoration |
+
+The diagnostic controls are limited to the attested disposable seed transaction.
+They do not alter database/role/global settings, production logging or another
+connection. The supported image is the repository's standard PostgreSQL 17 image;
+extra audit/tracing extensions and a privileged observer are outside this local
+procedure's trust boundary. The actual credential leak is prevented under the
+supported configuration, rather than merely removed from the documentation.
+
+### Verification and one focused adversarial delta self-audit
+
+The delta self-audit inspected only changed SQL, fixture lifecycle and README
+procedure boundaries against the six findings. It tightened worker joining,
+sanitary exception retention, bootstrap/context-shutdown failure handling and
+pre-existing descendant/session sentinels and unresolved creation tracking before final verification. Test-only PostgreSQL connections and administrator storage calls have bounded connect/read/request budgets; production settings are unchanged. All dataset
+identities, graph/mapping/profile records, policy and CT09 authorization remain
+unchanged. The existing 52 P/G/G-prime/P2-R rule scenarios additionally check ordered
+skip reasons and preservation of Unknown inputs; they remain constructed-state
+rule evidence, not real submitted-Quiz evidence.
+
+Environment: Temurin 25.0.4.1, Docker Engine 29.8.1, Testcontainers 2.0.5;
+PostgreSQL 17.11 from the reviewed hardened Dockerfile; MinIO and mc use the exact
+Compose digests asserted by the suite. Test containers are not reused across JVMs.
+
+Executed from `backend/` (the Surefire selection intentionally matches no unit
+case; Failsafe execution/counts are checked separately):
+
+```bash
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test='SampleDataSeedIntegrationTest#validatedSelectorOverridesInheritedDatasetSettings+credentialStatementsProtectActualServerLogsAndRestoreLogging+seededRecordsAreServedByTheAuthAndCatalogueConsumers+outerConnectionFailureInvalidatesLaterSharedTestsAndPreservesOwnedDatabases+databaseReplacementAtOuterTeardownIsPreservedAndFailsClosed'
+
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test='SampleDataSeedIntegrationTest#readmeProcedure*+literalReadmeProcedure*+documentedInteractiveHashBlocks*+partialConsumer*+privateConsumer*+minio*+contextShutdown*+isolationFailures*'
+
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest
+
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest \
+  -Dfailsafe.runOrder=reversealphabetical
+```
+
+Results (final behavioral source recorded by Git blob hashes before execution):
+
+- Initial targeted core regression: **13 run, 0 failures/errors/skips**.
+- README/password/private-resource regression: **37 run, 0 failures/errors/skips**.
+- Seed suite before the last pending-creation qualification: **145 run, 0 failures/errors/skips**.
+- Pending-creation/outer-teardown/bootstrap qualification: **4 run, 0 failures/errors/skips**.
+- Delta mutation probe, isolated and removed afterwards: **1 run, 0 failures/errors/skips**;
+  the new assertions reject the original `535cc6c` selector behavior and actual
+  PostgreSQL server-log disclosure at their intended assertion boundaries.
+- Final affected cross-suite: **512 run, 0 failures/errors/skips**, in confirmed order: seed **146**, storage **116**, Enrollment **115**, catalogue **14**, authorization **121**. Failsafe completed-count and actual XML testcase elements agree; the Authorization XML header alone undercounts its nested cases and is not used as the total.
+
+Additional real-PostgreSQL probe: an event-trigger fault adds a rejecting constraint
+to the temporary credential table, so the credential-bearing INSERT itself fails.
+With inherited statement-all, zero-duration, error-statement DEBUG5 and parse/plan/
+rewrite logging, actual client/server output contains no supplied hash, salt or
+checksum; public Users remain zero and before/after server-log markers prove capture.
+The independently owned probe database, event trigger and container-local source
+copy are removed. No tracked source modification is needed for this probe.
+
+The first core compile attempt had a test-helper type mismatch, corrected before
+execution. One preliminary cross-suite run was intentionally interrupted to add
+pending CREATE-acknowledgement tracking found during the delta self-audit; it is
+not counted as a completed verification. No functional source changes followed
+the final cross-suite start. Behavioral Git blobs: `01` `25da71735b7398b1ffc39b08e9e6a514c5b3fd73`; seed test `51075cce2909276228073cc47402c2e7d7d1d3b3`; README `21e3db6f8b2b7e961a282f3b782e927b263c8a9d`. The delivered commit must contain these same blobs.
+
+No hosted CI was dispatched, rerun, awaited or used as a substitute for local
+verification. No unrelated full backend, frontend, E2E, VM, release or deployment
+suite ran. No SD04, AD13, AD10 or AD08 implementation was absorbed. A successful
+local author verification is not an independent approving review, QA05 integrated
+CT36 evaluation, QA13 operational acceptance, protected merge or production seeding
+permission. The smallest next review is an independent delta review of these six
+remediations and their focused regression evidence.
+
 
 ## DP01 private health probe verification — 1 November 2026
 
@@ -4397,6 +6806,41 @@ Report results per layer and only after the checks actually run. Unit results do
 establish browser, assistive-technology, backend or deployment behavior, and a design
 preview is never integration evidence.
 
+## IN10 audit recording and read (#184) — 24 November 2026
+
+IN10 (`Refs #184`, [PR #276](https://github.com/chi-thanh-nguyen/codemastery/pull/276)) implements
+CT31 recording and the filterable audit read ([ADR012 §7](decisions/012-batch-07-contract-approvals.md)):
+`AuditAction`, `AuditLogRepository` and its JPA adapter, `AuditLogService`, `AuditLogMapper`, the
+CT01.user-summaries method `UserAccountService.userSummaries` (ADR012 §3.4), the `SecurityConfig` rule
+for `GET /api/admin/audit-logs` and `AdminReportingController`, with the CT17-P6 r10 `audit_logs`
+row ([deployment record](deployment.md)). Placement follows ADR012 §19.3 and
+`CT14-IN10-PLACEMENT-2026-11-24-r1` ([repository structure](repository-structure.md)). This record lists
+what the suites cover and what they do not; it claims no execution result. The pull request records the
+executed commands and counts.
+
+| Suite | Kind | Covers |
+|---|---|---|
+| `modules/admin/application/service/AuditLogServiceTest` | Unit (Mockito, fixed `Clock`) | Row content, microsecond truncation, Administrator-only recording and reading, ADR012 §12 stage order (invalid values are 400 before the role 403, and both before any lookup), filter and paging hand-off, actor names including a missing account |
+| `modules/admin/AuditActionTest` | Unit | The closed nine-code catalogue with target types; exact-match `fromCode` |
+| `modules/admin/AuditLogMapperTest` | Unit | Field-for-field domain/entity mapping; null input |
+| `modules/admin/AdminRequestsTest` | Unit | Query syntax: known single-valued parameters, UUID text, the RFC 3339 date-time grammar (forms ISO-8601 parsing would also accept are 400), offsets normalised to UTC, digit-only paging |
+| `modules/auth/AuthServiceTest` (`UserSummaries`) | Unit | Stored display name and current role literal, unknown IDs omitted, no email/status/credential component, at most 100 IDs, storage failures propagated, and the caller allowlist of ADR012 §3 checked over the production sources |
+| `integration/repository/AuditLogRepositoryIntegrationTest` | PostgreSQL Testcontainer | Insert and read-back, newest-first then id-descending order that ignores caller sorting, AND filters with inclusive `occurredFrom` and exclusive `occurredTo`, true totals beyond the last page, no overwrite of an existing id, no update or delete operation on either audit repository (the Spring Data interface exposes only the two Specification reads, not `JpaSpecificationExecutor`, whose bulk `update` and `delete` would otherwise be callable), the adapter's insert and read under a role holding exactly the r10 row (SELECT, INSERT) and UPDATE/DELETE refused with 42501, the row `record` writes, and the read over HTTP (filters including upper-case UUID text and offsets, both time bounds, paging, actor names) |
+| `integration/InteractionAdminIntegrationTest` (IN10 part) | PostgreSQL Testcontainer, independent committed reads | B7-O07 recording side: the audit row commits only with its caller's change and is invisible to other connections before that commit; an injected audit-insert failure (actor foreign key) surfaces from `record` and rolls the change back; a later failure removes the audit row; a pending JPA-managed caller change is written before the audit INSERT (PostgreSQL `cmin` order), and its failure surfaces from `record` before the INSERT runs; no recording outside a transaction or in a read-only one; one row per call |
+| `integration/AuthorizationIntegrationTest` (`AuditLogReadEndpoint`) | PostgreSQL Testcontainer, production security chain | B7-O12 for CT31.read: 401 before query validation, Learner/Instructor 403 but malformed query values 400 first, a demoted Administrator's token refused by the current role, a locked Administrator 401, exactly the approved page and row fields with no email or status, 400 matrix, no-store on 200, 400, 401 and 403, other methods denied |
+
+Not covered here: the audited actions themselves. B7-O07's per-action catalogue rows, its no-op cases
+and the audit side of B7-O08–O10 need the CT12 user and course services and CT32 moderation (IN11, IN20,
+IN21), which call `AuditLogService.record` and add their cases to `InteractionAdminIntegrationTest`.
+QA06 executes ADR012 §15. A missing actor account cannot occur in PostgreSQL (V006's foreign key), so
+the null `actorDisplayName` fallback is covered by the unit test only. No test forces a 500, whose
+no-store header comes from the same response advice as the 400. Two syntactically valid RFC 3339 forms
+are answered 400 because `java.time` cannot represent them: offsets beyond ±18:00 and the leap second
+`:60`. The read's REPEATABLE READ, read-only transaction is asserted in the repository suite against
+PostgreSQL's own transaction settings. The VM privilege tests
+(`test-deploy-privilege-matrix-contract.sh`, `test-postgres-privilege-matrix-containment.sh`,
+`test-runtime-real-backend-privileges.sh`) carry the r10 cases; CI runs them.
+
 ## AS05 question bank remediation (PR #259) — 20 November 2026
 
 AS05 ([#156](https://github.com/chi-thanh-nguyen/codemastery/issues/156),
@@ -6056,3 +8500,8161 @@ bootstrap control flow, not real signature verification or a real admission.
 No workflow, release verifier implementation, admission policy, environment,
 candidate artifact or VM was changed. Candidate builds, Q00–Q05, Trivy scans,
 the 410 MB candidate verification and real admission/promotion were not run.
+
+## Phase 5 SSH deployment verification — 23 November 2026
+
+Verification of [ADR017](decisions/017-ssh-continuous-deployment.md). Every case uses
+disposable containers, synthetic credentials and keys generated for the run; nothing in
+this section ran a deployment, capture, renewal or change on the Azure VM.
+
+### Suites
+
+| Suite | Where | What it proves |
+| --- | --- | --- |
+| `infrastructure/vm/tests/test_phase5_units.py` (stdlib `unittest`, 30 cases) | CI jobs `Deploy tooling` and `VM continuous deployment and recovery`; local | Flyway CRC32 checksums equal the VM's recorded V001–V006 values; schema compatibility (upgrade, r4 exact-predecessor block, checksum/description/failed/gapped/repeatable history, target ahead = image-only rollback refused, drift, fresh, unknown rule); deferral-rule detection; migration substitution; git tree of `git archive HEAD` equals `HEAD^{tree}` and detects a change; unsafe tar members; deployment context round trip; dispatcher authentication (13 refusals: re-run, other workflow/ref/event, non-authority, mixed actors, other path, bad version/operation/recovery inputs, multi-line note); environment gate (10 fail-closed cases); report; retention (3/7/4, holds, never ageing out the only point) and 16 h/24 h age states; manifest validation (14 mutations, duplicate keys); with OpenSSL 3: CMS round trips (empty, binary, 3 MiB), wrong key, wrong passphrase, corruption, truncation, failed producer leaves no file; set verification against corrupt/truncated components, forged manifest, missing/extra/symlinked files, intruder re-signature, substituted trust key and a different named manifest; VM staging list/ack/prune rules; publication to independent custody and a local HTTPS Blob endpoint (conditional create refusal, readback corruption before marker and ledger, replay/substitution, older cut refused) |
+| `infrastructure/vm/tests/test-phase5-ssh-gates.sh` | CI job `VM continuous deployment and recovery`; local | A disposable Ubuntu 24.04 sshd with the real dispatcher, gate and bootstrap sudoers rule: pin mismatch and missing pin (`Host key verification failed`), unauthorized key, world-readable identity, no tooling, wrong git tree, absolute symlink, exact install, transport check; the deploy role refuses recovery-list/send/ack, capture, tls-renew, timers and `sudo id`; shell metacharacters, command substitution and interactive login refused; interrupted, altered and path-traversal uploads refused; a complete upload becomes a root-only 0600 file |
+| `infrastructure/vm/tests/test-phase5-recovery-roundtrip.sh` | CI (helper-container tar, then host GNU tar as root); local | Real PostgreSQL 17 with V001–V009 and 25 rows, the release's minimal MinIO server (UID 65532) with versions, a delete marker, zero-byte and 3 MB objects and an IAM user; scheduled capture with resume; refusals for a PostgreSQL client session, an unknown container on the network, a running initializer, missing custody and a non-pre-update hold, each restoring the application; `ops.py` lock contention; held pre-update capture and `status`; publication with authenticated decryption, an F1 restore with equal Flyway history and row counts, MinIO structure check, independent copy, ledger and VM acknowledgement; substitution and corruption refused; MinIO restored into a fresh volume, booted with the same identity: every version and delete marker equal, the IAM user restored and still denied; the deploy recovery gate accepts the held, acknowledged, restore-tested point and refuses another manifest digest, a missing acknowledgement and a writer that ran after the cut; `resume` |
+| `infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` (extended) | CI job `VM deployment PostgreSQL and containment tests`; local | All r4 cases unchanged; new CT17-P6 r9 V006 → V009 exercise with empty-history, gap and failed-migration refusals |
+
+### Local results (macOS arm64, Docker 29.8.1, Homebrew OpenSSL 3.6.5, Python 3.9)
+
+- `test_phase5_units.py`: 30 passed (6 crypto cases skip without OpenSSL 3; run with `CODEMASTERY_OPENSSL`).
+- `test-phase5-ssh-gates.sh`: `PHASE5_SSH_GATES_PASS`.
+- `test-phase5-recovery-roundtrip.sh` (helper-container tar): `PHASE5_RECOVERY_ROUNDTRIP_PASS`.
+- `test-postgres-privilege-matrix-containment.sh`: `MATRIX_TESTS_PASS`, `UPGRADE_TESTS_PASS`,
+  `MULTIVERSION_TESTS_PASS`, both containment cases.
+
+Observation: with an inherited non-terminal stdin, Homebrew OpenSSL 3.6.5 ignored
+`-passin`/`-passout` sources and fell back to its UI ("unable to get passphrase"),
+reproduced 205/205 times; with stdin from `/dev/null` 216/216 passed. Every OpenSSL child
+in the tooling and tests now has stdin from `/dev/null` (ADR017 D7).
+The CI results on Ubuntu OpenSSL 3.0.13 are the pull request's.
+
+### Read-only evidence on the VM (23 November 2026)
+
+`deploy.sh preflight` of v0.1.0-rc.1's source revision passed with the real env file,
+Compose model and TLS layout; the source tree transferred to a temporary directory equals
+`release.json` `source_tree`; the Phase 5 schema gate reported **BLOCKED** for that
+release's `deploy.sh` (CT17-P6 r4, V006 target) and **UPGRADE** (V007–V009 pending) with
+r9; capacity passed (57.2 GB free, 2.8 GB required); no unknown project volumes. The
+temporary directory was removed; no container, volume, file under `/etc`, `/opt` or
+`/var/lib`, or database row changed.
+
+### Not run
+
+The `Deploy` workflow against GitHub's `production` environment and the VM (no key,
+environment or bootstrap exists); the NSG gate (no Azure identity); Azure Blob (no
+account); acme.sh staging/renewal; systemd timers; real capture duration; RPO/RTO drills.
+
+## PR #274 author-side remediation verification — 23 November 2026
+
+This is the post-remediation record for the Leader-authorized comprehensive review,
+direct fixes and push on `feature/phase5-ssh-deployment`. Initial HEAD was
+`ba2d7dcc9ca894606ceb454fb4031fd095e8db19`; base/merge-base was
+`e9d6da15b3fe4d581765d1c733abb70698dac779` (28 original changed files).
+Read the final commit/CI snapshot from PR #274; this record does not freeze a later
+concurrent head or claim human approval. Earlier counts in the section above are
+historical. Decisions and operational changes are in [ADR017 §11](decisions/017-ssh-continuous-deployment.md#11-pr-274-review-remediation--23-november-2026).
+
+OpenAI Codex both reviewed and modified the code. Verification below is **author-side
+verification of remediation**, not a separate independent second review. A focused
+independent rereview of SSH/root authority, recovery and interruption handling is
+recommended before protected integration. No review approval or merge was submitted.
+
+### Confirmed findings and disposition
+
+All items below were corrected in the same PR. Source references identify the original
+defective paths at the initial HEAD; the named functions retain the corrected paths.
+`FIXED_AND_VERIFIED` is bounded to the local synthetic/disposable evidence below,
+not real VM/GitHub-environment/Azure qualification.
+
+| ID / severity | Original path and defect; impact | Remediation and evidence |
+| --- | --- | --- |
+| F01 / P1 | `host/codemastery-ops` install-tooling and `ops.py` decode_context: caller-selected tree/hash and approval-looking strings established no trusted provenance. A deployment key holder could install arbitrary root-executed tooling or forge deployment context. | Fixed operator-installed OIDC verifier, exact-command audiences, signed workflow/actor/repository/environment/run claims, GitHub commit-tree check and replay barrier. Original disposable container printed `ARBITRARY_TOOLING_EXECUTED`; final SSH suite rejects key-only calls and untrusted trees, accepts real RSA-signed fixture commands. **FIXED_AND_VERIFIED**. |
+| F02 / P1 | `ops.py` safe_extract and shell tooling extraction: individually relative symlinks could form an escaping chain before a subsequent tree check; concurrent receives could also replace verified inputs before use. | Reject all links/special files/`.git` entries before extraction; serialize transfers/install/consumers. The relative-chain test fails on the original source and passes after correction. Archive-of-HEAD tree equality and valid install still pass. **FIXED_AND_VERIFIED**. |
+| F03 / P1 | `recovery.py` pg_other_clients/capture: samples, an exemptible application name and row counts did not enforce continuous writer exclusion; restart could violate capture/hold. Interrupted evidence was deleted. | Persistent intent, HBA network rejection, local bootstrap-only socket, disabled restart policies, private topology/volume checks, MinIO stop before cut, preserved partials and visible cleanup failures. Real direct TCP writer refused throughout hold; producer failure and abrupt exit tested; explicit fixture reconciliation succeeds. **FIXED_AND_VERIFIED**. |
+| F04 / P1 | `recovery.py` publish_set/restore_test: PG PASS alone minted `+RESTORE_TESTED` while MinIO boot was `NOT_RUN`; P9 accepted the suffix. | Full PG + identical-image MinIO boot, version payload/stat/tag/config/IAM readback and application allowed/denied checks; evidence-bound receipt required at both gates. PG-only regression fails against original source; full disposable path passes; PG-only receipt rejected by P9. **FIXED_AND_VERIFIED**. |
+| F05 / P1 | `ops.py` op_resume/op_deploy: unchanged old container IDs could authorize resume after provisioning/migration already modified state. | Persist attempt before mutation; refuse resume/replay after any attempt; retain evidence and independently check containment. Original source returns RESUMED in the new negative test; corrected source refuses before start. **FIXED_AND_VERIFIED**. |
+| F06 / P2 | `ops.py` op_tls_renew: staging returned from inside try before post-finally health/readback; a partial key/chain rename was not considered replaced. | Shared restart/health/Nginx/served-leaf checks for staging, real and failed challenge paths; rollback both files even between renames. Original staging regression fails; staging positive/negative, real-pair replacement and partial-rename rollback pass. No real ACME operation. **FIXED_AND_VERIFIED**. |
+| F07 / P2 | `recovery.py` publication/prune: an interrupted copy/cloud write could make retries permanently conflict; ledger success skipped a lost acknowledgement; workstation publication/pruning lacked mutual exclusion. | Exclusive lock, authenticated byte-identical reuse, deterministic marker last, existing-copy readback and acknowledgement retry. Local HTTPS conflict/corrupt-read/retry tests and lock exclusion pass. **FIXED_AND_VERIFIED**. |
+| F08 / P2 | `ops.py` verify_state/image_store and `cd.py` report: nested component UP could override overall DOWN; wrong host port/restart policy went unchecked; external failures did not fail reporting; failed discovery guessed graphdriver. | Parse top-level health, enforce 443 and restart policy, refuse failed discovery and fail external deploy/verify reports. Original readiness/port tests fail; corrected positive/negative verification tests pass. **FIXED_AND_VERIFIED**. |
+| F09 / P2 | `cd/nsg-gate.sh` close: failed lookup, including authentication/network failure, was reported as rule absence; priority validation admitted >4096. | Successful list plus final absence readback, explicit unknown/removal failure and numeric bounds. Synthetic CLI tests reject failed lookup/invalid priority and accept verified absence. No Azure API mutation. **FIXED_AND_VERIFIED**. |
+| F10 / P2 | Recovery status/retention counted independently copied but untested points as qualified; VM age used capture-start ID rather than signed cut. New unqualified points could displace qualified retention selections. | Qualified-only ages/retention; signed cut; clock-error state; newest eligible independent/cloud readback before prune; retain partial evidence. 3/7/4, holds, age boundaries, incomplete qualification and cloud fault tests pass. **FIXED_AND_VERIFIED**. |
+| F11 / P3 | `cd.py` parse_request and `deploy-release.sh`: workflow advertised verify's version as optional but required one. | Verify without a version delegates to the current deployment; plan/prepare/deploy still require a version. **FIXED_AND_VERIFIED**. |
+
+### Executed local checks
+
+Environment: macOS arm64, Python 3.9, Docker Engine 29.8.1, OpenSSL 3.6.5;
+synthetic keys/credentials only, task-owned disposable containers/networks/volumes.
+SSH binds only loopback; recovery exposes zero ports. The production VM was never
+contacted. MinIO restore uses the identical captured image and a local-driver tmpfs
+volume; credentials are never printed or committed. OIDC uses real RSA signature
+verification against a root-installed synthetic issuer fixture; it is not a token
+issued by an actual approved GitHub deployment job.
+
+```bash
+CODEMASTERY_OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl \
+  python3 -m unittest -v infrastructure/vm/tests/test_phase5_units.py
+python3 -m unittest -v infrastructure/release/tests/test_release.py
+bash infrastructure/vm/tests/test-phase5-ssh-gates.sh
+CODEMASTERY_OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl \
+  MINIO_IMAGE=cmtest/minio-server:local \
+  bash infrastructure/vm/tests/test-phase5-recovery-roundtrip.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+bash infrastructure/vm/tests/test-deploy-syntax-and-authorization-gates.sh
+bash infrastructure/vm/tests/test-deploy-offline-compose-guards.sh
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+actionlint .github/workflows/deploy.yml .github/workflows/ci-vm.yml
+git diff --check
+```
+
+The Phase 5 unit suite has **45 tests** (15 added), including cryptography; no crypto
+skip with the selected OpenSSL. SSH prints `PHASE5_SSH_GATES_PASS`. Recovery prints
+`PHASE5_RECOVERY_ROUNDTRIP_PASS`, including producer failure, abrupt-process intent,
+held network-writer rejection, full restore publication, PG-only P9 rejection and
+resume. PostgreSQL exercises the unchanged complete privilege matrix, V006→V009,
+empty/gapped/failed/duplicate/repeatable history refusals, column/privilege drift and
+both containment outcomes. Python compilation, shell syntax and actionlint v1.7.12 pass.
+All **59 release verification tests pass**, covering the existing attestation bootstrap and source/tooling
+separation. The full backend/frontend/E2E builds are delegated to the final PR's CI;
+their application source was not changed by this remediation.
+
+Before/fixed-after evidence: six new tests were run against initial-HEAD modules and
+failed (TLS staging, source link-chain escape, overall readiness, port/restart drift,
+post-attempt resume and PG-only full qualification). The root-tooling bypass was
+separately executed in a network-isolated container using a harmless marker script.
+Original failure logs and subsequent runs are under the task's private temporary
+evidence directory; no exploit ran against the Azure VM.
+
+Final rereview of the first remediation commit also tightened F07/F10: reject a signed
+future cut before publication, preserve manifest-bound full restore evidence when an
+additional destination is populated, and count upgraded ledger records as one point.
+The 45-test suite was rerun successfully with explicit future-cut refusal and
+PG-only → full independent → full Azure publication/deduplicated status assertions.
+The TLS regression also injects an unknown initial `docker stop` outcome: ingress
+restart/health/readback still execute, and the operation reports failure rather than
+leaving a possibly stopped frontend without recovery. It failed before the correction
+and all TLS regression cases passed afterwards.
+
+### Readiness limits and release compatibility
+
+Code and disposable testing do not establish operational configuration or production
+qualification. The actual `production` Environment lookup returned HTTP 404; missing
+configuration or insufficient endpoint access cannot authorize deployment. Real
+GitHub-issued SSH command tokens, VM bootstrap/credentials, Azure Blob/RBAC and NSG
+operation, Keychain/scheduler binding, ACME staging/renewal, actual capture/restore
+capacity, reboot/power-loss behavior, measured RPO/RTO and full-product F2/Q08 remain
+unexecuted. External resources/cost, exposure and actual restore/deployment authority
+remain Leader-reserved. Targets are not guarantees.
+
+The live draft `v0.1.0-rc.1` release manifest was downloaded read-only: source
+`1d0658a7215c2a3d3fed569738d522137989b666`, tooling
+`e9d6da15b3fe4d581765d1c733abb70698dac779`. Its source's deploy.sh lacks r9; a separately
+admitted new release containing r9 is required for the existing V006→V009 update.
+The draft was not repromoted, published or modified. No production secret, protection,
+environment setting, Azure resource or real certificate was changed.
+
+## Latest authenticated CI evaluation verification — 24 November 2026
+
+Scope: [ADR015 amendment A2](decisions/015-release-pipeline.md#11-amendment-a2--latest-authenticated-ci-evaluation-24-november-2026)
+in PR #275 (`release.py evaluate-checks`, `candidate-manifest` and `summary`, the
+candidate job of `release.yml`). Run on macOS arm64 with Python 3.9.6 from the PR's
+worktree; the PR's own CI runs the same suite on `ubuntu-24.04`.
+
+### Executed and passed
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s infrastructure/release/tests -v` | 81 tests pass, 28 of them in `CheckTests` (the earlier 6 check tests encoded the superseded rule and were replaced) |
+| Accepted cases | All checks pass on the first attempt; a verified re-run supersedes a failed attempt (failure kept under `superseded`); "re-run failed jobs" with GitHub's re-recorded results of the others; several failed attempts before a passing one; a newer `workflow_dispatch` run on the same commit; `CodeQL` on the revision; the `CodeQL` fallback with equal trees; forged runs ignored and recorded |
+| Refused cases | Newest attempt failed after an earlier success; pending or queued run; `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `stale` or missing conclusion; forged success with the same name and app (also with a real job's URL) over a real failure or a missing job; nine check-run/job mismatches (absent, name, app, commit, status, conclusion, check suite, API URL, web URL); untrusted workflow file, dynamic workflow, a `release.yml` run (the candidate run itself), `pull_request` or `schedule` event, other branch, repository, fork head, commit or malformed attempt; job records of another commit, run or attempt, attempt zero, foreign URLs; an attempt-1 result spliced into attempt 2; attempt and all-attempt listings that disagree; results of different attempts or runs combined; a job name in two workflows; missing required check, job listings or second run listing; runs that change between the two reads; rules without an app, with an unknown app or without a context; fallback over a failed, cancelled or unfinished revision run, a failed or unfinished head run, a head run of another commit or app; a merged pull request of another repository; short or malformed API listings; candidate evidence of another revision or schema, a legacy list, or none for a dispatched candidate |
+| Mutation check (12 mutants of the decisive conditions: check-run binding, newest run, run re-read, trusted events, newest-attempt-only listing, producer ambiguity, newest code scanning run, completed run, no fallback over the revision, workflow file of the revision, listing agreement, `total_count`) | Every mutant fails at least one `CheckTests` test |
+| `bash -n` on `release.sh`, `verify-release.sh`; `py_compile` of `release.py` | Pass |
+| actionlint 1.7.12 (`rhysd/actionlint:1.7.12` image, which runs shellcheck on `run:` scripts) on `release.yml` | No findings |
+
+### Read-only evaluation of `84d10a3` against the live API
+
+The candidate job's reads were replayed with an authenticated `gh` session instead of
+the workflow's `GITHUB_TOKEN`: branch rules (ten required contexts), the
+revision's workflow runs before and after, 21 check runs, the job listings of the newest
+attempt and of all attempts of the five runs, PR #274 and its head's check runs, and both
+trees. Nothing was written to GitHub.
+
+| Required check | Decisive evidence | Superseded |
+| --- | --- | --- |
+| Backend, Frontend, E2E | Jobs `137762520593`, `137762521390`, `137762520438`, attempt 1 of their `push` runs | none |
+| Six `CI VM` checks | Attempt 2 of run 45194866405, e.g. `VM runtime privileges with the real backend` job `137775683393` | attempt-1 jobs, including the failed `137762522469` |
+| CodeQL | Check run `137717841069` (app 57789) on PR #274 head `cac03de`; tree `7c2d462…` equals the revision's | none |
+
+Result: **accepted**, with no ignored check run and the GitHub-managed CodeQL push run
+recorded as untrusted (`dynamic` event). The tooling on `main` before A2 refuses the same
+data (`a later run never overrides it`). On copies of the live data, an added forged
+success (same name, app, check suite and the real job's URL) was ignored and recorded; a
+failed decisive job with that forgery, an attempt 2 without the job, a missing attempt
+listing, a decisive check run missing from the commit's listing, and a re-run starting
+between the two run reads were each refused.
+
+### Not run
+
+- The pull-request rehearsal (`Release rehearsal`) runs only in CI and does not
+  exercise `evaluate-checks` (rehearsals skip source checks); no candidate was
+  dispatched, so the candidate job's API reads have not run on a GitHub runner.
+- No independent review. Produced through AI-assisted development (Anthropic Claude
+  Code) under the Leader's task; GitHub's REST API and documentation, `gh` and actionlint
+  are the tools used; nothing is added to CodeMastery's runtime.
+
+### Review remediation (F1 and F2) — 24 November 2026
+
+An independent Codex security review of `efda42f` returned CHANGES_REQUIRED
+([ADR015 A2.11](decisions/015-release-pipeline.md#a211-independent-review-remediation-24-november-2026)).
+Run on macOS arm64, Python 3.9.6, from the PR's worktree.
+
+**Reproduced before the fix** (on `efda42f`'s `release.py`, synthetic fixtures). In each
+case a newer `workflow_dispatch` run of `ci-vm.yml` had failed `VM B`, and its record was
+garbled:
+
+| Newer run's record | `efda42f` outcome |
+| --- | --- |
+| no `workflow_id` | ACCEPTED, `VM B` taken from the older run 200 (stale success) |
+| no `check_suite_id` | ACCEPTED, stale success |
+| no `created_at` | ACCEPTED, stale success |
+| `workflow_id` `"214"`, `check_suite_id` `true`, `run_attempt` `"1"`, no `path` | ACCEPTED, stale success |
+| `created_at` `"yesterday"`; no `status` | Refused, but only by accident of ordering or status |
+
+F2: `evaluate_checks` had no input for a second read of the PR head. With the first read
+of the head (CodeQL success) the revision was ACCEPTED. A later read showing a newer
+pending or failed CodeQL analysis would have refused it, and the workflow never made that
+read.
+
+Adjacent: an all-attempt job record with the same ID as the decisive job, but conclusion
+`failure` or status `in_progress`, was ACCEPTED (only the ID sets were compared).
+
+**Regression tests.** Five new `CheckTests` tests, plus extended snapshot and CLI tests.
+All of them fail on `efda42f`: 21 failing subtests, run through a shim that passes the
+first reads and ignores the second-read inputs `efda42f` lacked. All pass after the fix:
+
+| Test | Covers |
+| --- | --- |
+| `test_malformed_newer_run_never_lets_an_older_success_decide` | The three confirmed cases (missing `workflow_id`, `check_suite_id`, `created_at`) and six more malformed fields |
+| `test_malformed_record_of_an_unrelated_run_is_still_ignored` | Runs that are positively out of scope (event, branch, path, commit) stay recorded and ignored, even when incomplete |
+| `test_conflicting_job_records_with_the_same_id_are_refused` | Same ID, different conclusion, status, name or commit |
+| `test_codeql_evaluation_appearing_between_the_reads_is_refused` | Newer pending, queued, failed or cancelled CodeQL on the PR head at the second read; decisive run changed or gone; missing second read; unrelated names may change |
+| `test_check_runs_of_the_revision_changing_between_the_reads_are_refused` | New pending or failed CodeQL on the revision, new forged run, a run gone, missing second read |
+| `test_runs_that_change_while_being_read` (extended) | Eight run fields differing between the two reads |
+| `test_cli_with_the_files_the_workflow_writes` (extended) | `--pr-check-runs-after` required; a newer queued CodeQL in it refuses (exit 3) |
+
+**Results:**
+
+- `python3 -m unittest discover -s infrastructure/release/tests -v`: **86 tests OK** (33 in `CheckTests`).
+- Mutation check: 6 new mutants (malformed records ignored, no `created_at` validation, no PR-head re-read, no revision re-read, ID-only job comparison, reduced run-field comparison) and the earlier 12 re-run. All 18 are killed.
+- `bash -n` on both scripts and `py_compile` pass.
+- actionlint 1.7.12 on `release.yml`: no findings.
+
+**Read-only re-evaluation of `84d10a3`** with the fixed tooling and the workflow's new
+read order: rules, workflow files, runs, check runs, job listings, PR #274, head check runs,
+trees, then head check runs again, revision check runs again, and runs again. Result:
+**ACCEPTED**, identical to the first evaluation:
+
+- the six `CI VM` checks come from attempt 2 of run 45194866405, with the failed
+  `137762522469` superseded;
+- `CodeQL` comes from check run `137717841069` on `cac03de`;
+- no check runs are ignored;
+- the GitHub-managed `dynamic` CodeQL run is recorded as untrusted.
+
+On copies of this live data, each of the following was refused:
+
+- a newer failed `CI VM` run without `workflow_id`;
+- the same without `check_suite_id`;
+- the same without `created_at`;
+- a newer pending or failed CodeQL check run on `cac03de` at the second read.
+
+Not run: GitHub Actions CI on the new head, which the task excluded; the pull-request
+rehearsal; an independent re-review.
+
+### Second independent review remediation (N1 and N2) — 24 November 2026
+
+Scope: PR #275 at starting head `a741dc6339f4272a0f01fa9ddd6d19246b220595`, under the
+Leader's explicit N1/N2 remediation instruction ([ADR015 A2.12](decisions/015-release-pipeline.md#a212-second-independent-review-remediation-n1-and-n2-24-november-2026)).
+OpenAI Codex implemented and validated this follow-up; these are developer results,
+not an independent re-review or integration/release approval.
+
+**Before/after evidence.** The new `WorkflowSourceTests` extract and execute the actual
+`Resolve and verify the source revision` shell from `release.yml` with deterministic
+Git/API stubs and the real Python CLI. Running those tests in an isolated archive of
+`a741dc6` produces eight failing subtests: all five N1 inputs and all three N2 mutations
+are incorrectly ACCEPTED (exit 0). With the fix, each returns REFUSED (exit 3).
+
+| Coverage | Results after remediation |
+| --- | --- |
+| N1's five confirmed inputs: month 00, February 30, empty event/branch/path | REFUSED in evaluator and actual workflow shell |
+| Invalid calendar/ranges, non-leap and century leap days, year zero, hour/minute/second overflow, fractions, offsets, lowercase UTC marker, trailing newline, missing/incorrect types | REFUSED; both failed and incomplete newer runs covered |
+| Empty/missing/wrong-type trust fields; whitespace/control text, malformed commit/branch/path; malformed repository shapes and ID types | REFUSED without accidental stale selection |
+| Valid leap days (including 2000), year rollover, chronological order, equal-time ID ties and reversed response order | Correct deterministic latest-run selection |
+| N2 final-snapshot repository/head-repository ID and web-URL mutations/removals; equal-valued float substitutions and malformed nested identity shapes | REFUSED; both source and PR-head check-run web URLs covered |
+| Canonical integer/decimal-string repository IDs; changes to unused display/volatile fields | Accepted; no extra volatility in the gate |
+| Original F1 missing metadata, F2 pending/failed CodeQL race, legitimate full/partial reruns | Actual-shell cases pass; existing evaluator tests also pass |
+| Forged checks, same-ID job conflicts, attempt selection, tree-equality fallback, candidate evidence, admission and release-chain gates | Existing regression tests pass |
+
+Executed locally on macOS arm64, Python 3.9.6:
+
+- `python3 -W error::ResourceWarning -m unittest discover -s infrastructure/release/tests -v`:
+  **95 tests PASS**, including **39 `CheckTests`** and **3 `WorkflowSourceTests`**
+  (15 deterministic shell executions).
+- `python3 -m py_compile infrastructure/release/release.py infrastructure/release/tests/test_release.py`: PASS.
+- `bash -n infrastructure/release/release.sh infrastructure/release/verify-release.sh`:
+  PASS; the extracted source-resolution shell also passes syntax validation.
+- `git diff --check`: PASS. Actionlint is unavailable locally and was not run.
+
+**Authentic read-only source replay.** With the patched evaluator, replayed the actual
+workflow's GET sequence for `84d10a3202ef96b0230eff6c22db060a08bcc02d`: live branch
+rules, workflow files, paginated runs/checks/jobs, merged PR #274 and equal Git trees,
+then PR-head checks, source checks and workflow runs again. Result: **ACCEPTED**, all
+10 required contexts qualified. Backend/Frontend/E2E use attempt 1; all six CI VM
+contexts use attempt 2 of run `45194866405` (runtime job `137775683393`, with failed
+attempt-1 job `137762522469` superseded). CodeQL remains check `137717841069` on
+`cac03de579a9e0a655737dcc573bfd8c6a809d6c`. No check runs are ignored; the dynamic
+workflow remains excluded. No SHA exception is implemented.
+
+The existing snapshot limitations in ADR015 A2.8 remain. PR #275 CI was not queried,
+waited for or rerun. No candidate, admission, promotion or deployment was performed.
+Independent re-review of this follow-up remains outstanding.
+
+## CO15 atomic LessonProgress participant verification — 24 November 2026
+
+Implementation of CO15 ([#178](https://github.com/chi-thanh-nguyen/codemastery/issues/178))
+against `CT22-ATOMIC-2026-11-12-r1` ([ADR011 §3](decisions/011-batch-06-contract-approvals.md#3-ct22atomic--course-participation-and-execution-reads)).
+`LessonProgressService` gains the two actorless participant methods
+`readExecutionState` and `applyMasterySkips` with the nested `LearnerCourseState` and
+`LessonState` records. Both join the caller's transaction (no own `@Transactional`), check
+before any other read or write that it is an active, read-write READ COMMITTED transaction
+holding this Course's root marker (`CourseRepository.currentTransactionFacts`), never commit
+and let every failure propagate. `EnrollmentRepository` gains the Course-internal
+`publishedLessonPlacements`, `lockProgress` and `markMasterySkipped`.
+
+| ADR011 §3 obligation | Covered by |
+| --- | --- |
+| Marker check before any read or write: no transaction, read-only, wrong isolation, missing or another Course's root → `IllegalStateException` | `LessonProgressServiceTest.participantRefuses*`; `EnrollmentIntegrationTest.participantRefusesAUnitWithoutTheSameCoursesHeldRoot` (row lock without marker, another Course's marker, no transaction) |
+| State: `active`/`completed`/`left`/`none` (null `enrollmentId`), stored adaptive fields, published Lessons only in canonical order with placement, absent rows false/false | `LessonProgressServiceTest.executionState*`; `EnrollmentIntegrationTest.masterySkipInsertsSkippedProgressAndCompletesMembershipUnderTheHeldRoot`, `hiddenLessonAndLeftMembershipAreRejectedWithoutWrites` |
+| Skips: joined membership required, unpublished/foreign IDs rejected, empty set no-op, Enrollment then progress locks, absent → insert both true, incomplete → both true, completed unchanged, ACTIVE/COMPLETED recalculated as CT22.progress, idempotent | `LessonProgressServiceTest.masterySkips*`, `emptySetIsANoOp`, `absentOrLeftMembership*`, `hiddenOrForeignLesson*`; `EnrollmentIntegrationTest.masterySkipNeverRelabelsAManualCompletionAndUpgradesAnIncompleteRow` |
+| Never commits: a later caller failure rolls the skip and status back with the unit | `EnrollmentIntegrationTest.callerFailureRollsBackTheMasterySkipWithTheWholeUnit` |
+| Caller allowlist (no REST, scheduler or other module) | `LessonProgressServiceTest.participantMethodsHaveOnlyTheApprovedCallers` (source scan: only `LessonProgressService` and Adaptive's `MasteryUpdateService`/`AdaptiveDecisionService` may reference the methods) |
+
+**Original implementation report (historical):** the PR author recorded the following local
+runs on branch `feature/course-atomic-progress`, based on `main` `53e9b1e`:
+
+| Command | Result |
+| --- | --- |
+| `cd backend && ./mvnw -Dtest=LessonProgressServiceTest test` | 66 tests, 0 failures or errors |
+| `cd backend && ./mvnw -B verify` | BUILD SUCCESS; Surefire 980, Failsafe 413 (`EnrollmentIntegrationTest` 100), 0 failures, errors or skips |
+
+These are local developer runs, not independent review, QA or CI evidence.
+
+### CO15 remediation and bounded AD11 Course read — 24 November 2026
+
+The follow-up starts at PR #285 head `ea864b210dbb2caad50a5a46a25399875c0ab3a0`, containing
+`main` `670383b92f428e2219f36f615e4dcc79f2febe48`. The Project Leader's explicit instruction
+**“CodeMastery — PR #285: Complete CO15, Add AD11 Course Read, Remediate Findings”** authorizes
+the implementation, supporting tests, bounded technical choices and minimal runtime extension,
+with Course owner @TamiaoNguyen's consent. No higher contract, migration, dependency or REST
+operation changes; OpenAPI and frontend types therefore need no change.
+
+**AD11 handoff:** `public LearnerCourseState readLearnerState(UUID courseId)` in the existing
+Course `LessonProgressService`. CT03 `requireLearnerCourseAccess` runs before Course business
+reads and uses its existing `permitsLearning` (ACTIVE or COMPLETED). CT01 supplies the current
+Learner; no caller-supplied learner identifier. Missing/hidden Course is concealed as 404;
+LEFT/absent membership on a published Course is 403; Instructor/Administrator is 403. Tests
+observe authentication 401 and those mappings through the existing `/progress` admission/REST
+boundary, without adding a route for this internal method. A published different Course with
+no membership is 403, not 404.
+
+**Transaction choice within the bounded authorization:** MANDATORY plus read-only
+REPEATABLE READ metadata checks. A joined transaction ignores the annotation's isolation and
+read-only declarations, so the method explicitly rejects incompatible contexts before admission.
+MANDATORY requires the caller to own the snapshot; REQUIRED could start an unintended standalone
+snapshot, while REQUIRES_NEW would split the composition's snapshot. No root check/marker,
+root write lock, write transaction, mutation, event, reconciliation or automatic replay is added.
+The method reuses `executionState` and `publishedLessonPlacements`, returning self identifiers,
+stored membership/configuration and only published Lessons with actual flags, false/false for
+absent progress, canonical Chapter/Lesson order and unchanged positions/gaps.
+
+**Deep immutability:** persistence mapping already deep-copies JSON, but it cannot enforce a
+public record's invariant on direct construction or a different provider path. The record now
+uses existing `Course.immutableJsonObject`; nested maps/lists and the Lesson list are copied and
+unmodifiable, null settings and JSON nulls are preserved, and decimal values retain their approved
+representation. A mutable-source regression checks original and returned objects at every level.
+
+**Runtime correction:** [CT17-P6-PRIVILEGES-2026-11-24-r11](deployment.md#ct17-p6-privileges-2026-11-24-r11--co15-atomic-progress-within-the-adr012-192-ceiling-24-november-2026)
+adds only UPDATE (mastery_skipped), within ADR012 §19.2. The prior matrix could insert a new skip
+but failed with 42501 when the actual adapter upgraded an existing incomplete row. This is
+reproduced with the pre-r11 Course privileges and fixed with the exact r11 Course subset.
+No claim about privileges currently provisioned on the real VM is made.
+
+| Additional obligation | Actual regression evidence |
+| --- | --- |
+| Admission first; identity/provider failures propagate without Enrollment/configuration reads; no write or lock call on a learner read | `LessonProgressServiceTest.learnerState*`, with ordered calls and no further interactions |
+| ACTIVE/COMPLETED, same-Course published-only placements, ordering gaps, manual/skipped/absent flags and stored adaptive settings | `EnrollmentIntegrationTest.learnerStateReadsPublishedCanonicalPlacementsActualFlagsAndStoredSettingsWithoutWrites` |
+| Genuine read-only REPEATABLE READ; no root marker/lock, assigned write xid or state transition; method joins an existing snapshot across a concurrent commit of publication, Enrollment, placement and settings | `learnerStateReadsPublishedCanonicalPlacementsActualFlagsAndStoredSettingsWithoutWrites`, `learnerStateKeepsAccessEnrollmentPlacementsAndConfigurationInTheCallersSingleSnapshot` |
+| Restricted-role read-only admission and state read, including CT03's column-limited material lookup | `learnerStateAlsoWorksReadOnlyUnderTheRestrictedRuntimeCoursePrivileges` |
+| Actual participant insert, incomplete-row update, manual-label preservation, repeated skips and post-write Enrollment status under the restricted role | `actualParticipantSqlWorksUnderR11AndRollsBackMidBatchFailureWithEnrollmentAndCallerWrites` |
+| Injected PostgreSQL failure after an earlier progress update rolls that update and the caller's resume write back; later caller failure rolls inserted progress and status back | the same test, plus `callerFailureRollsBackTheMasterySkipWithTheWholeUnit` |
+| No thread/transaction marker leak; wrong isolation/read-only rejected even with a marker; root wait against concurrent manual completion preserves its manual label | `executionParticipationRejectsReadSnapshotsAndDoesNotLeakTheRootToAnotherThreadOrTransaction`, `masterySkipWaitsForManualCompletionOnTheRootAndDoesNotRelabelItsCommittedRow` |
+| Pre-r11 UPDATE fails with 42501 and rolls back; r11 still denies identifier/ancestry rewrites, DELETE and TRUNCATE | `actualIncompleteRowUpdateFailsWith42501UnderThePreR11RoleAndNothingCommits`, `r11StillDeniesProgressIdentityRewritesEraseAndTruncate` |
+| Only approved Adaptive composition callers; Course never reads mastery or accesses another module's persistence | `participantMethodsHaveOnlyTheApprovedCallers`, `learnerStateHasOnlyTheApprovedAdaptiveReadCallers`; focused source review |
+
+The NOLOGIN roles in the Java tests hold exactly the relevant Course rows, not the bootstrap
+superuser's privileges. Write-test roles/ACLs are created inside rolled-back transactions;
+the read-only test creates its role outside the read unit and removes its grants/role in `finally`.
+The containment suite separately exercises the complete provisioned runtime matrix.
+
+**Remaining upstream work (not absorbed):** no additional missing upstream implementation was
+necessary for these two Course deliverables, so no less-than-20% exception was used. The remaining
+AS07 profile read is a substantive independent capability (set-based candidate/whole-membership
+filter, immutable profile, transaction/caller allowlist and B8-P09 tests); implementing it here
+would absorb much of AS07's Final-specific dependency, not just a shared-file helper. AD16's
+learner mastery reads and any query-specific runtime SELECT extension must ship with that consumer
+and its tests; r8 already permits SELECT (user_id, skill_id, state), but not SELECT (id) or SELECT *.
+AD11 still needs its practice selector, `RecommendationService` read composition, controller/DTO
+and real endpoint tests. The pure decision engine/resolver and AD14 append service present on this
+base do not deliver that endpoint. `readOwnedLearnerState` serves different CT33 consumers and is
+excluded. These responsibilities remain with AS07 #158, AD16 #171 and AD11 #168, respectively.
+
+**Not covered and still gated:** Adaptive execution (AD13 #169), Assessment event publication
+(AS12 #161), Attempt lifecycle (AS08 #159), the Course assessment guard entries (ADR007 §3.1) and full QA04
+`MasteryProgressTransactionIntegrationTest` are still missing on this base. Participant tests
+therefore acquire/mark the real Course root directly; they do not prove the missing guard callback
+or full quiz-result/mastery/progress/history transaction. LD-11 joint owner review, independent
+CODEOWNER review, required CI, protected integration and the ADR011 §5 operational/QA gates
+remain separate. Author-side code completeness does not satisfy the whole CO15 Issue DoD or
+establish full AD11 integration, release or deployment readiness.
+
+**Follow-up execution evidence:** macOS arm64, Temurin OpenJDK 25.0.4.1, Docker Desktop
+29.8.1, repository Testcontainers PostgreSQL image and disposable VM-test PostgreSQL 17.11.
+All commands ran in the isolated PR #285 worktree; no shared or production database was used.
+
+| Command | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -B -Dtest=LessonProgressServiceTest test` | Host retry: 74 tests, 0 failures/errors/skips. The initial sandbox attempt had 74 MockMaker initialization errors because local agent attachment was restricted; this was an environment failure, not a passing run |
+| `cd backend && ./mvnw -B -Dtest=LessonProgressServiceTest -Dit.test=EnrollmentIntegrationTest verify` | BUILD SUCCESS; 74 unit + 111 integration tests, 0 failures/errors/skips, before the final three integration cases were added |
+| `cd backend && ./mvnw -B verify` (final sources, completed 24 November 2026, 22:24 ICT) | BUILD SUCCESS; Maven reports 1,023 unit + 485 integration tests, including all 114 `EnrollmentIntegrationTest` cases; 0 failures/errors/skips |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | PASS: 27 relations, r1 history and all effective extensions through r11; r11 replaces just one row |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | PASS: 94 successful SQL probes (including expected SQLSTATE denials), exact grants, CO15 absent/incomplete/manual/repeat checks, idempotency/drift/escalation/ownership, V008→V009, V006→V009 and both failure-containment cases |
+| `bash infrastructure/vm/tests/test-deploy-syntax-and-authorization-gates.sh` | Exit 0 |
+| `bash -n infrastructure/vm/deploy.sh`; `bash -n infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh`; `git diff --check` | Exit 0 |
+| `docker build -t codemastery-backend:pr285-ea864b2-review backend`, then `bash /private/tmp/pr285-runtime-tests.sh` | PASS: 143 HTTP/runtime checks, `RUNTIME_CONSUMER_TESTS_PASS` and `RUNTIME_UPGRADE_TESTS_PASS`; 0 backend permission-denied/42501 log entries. The scratch script equals `test-runtime-real-backend-privileges.sh` except its two image-tag assignments, avoiding replacement of a shared local tag |
+
+The final XML contains 1,023 unit and 485 integration `testcase` elements, matching Maven's
+summaries. Summing only root `tests` attributes gives 1,021 and 481: the existing AuthServiceTest
+and AuthorizationIntegrationTest reports have 215/217 and 105/109 attribute/case counts,
+respectively. This observed reporting discrepancy is retained explicitly; no failing/error/skipped
+case is present. The informational CI XML-attribute summary can therefore show smaller totals.
+No unrelated test/reporting harness change was made. Frontend/E2E and real VM qualification were
+not run; no changed frontend/public operation exists in this PR. All evidence above is author-side
+verification, not independent QA, CODEOWNER approval or release acceptance.
+
+## AS07 practice-difficulty port, selection rule and practice quiz profiles verification — 25 November 2026
+
+PR #287 ([#158](https://github.com/chi-thanh-nguyen/codemastery/issues/158)) implements the
+effective Final AS07 Assessment deliverables under
+[ADR001](decisions/001-modular-monolith-module-boundaries.md),
+[ADR007 §§5–7](decisions/007-batch-03-contract-approvals.md#5-ct23composition),
+[ADR011 §8 (`CT07-DIFFICULTY-2026-11-12-r1`)](decisions/011-batch-06-contract-approvals.md#8-ct07difficulty)
+and Leader Decision E02 in
+[ADR013 §§19.1–19.3, 19.8, 19.10 (`CT23-PRACTICE-PROFILES-2026-11-15-r1`)](decisions/013-batch-08-contract-approvals.md#193-ct23-practice-profiles-2026-11-15-r1--assessment-read):
+
+- **AS07.port:** `PracticeDifficultyProvider` (`DifficultyLevel targetDifficulty(UUID courseId, UUID skillId)`)
+  in `modules/assessment/application/port/PracticeDifficultyProvider.java`, owned by Assessment with
+  no production caller under E02.
+- **AS07.select:** pure, deterministic `CandidateQuestion`, `fallbackOrder` and
+  `selectPracticeQuestions` in `QuestionSelectionService.java`, preserving existing CT23 explicit
+  composition (`requireOrderedCourseQuestions`, `requireCourseMembers`) unchanged and uncalled in
+  production under E02.
+- **CT23-PRACTICE-PROFILES-2026-11-15-r1:** `QuizService.readPracticeQuizProfiles(UUID courseId, Set<UUID> skillIds)`
+  and immutable `PracticeQuizProfile`, enforcing `Propagation.MANDATORY` and read-only
+  `REPEATABLE_READ` caller-snapshot metadata before executing one minimal set-based query across
+  `quizzes`, `quiz_questions` and `questions`, ordered deterministically by Java
+  `String.compareTo(title)` then canonical lowercase `quizId`. No new database grant is required:
+  existing `CT17-P6 r6` (`questions` `SELECT`) and `r7` (`quizzes`, `quiz_questions` `SELECT`)
+  already cover the query.
+
+**Placement.** `modules/assessment/QuestionSelectionServiceTest.java` and
+`modules/assessment/PracticeQuizProfilesTest.java` are bounded unit-test placements authorized on
+PR #287 (recording them in `repository-structure.md` requires a separate governance update). Real
+PostgreSQL persistence, query-count, snapshot and privilege assertions extend the existing
+`integration/repository/AssessmentPersistenceIntegrationTest.java`.
+
+| Obligation | Actual regression evidence |
+| --- | --- |
+| `AS07.port` exact signature, Assessment ownership, zero production callers, no Adaptive decision imports | `QuestionSelectionServiceTest.practiceDifficultyProviderExposesExactCt07SignatureInAssessmentPortPackage`, `portAndQuestionLevelSelectionHaveNoProductionCallersAndPreserveBoundaries`, `sourceScannerDetectsInvocationsAndReferencesWithoutMatchingDeclarationsOrNonCode` |
+| `AS07.select` conforming port double, `UNKNOWN`/`WEAK` → `EASY`, `LEARNING` → `MEDIUM`, `MASTERED` → `HARD`, exact fallback orders (`EASY→MEDIUM→HARD`, `MEDIUM→EASY→HARD`, `HARD→MEDIUM→EASY`), per-skill independent fallback, membership-position order without count cap, duplicate/null/invalid input rejection, unchanged CT23 explicit composition | `QuestionSelectionServiceTest` (12 unit tests) |
+| `CT23-PRACTICE-PROFILES` `Propagation.MANDATORY` + read-only `REPEATABLE_READ` caller snapshot required before repository access; concurrent commits invisible inside the caller's snapshot and visible in the next | `PracticeQuizProfilesTest.declaresMandatoryReadOnlyRepeatableReadTransactionAndMinimalRecordShape`, `rejectsAbsentReadWriteOrNonRepeatableReadCallerTransactionBeforeRepositoryAccess`; `AssessmentPersistenceIntegrationTest.practiceQuizProfilesRequireAndJoinCallersReadOnlyRepeatableReadSnapshot` (PostgreSQL) |
+| Published `practice` only, Course scoping (even when foreign skills appear in `skillIds`), nonempty membership (no `NOT EXISTS` vacuous-truth match on empty quizzes), whole-membership skill containment, uniform and mixed-difficulty aggregation, UTF-16 `String.compareTo` title order + canonical lowercase UUID tie-break | `PracticeQuizProfilesTest.aggregatesMinimalDifficultyRowsOrdersDeterministicallyAndReturnsImmutableProfiles`; `AssessmentPersistenceIntegrationTest.practiceQuizProfilesFilterWholeMembershipKindPublicationAndCourseInOneMinimalQuery` (PostgreSQL) |
+| `B8-P09` one query per nonempty call (0 queries for empty `skillIds`), data minimality (no prompts, options, answer keys, question IDs, attempts or scores), execution under a `NOLOGIN` PostgreSQL role granted only column-level `SELECT` (`quizzes(id,course_id,title,kind,publication_status)`, `quiz_questions(quiz_id,question_id)`, `questions(id,skill_id,difficulty)`) while prompt/options/key/attempt reads fail with `42501`, and caller allowlist (`RecommendationService` only, no Assessment REST exposure) | `PracticeQuizProfilesTest.onlyAdaptiveRecommendationServiceMayCallReadPracticeQuizProfiles`; `AssessmentPersistenceIntegrationTest.practiceQuizProfilesFilterWholeMembershipKindPublicationAndCourseInOneMinimalQuery`, `practiceQuizProfilesExecuteUnderColumnMinimalPrivilegesWithoutAnswerOrAttemptAccess` (PostgreSQL) |
+| Invalid stored V004 row values, blank/NUL/unpaired-surrogate titles and inconsistent titles fail closed (`IllegalStateException`); immutable list and difficulty sets | `PracticeQuizProfilesTest.rejectsNullArgumentsAndInvalidStoredRows`, `aggregatesMinimalDifficultyRowsOrdersDeterministicallyAndReturnsImmutableProfiles` |
+
+**Downstream and external boundaries (not implemented here):** Adaptive's
+`PracticeDifficultySelector`, `RecommendationService` practice-recommendation composition and
+`GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation` belong to AD11 (#168);
+per-difficulty seed quizzes belong to SD04; Learner UI consumption belongs to FE09 (#194); E2E case
+`A-4` belongs to FE26; evaluation and limitation disclosure belong to QA05/QA08 and DO03.
+
+Executed locally on 25 November 2026 (macOS arm64, Temurin OpenJDK 25.0.4.1, Docker Desktop 29.8.1,
+Testcontainers PostgreSQL 17.11) in the isolated PR #287 worktree based on `main` `40db8f5`:
+
+| Command | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -B test -Dtest='QuestionSelectionServiceTest,PracticeQuizProfilesTest,QuestionBankServiceTest*,AttemptServiceTest*,QuizGradingServiceTest,AssessmentRepresentationsTest'` | BUILD SUCCESS; 167 unit tests (including `QuestionSelectionServiceTest` 12 and `PracticeQuizProfilesTest` 8), 0 failures, errors or skips |
+| `cd backend && ./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AssessmentPersistenceIntegrationTest` | BUILD SUCCESS; 12 PostgreSQL integration tests, 0 failures, errors or skips |
+| `cd backend && ./mvnw -B verify` | BUILD SUCCESS; Surefire 1,048 unit tests, Failsafe 488 PostgreSQL integration tests, 0 failures, errors or skips |
+| `git diff --check` | Exit 0 |
+
+These are local author/remediation runs, not independent QA, CODEOWNER review or release acceptance.
+
+## AD11 adaptive decision rules verification — 25 November 2026
+
+**Scope and authority.** AD11 (#168), PR #278, on `main` `b954077` (after AD14 PR #277, CO15
+PR #285 and AS07 PR #287). The Project Leader's instructions **“CodeMastery — Complete AD11 on
+Existing PR #278 After PR #277 and PR #285 Merges”** and **“CodeMastery — Complete 100% AD11 on
+Existing PR #278 After AS07 Merge”** authorize the AD11-owned code, every AD16-owned read the
+endpoint needs, and other upstream slices below about 30% of their owning Issue. Consumed contracts:
+`CT24-DECISION-2026-11-12-r1` (ADR011 §6), `CT07-ROUTING/DIFFICULTY/REASONS/BINDING-ORACLES-2026-11-12-r1`
+(ADR011 §§7–10), `CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1` (ADR013 §19.4, Leader decision E02
+option a), CT33 `readLearnerState` (ADR011 §13, CO15), `CT23-PRACTICE-PROFILES-2026-11-15-r1`
+(ADR013 §19.3, AS07) and `CT17-P6-PRIVILEGES-2026-11-23-r8`. No contract, migration, dependency,
+privilege-matrix or frontend change.
+
+**Pure rules.** `AdaptiveDecisionEngine.decide` and `NextLessonResolver` (test-out, remedial-first,
+continue), `AdaptiveDecisionEngine.prerequisiteWarnings` (US-06 warning, guidance only) and
+`PracticeDifficultySelector` (mapping, fallback order and the §19.4 `recommendPractice` rule with both
+fixed English reasons). `PracticeDifficultyProvider` keeps no production caller.
+
+**REST binding (`b8ReadPracticeRecommendation`).**
+`GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation` in `RecommendationController`
+(DTOs in `RecommendationResponse`), composed by `RecommendationService.readPracticeRecommendation` in
+one read-only REPEATABLE READ transaction: CT33 `readLearnerState` (CT03 admission, ACTIVE/COMPLETED)
+first; then the Lesson must be one of that state's published Lessons (else 404); with the stored
+`adaptiveEnabled` false or no Course skill mapped to the Lesson the result is null and nothing else is
+read; otherwise Adaptive's `SkillRepository` skills and mappings, the AD16 state read and Assessment's
+`readPracticeQuizProfiles` for exactly the Lesson's skills feed `recommendPractice`. The route rule in
+`SecurityConfig` requires authentication only, so malformed UUIDs and query parameters are 400 before
+the Learner-role 403 that CT03 decides. Success and MVC errors carry `Cache-Control: no-store`.
+OpenAPI marks only this operation implemented.
+
+**AD16 read slice.** `LearnerSkillMasteryRepository.findStates` (one native
+`SELECT skill_id, state … WHERE user_id = ? AND skill_id IN (…)`, within the r8 column grant, no entity
+load) and `MasteryQueryService.readStates` (joins only a read-only REPEATABLE READ caller transaction;
+every requested skill returned, an absent row as Unknown). The Mastery Map, guidance, insights and
+their REST operations remain AD16's.
+
+| Oracle | Evidence |
+| --- | --- |
+| B6-R01–R03, R07, R08, R12 | `AdaptiveDecisionEngineTest.b6R0*`, `b6R12*`, plus the skip-reason name-order case |
+| B6-R04–R06, R14 (decision side) | `NextLessonResolverTest.b6R0*`, `b6R14*` |
+| ADR011 §7.2 tie-breaks (lesson-less Weak skill last, lowercase-UUID-text ties, canonical test-out order) | `NextLessonResolverTest.aWeakSkillWithoutAPublishedLesson…`, `weakSkillsTiedOnLessonIndex…`, `candidatesWithTheSameTargetLesson…`, `testOutsFollowCanonicalOrder…` |
+| B6-R11 | `PracticeDifficultySelectorTest.mapsAllFourMasteryStates`, `usesTheContractFallbackOrderForEachTarget`, `selectsTheFirstAvailableLevel…` |
+| B8-P01–P06 (rule) | `PracticeDifficultySelectorTest.b8P0*` |
+| B8-P01–P04, P06 (PostgreSQL, HTTP) | `AdaptiveLearningFlowIntegrationTest.b8TheRecommendationFollowsStoredMasteryAndTheUniformPublishedPracticeBankOverHttp`: absent row as Unknown, easiest target governs, hidden/`test`/`diagnostic`/mixed/empty/other-skill/other-Course Quizzes excluded, a subset-covering Quiz included, fallback template, recomputation from stored rows, unmapped Lesson and disabled Course null; exact field set and lowercase codes |
+| B8-P06–P09 composition order and fail-closed integrity | `PracticeDifficultySelectorTest.ReadPracticeRecommendation` (admission first; 404, disabled and unmapped paths read neither mastery nor Assessment; profiles requested for exactly M(L); invalid provider results are 500s; transaction attributes; no port or publisher) |
+| B8-P07 | `AdaptiveLearningFlowIntegrationTest.b8P07AdmissionAndUnavailableLessonsFollowTheContractOrderWithoutReadingMasteryOrAssessment`: 401 (missing/invalid token), 400 (malformed IDs, also for an Instructor; query), 403 (Instructor, Administrator, absent and LEFT memberships), 404 (hidden/missing Course, hidden/missing/foreign Lesson), COMPLETED admitted; every error `no-store` problem JSON with no mastery or Quiz SQL issued |
+| B8-P08 | `…b8P08TheRecommendationWritesNothingPublishesNothingAndRunsInTheCallersReadOnlySnapshot` (no row changed, no event, no transaction ID assigned, read-only REPEATABLE READ; a read-write READ COMMITTED caller refused) and `…b8TheRecommendationIsOneSnapshotEvenWhenAWriterCommitsBetweenItsReads` (a mastery row and a Quiz publication committed between admission and the mastery read are invisible, then visible) |
+| B8-P09 | AS07's `PracticeQuizProfilesTest.onlyAdaptiveRecommendationServiceMayCallReadPracticeQuizProfiles` now passes with this real caller; `…b8TheWholeCompositionNeedsOnlyTheRuntimeMatrixSelectGrants` runs the whole read under a role holding only matrix SELECT rows (column-limited `learner_skill_masteries` and `learning_materials`) |
+| Safe 500 | `…b8AProviderFailureIsASafeNoStoreServerError` |
+| AD16 state read | `AdaptivePersistenceIntegrationTest.stateRead*`, `queryService*` (one column-projection statement, learner and skill scoping, r8 role, caller snapshot, absent → Unknown, refused contexts) |
+
+**Not in AD11 (other Issues' evidence, not claimed).** B8-P08's attempt-start/submission half
+(CT04-START/CT08-EVIDENCE capture of a recommended Quiz) needs AS08's attempt runtime; B8-P10 (SD04
+dataset), B8-P11 and the Lesson page entry (FE09), E2E A-4 (FE26), the SD03 two-profile evaluation
+(QA05), orchestration (AD13) and `/adaptive-guidance`, the Mastery Map and insights (AD16).
+**Placement.** All tests extend existing files; no test file is added, so no
+`repository-structure.md` inventory change is needed. ADR013 §19.8 lists `AuthorizationIntegrationTest`
+for the B8-P07 admission oracle; it is implemented in `AdaptiveLearningFlowIntegrationTest`, which
+drives the same production security chain and holds the other B8 PostgreSQL cases.
+
+**Port implementation (recorded, not implemented).** ADR011 §8 names `PracticeDifficultySelector`
+as the only implementation of Assessment's `PracticeDifficultyProvider`, for a caller that only the
+Leader-reserved CT04-START/CT08-EVIDENCE amendment (ADR011 §17 option b) would have created. Leader
+decision E02 adopted option a and not option b (ADR013 §19.1); ADR013 §19.2 routes the practice
+difficulty through the selector's pure mapping, “never the port”, and the Leader's AD11 instruction
+keeps the port without a production caller. No class implements the port: an uncalled adapter
+that reads the current learner's mastery would add an unused, security-relevant path. If the
+Leader wants that adapter anyway, it is a small AD11 follow-up under ADR011 §8's admission order.
+
+**Execution evidence.** macOS arm64, Temurin OpenJDK 25.0.4.1, Docker Desktop 29.8.1,
+Testcontainers PostgreSQL, in an isolated PR #278 worktree; no shared database.
+
+| Command | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -B -Dtest='AdaptiveDecisionEngineTest,NextLessonResolverTest,PracticeDifficultySelectorTest' test` (pure rules, earlier head `dff6dbb`) | 47 tests (24, 13, 10), 0 failures/errors/skips |
+| `cd backend && ./mvnw -B verify` (earlier head `dff6dbb`, before the REST binding) | BUILD SUCCESS; 1,063 unit + 485 integration tests, 0 failures/errors/skips |
+| `cd backend && ./mvnw -B -Djacoco.skip=true -Dtest='PracticeDifficultySelectorTest,AdaptiveDecisionEngineTest,NextLessonResolverTest,PracticeQuizProfilesTest,QuestionSelectionServiceTest,LessonProgressServiceTest' test` (final sources) | 167 unit tests (20 including 10 in `ReadPracticeRecommendation`, 24, 13, 8, 23, 79), 0 failures/errors/skips; the AS07 profile-caller, CT33 learner-state-caller, port-caller and new AD16 state-caller allowlists all pass |
+| `cd backend && ./mvnw -B -Djacoco.skip=true -Dtest=NoSuch -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='AdaptiveLearningFlowIntegrationTest,AuthorizationIntegrationTest,AdaptivePersistenceIntegrationTest' verify` (before the audit fixes) | BUILD SUCCESS; 110 + 109 (XML root attribute 105, the known discrepancy above) + 24 PostgreSQL integration tests, 0 failures/errors/skips |
+| `cd backend && ./mvnw -B -Djacoco.skip=true -Dtest=NoSuch -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AdaptiveLearningFlowIntegrationTest#b8*,AdaptivePersistenceIntegrationTest' verify` (final sources) | BUILD SUCCESS; 6 + 24 PostgreSQL integration tests, 0 failures/errors/skips |
+| `git diff --check origin/main` | Exit 0 |
+
+AI-assisted review (one comprehensive audit in a separate Claude Code review context) found no P0/P1
+issue. Its P2 (no port implementation) is recorded above as an E02 consequence; its P3 findings
+(exception documentation, an AD16 caller allowlist, this record's scaffold list and placement note, a
+positive control for the no-mastery/Assessment-SQL check, a missing final newline) are fixed in this
+change. It is not CODEOWNER or human review.
+
+These are local author runs on the final sources unless stated; they are not independent QA,
+CODEOWNER review or release acceptance. The full backend suite, frontend, E2E and VM checks were not
+rerun for this change.
+
+## FE15 consolidation and Instructor upstream integration verification — 25 November 2026
+
+Author-side verification of the consolidated FE15 (#200) pull request ([#273](https://github.com/chi-thanh-nguyen/codemastery/pull/273), superseding [#272](https://github.com/chi-thanh-nguyen/codemastery/pull/272)) under the Project Leader's explicit upstream-integration authorization. In addition to FE15 (`Questions` bank, `QuestionEditorSheet`, `Quizzes` list and `QuizEditor`), PR #273 delivers the bounded upstream slices required for the real Instructor assessment workflow:
+
+- **FE32 (#224):** role-aware Instructor navigation (`Teaching` → `/teach` and `Catalogue` → `/courses`), `/teach` post-sign-in start page and logo target, and parent-aware active section highlighting across `/teach/courses/...`.
+- **FE14 (#199):** `instructorCourseApi` (`CT21.authoring` Course, Chapter and Lesson operations), `TeachingHomePage`, `CreateCoursePage` (`/teach/courses/new`), and `CourseEditorShell` / `CourseEditorFrame` (`S18` header, publication toggle, `Content · Skills · Assessments · Settings` tabs, and `D12-3` single shared `getOwnedCourse` and `getOwnedSkillGraph` state per `courseId` and session generation).
+- **FE18 (#203):** `CourseSkillsSection` (`S20` `Skill graph` and `Lesson mapping` tabs against `AD07` `CT05` endpoints, with stale-skill refresh coordination into `Assessments`).
+- **AS09 (#160, owner slice):** `CT10.rest` owner Assignment operations (`POST /api/courses/{courseId}/assignments`, `GET /api/courses/{courseId}/owned-assignments`, `GET /api/courses/{courseId}/owned-assignments/{assignmentId}`, `PUT /api/courses/{courseId}/owned-assignments/{assignmentId}`, `PUT /api/courses/{courseId}/owned-assignments/{assignmentId}/publication`) in `AssignmentController`, `AssignmentService`, `AssignmentRepositoryImpl` and `SecurityConfig`, enforcing `ADR010 §14` Stage 1–4 error precedence, `REPEATABLE READ` snapshots, and `READ COMMITTED` writes that lock the Assignment row with native `SELECT ... FOR UPDATE` on `public.assignments` without the Course-root guard (ADR010 §10), and targeted JPQL column updates within `ADR012 §19.2`.
+- **FE16 (#201, owner slice):** three-view `AssessmentsPage` (`Questions | Quizzes | Assignments` at `/teach/courses/:courseId/assessments?view=questions|quizzes|assignments`), `AssignmentsView` (`Title`, `Deadline`, `Related lesson` with `(hidden)` and one-time course re-read, `Publication`, `Submitted`, `Graded`) and `AssignmentEditor` (`S19` create/edit/publish/hide, lossless microsecond `deadlineAt` preservation when untouched, and `F14` error/unknown-outcome recovery).
+
+Executed locally on macOS arm64 (Temurin OpenJDK 25.0.4.1, Node 24.21.0, Docker Engine 29.8.1) from the isolated PR #273 worktree:
+
+| Command or check | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -B verify` (rebased onto `main` `bb31410`) | `BUILD SUCCESS`; Surefire and Failsafe suites pass with 0 failures, errors or skips (`SubmissionServiceTest`: 26 AS09 unit/MockMvc cases; `AssessmentPersistenceIntegrationTest`: `COLLATE "C"`, `FOR UPDATE` `55P03` lock contention and `ADR012 §19.2` column-privilege checks alongside AS05/AS06/AS07; `AuthorizationIntegrationTest$AssignmentAuthoringEndpoints`: HTTP Stage 1–4 precedence and CRUD/publication round trips) |
+| `cd frontend && npm run typecheck && npm test && npm run build` | `typecheck` exit 0; Vitest 776 tests in 20 files passed (`routes/index.test.tsx` 91, `assessmentAuthoringApi.test.ts` 40, `skillGraphApi.test.ts` 17, `assessmentAuthoring.test.tsx` 26); `vite build` exit 0 |
+| `cd frontend && npm run test:browser` | Chromium 153.0.8010.12: 69 passed, 0 failed, 0 scenarios not exercised |
+| `cd e2e && node --test fixtures/*.test.mjs` | 155 tests in 37 suites passed, 0 failed |
+| `cd e2e && npm test -- --project=chromium-desktop --project=chromium-mobile --project=webkit-desktop --project=webkit-mobile` | 91 passed, 0 failed, 5 skipped by design across Chromium and WebKit desktop/mobile on the disposable Docker stack, including the new `instructor course, skill graph and assessment authoring` end-to-end journey; Firefox did not launch inside the local macOS agent sandbox and runs in `CI E2E` on `ubuntu-24.04` |
+| `bash infrastructure/vm/tests/test-deploy-syntax-and-authorization-gates.sh` and `test-deploy-privilege-matrix-contract.sh` | Exit 0 (`MATRIX_CONTRACT_SYNC_PASS`) |
+
+**Interactive real-backend Playwright CLI check.** A disposable PostgreSQL + Spring Boot + production `vite preview` stack was driven with `playwright-cli` in Chromium against real REST and database state:
+
+- Instructor sign-in landed on `/teach` with `Teaching` active in the navigation bar and `CodeMastery home` pointing to `/teach`. On a course with zero skills, both the empty `Questions` bank and `QuestionEditorSheet` rendered `Go to Skills` and navigated to `/teach/courses/:courseId/skills`.
+- Switching across `Content`, `Skills`, `Assessments` and `Settings` inside `CourseEditorShell` issued 0 duplicate `getOwnedCourse` or `getOwnedSkillGraph` `GET` requests (`D12-3`).
+- Authoring verified end to end: Chapter and Lesson creation, publication and reordering; Skill creation, prerequisite linking, `409` cycle rejection, Lesson-to-Skill mapping (and `1 skill mapped` reflected in `Content`); `single_choice`, `multiple_choice` (3 options, 2 correct) and `true_false` question creation, unused edit (`200`) and unused delete (`200`); `409` refusal when deleting a quiz-referenced question; `409` refusal when replacing a question with a committed `attempt_answers` row followed by `Save as a new question` (`201`) preserving the original question; empty-quiz `409` publish refusal, `ADR013` mixed versus uniform `Practice` difficulty summaries, question reordering, quiz publish/hide and unused-quiz delete handover notice; Assignment creation at `…/assignments/new` linked to a hidden lesson (`(hidden)`), URL replacement, edit/save, publish/hide, list columns and Course publish/hide confirmations.
+- Recovery, themes, viewports and authorization: stopping the backend container before `Save changes` sent exactly 1 `PUT` (no automatic retry), preserved the draft and showed `"We couldn't confirm whether your changes were saved."`; restarting the container and clicking `Try again` re-read `Current version:` alongside the draft, and a deliberate `Save changes` returned `200`. Full page reload on `/teach/courses/:courseId/assessments?view=assignments` restored the session via the `HttpOnly` refresh cookie with empty `sessionStorage` and `document.cookie`. `Light`, `Dark` and `System` modes updated `data-color-scheme`; no horizontal overflow occurred at `360`, `768`, `1024`, `1280` or `1440 px` across 8 Instructor screens plus the open `QuestionEditorSheet`; foreign published courses returned `403`, foreign hidden courses concealed as `404`, and a Learner visiting `/teach` saw the `403` role denial state.
+
+**Remaining independent scope and governance gates.** Learner assignment reads/file submissions and Instructor submission grading (`AS09` remaining 7 `b5*` operations, `FE09`, `FE16` learner slice, `FE17`), lesson-detail/material/file authoring (`CO07`, `FE14`), adaptive-settings toggle (`AD08`, `FE18`), learner insights (`FE19`) and Q&A (`FE13`) remain with their respective Issues. Runtime database grants for `CO06` Course writes and `AS09` `assignments`/`submissions` are not yet in the `CT17-P6` matrix (`docs/deployment.md`). Shared `AssessmentsPage` boundary gate `G7` (`#200`/`#201`), independent `CODEOWNERS` reviews and protected merge remain open; these developer checks are not independent QA or CODEOWNER approval.
+
+## PR #273 audit remediation verification — 25 November 2026
+
+A read-only audit of PR #273 at `be522b4` found these defects. They are fixed on the same pull request under the Project Leader's implementation authorization:
+
+- **N1:** a failed `getOwnedSkillGraph` read on the `Questions` view was retried continuously, about 500 requests per second. The course editor context changed identity on every render, and the stale-refresh path also reloaded after an error. `useOwnedSkillGraph` and `useOwnerRead` now return memoized values. `refreshSkillsIfStale` reloads only after an S20 skill change, and not while a read is in flight. A failed read is retried only by `Try again` or a later deliberate opening.
+- **N2:** at 320 to 390 px the Assessments section grew to its segmented switch's min-content width. The canvas clips horizontal overflow, so the assignment cards were cut off. The section and view containers now use `minmax(0, 1fr)` with `minWidth: 0`.
+- **N3:** the S20 skill form ran several CT05 writes. A refusal after an earlier commit was reported as a plain failure. Edge additions now run first, because a CT05 409 on `addCoursePrerequisite` means a new cycle. Removals and the name and description follow. The first failure stops the sequence with no compensating write. The message names what was saved, what was refused and how many changes were not attempted. The graph is re-read, and the draft stays on screen. A created skill whose prerequisite is refused stays bound to the form, so saving again edits it instead of creating a duplicate.
+- **N4:** the graph canvas showed `0 questions` for every skill, although CT05 returns no question references. Production now passes no count, and the canvas shows and names a count only when its source supplies one. The preview fixtures keep theirs.
+- **N5:** primary navigation, the CodeMastery home link and the account menu's `Profile` item left a dirty quiz or assignment editor without asking. A scoped shell navigation guard (`ShellNavigationContext` in `layouts/DashboardLayout.tsx`, provided by `Workspace`) lets the editors and the course editor frame show their existing `Leave without saving?` dialog. The router is unchanged. Browser Back (A15), sign-out and session end are not intercepted.
+- **N6:** focus fell to `<body>` after a keyboard map or unmap in `Lesson mapping`. After the re-read, focus returns to the row's `Add skill` control. If that control is disabled, it goes to a chip's remove control, and otherwise to the lesson title.
+- **N10:** `sameAssignment` compared deadlines with `Date.parse`, which keeps only milliseconds. `sameInstant` now compares RFC 3339 instants exactly to the microsecond.
+- **N9:** the AS09 descriptions in `docs/api/openapi.yaml` and the FE15 record above now state that owner assignment writes lock the Assignment row `FOR UPDATE` in a `READ COMMITTED` transaction without the Course-root guard, as ADR010 §10 requires. Earlier text claimed CO14's Course-root lock. The backend is unchanged.
+
+N7 is unchanged. DESIGN.md S19/S20 ask for the server's detail and field errors. The backend returns only CT18.minimum generic details, with no `errors[]`, and the shared client keeps no server text. This stays a contract mismatch pending a Leader decision. The QuestionEditorSheet test now asserts the production 400 at form level, and labels its field-error case as hypothetical.
+
+Executed locally on macOS arm64 (Node 24.21.0, Docker Engine 29.8.1) from an isolated worktree:
+
+| Command or check | Observed result |
+| --- | --- |
+| `cd frontend && npm run typecheck` | Exit 0 |
+| `cd frontend && npm test` | 20 files, 787 tests passed. That is the 776 existing tests plus 11 regression tests in `assessmentAuthoring.test.tsx` for N1, N3, N4, N5, N6 and N10. With the four N1 source files reverted to `be522b4`, both N1 tests fail, the first by timing out in the request loop |
+| `cd frontend && npm run build` | Exit 0 |
+| `cd frontend && npm run test:browser` | Chromium 153.0.8010.12: 69 passed, 0 failed |
+| Interactive `playwright-cli` (Chrome) against a disposable PostgreSQL + Spring Boot + production `vite preview` stack | See below |
+
+- **N1:** under a persistent mocked 500, 1 skill-graph `GET` in 10 s, compared with 5,541 before the fix. One `Try again` adds exactly one `GET`. With the backend container stopped, opening `Questions` after a failed S20 change re-read once in 5 s, compared with 2,185 in 3 s before.
+- **N2:** no element under `main` extended past the viewport outside a horizontally scrollable container. This was checked with `getBoundingClientRect()`, not document `scrollWidth`, at 320, 360 and 390 px, for `Questions`, `Quizzes` and `Assignments` (including a 300-character title), in Light and Dark.
+- **N3:**
+  - Renaming a skill while adding a cycle-closing prerequisite sent only `PUT …/prerequisites/…` (409). PostgreSQL kept the old name and the draft stayed on screen.
+  - Creating a skill whose chosen prerequisite was deleted elsewhere gave `POST` 201 and then `PUT` 404. The form became `Edit Arrays`, and only one row exists.
+  - When the edge was added (204) and the rename's response was lost, both outcomes were stated.
+- **N4:** canvas names were `Variables, 0 prerequisites` and `Loops, 1 prerequisite`, with no question count, while PostgreSQL holds a question for `Variables`.
+- **N5:** for dirty assignment and quiz editors, `Teaching`, `Catalogue`, the home link and `Profile` each showed exactly one dialog with `Stay` focused. `Stay` kept the route and draft, and `Leave` reached the destination. Back links are still guarded. A dirty Settings tab showed one dialog for shell navigation and one for a tab switch. Sign-out was not blocked. Learner navigation showed no dialog.
+- **N6:** with the keyboard only, focus stayed in the lesson row after mapping and unmapping, including when every skill was mapped.
+
+The stack was removed afterwards: containers, volumes, network, images and the preview process. The backend, the full Maven suites, the E2E suite and the VM checks were not rerun locally because no backend or E2E source changed. Their evidence is CI on `be522b4` and CI on the pushed head. These are author-side checks, not independent QA or CODEOWNER review.
+
+## PR #273 U1–U6 remediation verification — 25 November 2026
+
+An ultrareview of PR #273 at `49eaff6` reported findings U1–U8. The Project Leader's instruction "CodeMastery — PR #273: Independent Finding Verification & Autonomous Remediation" (25 November 2026) authorized independent verification and remediation on the same pull request. Each finding was re-verified against source, contracts and runtime evidence:
+
+- **U1 (confirmed, fixed):** the runtime privilege matrix lacked grants that the AS09 owner slice (added here) and CO06 authoring (on `main` since `75cdb8b`, first reachable from the UI here) execute. The real-backend test under the restricted role then found two failures. First, `PUT /api/instructor/courses/{id}` returned 500, because every CO06 owner response reads all nine `learning_materials` columns while the role held three. Second, the AS09 owner count needs `submissions.id`, because Hibernate renders `count(s.id)`. Dated revision `CT17-P6-PRIVILEGES-2026-11-25-r12` ([deployment record](deployment.md#ct17-p6-privileges-2026-11-25-r12--co06-authoring-and-as09-owner-assignments-within-the-adr012-192-ceiling-25-november-2026)) adds exactly the exercised privileges inside the ADR012 §19.2 ceiling, and `deploy.sh` and the three VM tests change with it.
+- **U2 (confirmed, fixed):** `useOwnerRead` and `useOwnedSkillGraph` set the body to `null` on any failed re-read, so a background re-read failure replaced the whole course editor with an error view and discarded open drafts. Now only an unknown outcome (network, invalid response, 5xx) of the same key and session keeps the last body, together with the error. 401, 403, 404 and every other refusal, a key change and a session change still discard it. The course editor shell and the assignment editor show "We couldn't load this course. The last loaded version is shown." with `Try again`. The Skills section shows the D12-3 alert "Skills couldn't be loaded." with `Try again`. Nothing is retried automatically. The shared context's skills-stale flag now clears only on a successful read.
+- **U3 (confirmed, fixed):** `CreateCoursePage` registers with the shell navigation guard. Back, Cancel, primary navigation, the home link and account-menu links share one `Leave without saving?` dialog. A successful creation clears the draft before it replaces the URL. Sign-out and session end are not intercepted.
+- **U4 (confirmed, fixed):** after a deletion empties the current page, the Questions view moves once to the last page the server reports. It acts only on a current, successful read of that page, and each step lowers the page. An empty answer at page 0 shows the empty state.
+- **U5 (initially reported fixed; D1 follow-up below):** the initial change keyed the Settings form by course identity and preserved `Saved` on the ordinary post-save re-read. The subsequent independent review at `3f7c184` found that a delayed PUT response could suppress metadata already observed by a shared GET (D1); the original completion claim did not cover that interleaving. An unknown save outcome was not reported as `Saved`.
+- **U6 (confirmed, fixed):** a deadline such as `9999-12-31T23:59:59-05:00` normalizes to year 10000 in UTC. `Instant.toString()` then renders `+10000-01-01T04:59:59Z`, which the frontend decoder (four-digit year) and RFC 3339 reject. Create and replace now answer 400 unless the UTC instant lies in years 0000–9999. The check runs in the request parser and again in `AssignmentService`. Microsecond precision and the API format are unchanged. OpenAPI states the rule.
+- **U7, U8 (deferred):** the duplicated read and mutation hooks and the duplicated API decoders are maintainability debt, not defects. U2 needed the same small change in both read hooks. Merging them would add a dependency from `skill-graph-editor` to `course-management`, whose hooks already import `skill-graph-editor`, for no correctness gain. No refactor was made.
+
+**Historical persistence claim corrected by D2:** the original boundary test checked symmetric application round-trips for three selected values and their SQL order. It did not prove correct stored UTC instants or universal ordering/round-trip behavior. The subsequent independent review at `3f7c184` found that `0000-01-01T00:00:00Z` stored SQL epoch `-62167046400` instead of `-62167219200`, and `1500-03-10T00:00:00Z` failed with SQLSTATE `22008`. D2 corrects the Assignment-local mapping and replaces that insufficient oracle as recorded below. No conclusion about every other timestamp mapping is established by these Assignment tests.
+
+Executed locally on macOS arm64 (Docker Engine 29.8.1) from an isolated worktree:
+
+| Command or check | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -B -Djacoco.skip=true test -Dtest=SubmissionServiceTest` | 42 tests, 0 failures. Includes the U6 cases: offsets on both sides of both boundaries, sub-microsecond zeros, response rendering against the frontend decoder's pattern, and the service and MockMvc 400s on create and replace |
+| `AssessmentPersistenceIntegrationTest` (Failsafe, Testcontainers PostgreSQL) | 14 tests, 0 failures. The AS09 adapter runs under a role holding exactly the r12 `assignments` and `submissions` rows, with no REFERENCES. Removing `submissions.id` from that role failed with `permission denied for table submissions` |
+| `cd backend && ./mvnw -B verify` | BUILD SUCCESS: Surefire 1146 and Failsafe 502 tests, 0 failures, errors or skips |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | `MATRIX_CONTRACT_SYNC_PASS`: 27 relations, r1 to r11 unchanged, r12 (6 rows) checked against the ceiling's "Never granted" column |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | Exit 0. The CO06 and AS09 SQL ran as issued under the provisioned runtime role, including deferred sibling reorder, 23505 on a duplicate sibling position, 23503 on an unknown Lesson, and owner counts over admin-inserted submissions. The new 42501 denials covered Course re-ownership, adaptive settings, structure moves, deletes and TRUNCATE, material writes, Assignment moves and deletes, and submission files, learners, grades and writes. Idempotency, drift, escalation, V008→V009 and V006→V009 upgrade sections all passed |
+| `test-runtime-real-backend-privileges.sh` (backend image under a run-unique tag) | Exit 0. CO06 create, metadata replacement, Chapter and Lesson append, rename and replace, both reorders, Lesson and Course publication, and owner Course and Lesson reads succeeded over HTTP under the runtime role. The Learner Lesson read returned its material without the object key. AS09 create at `9999-12-31T23:59:59.999999Z`, the U6 400, replace under the row lock, publication, and owner list and read with counts 2/1 also succeeded. The backend log had 0 `permission denied` or 42501 lines, and the matrix was unchanged afterwards |
+| `cd frontend && npm run typecheck` / `npm run build` | Exit 0 / exit 0 |
+| `cd frontend && npm test` | 20 files, 805 tests passed: the 787 earlier tests plus 18 new tests in `assessmentAuthoring.test.tsx` (U2–U5) and `assessmentHooks.test.tsx` (the U2 rule, including the 401/403/404/409 discards and key or session isolation). With the eight frontend source files reverted to `49eaff6`, 9 of the 11 new page tests fail. The other 2 are deliberate baseline cases |
+| `git diff --check` | No whitespace errors |
+
+Interactive `playwright-cli` checks in Chrome ran against a disposable PostgreSQL, the PR backend image and a production `vite preview` build on loopback ports. Failures were injected with request interception on `GET` only:
+
+- **U3:** with a dirty Create course draft, `Teaching`, the home link, `Catalogue` and the account menu's `Profile` each opened exactly one dialog. `Stay` kept the route and the draft, `Leave` navigated once to the destination, and `Create course` navigated to the new editor with no dialog.
+- **U4:** with 21 questions on page 2, deleting the only question there sent `DELETE`, then `GET page=1` (empty), then exactly one `GET page=0`, and no further reads. The view showed "Question deleted." and "Showing 1–20 of 20 questions", not "No questions yet".
+- **U5:** saving `  … (renamed)  ` sent `PUT` and then one `GET`. The status still read `Saved`, the input was the same DOM node, its value was the trimmed committed title and the header was updated.
+- **U2:**
+  - Course re-read with a 503: with a dirty Settings draft, the publication `PUT` succeeded and one `GET` returned 503. The shell stayed with the alert, and the draft stayed in the same DOM node with `Unsaved changes`. No `GET` followed until `Try again`, whose single `GET` (200) removed the alert and kept the draft.
+  - Network failure: the copy and the draft were kept.
+  - Re-read with a 404: the F14 "Course not available" state, with no title, tree or form left on screen.
+  - Skill graph re-read with a 503 after an unknown skill save: the alert was shown, and both the graph and the skill draft were kept.
+- **Regressions:**
+  - N1: a persistent graph 500 gave 1 `GET` on load, none on view switches and exactly 1 per `Try again`.
+  - N5: a dirty assignment editor and a dirty Settings tab each showed one dialog. `Stay` and `Leave` behaved as before.
+  - N2: at 360 px, the only elements past the viewport on Assessments and Settings were segmented-control buttons inside their `overflow-x: auto` scroller.
+
+The stack was removed afterwards: containers, the network, images, the preview process and the browser session. The E2E suite was not rerun locally. Its evidence is CI on the pushed head. These are author-side checks, not independent QA, infrastructure or CODEOWNER review. No real database or VM was provisioned or changed.
+
+
+## PR #273 D1 Settings synchronization follow-up — 25 November 2026
+
+Under the Project Leader's explicit "PR #273 — Focused D1/D2 Remediation in the Current Review Session"
+authorization, D1 was reproduced on `3f7c184` and corrected in the existing Settings component.
+The form now tracks the snapshot actually displayed (a decoded GET or an acknowledged PUT), rather
+than marking the currently observed context metadata as adopted after every save. While the existing
+post-save GET is pending or failed, only the exact context snapshot still carrying the pre-save
+metadata is ignored. A changed context already observed during the write is reconciled when clean;
+a fresh read also reconciles when another writer restored the earlier metadata values. Dirty drafts
+remain protected. The course-identity key, session/cancellation boundaries, `Saved` indication and
+single post-save re-read are preserved; no context, provider, endpoint or automatic mutation replay
+was added.
+
+Executed from an isolated clone based on `3f7c184`, macOS arm64 / Node 24.21.0 / npm 11.19.0:
+
+| Command (cwd `frontend/`) | Observed result |
+| --- | --- |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'D1:'` before the production fix | The four initial probes yielded 2 failures and 2 passes, reproducing the delayed PUT/newer GET race and missed synchronization when fresh metadata restored earlier values |
+| `npm test -- src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/routes/index.test.tsx` after the fix | 3 files, 162 tests passed, exit 0; includes 7 new D1 tests for the original race, ordinary save with pending/failed read, restored metadata, a new dirty draft, newly read pre-save metadata, and course/session replacement |
+| `npm run build` | Typecheck and production build passed, exit 0 |
+
+These are remediation-author executions and self-review, not a new independent acceptance or
+CODEOWNER approval. No new interactive browser or full E2E run is claimed. Earlier exact-tree CI and
+the preceding independent review's infrastructure/containment evidence remain historical; the D1
+change does not modify those implementations. Required CI and owner/governance gates remain open.
+
+
+## PR #273 D2 Assignment UTC persistence follow-up — 25 November 2026
+
+The same explicit D1/D2 implementation authorization covers this Assignment-only correction.
+`AssignmentEntity.deadline_at` now selects a nested `DeadlineJdbcType`: the existing Hibernate
+JDBC 4.2 OffsetDateTime binder supplies INSERT and targeted JPQL definition UPDATE values, while
+an ISO-text extractor constructs the proleptic Gregorian date with PostgreSQL BC converted to
+ISO year zero before date validation. This avoids both the previous hybrid-calendar conversion
+and the driver's OffsetDateTime-reader failure on the valid `0000-02-29` leap day. The text reader
+accepts the driver's ISO timestamps with fractional seconds and offsets including historical
+seconds; tests cover UTC, America/New_York and Asia/Ho_Chi_Minh, including local calendar years
+outside the UTC representation bounds.
+
+The domain/entity API remains `Instant`, the physical column remains `timestamptz`, and the
+normalized UTC years 0000–9999 and microsecond validation are unchanged. AssignmentMapper,
+AssignmentService, parser/REST shape, SQL column lists, READ COMMITTED writes, native FOR UPDATE
+and REPEATABLE READ owner snapshots are unchanged. There is no global Hibernate setting,
+dependency, migration, new repository file, grant or contract amendment.
+
+Verification uses real disposable PostgreSQL. The durable repository tests independently check
+SQL `extract(epoch)` using exact BigDecimal arithmetic after INSERT and targeted UPDATE, then
+store PostgreSQL text literals and verify extraction through JPQL, native paging and native lock
+plus refresh. Fifteen values cover both boundaries, ISO year-zero leap day, historical century
+rules, the exact 1500-03-10 failure, dates on both sides of the 1582 cutover and its intervening
+ISO dates, microseconds and a modern date. A separate SQL ordering/range-comparison case covers
+historical and modern instants. The HTTP test checks create, replace and a fresh GET for six
+representative values, along with independent SQL epoch assertions.
+
+**Existing-data compatibility:** no stored data is rewritten. A row previously written by the
+incorrect mapping may contain a shifted SQL instant even when the old symmetric reader returned
+the intended input. The new reader returns the actual persisted instant, so such a row can now
+produce a different historical deadline. Correctly stored PostgreSQL values now read correctly.
+An operator must separately audit provenance and intended deadlines before any repair: neither
+a blanket date offset nor an automatic migration is authorized. No existing host or production
+data was inspected, and this task establishes no count of affected rows.
+
+
+Executed from the same isolated clone, macOS arm64 / Temurin 25.0.4.1 / Docker Engine 29.8.1;
+the final backend container uses the repository-pinned Temurin 25.0.5+8 Dockerfile:
+
+| Command or check | Observed result |
+| --- | --- |
+| `cd backend && ./mvnw -o -B -Dtest=SubmissionServiceTest '-Dit.test=AssessmentPersistenceIntegrationTest#assignmentDeadlineBoundariesRoundTripThroughPostgresqlAtMicrosecondPrecision+assignmentDeadlineSqlOrderingAndComparisonsUseUtcInstants' verify` before the mapping fix | 42 unit tests passed; 16 selected integration cases produced 9 assertion failures and 2 persistence errors, including the original epoch mismatch and `22008`; exit 1 |
+| `cd backend && ./mvnw -o -B -Dtest=SubmissionServiceTest '-Dit.test=AssessmentPersistenceIntegrationTest,AuthorizationIntegrationTest$AssignmentAuthoringEndpoints' verify` with the final mapping | 42 unit tests and 32 integration cases passed, no failures/errors/skips, exit 0: 29 Assessment persistence cases and 3 Assignment HTTP cases, including existing authorization/precedence and restricted-role lock/column tests |
+| `docker build -t codemastery-review/pr273-d1d2:01a211a3-final backend` | Repository Dockerfile build passed, exit 0; isolated review tag, not a release artifact |
+| `test-runtime-real-backend-privileges.sh` using that image (only its two image references changed in the external runner) | Consumer HTTP and V008-to-V009 upgrade suites passed, exit 0; historical POST returned 201, replacement to year zero and fresh GET returned 200; exact SQL epochs were `-14825894400.000000` and `-62167219200.000000`; existing final matrix checks passed with zero permission-denied/42501 log entries |
+| `bash -n infrastructure/vm/tests/test-runtime-real-backend-privileges.sh`; `git diff --check` | Both passed, exit 0 |
+
+During implementation, selecting the standard JDBC 4.2 mapping alone exposed the driver's
+`0000-02-29` extraction failure; an explicit-calendar Timestamp reader also failed the historical
+instant oracles. Those candidates were rejected, not accepted as passing evidence. The final local
+extractor passed the unchanged date/epoch assertions, including the expanded timezone checks.
+
+Selective verification: the full backend suite, full browser E2E, interactive browser checks,
+standalone PostgreSQL containment, HTTPS/MinIO/containerd, release qualification and security scans
+were not rerun. The preceding review's results at `3f7c184` are retained only for unaffected behavior:
+D1 changes no shell/transport/route contract, and D2 changes no schema, ACL, deployment implementation,
+image baseline or unrelated timestamp field. The affected runtime-consumer suite was rerun because
+JDBC binding/extraction changed even though grants did not. These tests do not establish full-app,
+release, real-host or independent acceptance, and no omitted suite is claimed to pass on the new HEAD.
+Required CI is left to the protected-integration gate; the Leader explicitly waived waiting for it
+in this remediation session. U7/U8, G7, N7 and CODEOWNER/technical approval gates remain unresolved.
+
+
+## PR #273 D1-R1 acknowledgment and reconciliation correction — 25 November 2026
+
+The Project Leader explicitly authorized this focused correction in the same review session:
+"PR #273 — Focused D1-R1 Remediation in the Current Independent Review Session". The preceding
+independent review at `00f8084` found that the D1 follow-up above was only partially correct.
+Its object-identity and metadata-equality branches cannot establish database commit order:
+
+- **GET before the PUT commit:** PUT A is delayed before its guarded write; B commits and a
+  publication-triggered shared GET observes B; A then commits and returns successfully. If the
+  post-save GET fails, the old form adopts B, becomes clean and says `Saved` although A is stored.
+- **Restored original metadata:** A commits, another writer restores the original X, and a shared
+  GET observes a new X snapshot before A's delayed reply arrives. If the post-save GET fails,
+  equality with the pre-save metadata suppresses X and the old form displays A with `Saved`.
+
+The first sequence is a regression introduced by the earlier D1 fix; the second is a residual.
+The original D1 sequence (A commits, B commits, GET B arrives before A's reply) can have exactly
+that same frontend response ordering. An immediate choice of A in one case and B in another is
+therefore not a valid oracle without additional server ordering metadata. This correction adds
+no such metadata or public contract. The earlier implementation and test results above remain
+historical records, not proof that D1-R1 was already resolved.
+
+**Reconciliation model.** The existing `useSharedCourseState` counts actual `getOwnedCourse`
+initiations. The one existing `useOwnerRead` carries the successful body and that initiation
+sequence together; loading, retained-body errors and cancelled/superseded results cannot advance
+successful-read evidence. The generic owner-read hook itself is unchanged. Course reload returns
+the minimum next initiation sequence and schedules the existing shared reload. Reloads coalesced
+by React need no extra GET; a later accepted publication-triggered read can also satisfy the bound.
+
+A successful Settings PUT immediately displays its acknowledged canonical metadata and clears
+only the actual draft's dirty state. It starts the existing post-save shared reload and waits for
+a current successful read with an initiation sequence at least that bound. Pre-acknowledgment GETs
+cannot reconcile this save, irrespective of their values, object identity or arrival time. While
+pending the status is `Settings saved. Refreshing course…`; after an unknown read failure it is
+`Settings saved, but the current values couldn't be loaded.` The existing stale-course alert and
+`Try again` perform one deliberate shared re-read, never a mutation replay. A successful eligible
+read reconciles a clean form with the header and restores `Saved`, including when the read returns
+the original values or an identical object in a test double. It establishes only the state observed
+by that read, not permanent global freshness.
+
+A new unsaved draft retains its fields and the existing dirty-navigation guard. A confirmed save
+awaiting reconciliation alone is not an unsaved draft and does not trigger that guard. Consecutive
+saves obtain their own causal bounds. Course/session replacement, unmount, cancellation, refusals
+and unknown mutation outcomes retain their existing behavior. The form remains keyed by Course
+identity. The two qualified status strings are the minimal presentation adjustment authorized for
+D1-R1; they do not resolve N7 or amend DESIGN r13, S18/D12-3 or CT21.authoring.
+
+**Executed verification** (isolated implementation clone, starting `00f8084`; cwd `frontend/`):
+
+| Command | Observed result |
+| --- | --- |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t D1-R1` before production changes | 18 new component cases: 16 failed, 2 passed, 55 old cases excluded by selector; exit 1. The two existing-behavior passes are confirmed read refusals. |
+| `npm test -- src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/routes/index.test.tsx` after correction | 3 files, 184 tests passed; exit 0. Includes 18 new component cases and 4 course-context hook cases. |
+| `npm run build` | TypeScript and production build passed; exit 0; existing chunk-size advisory. |
+| `git diff --check` | Passed; exit 0. |
+
+The deterministic component matrix covers both D1-R1 sequences and original D1 with network,
+protocol and 503 reconciliation failures, asserts acknowledgment and qualified status before a
+later GET can conceal errors, then verifies explicit retry, successful adoption and no PUT replay.
+Further cases cover pre-acknowledgment and post-acknowledgment publication reads, superseded reads,
+consecutive saves, reads resolving on either side of a later acknowledgment, same-value snapshots,
+clean navigation while unresolved, Course/session replacement and confirmed read refusals.
+Existing draft, mutation cancellation, unknown-outcome and navigation tests remain. The original
+D1 test now checks the pending acknowledgment before allowing the eligible read to succeed; its
+former immediate-ordering claim is intentionally replaced, not accepted as an achievable guarantee.
+Hook tests establish success-only evidence, retained errors, same-object success, coalesced reloads,
+supersession, Course/session isolation, Strict Mode and unmount cancellation.
+
+**Retained independent evidence and selective omissions.** At `00f8084`, the preceding independent
+review passed 42 Assignment unit tests, 29 persistence cases and 3 HTTP cases, plus an independent
+14-date SQL-epoch matrix with text/binary prepared-result transfer and a non-UTC JVM. The real
+restricted-role backend consumer and V008-to-V009 upgrade harness passed with no 42501. That is
+prior independently established evidence, not new-head execution: D2 production/tests, backend,
+schema, grants, provisioning and dependencies are unchanged, so none was rerun for D1-R1. The
+historical-row compatibility limitation above remains a separate provenance/repair decision.
+
+Standalone containment is retained from the independent `3f7c184` run for unchanged ACL/provisioning,
+schema and containment scripts. Full frontend/backend suites, full browser/E2E and interactive
+browser checks are omitted: only course-context read evidence and Settings reconciliation changed,
+with actual hooks/routes and deterministic interleavings tested above; existing unrelated author
+or CI results are not relabeled as new-head independent acceptance. HTTPS, MinIO, containerd,
+security scans and release qualification are omitted because their implementations, dependencies
+and image baselines are unchanged. No release, deployment or actual-host result is inferred.
+
+These are remediation-author tests and focused self-review. New independent acceptance, Leader
+technical approval, CODEOWNER/Infrastructure review, G7/N7 disposition and protected integration
+remain separate. The Leader expressly authorized committing and pushing without waiting for CI;
+required CI remains an integration gate. No merge, Issue/Project/PR metadata write, release,
+deployment or real infrastructure provisioning is part of this correction.
+
+
+## PR #273 D1-R2 Settings tab lifecycle correction — 25 November 2026
+
+The Project Leader explicitly authorized focused D1-R2 implementation, verification, commit and
+push in the existing third independent delta-review session, starting from `77b3128`:
+"PR #273 — Focused D1-R2 Remediation in the Current Review Session". This record preserves the
+preceding review and remediation records as history. The third independent review verified the
+original D1 and D1-R1 causal reconciliation cases and retained independent D2 evidence, but found
+D1-R2 (P2, high confidence). D1-R2 also reproduces at `00f8084`: it is a pre-existing lifecycle
+issue, not a regression caused by the read sequence counter.
+
+**Reproduction and cause.** The Course provider survives tab changes; the Settings form does not.
+With shared metadata X, a successful metadata PUT acknowledges A. While its post-acknowledgment
+GET remains pending or fails (503, network or protocol), the old form holds A and its reconciliation
+bound only locally. Settings → Content → Settings loses that local state, initializes from retained
+X and loses the qualified save status. Editing only description then sends a full replacement with
+title X, silently undoing A. The failed branch still has the generic stale-course alert; the pending
+branch has no warning after remount. Preserving just a `Saved` label would not correct the payload.
+
+**Correction and ownership.** `useSharedCourseState`, owned by the existing Course provider, retains
+only the three acknowledged metadata fields (`title`, `description`, `prerequisiteDescription`) and
+the existing minimum read-initiation bound. This state is separate from `course.data` and
+`successfulRead`: a PUT never becomes successful GET evidence or a replacement shared Course tree.
+The existing GET sequence and reload mechanism are unchanged. The provider resolves the
+acknowledgment when an accepted successful read reaches the bound, even while Settings is absent.
+An eligible read that returns another writer's values, including the original X, takes precedence;
+no object equality or response-order heuristic establishes commit order or permanent freshness.
+
+A remounted Settings form uses unresolved acknowledged metadata as its editing baseline and keeps
+`Settings saved. Refreshing course…` or `Settings saved, but the current values couldn't be loaded.`
+The existing `Try again` performs one shared read. Tab changes start no additional Course/skill
+reads. Later successful saves establish their own bounds. Unsaved drafts, dirty flags, validation,
+field errors and unknown-mutation-outcome warnings remain local to the form: an explicitly discarded
+draft never reappears as an acknowledgment. A rejected/unknown second mutation does not replace a
+previous confirmed acknowledgment with its draft. Acknowledgment alone does not trigger the leave
+confirmation. Unknown mutations retain the existing deliberate re-read and are never replayed.
+
+The retained state is scoped to authenticated session generation and Course identity. Identity
+replacement or logout discards it. A confirmed read refusal discards the shared body and clears
+acknowledgment before same-provider recovery; a later successful recovery cannot resurrect it.
+Provider unmount discards the state and existing request cancellation rejects late work. The
+existing `useOwnerRead` and `useAuthoringOperation` are unchanged. No new provider, store, client,
+repository file, public API, dependency, backend/schema/grant change or navigation guard is added.
+
+**Executed author-side verification** (isolated implementation clone; cwd `frontend/` unless noted):
+
+| Command / environment | Observed result |
+| --- | --- |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t D1-R2 --reporter=verbose` using the final new component tests with defective `77b3128` production files | 9 failed, 5 passed, 73 existing cases excluded; exit 1. The five existing-behavior passes cover eligible read completion outside Settings and logout/authentication replacement. |
+| `npm test -- src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/routes/index.test.tsx` | 3 files, 211 tests passed; exit 0. Includes 14 new component cases and 13 new hook cases. |
+| Reused third-review scratch `independentReconciliation.test.tsx` and `independentScheduling.test.tsx` against corrected production files | 14 cases passed; exit 0. Both previously failing remount probes now pass; older-read-before-cleanup and coalescing probes remain intact. These probes are external verification artifacts, not repository additions. |
+| `npm run build` | Typecheck and production build passed; exit 0; existing chunk-size advisory. |
+| Targeted `playwright-cli`, Chrome `157.0.8103.39`, local Vite app with synthetic intercepted HTTP | Pending and 503 remount branches preserve title A and their qualified status. Actual second PUT contains title A with the description-only edit; two deliberate PUTs, no replay. Strict Mode produces two initial Course GETs (one superseded); each save adds one GET, tab remount adds none. |
+| `git diff --check` | Passed; exit 0. |
+
+The durable component cases check all three metadata fields, pending/503/network/protocol remount,
+actual second PUT payload, superseded first-save responses, eligible second-save reconciliation,
+explicit retry without PUT replay, success while Settings is absent (A, another writer, restored X),
+repeated Content/Skills/Assessments/quiz/Assignment routes, draft Stay/Leave/discard, rejected and
+unknown later writes, logout and authentication replacement. Provider hook cases check separate
+PUT/GET provenance, resolution with no Settings form, pending/failed acknowledgment across
+403/404 refusal and failed/successful same-provider recovery, Course/session/logout replacement,
+late reads, Strict Mode, unmount and remount. Existing D1/D1-R1 tests retain their causal oracle,
+including delayed mutations, consecutive saves, clean navigation, supersession and coalescing.
+Mocks establish deterministic frontend behavior; the browser exercises the real app, router,
+transport and decoders with synthetic HTTP, not real backend commit ordering or deployment.
+
+**Selective omissions and retained evidence.** D2/backend production and tests, PostgreSQL mapping,
+configuration/schema, CT17-P6 r12 grants, infrastructure, contracts and dependency/image baselines
+are unchanged from `77b3128` and `00f8084`. No backend/calendar/runtime-role/upgrade suite was rerun.
+Retain the prior independent `00f8084` results: 42 Assignment unit, 29 persistence and 3 HTTP cases,
+14-date exact SQL-epoch/text/binary/non-UTC probes, and restricted-runtime-role consumer/upgrade
+verification. The historical-row compatibility/repair decision remains separate. Standalone
+containment retains independent `3f7c184` exact-grants, denial, drift, upgrade and failure-containment
+evidence because those implementations are unchanged. These are historical independent results,
+not newly executed checks at the remediation commit.
+
+Full frontend/backend, full browser/E2E, HTTPS, MinIO, containerd, security and release qualification
+were omitted: the delta affects only Course-owned acknowledgment and Settings lifecycle, directly
+covered above; no relevant backend, infrastructure, image or dependency change invalidates their
+bounded prior evidence. Unaffected U1–U4/U6 dispositions are retained; U7/U8 remain deferred with
+the preceding provenance limitations. No omitted suite is claimed to pass at the new HEAD.
+
+This correction and its self-review are remediation-author verification, not new independent
+acceptance. A focused independent D1-R2 delta check, applicable CODEOWNER/owning-module and
+Infrastructure reviews, G7 owner confirmation, N7 disposition, required CI and protected integration
+remain separate. The Leader authorized commit/push without waiting for CI. No approval, merge,
+Issue/Project/PR metadata write, release, deployment, real-host provisioning or production-data
+access is part of this remediation; no protection against every concurrent external write is
+promised beyond CT21's unchanged full-replacement/last-serialized-successful-commit semantics.
+
+
+## FE32 role navigation self-audit — 25 November 2026
+
+Author-side evidence for FE32 #224 in repurposed [PR #272](https://github.com/chi-thanh-nguyen/codemastery/pull/272),
+based on `main` `d8c6588a02bbfbc09cfd2f2fe0d4323f1be9a018` (merged PR #273).
+Codex performed the implementation, regression work and self-audit. Graphify's
+5 November graph was used only for orientation and checked against current source;
+Impeccable context/source audit did not amend DESIGN or governance.
+
+### Acceptance coverage
+
+| Checkpoint / acceptance clause | Baseline and resulting evidence |
+| --- | --- |
+| FE32.nav: role sets, order, icons and live filtering | Partly present on main; full approved sets now share actual native route registration. Test fixtures activate every future destination without production registration. |
+| Active mapping | Replaced broad prefix/regex logic; all CT16 paths, nested precedence, segment boundaries, uppercase/trailing slash, encoded parameters, query/fragment, wrong role, inactive and unknown paths tested. |
+| FE32.start | Teaching was live through #273. Shared role-start rule now covers Instructor/Admin activation and fallback, all-role sign-in/restored landing/logo, one-use Profile priority and explicit logout. |
+| FE32.guards | Native reusable role groups and Outlet preserve registered anonymous/wrong-role/restore outcomes; all delivered Instructor screens deny both other roles without feature API calls. A test-only Administrator route exercises its guard and replacement-session behavior. Inactive production paths remain Not found for all roles and anonymous visitors. |
+| Existing routing/Auth/presentation regressions | All three complete affected files pass, with new model, start and role-composition coverage. |
+| Responsive navigation, focus, names and active reach | Existing components preserved. Component fixtures cover six Administrator items at 900/1200/1440 and the 360 mobile drawer. These are jsdom structural checks, not rendered geometry or keyboard/browser acceptance. |
+| Theme placements and no duplication | Existing FE34 tests and new maximum-menu fixtures pass; desktop Theme before account, mobile Theme first in footer, no account-menu Theme group. r13 supersedes the older Issue's first-utility wording. |
+| Restore shell, hidden sign-in actions, available Theme | Existing tests retained; restored landing checked for all three roles; registered guard waits without mounting personal content. |
+| Semantic Light/Dark/System | Theme source unchanged; relevant shared presentation tests pass. New rendered scheme comparison is unverified. |
+| Definition of Done | Documentation synchronized; independent CODEOWNER, independent QA, successful required CI, protected integration and rendered verification remain separate gates. Refs #224, not a closing reference. |
+
+### Executed automated verification
+
+From `frontend/` on the resulting code:
+
+```text
+npm ci
+npm run typecheck
+npm run build
+npm test -- src/routes/index.test.tsx src/app/providers/AuthProvider.test.tsx src/shared/components/presentation.test.tsx
+npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/learning/pages/MyCoursesPage.test.tsx
+```
+
+Results: install and typecheck **PASS**; final build (including typecheck) **PASS**;
+routing/Auth/presentation **450 tests PASS**; Instructor authoring/hooks/My courses
+**141 tests PASS**; total **591 tests PASS** across six complete affected files.
+The authoring file includes unsaved shell navigation, shared Course/skill reads,
+Settings acknowledgment/remount and session/unknown-outcome regressions from #273.
+The build retains the large-chunk advisory; it is not a failing check. Vitest/jsdom
+also reports native document-navigation warnings from modified-click cases; the
+assertions pass, but these are not evidence that a real new tab opened.
+
+`git diff --check` passed. Impeccable `detect --json` on changed production
+routing/guard/provider files returned `[]`; it does not certify runtime UX or
+contrast. Production Course/assessment/skill-graph feature files, App/theme,
+backend, API contracts, dependencies, infrastructure and CI definitions are
+unchanged from the base.
+
+### Browser execution limitation
+
+Vite started this checkout at `http://127.0.0.1:5174/` (5173 was occupied). The
+named Playwright CLI Chrome session `fe32-check` could not launch: after granting
+the narrowly requested daemon-cache permission, Chrome still exited with
+`SIGABRT`/`TargetClosedError`. The installed Chromium headless shell also exited,
+and installed WebKit returned `Abort trap: 6`. No application assertion or
+screenshot ran. A managed browser attempt failed with an expired tool continuation.
+No existing personal browser session was used.
+
+Consequently rendered layout/overflow at **360, 900, 1200 and 1440 px**, the full
+six-item Administrator menu's capacity, actual keyboard/focus/drawer behavior,
+canvas-reach geometry, real-browser restore and theme comparison are
+**UNVERIFIED** in this run. Structural tests do not replace those checks. No
+unsupported presentation adjustment was introduced to compensate for an
+unmeasured result; rendered verification remains necessary before acceptance.
+
+### Self-audit and completed remediation
+
+| Severity | Confirmed finding / evidence | Correction and regression evidence |
+| --- | --- | --- |
+| P2 | Baseline `currentSection` accepted `/teach/courses-extra`, mismatched router case/trailing/encoded behavior, and broadly assigned unknown descendants. | `routePaths.ts` uses `matchRoutes`, exact approved section patterns and delivered/role filtering; boundary and full-map fixtures pass. |
+| P2 | Router `startFor` and AuthProvider `consumeReturn` duplicated start rules and had no reusable Admin activation branch. | Shared `roleStartPath`; both activation/fallback branches and all-role flow tests pass. |
+| P2 | Baseline root/logo start decisions bypassed a pending authorized Profile return; equivalent Profile spellings failed literal pathname capture. | Read-only `startPath`, committed one-use consumption and router-equivalent capture; StrictMode root, logo, all-role Profile and logout tests pass. |
+| P2, introduced and corrected during implementation | The initial exact-section table omitted public Course detail, detected by the existing routing test. | Added the exact Course-detail pattern; complete affected routing suite and full future mapping now pass. |
+
+No confirmed in-scope code defect remains after the final delta-focused
+reinspection. Browser-dependent findings are not declared absent. This is an
+implementer's self-audit, not independent review or QA acceptance.
+
+### Skipped suites and retained evidence
+
+- Backend/Maven/PostgreSQL/infrastructure/release: no code, contract, schema,
+  authorization, image or workflow change. The dated #273 runtime records above
+  remain historical evidence, not newly executed exact-head results. Current
+  frontend guard, API-effect isolation and Instructor regression tests ran instead.
+- Full lifecycle-managed E2E and the broad optional presentation browser harness:
+  no backend journey or harness implementation change; targeted routing/Auth/
+  authoring/presentation tests ran. Local browser engines failed even to launch,
+  so no passing browser/E2E result is claimed. Required remote CI remains separate.
+- Unaffected feature-client/decoder/math suites: production source unchanged;
+  full typecheck/build and the six shared-composition consumer suites ran. Existing
+  API tests are retained unchanged, without reusing historical results as new ones.
+
+CI is recorded in the PR from its actual post-push snapshot without waiting.
+No merge, protected-main write, deployment, release dispatch, Issue closure or
+Project update is performed by this task.
+
+
+## FE32 R1/B1 targeted remediation — 25 November 2026
+
+This is **remediation-author verification**, following the Project Leader's
+explicit task “CodeMastery — PR #272: Targeted Remediation of R1/B1 Findings”.
+Codex produced the remediation, tests and focused self-audit. It does not establish
+independent closure of its own changes, human review, QA acceptance, protected
+integration or deployment. Refs #224; do not close FE32 from this record.
+
+### Baseline, authorization and preserved history
+
+Original R1/B1 reviewed HEAD: `10d3198fb681efb1f2ddce156cc89a274e6ebc86`.
+Original merge-base: `d8c6588a02bbfbc09cfd2f2fe0d4323f1be9a018` (#273).
+Latest main incorporated: `c5b9ac0ac04b057cef7ee7f62fdcb8143202bc9a` (#289), by
+normal merge `739b6dc` before remediation. The existing FE32 commit and merged
+Instructor/storage source and documentation are retained; no obsolete FE15 commit,
+force push, protected-main write or replacement PR is introduced.
+
+The task explicitly authorizes the three existing feature-test compatibility
+changes (`assessmentHooks.test.tsx`, `assessmentAuthoring.test.tsx`,
+`MyCoursesPage.test.tsx`) and directly relevant regressions only. It also authorizes
+bounded additions to the existing `presentation.browser.cjs`. No new tracked file,
+dependency, production feature, route, provider, store or contract is authorized.
+The previous additional-file authorization evidence gap is resolved by this record
+and the corresponding setup/PR record; 0 absorbed upstream production scope never
+meant 0 additional test-file scope.
+
+### Findings and remediation
+
+| Finding | Original independent evidence | Remediation and author-side result |
+| --- | --- | --- |
+| B1-F01 P2: maximum menu overlap | Instructor + bell at 900; Admin at 900/1200; at Admin 1200 Overview overlapped brand 67.43px, Catalogue overlapped Theme 44px and account 15.43px; center hit reached Theme. Firefox 155 and WebKit 26.6 reproduced. | Reserve intrinsic navigation width; allow account name to shrink with ellipsis, preserving the role and full accessible name; full role sets use existing compact spacing. Labels, brand sizing, labelled-pill padding, controls and breakpoints retained. New measured overlaps are empty; center and boundary hits reach each anchor. |
+| B1-F02 P2: delayed Course heading unfocused | Same actual Teaching→Course probe failed on reviewed HEAD and base; heading appeared after the pathname effect, focus stayed BODY. | One navigation-scoped intent, temporary main-subtree observation, consumed by the first ready heading. User events, query-only navigation, route/session replacement, blur and unmount cancel it and clean up. Initial restore is handled; ordinary updates do not re-arm. Actual held owned-Course GET and negative cases pass in Firefox. |
+| B1-F03 P3: compact target 40×44 | Actual rectangles 40×44, no pseudo extension; hit 1 px outside missed the anchor. Project 44×44 standard, not an alleged WCAG AA 24 px failure. | Icon-only anchor itself is 44×44, with no invisible overlapping extensions. All five center/edge samples pass; no neighboring target overlap. |
+
+### Newly executed automated verification
+
+From `frontend/` in the isolated remediation checkout:
+
+```text
+npm test -- src/routes/index.test.tsx
+# 198 tests PASS, including 10 new delayed-focus cases
+npm test -- src/routes/index.test.tsx src/app/providers/AuthProvider.test.tsx src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts
+# 468 tests PASS: 460 in the three directly affected suites + 8 browser-harness lifecycle tests
+npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/learning/pages/MyCoursesPage.test.tsx
+# 141 tests PASS
+VITE_API_BASE_URL=/api npm run build -- --outDir <isolated-production-dist>
+# typecheck and production build PASS; existing large-chunk advisory
+```
+
+The 10 new routing cases cover delayed actual owned-Course GET, delayed
+focus under StrictMode, ordinary later updates, focus/input/pointer/key intent
+cancellation, query-only navigation, navigation away and authentication replacement.
+Existing Instructor suites retain Settings acknowledgment/reconciliation,
+unknown-outcome/no-replay, shared Course/skill and unsaved navigation regressions.
+The isolated `routes` run is a focused precursor, not added again to the 468 total.
+
+### Newly executed rendered verification
+
+Actual Linux browser environment: pinned Playwright 1.63.0 container, Firefox 155.0;
+WebKit 26.6 for cross-engine capacity. The container uses `pwuser`, default isolation,
+no published port and `--network none`; application servers bind loopback inside
+it. No personal profile, real account or host-security override. Host browser
+launch failures from the old review were not repeatedly retried.
+
+The existing optional harness now has focused `--fe32` mode. Its exported
+`createFE32Fixture(dist)` builds the actual production shell/theme/icons and
+`roleNavigation` with synthetic full-route descriptors in a temporary directory.
+The focused runner accepts `--url` and `--fixture-url` for caller-owned servers;
+it never registers these fixture routes in production. Controlled API responses
+conform to the runtime decoders; this is frontend verification, not real-backend
+integration evidence. Build/source hashes identify the tested corrected snapshot.
+
+| Executed browser group | Result |
+| --- | --- |
+| Original 126-cell responsive matrix: production Anonymous/Learner/Instructor/Administrator; full-capacity Learner+bell/Instructor+bell/Admin; 360/899/900/1199/1200/1440; Light/Dark/System | 126 PASS, 0 FAIL; original final criterion matrix had 93 PASS / 33 FAIL |
+| Every active full-menu item at 900/1200 with short and long names, Firefox | 40 PASS; full labels remain at 1200, inactive icons retain names at 900 |
+| Held actual owned-Course GET: delayed heading, user focus, user key input, navigation away, replacement server session, actual post-save background GET with ongoing description input | 6 PASS |
+| Durable focused Firefox total | 172 PASS, 0 FAIL |
+| Firefox/WebKit capacity with Instructor/Admin,900/1200,short/long names | 16 PASS, 0 FAIL; no overlap, no target/hit failures |
+
+Measurements retain the original tolerances: overlap 0.5px, document overflow 1 px,
+pill-height 0.5px and reach-center 1 px; minimum target 44×44 has no reduced threshold.
+No horizontal shell overflow or clipped navigation label was observed. Account role
+fits; full accessible names remain. Maximum Firefox reach-center error across the
+matrix and active-item capacity probes is 0.475px. Admin 1200 long-name account width
+is 173.13px in Firefox and 172.97px in WebKit; the 225.62px brand is preserved, and
+Catalogue's center and boundaries hit Catalogue. Actual compact targets are44×44.
+Mobile matrix cases retain drawer access, current row and reachable Theme controls.
+
+The first focused-harness attempt had an ambiguous `header` selector (page header
+and shell header). It was corrected to select the shell header; interrupted/error
+logs are retained as harness diagnostics, not product failures or passes. Original
+pre-remediation R1/B1 evidence remains unchanged. New screenshots, JSON matrices,
+source hashes and probe logs are stored separately in the remediation evidence.
+
+### Focused self-audit and remaining gates
+
+The complete remediation delta was inspected for F01/F03 interaction, role-caption
+capacity, font/active-item remeasurement, native anchors, r13 utility order, observer
+scope/cleanup, user-interaction cancellation, generation replacement and StrictMode.
+No additional confirmed in-scope production defect remained after that inspection.
+The reviewed navigation/start/guard mechanism and future activation boundary were
+not redesigned. Source and tests owning #273 functionality and #289 storage are
+preserved. No omitted backend or storage suite is claimed to have rerun here.
+
+Backend/PostgreSQL/storage/infrastructure/release and the unrelated broad E2E suite
+were not rerun locally: this delta changes shared frontend layout/focus and its
+verification/docs only. Prior exact-head CI and R1 evidence remain dated, not CI
+for the new remediation HEAD. The final PR records the actual post-push CI snapshot
+without waiting or dispatching a workflow.
+
+Next gates: new-chat delta-focused independent review, targeted independent
+rendered verification, eligible formal review of the corrected HEAD, required green
+CI, independent QA and protected integration. The prior approval at 10d3198 is not
+approval of the remediation. No merge, deployment, release or Project acceptance
+is performed by this task.
+
+
+Post-push harness follow-up: SonarCloud on `0582fd6` flagged the local polling
+condition `pendingRead` as unchanged within its loop (new-code reliability gate).
+The bounded loop was updated by an asynchronous request callback, but the probe
+now uses an explicit request-start receipt and a bounded 7-second deadline with
+cleanup instead. Held reads are released together, including superseded requests.
+This changes test synchronization only, with no production implementation change;
+no rule suppression, tolerance change or removed assertion. Focused browser verification passes 6 cases in each of Firefox 155 and WebKit 26.6,
+and the 8 harness lifecycle tests pass for this follow-up; the earlier full
+matrix and runtime-source evidence remain applicable to the identical application.
+
+
+## IN07 notifications — 25 November 2026
+
+PR #292 implements CT11.create and CT11.read
+([ADR012 §4](decisions/012-batch-07-contract-approvals.md#4-ct11-notification-core)).
+Test placement follows
+[CT14-IN07-PLACEMENT-2026-11-25-r1](repository-structure.md#in07-test-placement--25-november-2026)
+and the runtime matrix follows
+[CT17-P6-PRIVILEGES-2026-11-25-r13](deployment.md#ct17-p6-privileges-2026-11-25-r13--in07-notifications-25-november-2026).
+
+| Executed check | Result and IN07 evidence |
+| --- | --- |
+| Focused Maven Wrapper `verify` with `NotificationServiceTest`, `NotificationRepositoryIntegrationTest` and `AuthorizationIntegrationTest$NotificationEndpoints` | Build succeeded: 14 unit tests and 14 integration cases, zero failures, errors or skips. PostgreSQL 17.11 with V001–V009. The repository cases cover actual INSERT, duplicate collapse and counts, missing-recipient rollback after an earlier successful INSERT, simultaneous creators with opposite input order, and service execution under exactly the r13 notification privileges. The HTTP cases cover all four routes for all three active roles, 401 before validation (including locked accounts and revoked sessions), 400 for malformed input, indistinguishable 404s, no-store, response shapes, stable order, distant empty pages with exact totals, ownership, persistence, and ignored bodies. |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | PASS. The 27-relation matrix matches the existing revisions and the one r13 row. |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | PASS. The disposable PostgreSQL runtime role can read, insert idempotently and update only `is_read`. Re-key, recipient, message and timestamp updates, DELETE and TRUNCATE all return SQLSTATE 42501. Existing containment and upgrade checks also pass. |
+| Backend Dockerfile build and `bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | PASS with the locally built image and disposable databases. The four HTTP operations execute under the provisioned runtime role. SQL fixtures use the runtime-role INSERT, and the HTTP assertions verify the committed mark-read and mark-all-read state and foreign-row isolation. The existing Flyway upgrade cases also pass. |
+| OpenAPI, shell syntax and whitespace checks | PASS. The four operation bindings, schemas, authentication, statuses and no-store headers match. Other OpenAPI operations and schema definitions are unchanged. |
+
+This covers the IN07 portions of B7-O01, B7-O04, B7-O12 and B7-O18. Producer,
+reminder and browser cases belong to their implementing Issues. This is
+remediation-author verification. Independent review, CI and protected
+integration are separate gates. No shared environment was used.
+## CI package-index remediation qualification — 25 November 2026
+
+Leader-authorized investigation and narrowly scoped remediation on
+`fix/ci-libexpat-security-pin`, based on `main` 1e4c54b. See the complete
+[incident and security record](deployment.md#dp01-ci-package-index-remediation--25-november-2026).
+Only the release libexpat pin is raised, to signed Alpine v3.24/main 2.11.0-r0;
+an installed-version assertion is added to the existing build regression.
+
+Local environment: macOS arm64, Docker Desktop Linux/aarch64 daemon, amd64
+images executed under emulation. Clean builds passed `--platform linux/amd64
+--no-cache --progress plain`; FROM/COPY metadata reuse is not a cached RUN.
+The new installed-package assertion also rejects the inherited base (exit 1)
+and accepts the candidate (exit 0), without network access.
+Subsequent existing-script runs use `DOCKER_DEFAULT_PLATFORM=linux/amd64` and
+may reuse build layers. All images use task-specific local tags, with synthetic
+credentials/certificates and disposable networks/databases only.
+
+| Command / scenario | Result |
+| --- | --- |
+| Exact pinned release base, root, fresh official signed indexes: `apk add --no-cache libexpat=2.10.0-r0` | FAIL as expected, exit 4, exact CI world/fontconfig signature; 2.11.0-r0 is the current index candidate |
+| `docker build --platform linux/amd64 --no-cache --progress plain --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test -t codemastery-ci-investigation/frontend:release frontend` | PASS; signed exact pins resolve, including 2.11.0-r0 |
+| Same clean build, default frontend target, tag `codemastery-ci-investigation/frontend:local` | PASS; bounded related-pin audit includes all local runtime pins |
+| `docker build --platform linux/amd64 --no-cache --progress plain -t codemastery-ci-investigation/backend:qualification backend` | PASS; current Maven bootstrap and compilation succeed; Maven tests intentionally skipped by the existing Dockerfile |
+| `bash infrastructure/vm/tests/test-ingress-release-image-build.sh` | PASS; new installed libexpat assertion, Nginx binary/modules 1.30.7, UID 101, root-owned non-writable config, no setuid/setgid files in all three images, eight invalid/missing origin refusals |
+| `test-java-truststore.sh` (invoked by the build regression) | PASS, 13 build cases, including prohibited-root mutations and verification failures |
+| `bash infrastructure/vm/tests/test-ingress-release-ca-store.sh` | PASS, three chain/hostname positive and negative controls, with installed Homebrew OpenSSL 3 first on PATH; macOS default OpenSSL lacks the required verify option and its initial run failed |
+| `bash infrastructure/vm/tests/test-ingress-stub-backend.sh` | PASS, 168 assertions, `INGRESS_STUB_TESTS_PASS` |
+| `bash infrastructure/vm/tests/test-ingress-real-backend.sh` | PASS, 83 assertions, `INGRESS_BACKEND_TESTS_PASS`; real disposable PostgreSQL/Flyway and backend |
+| `bash infrastructure/vm/tests/test-ingress-dp01-preflight.sh` | PASS, `INGRESS_PREFLIGHT_TESTS_PASS`, inside disposable Ubuntu 24.04 amd64 Docker-in-Docker, non-root operator with Docker/sudo and root-custody cases. Actual host platform/custody gates remain enforced |
+| Trivy 0.76.2 default and comprehensive on final rebuilt image archives | Frontend release 0/0, local 0/0; unchanged backend 34/34 (29 MEDIUM, 5 LOW; no listed fixed versions), no Java findings. Database updated 25 November 13:07:24 UTC; no ignored vulnerabilities |
+| Same database, default scan of the exact inherited release base | Four libexpat 2.9.0-r0 HIGH findings, each listing 2.10.0-r0 as fixed; none reintroduced on the candidate |
+| `bash -n infrastructure/vm/tests/test-ingress-release-image-build.sh`; `git diff --check` | PASS |
+
+The final scan archive configuration identities are recorded in deployment.md.
+The regression script rebuilds tags, so earlier scans were not reused as proof
+for those final artifacts. Nginx signing-key SHA-512 and ABI-compatible dynamic
+modules remain enforced by the build and regression. The installed fontconfig
+library resolves the new `libexpat.so.1` successfully; real Nginx startup/HTTPS
+tests pass. Both frontend final filesystems have no reported libexpat finding.
+Inherited base-layer bytes are not claimed erased by these merged-view scans.
+
+The complete VM runtime-privilege script was also attempted. macOS's shell/host
+run exited before assertions; a disposable Alpine amd64 harness completed the
+consumer phase (`RUNTIME_CONSUMER_TESTS_PASS`) but exited 2 before the upgrade
+phase. These are not full-suite passes. The final complete run on Ubuntu 24.04
+amd64 passed both `RUNTIME_CONSUMER_TESTS_PASS` and `RUNTIME_UPGRADE_TESTS_PASS`,
+including real Flyway V008/r3 -> V009/r4 provisioning, invalid-history refusals
+and CO08 writes after upgrade. No test or host-policy gate was weakened.
+
+Self-audit caught an initial assertion using `apk info -v libexpat`, which prints
+descriptive metadata with APK 3. The assertion now checks the installed inventory
+from `apk info -v` instead, and the complete build regression passed afterwards.
+No other confirmed in-scope implementation defect was found in the reviewed
+diff; this is author-side automated evidence, not independent human approval.
+Full local application unit/integration/E2E suites, release candidate creation,
+MinIO/PostgreSQL image requalification and production deployment were not run
+for this isolated frontend package change. The existing workflows remain the
+protected CI gates; pending or skipped executions are not passes. No full release
+or risk acceptance is asserted for the unchanged backend residual findings.
+
+AI-assisted work: Codex investigated logs and upstream metadata, implemented the
+pin/assertion, and executed the listed local checks under the Leader's task.
+
+## Maven bootstrap reliability qualification — 25 November 2026
+
+[The recurrence and design record](deployment.md#maven-bootstrap-reliability--25-november-2026)
+documents the scope, source provenance and consumer matrix. This follow-up used
+the existing isolated PR #293 branch on `main` 1e4c54b, with the frontend
+libexpat pin and its installed-version assertion preserved.
+
+| Command or evidence | Result |
+| --- | --- |
+| `bash infrastructure/vm/tests/test-maven-bootstrap.sh`, then `MAVEN_TEST_PLATFORM=linux/arm64` with the same command | Ten cases pass on each platform, amd64 emulated and arm64 native in Docker Desktop. Correct and CRLF properties work offline. A changed executable, removed JAR, added file, wrong executable mode, different requested version, alternate source and duplicate URLs fail before Maven runs. |
+| `docker build --no-cache --platform linux/amd64 --progress plain -t codemastery-ci-investigation/backend:combined backend` | Pass. Verified Maven 3.9.16, zero direct distribution requests, one package invocation. BuildKit can reuse the input image blobs even when `RUN` caching is disabled. |
+| `docker build --platform linux/arm64 --network none --target maven-bootstrap --output type=cacheonly backend` followed by the same command | Pass. The repeat used the verified stage from the local builder. The full arm64 backend build also passed before the CRLF guard refinement. The refined guard passed the native arm64 fixture matrix. |
+| Disposable source-only edit, `docker build --platform linux/amd64 --network none --target build ...` | Verified Maven stage cached. The single packaging command failed with nonzero exit at unresolved project dependency. This establishes both source-only reuse and an observable dependency failure. |
+| `docker build --no-cache --platform linux/amd64 --network none --target truststore-verifier --output type=cacheonly backend` | Pass. `javac` ran without a Maven stage or project dependency downloads. |
+| Host `cd backend && ./mvnw -B verify`, macOS arm64 Temurin 25.0.4.1 and disposable Testcontainers | 1,146 unit and 594 integration tests pass, no failures or skips. Uses the existing host Wrapper path. |
+| Combined build/origin regression, public CA chain, stub and real backend ingress, and Ubuntu amd64 DP01 preflight | Pass. Includes 13 Java trust-store cases, eight invalid-origin refusals, three CA controls, 168 stub assertions and 83 real-backend assertions. The re-exported backend from the real ingress build has the same scanned config and application layer. |
+| `python3 -m unittest discover -s infrastructure/release/tests` | 95 pass, with release tooling operating on test fixtures. The release backend build uses the same Dockerfile and amd64 target. |
+| Exact exported frontend and backend archives, pinned Trivy 0.76.2, precise and comprehensive | Both frontend targets 0/0. Backend 34/34, including 29 MEDIUM and 5 LOW with no listed fixes, matching the prior finding set. Vulnerability DB updated 25 November 13:07:24 UTC. |
+
+The backend scan archive contains config
+`sha256:03a9e488bd0edd92d58fbd1ddcfa0a658ed5e2230e1b1b3ada7985107b9564c5`.
+The frontend archive configs match the two previously qualified frontend
+identities above. The root inspection of the new backend verifies no Maven
+directory, Maven cache, Maven command, compiler or setuid/setgid files. The
+runtime user and root-owned `0444` JAR are preserved. The prior backend JAR
+and this scanned JAR have the same 754 archive entries. The only entry with a
+byte difference is `META-INF/build-info.properties`, whose build time changed.
+
+This is author-side qualification. The original rollout's host Wrapper remains
+unchanged and its installed distribution cache is not reverified on every
+invocation. The Docker bootstrap deliberately removes the outbound distribution
+request, so HTTP 429/503, timeout and reset retries for that request do not apply.
+Docker Hub and repository dependency retrieval can still fail. Do not interpret
+local layer reuse as cross-run GitHub cache availability.
+
+AI-assisted work: Codex inspected the Actions logs and upstream artifacts,
+implemented the Docker bootstrap change, and executed the local qualification.
+
+### PR #293 author-side Maven regression follow-up
+
+The earlier ten-case runs above apply to `94118b6`. Its GitHub E2E job reported
+114 passed and six skipped on Linux, and its release rehearsal passed. Its
+Backend job passed on attempt 2 with 1,146 unit and 594 integration tests.
+Attempt 1 had one SH05 integration failure. The parent reported exit 1
+without the child's assertion, so the original cause remains undetermined.
+
+The follow-up runs `bash infrastructure/vm/tests/test-maven-bootstrap.sh` in
+the required `VM HTTPS ingress` job. The 18 cases passed locally on amd64
+(emulated) and arm64 (native) with Docker Desktop. Cases cover the reviewed
+archive, LF and CRLF, value whitespace, comments, four distribution tree
+mutations and malformed, empty, conflicting or mismatched URL declarations.
+The harness checks the explicit build target, verifies marker placement and
+requires actual output from the verifier. Disposable controls showed that
+unrelated registry errors, command echoes, diagnostics from other steps and
+malformed markers do not count as passes.
+
+The release frontend inventory check now uses a fixed-string match. The
+synthetic inventory line `libexpat-201100-r0` matched the old regular
+expression and fails the literal check. The installed `libexpat-2.11.0-r0`
+line passes.
+
+The clean amd64 rebuild ran one Maven package command. The runtime retained
+its non-root user, read-only JAR and Java trust-store check. Comparing the
+754 JAR entries with the earlier qualification found only a build timestamp
+change. Trivy 0.76.2, using the database dated 25 November 2026 13:07 UTC,
+reported the same 29 MEDIUM and five LOW findings with no listed fixes in both
+detection modes. These scan results are a point-in-time measurement.
+
+AI-assisted work: Codex performed the author-side review, corrected the Docker
+URL check and CI regression harness, and ran the follow-up qualification.
+
+### PR #293 independent-review remediation (IR293-01) — 26 November 2026
+
+The comprehensive independent review of `f97af14` requested changes. Finding
+IR293-01 (P2) showed three harness false passes. Each was reproduced on that
+baseline against disposable Dockerfile copies, native `linux/arm64`, and each
+run reported 18/18 and exit 0:
+
+| Control | Baseline mechanism | Independent observation |
+| --- | --- | --- |
+| A: the verifier runs the replaced launcher quietly (`>/dev/null 2>&1 \|\| true`) before the digest check | Execution was inferred only from launcher output in the build log, and the expected digest failure satisfied the case | A sentinel that slept 5 s delayed the verifier's `FAILED` line to 5.058 s, against 0.066 s and 0.113 s for other tree mutations |
+| B: the verifier no longer runs Maven; a second `RUN --network=none` inside the marked block prints `Apache Maven 3.9.16` | Output of every offline `maven-bootstrap` RUN counted as verifier output | The version line came from step 5/5, not from the verifier at step 4/5 |
+| C: a RUN after the end marker overwrites the verified launcher | Extraction stopped at the end marker | The instruction occurs once in the source Dockerfile and zero times in the test copy |
+
+`test-maven-bootstrap.sh` now:
+
+- copies the Dockerfile through the end of the `maven-bootstrap` stage. Exactly one stage of that name is allowed. Before the begin marker, only `WORKDIR` and `COPY` are allowed. The single RUN must directly follow the begin marker, and the end marker must directly follow that RUN. Nothing may follow it in the stage. Heredocs and malformed, duplicated or misplaced markers are refused.
+- inserts, in the test copy only, after the begin marker: the case mutation and a test-only `SHELL` wrapper for the unchanged verifier. The wrapper runs the command with `/bin/sh -c`, as the default shell does, records its exit status and exits 0. BuildKit discards a failed step's filesystem, and a cache mount did not persist between builds here, so this is how the record survives an expected failure.
+- exports the record and requires status 0 for accepted cases and exactly 1 for rejected cases. A missing or malformed record fails.
+- uses a sentinel launcher that creates a marker file in the committed layer. Any marker fails the run, whatever the launcher printed.
+- attributes diagnostics only to the final `maven-bootstrap` step and refuses zero or several such steps.
+- refuses 11 Dockerfile regressions with the stated reason: Controls A, B and C, an offline RUN before the block, a masked verifier exit status, the expected diagnostic printed by a failed setup step, a missing begin marker, a duplicate end marker, an end marker inside the RUN, markers outside the target and a second target stage.
+
+`backend/Dockerfile`, the production verifier and the workflow are unchanged. The
+existing required step runs the 18 cases and the 11 controls; any failure exits
+nonzero.
+
+| Command or evidence | Result |
+| --- | --- |
+| `MAVEN_TEST_PLATFORM=linux/arm64 bash infrastructure/vm/tests/test-maven-bootstrap.sh` (native) | 18 cases and 11 controls pass, exit 0 |
+| `bash infrastructure/vm/tests/test-maven-bootstrap.sh` (amd64 under emulation) | 18 cases and 11 controls pass, exit 0 |
+| Corrected harness against the Control A, B and C fixtures | All fail, exit 1, no pass line. A: `Unverified Maven launcher executed before verification`. B: `RUN outside the verifier block`. C: `instruction after the verifier end marker` |
+| Control A with the 5 s sentinel under the corrected harness | `FAILED` at 5.061 s and the run is refused. The sentinel's output text appears only in the echoed mutation command |
+| Extraction, control transforms and attribution under macOS awk and Ubuntu noble mawk | Identical refusals and byte-identical extracted Dockerfiles |
+| `bash -n`; `git diff --check` | Pass |
+
+Author-side evidence on Docker Desktop 29.8.1 (Linux arm64 daemon), not
+independent review. The earlier artifact-level qualification still applies
+because no build input or runtime artifact changed. A hosted run of this
+revision is pending at the time of writing.
+
+AI-assisted work: Claude Code reproduced the findings, corrected the harness
+and ran these checks under the Leader's remediation task.
+
+### PR #293 remaining CI failures — 26 November 2026
+
+The hosted observation after the earlier IR293-01 cutoff is
+[CI VM 45663373135 attempt 3](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45663373135/job/139636899469).
+The checked-out merge SHA was ff0c388707848e73b53860b133615e5c6d4057d4.
+Ingress passed 29 Maven controls. Attempts 1 and 2 had six successful VM
+jobs and failed ingress before the old placement of the regression step.
+The Job now runs the mandatory verifier harness before the network-dependent
+backend packaging step. Two new controls reject a missing or overridden
+explicit network-disable flag, bringing the suite to 31 controls.
+
+The Backend SH05 parent now consumes only an exact allowlisted phase or
+completion token from a private temporary result file. Raw child stdout and
+stderr are discarded and the child's confidentiality assertions still inspect
+their original captured logging. The parent distinguishes failure in a named
+phase, timeout and abnormal or incomplete termination. A negative control
+throws with synthetic protected text and requires the exact sanitized failure
+message. Another child emits a completion-shaped stdout line and exits
+successfully without writing the result; it must fail the parent check. The
+original CI exit 1 remains unattributed.
+
+Two failures in shared VM fixtures were also investigated. The SSH
+qualification sometimes embedded a space in the Docker tag after truncating
+short decimal cksum outputs; the recovery test had the same construction.
+Both now use the checksum field in full. Also, a release rehearsal reported
+a permission failure when the digits 42501 appeared in an ordinary log
+timestamp. The runtime checks now recognize actual permission-denied text
+or the SQLState field Hibernate emits. The inline control includes the
+historical timestamp, a longer SQLState-like token and two genuine denial
+forms. A failed Docker log read fails the test.
+
+### PR #293 host Wrapper pin remediation (IR293-SEC-01) — 26 November 2026
+
+The independent review of `5bf8a62` requested changes for IR293-SEC-01 (P2):
+the host Wrapper archive pins could be removed without any check failing. It
+also raised IR293-R2-01 (P3) on the Retry-After description. Both were
+reproduced before the correction.
+
+On `5bf8a62`, macOS arm64, the official Apache 3.9.16 archives were served from
+a local file mirror to a disposable `MAVEN_USER_HOME`. The Unix Wrapper started
+Maven with both pins blank, both absent, the TAR.GZ pin absent or malformed, a
+wrong ZIP declaration followed by the correct one, or the pins supplied only
+as environment variables. With blank pins it ran a pre-existing installation
+from the unpinned cache namespace. A wrong pin, uppercase hex and a ZIP pin
+with only a leading-space spelling already failed. Because the Unix Wrapper
+read the pins only when they were present, upstream's unpinned path remained
+reachable. The PowerShell body also emitted a launcher for absent or blank
+pins, an absent, blank or malformed TAR.GZ pin, a space before `=`, and blank
+pins with an installation in that namespace.
+
+`mvnw` and the PowerShell body of `mvnw.cmd` now read both pins from the file
+before choosing an installation. Each must appear exactly once as
+`name=<64 lowercase hex>`. Archive verification always runs before extraction.
+The Backend job runs `test-maven-wrapper-pins.sh` before Java setup. The script
+copies the committed scripts into disposable projects whose paths contain a
+space. It serves a synthetic distribution (not Apache Maven) and a tampered
+copy from a local file mirror. For `mvnw`, a minimal `PATH` uses shims to record every download, extraction
+and Maven start. Each rejected case must fail for its pin or digest reason
+and leave no installation, staging directory or Maven start. The initial
+PowerShell oracle checked the post-cleanup state and launcher output; its
+extraction-order observation gap is corrected in the follow-up below. Each `mvnw` run
+has `stdin` closed, so no run can consume the case list.
+
+| Group | Cases |
+| --- | --- |
+| `mvnw` positive | P00 committed pins reach the pinned download; P01–P02 ZIP cold and warm (no download), argument propagation including spaces and an empty argument; P03 exit status 7; P04–P05 TAR.GZ cold and warm without `unzip`; P06 `shasum` instead of `sha256sum`; P07 CRLF with spaces around values; P08 two concurrent cold installs publish one installation |
+| `mvnw` pin rejection | H01–H05 absent or blank; H06a–f wrong length, uppercase, non-hex, inner space, malformed unselected TAR.GZ; H07a–b, H08 duplicates; H09a–e leading space, space before `=`, `:`, whitespace separator, case variant; H14 inherited variables |
+| `mvnw` digest rejection | H10 tampered ZIP, H10b wrong well-formed ZIP pin, H11 tampered TAR.GZ: download only, then failure |
+| `mvnw` warm or unpinned cache | H12a–c invalid pins with a warm installation; H13 blank pins with an unpinned installation present |
+| PowerShell body under `pwsh` | W01–W02 cold, and warm with the mirror withdrawn; W03 CRLF; W-H01–W-H09c, W-H14 pin rejection; W-H10 tampered ZIP; W-H12 warm; W-H13 the blank-pin namespace. A verdict depends on the emitted `MVN_CMD` line, which the batch uses; upstream's warm path exits 1 |
+
+| Command or evidence | Result |
+| --- | --- |
+| `MAVEN_WRAPPER_TEST_SHELLS="/bin/sh /bin/dash /bin/bash" bash …/test-maven-wrapper-pins.sh`, macOS arm64, runner Bash 3.2 | 36 cases per shell, 108 in total. PowerShell skipped: no `pwsh` |
+| Same script, Docker `ubuntu:24.04` arm64 native and amd64 emulated (`dash`, `mawk`; `wget` present) | 70 per platform: 35 under each of `/bin/sh` and `/bin/bash`. P06 omitted: no `shasum` |
+| Same script, Docker `alpine:3.22` arm64 (BusyBox `sh` and `awk`) | 35 pass |
+| `MAVEN_WRAPPER_TEST_REQUIRE_PWSH=true`, PowerShell 7.4.6 image, amd64 emulated, `gawk` | 36 `mvnw` and 19 PowerShell cases pass |
+| A copy with failures counted instead of fatal, against the `5bf8a62` scripts | Substantive acceptance in `mvnw` H01, H02, H04, H05, H06e, H06f, H07a, H07b, H08, H09e, H12a–c, H13 and H14. Launcher emitted in W-H01, W-H02, W-H04, W-H05, W-H06b, W-H09a, W-H12, W-H13 and W-H14. The remaining rejection cases failed closed and differed only in diagnostic wording. H10, H10b, H11, W-H10 and all positive cases pass on both revisions |
+| Corrected `mvnw`, committed properties, official archives, file mirror, `MAVEN_USER_HOME` containing a space | Two concurrent ZIP cold starts run Maven 3.9.16 and publish one installation, bound to the ZIP pin. Warm reuse succeeds with the mirror withdrawn. Without `unzip`, TAR.GZ cold and warm succeed. The installed tree equals the extracted Apache ZIP apart from `mvnw.url`. The original blank, absent, duplicate, inherited and unpinned-namespace reproductions now fail with the pin diagnostic |
+| Official Maven 3.9.16 (Resolver 1.9.27), Docker retry properties, loopback fault server for the parent POM | 429 with no Retry-After or `soon`: one retry after 15.01 s. `-1` or a past HTTP date: immediate retry. 503 with `2`: 2.01 s. `61`: no retry, the build fails with 429. Persistent 429: four requests, 15.01, 30.01 and 45.01 s apart, then failure |
+| `MAVEN_USER_HOME=<disposable> ./mvnw -B -o verify` from `backend/` with the corrected Wrapper, macOS arm64 Temurin 25.0.4.1, disposable Testcontainers | 1,146 unit and 595 integration tests pass, no failures, errors or skips |
+| `MAVEN_TEST_PLATFORM=linux/arm64 bash infrastructure/vm/tests/test-maven-bootstrap.sh` (native), then the same without the variable (amd64 emulated) | 31 Docker Maven controls pass on each platform, `MAVEN_BOOTSTRAP_TESTS_PASS`. Its inputs are unchanged by this remediation |
+| `sh -n` and `dash -n backend/mvnw`; `bash -n` on every script in `infrastructure/vm/tests/`; `git -c core.whitespace=cr-at-eol diff --check` | Pass. `mvnw.cmd` keeps CRLF line endings |
+
+The PowerShell body ran under PowerShell 7.4 on Linux. There, a trapped
+`Write-Error` with `Stop`, a `throw` and a .NET exception each ended the script.
+Windows PowerShell 5.1, `cmd.exe`, argument and exit propagation through the
+batch, NTFS and Windows cold-install contention were not executed. Native
+Windows qualification remains outstanding. `backend/Dockerfile`, the Docker
+verifier and its 31 controls, the cache identity of a valid configuration and
+the runtime artifacts are unchanged. The Retry-After corrections are in
+[setup](setup.md#backend-image) and
+[deployment](deployment.md#host-wrapper-pin-enforcement--26-november-2026).
+Adding `test-maven-wrapper-pins.sh` to the repository inventory needs a separate
+Leader decision.
+
+Author-side evidence only, not independent review.
+
+AI-assisted work: Claude Code reproduced both findings, corrected the Wrappers
+and documentation, wrote the regression and ran these checks under the Leader's
+remediation task.
+
+### PR #293 VM test file renames — 26 November 2026
+
+Three VM test files were renamed under the Leader's naming-standardization
+instruction
+([inventory record](repository-structure.md#bounded-vm-test-file-renames--26-november-2026)):
+`test-phase5-recovery-roundtrip.sh` to `test-recovery-roundtrip.sh`,
+`test-phase5-ssh-gates.sh` to `test-ssh-deployment-gates.sh`, and
+`test_phase5_units.py` to `test_deployment_recovery_units.py`, all under
+`infrastructure/vm/tests/`. Git records each as a rename with unchanged
+content apart from its own run instruction and the unit test's two script names.
+The dated records above keep the former names; use the new paths to run them.
+
+| Command | Result |
+| --- | --- |
+| `CODEMASTERY_OPENSSL=<OpenSSL 3> python3 -m unittest -v infrastructure/vm/tests/test_deployment_recovery_units.py`, macOS arm64 | 48 tests pass, none skipped, including the resource-name case that reads both renamed scripts |
+| `bash infrastructure/vm/tests/test-ssh-deployment-gates.sh`, Docker Desktop 29.8.1 | 3 PASS and 23 expected-refusal lines, `PHASE5_SSH_GATES_PASS`, exit 0 |
+| `bash infrastructure/vm/tests/test-recovery-roundtrip.sh` (helper-container tar), same host | 20 PASS and 10 expected-refusal lines, `PHASE5_RECOVERY_ROUNDTRIP_PASS`, exit 0 |
+| `bash -n` on every VM test, `cd` and host script; `py_compile`; YAML parse of `ci-vm.yml` and `deploy.yml`; `git diff --check` | Pass |
+
+The host GNU tar mode of the recovery test runs as root in CI only. Job names,
+step names, required checks and the completion markers are unchanged.
+
+
+### PR #293 PowerShell extraction-order regression remediation — 26 November 2026
+
+Author verification under the Leader's targeted remediation instruction, based on
+`a43c6626f47cbcfae95648c089a882040a7c9579`. The production Wrappers, archive pins,
+Dockerfiles, Maven Resolver properties and three VM test renames are unchanged.
+IR293-R2-01's corrected Retry-After contract remains unchanged.
+
+**Reproduction.** In a disposable copy only, the PowerShell body extracted the
+synthetic ZIP before hashing it, removed that early extraction, then retained the
+real checksum rejection and trap cleanup. The original harness returned 0 and
+`MAVEN_WRAPPER_PIN_TESTS_PASS mvnw=36 powershell=19`. An independent file outside
+the installation recorded the early extraction, including W-H10's wrong-digest
+archive. This is a test sensitivity failure, not an observed production compromise.
+
+**Observation.** The harness parses a byte-for-byte `.ps1` copy of `mvnw.cmd`
+(PowerShell line breakpoints require that extension), retaining `$script=mvnw.cmd`
+and the project's `$scriptDir`, and executes its actual AST through
+`Invoke-Command -NoNewScope`. Test-only debugger actions record execution of the
+single `DownloadFile` statement, entry into the real `Get-FileHash`, continuation
+past the mismatch branch, and actual `Expand-Archive` command entry. The
+`verified` event is continuation after the real hash comparison, not hash entry
+alone. Neither hashing, comparison, extraction nor exception handling is replaced.
+Unsupported verification/download structure or missing/malformed events fails.
+
+Every invocation starts fresh observation state in its case directory, outside
+`m2/wrapper/dists`, so installation cleanup cannot erase it. The observer emits
+no launcher stdout and records only fixed event names. A command breakpoint can
+report both entry and process callbacks for `Expand-Archive`: one or more adjacent
+`extract` events are permitted after `verified`; callback count is not an exact
+count of archive invocations. `download` observes execution of the selected
+method-call statement, not a separate network/transport trace. These synthetic
+cases use a local file mirror; the Backend workflow does not impose OS network
+isolation. The local Linux qualification below additionally uses `--network none`.
+
+| Control | Required events and outcome |
+| --- | --- |
+| W01 cold ZIP, W03 CRLF, paths containing spaces | `ready download hash verified extract...`; real extraction and fixture publication, exact launcher stdout |
+| W02 warm, mirror withdrawn | `ready` only; same trusted installation and launcher |
+| Invalid pins, including warm/legacy caches | `ready` only, pin error, no launcher and unchanged cache paths |
+| W-H10 wrong digest | `ready download hash` only; checksum error, zero extraction callbacks, no launcher or residual staging/install |
+| W-S early extraction, with and without explicit early cleanup | `ready download extract... hash`; both preserve checksum error and complete cleanup, and the same digest oracle must reject their event order |
+| W-S missing, malformed, missing-ready and missing-verified evidence | The actual cold-install acceptance oracle must reject each independently altered observation |
+| W04 correctly pinned non-ZIP | `ready download hash verified extract...`, real cmdlet failure, nonzero status, no launcher or residual staging/install |
+
+All existing substantive controls remain. There are now 36 Unix cases per shell
+when both digest tools are available and 27 PowerShell controls (19 original,
+one 64-character inner-space case, four evidence sensitivity controls, two
+extraction-order mutations and one failed-extraction control). The existing
+mandatory Backend step runs them before setup-java and Maven verification;
+missing PowerShell remains fatal there. H06e now substitutes one character with
+an internal space, keeping exactly 64 characters. Every Bash condition in this
+harness uses `[[ ... ]]` with quoted literal comparisons. Generated POSIX `sh`
+launchers and production `backend/mvnw` retain POSIX syntax. The three `eval`
+inputs remain checked-in static fixture tables, with generated hexadecimal pins;
+no externally supplied command text enters them, and neither Sonar rule flags
+these expressions. No framework redesign or suppression was added.
+
+**Executed local evidence:** macOS arm64 Bash 3.2 ran 36 cases each under `sh`,
+`dash` and `bash` (108). Linux PowerShell 7.4.6 amd64 under emulation passed
+72 Unix (36 each under dash and Bash) + 27 PowerShell controls in one
+container with disposable caches and no network. Native Linux arm64 passed the
+same 72 Unix controls. The unchanged Docker Maven suite passed all 31 controls
+on native arm64 and emulated amd64. ShellCheck 0.11.0 at warning severity,
+Bash syntax, POSIX Wrapper syntax and `git diff --check` also passed.
+Native Windows PowerShell 5.1, `cmd.exe`, argument/status propagation, native
+filesystem publication and contention remain unqualified. The PowerShell observer
+uses APIs/syntax available in Windows PowerShell 5.1, but source compatibility is
+not native execution evidence. An authorized Windows host is needed for that
+qualification; no workflow job or required-check change is authorized here.
+
+**SonarCloud baseline:** analysis of `a43c662` at `2026-11-26T05:06:23Z`, check
+`139705810941`, has 43 issues: 38 `shell:S7688` and five `shell:S5332`.
+S7688 is a legacy `CODE_SMELL`/MAJOR with RELIABILITY/HIGH impact; the source
+normalization addresses all 38 baseline annotations. S5332 is an ordinary
+`VULNERABILITY`/MINOR with SECURITY/LOW impact, not a hotspot. The Quality Gate
+fails `new_security_rating=2` (B), maximum 1 (A); hotspot review is already 100%.
+The API returns both legacy types and software-quality impacts. The gate's exact
+metric is verified; the organization-wide UI analysis-mode setting was not
+exposed by the public settings response and is not inferred from annotation labels.
+
+| S5332 PR issue | Recovery test line | Matching main issue |
+| --- | --- | --- |
+| `AaIWP_jE02ZzFMqK9oxo` | 99 | `AaIL-_0KPWUT3T_MHBiC` |
+| `AaIWP_jE02ZzFMqK9oxp` | 102 | `AaIL-_0KPWUT3T_MHBiD` |
+| `AaIWP_jE02ZzFMqK9oxq` | 112 | `AaIL-_0KPWUT3T_MHBiE` |
+| `AaIWP_jE02ZzFMqK9oxr` | 300 | `AaIL-_0KPWUT3T_MHBiF` |
+| `AaIWP_jE02ZzFMqK9oxs` | 305 | `AaIL-_0KPWUT3T_MHBiG` |
+
+Each match has the same rule, line, source hash and creation timestamp. All five
+source lines are identical at main `1e4c54b`, intermediate `361bafb` and renamed
+`a43c662`. The 38 intermediate style annotations are also identical by path,
+range and title. This supports existing-issue attribution after the rename;
+SonarCloud's internal rename algorithm is not independently observable.
+The five calls reach only disposable source/restored MinIO containers on the
+unique `docker network create --internal` network, with no published ports.
+The script generates its own PostgreSQL/MinIO credentials, synthetic data and
+per-run keys, passes only these credentials explicitly, and cleans up fixture
+containers, volumes, network and keys. It does not read a production env/escrow.
+Internal Docker networking does not encrypt traffic or protect it from the host
+or daemon administrator. No new production defect is established in this scope.
+
+**Outstanding decision:** the Leader/security authority must adjudicate each
+ordinary S5332 issue's applicability using the exact fixture evidence and choose
+the authorized issue-specific disposition. A context-based False Positive
+classification is a proposal for that authority, not an applied decision or a
+statement that HTTP is encrypted. Do not use a hotspot Safe review, silently
+accept risk, change thresholds/exclusions/baselines, or revert the rename to
+obtain a green gate. No issue status was changed. Final exact-revision scan and
+hosted results belong in the PR readback; this baseline does not qualify a later
+head. The inventory decisions for both Maven regression scripts and an eligible
+CODEOWNER review route remain outstanding. Author verification is not independent
+acceptance, release admission or deployment authorization.
+
+AI-assisted work: OpenAI Codex reproduced the test gap, corrected and qualified
+the harness, and prepared the issue-level analysis under the Leader's instruction.
+
+## FE28 consolidation, completion and author self-audit — 26 November 2026
+
+### Authority, baseline and scope
+
+The Project Leader explicitly authorized “CodeMastery — FE28 PR Consolidation,
+Complete Implementation, Targeted Verification and Self-Audit”: consolidate #279
+into surviving #280, complete #210, add focused tests/supporting shared integration,
+remediate findings, commit/push and close #279 only after verified publication.
+This is author-side implementation/verification, not independent CODEOWNER review,
+QA acceptance, protected integration or release authorization.
+
+Live starting refs: `main` `cc6cb54ddedf226966a51c9614fc5fc5756267bb`, #279
+`34c40b23ead844f09f6f039666a57928aeabc4d6`, #280
+`5b567a2f29d6d56c71b1d3e19c6d9697ffafc0e5`. Main/#280 merge base is
+`84d10a3202ef96b0230eff6c22db060a08bcc02d`; #279/#280 share
+`c3f996f1b681208abf0a6064ecb621301094c453` (the actual API/hook contribution).
+The API/hook files at both original heads are byte-equivalent. #279's extra merge
+integrates `282cbbf`, already an ancestor of current main; no useful feature patch
+is absent from #280. Main was merged normally without conflicts; the effective
+feature diff immediately after that merge was exactly the original five FE28
+files. Original contributor commits remain unchanged in ancestry.
+
+Scope: existing interaction feature, production route composition, the header
+click-event signature, the existing preview adapter, co-located tests and existing
+browser harness, setup/testing records and the bounded CT14 placement record.
+No backend, API schema, dependency, infrastructure, deployment, E2E suite, producer
+workflow or immutable reference changed. Main's merged upstream functionality is
+preserved. No additional upstream functional slice was needed (0% for each of
+IN07, FE03, FE32 and FE34); IN08/IN15 generation is not consumption scope.
+
+### Implementation traceability
+
+The denominator is 20 functional/acceptance checkpoints within FE28.list, current
+Issue #210, CT11.read and DESIGN r13 S15/F10. All 20 are implemented; the percentage
+is code completeness, not whole-Issue Done or independent acceptance.
+
+| # | Required checkpoint | Implementation / focused evidence |
+| --- | --- | --- |
+| 1 | Own notification list through authenticated CT11 GET | `notificationApi.ts`; API suite; PostgreSQL REST suite |
+| 2 | Own unread-count GET | API suite; count-only hook test |
+| 3 | Explicit per-row mark-read PUT | API identity/read-state checks; hook/UI and browser journey |
+| 4 | Explicit mark-all PUT; authoritative markedCount feedback | API suite; concurrent-creation hook/browser case |
+| 5 | Exact DTO fields, UUIDs, RFC 3339/calendar validity, counts and coherent paging | API decoder negative/positive tests |
+| 6 | One consistent bell/page state at the composing owner | `Workspace` + existing `Outlet`; production route tests |
+| 7 | Count on navigation/open; no list merely from bell mount | Hook and browser request receipts |
+| 8 | Server All/Unread filtering; page zero on filter change | Hook/UI/browser tests, approved query only |
+| 9 | Server pagination and recovery of a shrunken/empty last page | Hook page-boundary cases; UI/browser pagination |
+| 10 | Mutation reconciliation retains concurrently created unread rows | Post-operation GETs; no optimistic count/zero |
+| 11 | Rapid filters, superseded success/error/count, overlapping/duplicate writes | Hook deferred-response and serialization tests |
+| 12 | Unmount/session replacement isolates rows/counts/errors/feedback and aborts owned work | Hook session/owner lifecycle tests; ADR014 shared HTTP |
+| 13 | Production route for Learner/Instructor; anonymous redirect, Administrator denial, restoration | `WORKSPACE_ROUTES` and production route tests |
+| 14 | Header utility order/current state/count name, silent count-error badge hiding, editor interception/native links | Router, shared presentation and browser tests |
+| 15 | Title and segmented All/Unread; keyboard selection | Page suite; browser ArrowRight/focus checks |
+| 16 | Today/Yesterday/date groups in one surface | Page calendar cases; browser three-group assertions |
+| 17 | Plain text with line breaks, neutral bell, timestamp, unread dot/SR state, no category/destination/delete/inferred links | Shared row, hostile-text UI/browser checks |
+| 18 | Mark-all visible but disabled at zero/unknown; pending/loading/empty/error/retry; no read-on-open | Hook/UI/browser cases |
+| 19 | English, responsive 320–1440px, focus, 44px row actions, semantic Light/Dark/System | Rendered matrix and targeted source inspection |
+| 20 | Preview isolation, affected documentation and approved focused test placement | Preview adapter, zero preview requests, CT14 FE28 placement |
+
+### Executed verification
+
+From `frontend/`:
+
+```text
+npm ci --offline --no-audit --no-fund
+npm test -- src/features/interaction src/routes/index.test.tsx src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts
+npm run typecheck
+npm run build
+npm run test:browser -- --fe28 --playwright /Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test --out <isolated-evidence-directory> --engine chromium,webkit
+```
+
+- Offline install: PASS, 187 locked packages; no manifest/lockfile change.
+- Selected Vitest: **356 PASS / 0 FAIL**, six files. These include 38 decoder/API,
+  15 state/lifecycle/concurrency and 12 page/row/bell tests, plus the affected route,
+  shared presentation and eight browser-harness lifecycle tests.
+- Typecheck and production build: PASS. Vite's existing large-chunk advisory remains;
+  no dependency, code-splitting or unrelated bundle refactor was undertaken.
+- Bounded browser track: **38 PASS / 0 FAIL** (19 each in Chromium 153.0.8010.12
+  and WebKit 26.6). Each engine covers Light/Dark/System at 360, 768, 1024, 1280
+  and 1440 px; additional 320 px/System OS-change, error/retry, zero-count and
+  network-free preview checks; Instructor/Administrator boundaries; production
+  count/list/filter/page/single-read/concurrent-mark-all journey. No horizontal
+  overflow; sampled text contrast, keyboard focus and row-action hit rectangles
+  satisfy the asserted requirements. Screenshots/JSON are local evidence.
+- Playwright CLI `fe28-preview`, isolated Chrome, owned preview server at
+  `http://127.0.0.1:4173`: inspected `/preview?screen=notifications` at 1280×900
+  Light and 360×900 Dark; captured screenshots, closed the session. This is sample
+  presentation evidence, not real-backend integration.
+- Graphify query located shared routing/session files but its graph was stale;
+  all decisions were verified against actual source. `impeccable context` loaded
+  existing context; its detector returned `[]` on the changed UI. Detector output
+  is source analysis, not browser or independent acceptance.
+
+From `backend/`, the existing focused suites only:
+
+```text
+./mvnw -o -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='AuthorizationIntegrationTest$NotificationEndpoints,NotificationRepositoryIntegrationTest' verify
+```
+
+**14 PASS / 0 FAIL / 0 SKIP**, BUILD SUCCESS: six REST/security cases and eight
+repository cases. Spring Boot/MockMvc and real disposable PostgreSQL exercise
+all four CT11 operations, own/foreign isolation, role admission, ignored mutation
+bodies, no-store headers, pagination/validation, idempotence, concurrent creation
+and the bounded database privilege behavior. MockMvc is an in-process HTTP test;
+it does not establish browser-to-backend delivery. Fixtures/containers are
+synthetic/disposable; no shared or production data was modified.
+
+From the repository root: `git diff --check` PASS. Source inspection and the
+main-relative diff confirm no backend/infrastructure/contracts/dependency changes.
+
+### Failures retained, fixes and verification limitations
+
+- Initial browser harness checks incorrectly read `data-theme` rather than the
+  existing `data-color-scheme` and could inspect the previous route before the
+  results region mounted. The harness now waits for the actual region's busy
+  state and reads the effective scheme attribute. Initial failures remain in the
+  local evidence; they are not retroactively reported as application failures or
+  passes.
+- The first sandboxed lifecycle-test run was refused loopback binding (`listen
+  EPERM 127.0.0.1`); the same eight tests passed when loopback access was available.
+- Pinned host Firefox failed before any page ran: `Could not find profile folder`
+  (exit 1), both with the normal macOS temporary path and `TMPDIR=/private/tmp`.
+  Firefox is NOT_VERIFIED for this change; no profile/security override or browser
+  package change was made.
+- Real browser-to-backend E2E, VoiceOver/NVDA, physical-device and 200% browser-zoom
+  acceptance were not run. The 320 px reflow check is not presented as a zoom or
+  screen-reader check. No whole-notification generation/delivery acceptance,
+  deployed runtime or release verification is claimed.
+- CI was neither polled nor awaited. Required CI, independent CODEOWNER review,
+  independent QA, protected integration and release/deployment remain separate.
+
+### Fresh author self-audit and remediation
+
+After initial implementation/verification, the entire effective diff against
+`cc6cb54` was rechecked for all 20 checkpoints, effective contracts/design, privacy,
+operation/session races, decoding, route/guard/interception behavior, preview
+isolation, theme/accessibility, regression quality, documentation and attribution.
+
+| ID | Severity | Confirmed finding / evidence | Resolution and regression |
+| --- | --- | --- | --- |
+| FE28-S01 | P2 | Shared small-button styling left the new row action with a 40px hit rectangle; DESIGN requires 44px | Row-local `minHeight: 44`; browser assertion raised to an actual 44px rectangle; full bounded Chromium/WebKit matrix passed |
+| FE28-S02 | P2 | Cancel a pending mutation, lose eligibility, then regain eligibility in the same generation: old `pending='all'` survives the abandoned callback and leaves actions busy | Lifecycle setup clears pending/list/count; dedicated test reproduced FAIL before the fix, then 15/15 hook tests and final focused regressions passed |
+| FE28-S03 | P3 | Final typography cross-check found unread messages retained body size (16px/600), while DESIGN Title is 18px/600/1.35 | Use existing `subtitle1` for unread and `body1` for read, both semantic paragraphs; computed browser assertions verify 18px unread and 16px read; page tests/build and the bounded browser track rerun successfully |
+
+The initial inspection targets were independently confirmed and remediated:
+missing route/shell activation, separate hook state, no route count refresh,
+bell-triggered list reads, absent UI pagination, mark-all zeroing, incomplete
+single-read error/Unread reconciliation, success-styled errors, incomplete decoder,
+hidden zero-count action, date/surface/line-break gaps, retained old-session state,
+missing tests and obsolete preview navigation. Session privacy is P1 (retained
+state between account generations); functional/concurrency/decoder gaps are P2;
+non-blocking presentation gaps are P3. Current-main compatibility was verified,
+not assumed to be defective. The old PR claim that #279 must merge first was
+disproved by ancestry and byte-equivalent feature files.
+
+Remediation-delta inspection found no remaining confirmed in-scope finding or
+unauthorized upstream expansion. This is **author self-audit**, not an independent
+review or approval. Remaining verification limits above are explicit.
+
+### Attribution and disclosure
+
+Original feature commits `c3f996f` and `5b567a2` are preserved. Their exact verified
+Git author and committer are `Le Phan Quoc Thang <thangle12012006@gmail.com>`
+(`heizseung`). New authorized task commits use those agreed author/committer values
+through command-scoped environment only. Codex performed the supplementary work
+under the Leader's explicit instruction and confirmed metadata arrangement;
+publication uses the Leader's authenticated `chi-thanh-nguyen` account. No global
+identity, credential ownership, signature or review approval is fabricated. This
+record and the surviving PR disclose AI-assisted implementation and verification.
+
+## FE28 independent-finding remediation — 26 November 2026
+
+### Authority and bounded decisions
+
+The Project Leader explicitly authorized targeted remediation of PR #280 findings
+`IR-FE28-01` (P2, large-count badge intercepting Home) and `FE28-R01` (P3, keyboard
+focus continuity), regression tests, author verification/audit, commit/push and PR
+handoff. Original reviewed HEAD is `35b921247d030a5b434aa370124140b52caa514b`;
+main and merge-base remain `cc6cb54ddedf226966a51c9614fc5fc5756267bb`. No additional
+main integration or PR #279 history change is included. Codex performed this work
+under the existing, explicitly authorized contributor metadata arrangement; this
+is author evidence, not independent closure, CODEOWNER approval or release authority.
+
+- **Badge:** keep the 44px circular anchor, native href/click handler, current state
+  and full exact accessible count. Counts of four or more digits use an in-flow
+  grid badge whose intrinsic width reserves horizontal space. A 20px-high badge
+  sits above the 20px glyph within the header; the circle remains 44px. Below 600px
+  that wider utility selects the existing mark-only lockup and 4px slot gaps.
+  This is a bounded responsive presentation choice, not a count cap or a global
+  breakpoint/token change. Small badges remain inside their circle's horizontal
+  bounds. The wide badge is noninteractive; pointer transparency supplements the
+  reserved layout, not a substitute for preventing visual overlap. All digits,
+  semantic colours, top-bar height and utility order are preserved. Clipping,
+  `99+`, numeric truncation, changing DTOs and expanding the interactive circle into
+  a wide pill were rejected. There are no other production HeaderIconButton callers
+  beyond NotificationBell; existing shared tests cover the unbadged Help consumer.
+- **Focus:** on a focused button's keyboard click (`detail === 0`), synchronously
+  move focus, with `preventScroll`, to the local named `notification-updates`
+  region. Its list/loading/error/empty and pagination children may change without
+  removing that owner. The existing `notification-results` list/filter target stays
+  separate. Tab continues into available row/retry/pagination controls; Shift+Tab
+  returns to the selected filter. Pointer clicks retain native focus behaviour.
+  No delayed focus callback can reclaim focus after user movement, route departure,
+  unmount, logout, session/account replacement or eligibility loss. No old list data,
+  async operation ticket, provider, hook, transport or mutation policy is added.
+  Retaining stale rows, modifying shared PaginationBar and restoring focus after an
+  async response were unnecessary alternatives. Existing success/empty/unknown-count
+  copy and S01–S03 remain unchanged.
+
+### Reproduction and targeted execution
+
+The final regression selectors fail on the unmodified production baseline: each
+Chromium/WebKit engine records one real badge collision/wrong-navigation failure
+and three BODY-focus failures (single read, mark-all and pagination). At 360px and
+100000 unread, Linux Chromium measured Home `x=64,width=186.3125`, badge
+`x=242.3125,width=62`; `elementFromPoint(246.3125,23)` and an actual click select
+`/notifications`. Document scrollWidth remains 360, demonstrating why overflow-only
+assertions miss this defect. Final tests pass after the bounded presentation fix.
+
+Executed from `frontend/`:
+
+```bash
+npm test -- src/features/interaction src/routes/index.test.tsx src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts
+npm run typecheck
+VITE_API_BASE_URL=/api npm run build
+npm run test:browser -- --fe28 --playwright <installed-module> --url <owned-production-build-url> --out <external-evidence-directory> --engine chromium,webkit,firefox
+npm run test:browser -- --fe28-remediation --playwright <installed-module> --url <owned-production-build-url> --out <external-evidence-directory> --engine chromium,webkit
+# --reproduce selects the four before-fix failures; --case <substring> selects
+# bounded reruns/supplements without repeating unrelated matrices.
+```
+
+Selected Vitest: **362 pass**, including six new component outcomes (18 page tests).
+Typecheck/build and `git diff --check` pass; the existing Vite large-chunk advisory
+remains. The existing FE28 browser suite passes **57/57** (19 per engine), including
+Firefox on Linux. Remediation browser outcomes are recorded by named scenario and
+engine, deduplicating repeated focused runs: six role/theme count matrices, sixteen
+keyboard scenarios, two supplemental navigation/containment scenarios and one
+uncaught-error diagnostic per Chromium/WebKit engine: **50 distinct pass outcomes,
+0 unresolved failures** after the documented fixture corrections.
+
+Count matrix: 0, 1, 9, 99, 999, 99999, 100000, 123456789, 2147483647,
+9007199254740991 (client safe-integer ceiling), plus unknown; full set at
+320/360/390/400px, stress/zero/unknown at 599/600/768/899/900/901/1024/1199/1200/1201/
+1280/1440px. Both roles and Light/Dark/System are checked. Supplementary MAX_SAFE
+geometry covers all neighbouring targets, reserved badge bounds, uncovered glyph,
+hit-test edges and actual production editor native Control-click plus Stay/Leave.
+System OS changes remain covered. Keyboard checks include delayed mutation/list
+responses, both filters, last unread removal, mark-all zero/concurrent creation,
+last-page shrink/recovery, mutation/list failures and explicit retries, deliberate
+focus movement, departure, logout, same-account session replacement, account
+replacement and role ineligibility. Traces/screenshots/receipts stay outside Git.
+
+Host macOS Chromium/WebKit were blocked during initialization by the execution
+sandbox; Firefox also aborted before an application page. Verification instead used
+the already cached arm64 Linux `mcr.microsoft.com/playwright:v1.63.0-noble` image
+(`sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27`),
+with no browser install, privileged container, Docker-socket mount, external network
+or application backend. Each disposable container served the actual production
+build on its own loopback and used the existing harness with controlled REST data;
+containers and servers were removed. Chromium 153.0.8010.12, WebKit 26.6 and Firefox
+155.0 were observed. This is Linux developer evidence, not native macOS acceptance.
+
+Initial evidence is retained: a selector-scope mismatch was fixed by keeping
+pagination outside `notification-results`; the native-popup init script now skips
+opaque about:blank storage; the ADR014 double now restores a session after successful
+sign-in and matches the Instructor list's query string. Two initial WebKit matrix
+timeouts followed a document navigation into the double's erroneous refused restore;
+the affected Instructor matrix was rerun with accurate session fixtures. The
+empty Teaching state has two legitimate Create course links; the native-navigation
+locator was narrowed to its title-row action and rerun in both engines. No existing
+assertions were weakened. Console HTTP errors attributable to initial refused restore,
+deliberate 500 responses or the earlier incomplete Instructor double are classified
+separately from JavaScript/page errors; corrected diagnostic runs have no page errors.
+
+### Narrow author audit and retained gates
+
+The runtime delta is limited to AppHeader and LiveNotificationsPage. The notification
+hook/client/row, shared PaginationBar, routes, AuthProvider and HTTP client are
+byte-identical to the reviewed baseline. Server-authoritative reconciliation,
+cancellation, serialization, session isolation and no automatic mutation replay
+remain intact. No backend, schema, producer, dependency, theme architecture,
+governance or deployment change is included. The confirmed preparation defect was
+selector compatibility, corrected before final verification; no remaining introduced
+application defect was confirmed in the bounded audit.
+
+The responsive/accessibility checkpoint is author-verified for these two findings;
+independent delta closure is still required at the new pushed HEAD. Functional
+implementation, author acceptance evidence, independent QA/CODEOWNER approval,
+required CI, protected integration and release/deployment remain distinct. Whole
+Issue #210 Done or independent 100% acceptance is not claimed. Real-backend, ownership,
+persistence and broad session/transport evidence from the unchanged reviewed revision
+is reused; no full frontend/backend/E2E/infrastructure suite was repeated. CI was not
+polled or awaited. Native browser zoom, screen readers and physical devices remain
+unverified. The next independent review should assess only this complete delta and
+its relevant header/focus/shared-consumer regressions against `35b9212`.
+
+## FE28 final delta header remediation — 26 November 2026
+
+The Project Leader authorized fixing the two header regressions identified by
+this session's independent delta review of PR #280, then committing and pushing
+the result to the existing PR. Parent revision is
+`fe874324b99a5be466219c618be9dc4906f0c13f`; main/merge-base is
+`cc6cb54ddedf226966a51c9614fc5fc5756267bb`. Codex performed the implementation and
+verification below. These are author verification results, not independent
+acceptance, CODEOWNER approval, QA sign-off or release authorization.
+
+- **IR-FE28-D01:** HeaderIconButton now keeps the same grid wrapper, Tooltip and
+  anchor ancestry for every count. Only badge content, its wide-state attribute
+  and presentation change. A count refresh can no longer replace the focused
+  anchor when crossing 999/1000, zero or unknown. Intrinsic count reservation,
+  the 44px circle, full accessible count and native handlers are preserved.
+  No asynchronous focus restoration, new callback or session state is added.
+- **IR-FE28-D02:** the Home ButtonBase has a minimum 44px width and height. The
+  existing artwork scale, padding and responsive wordmark policy remain intact.
+  This supplies the missing target area for the compact lockup at 360–389px and
+  also covers the pre-existing narrower mark-only state. Real edge clicks verify
+  the target; no invisible-extension assumption is used.
+
+Regression evidence was collected before runtime edits: eight new component
+outcomes produced six failures on branch changes and two passing within-wide
+controls. The new production-browser D01/D02 cases failed on the unmodified
+`fe87432` artifact in Chromium, WebKit and Firefox (six expected failures).
+After the fix, all eight component cases pass, including exact anchor identity,
+focus, current/name state and action dispatch. Browser D01 holds supported
+route-refresh and mark-all reconciliation count reads, places real keyboard
+focus on the bell, then releases threshold/zero/unknown and within-wide updates.
+It checks identity, visible focus and Tab continuation to Account, with one
+explicit PUT and no replay. D02 checks actual 44px geometry, edge hit testing
+and navigation at 320/360/389/390/400px for both roles and Light/Dark.
+
+Validation from the isolated frontend:
+
+```bash
+npm test -- src/features/interaction src/routes/index.test.tsx src/shared/components/presentation.test.tsx src/shared/components/presentation.browser.test.ts
+npm run typecheck
+VITE_API_BASE_URL=/api npm run build -- --outDir <external-build-directory>
+node --check src/shared/components/presentation.browser.cjs
+npm run test:browser -- --fe28 --playwright <installed-module> --url <owned-production-url> --out <external-directory> --engine chromium,webkit,firefox
+npm run test:browser -- --fe28-remediation --case IR-FE28 --playwright <installed-module> --url <owned-production-url> --out <external-directory> --engine chromium,webkit,firefox
+npm run test:browser -- --fe28-remediation --case supplemental --playwright <installed-module> --url <owned-production-url> --out <external-directory> --engine chromium,webkit,firefox
+```
+
+Results: **370/370 selected Vitest tests pass**, typecheck, production build,
+syntax and diff checks pass (the existing large-chunk advisory remains).
+**90 browser checks pass**: 57 existing FE28 checks plus 24 focused header cases
+and 9 supplemental containment/native-navigation/diagnostic cases. Each of
+Chromium 153.0.8010.12, WebKit 26.6 and Firefox 155.0 passes all 30 selected checks.
+There are 1,884 header/containment measurements, including 60 compact Home target
+measurements (minimum 44 by 44), and 30 delayed count-transition focus receipts.
+All preserve the anchor and meaningful keyboard continuation. No uncaught page
+errors or fixture corrections occurred in these runs. `--case` excludes unchanged
+scenarios deliberately; skipped selection entries are not counted as test passes.
+
+The existing cached Playwright 1.63.0 Linux arm64 image was used with non-root
+UID 501:20, network none and an owned loopback production server. Controlled REST
+doubles supply synthetic sessions/data; this is not a new real-backend run.
+No production infrastructure, real credentials, dependencies or browser security
+settings changed. Builds, traces, screenshots and source/artifact hashes remain
+outside the tracked repository. Representative compact headers, MAX_SAFE at320px
+and keyboard continuation screenshots were inspected.
+
+The runtime delta is confined to AppHeader. Notification hook/API/row/page,
+routes, PaginationBar, auth/HTTP, backend, contracts and manifests are unchanged.
+The previous FE28-R01 browser closure and session/route isolation evidence at
+`fe87432` is retained with that revision; unchanged full focus/browser/backend
+matrices were not repeated. The selected component regressions and production
+journey still run. No CI query/wait/dispatch, GitHub review submission, merge,
+Issue/Project change or deployment was performed. Independent QA, CODEOWNER,
+required CI at the integration revision and protected merge remain separate.
+
+## AS08 completion and remediation-author audit — 26 November 2026
+
+> Historical author audit at `031dbffffd4d7f8c60570755354ec11e7eb056b5`.
+> The subsequent full-scope independent review issued `REQUEST_CHANGES`: contract
+> synchronization was PARTIAL (IR296-02), focused test-source qualification was
+> PARTIAL (IR296-01/03), and AS18 was missing from the dependency inventory.
+> The assertions and original verification below remain dated history; the targeted
+> remediation record at the end of this section gives the current author disposition.
+
+**AS08_OWNED_CODE_COMPLETE_INTEGRATION_BLOCKED**, PR #296, branch
+`feat/as08-timed-attempts`. This is an implementation-author self-audit, not an
+independent review, CODEOWNER approval, US-06 acceptance or release qualification.
+Initial remote HEAD `329bcf45587be0d783675dca9fb2b1c7b825674f`; current-main and
+merge-base at implementation start `cc6cb54ddedf226966a51c9614fc5fc5756267bb`.
+The original two commits remain intact. Final commit identity is recorded by Git
+and the PR; no self-referential commit SHA is fabricated in this file.
+
+Authority: the Project Leader's explicit AS08 full-completion task authorizes
+AS08 implementation, eligible cohesive upstream additions below approximately
+20%, supporting files, bounded necessary technical decisions, self-audit,
+commit/push and a PR-body update. It excludes merge, Issue closure, deployment,
+operational acceptance and substantial upstream implementation. Effective sources:
+ADR005 (CT03 root, evidence tuple, settings barrier), ADR007 (CT23/CT04/CT38),
+ADR011 §§3–5/11–12 (CT22/CT08/CT25/CT33), ADR012 §13/19.2 (CT13 and privilege
+ceiling), ADR013 §19 (fixed full-Quiz capture retained), ADR014 (current trusted
+identity/session), and the CT14/CT39 placements/local Clock decisions. The
+ADR011 §17 dynamic practice-capture amendment remains unadopted.
+
+### Checkpoint inventory and completion evidence
+
+`PARTIAL` and `MISSING` below describe the initial PR HEAD, not an historical
+Issue checkbox. `COMPLETE` in the final-code column means the owning code is
+implemented and executed by the indicated focused tests; it does not make an
+unconsumed cross-module seam an integrated user capability.
+
+| Checkpoint | Authority | Initial | Final code / exact location | Executed evidence / remaining gate |
+|---|---|---|---|---|
+| AS08.attempt | ADR007 §8 | PARTIAL | COMPLETE — `AttemptService.start`, Attempt repositories | concurrent first start 201/200, committed retake number, int exhaustion and unchanged timer |
+| AS08.answers | ADR007 §9 | PARTIAL | COMPLETE — `saveAnswers`, `validateAndCanonicalizeAnswers`, `SubmitAttemptRequest` | complete replacement, duplicate/type/UUID rejection, no late masks |
+| AS08.expiry | ADR007 §10 | PARTIAL | COMPLETE — `finalizeExpired` | logical submittedAt, saved masks, hidden/LEFT/locked cleanup, repeated cleanup |
+| AS08.scheduler | ADR007 §3.2/10 | MISSING configuration/activation | COMPLETE — `AppConfig.QuizExpirySettings`, application.yml, `AttemptAutoSubmitScheduler` | eager invalid/missing-input refusal including disabled; actual scheduled invocation; multi-page poison-row isolation; production tuning remains operator-owned |
+| AS08.grade | ADR007 §9, AS04 | PARTIAL | COMPLETE — `gradeAndFinalize`, `requireCapturedAnswers` | actual AS04 grading and rounding; incorrect provider score/correctness refused; stored corruption refused |
+| AS08.results | ADR007 §11 | PARTIAL | COMPLETE — `read`, `readResult`, `readOwnedResult`, `AttemptResponses` | own/owner submitted projections, active-result 409, foreign concealment, no keys |
+| AS08.history | ADR007 §11 | PARTIAL | COMPLETE — `history`, `findPageByQuizAndLearner` | deterministic number-descending paging/count, derived overdue status, coherent RR snapshot |
+| AS08.rest | ADR007 §13, CT01/03/18 | PARTIAL | COMPLETE — `QuizAttemptController`, `SecurityConfig` | real JWT/session and PostgreSQL stack; 401/403/404/400, exact routes, no-store on errors/success, closed JSON |
+| AS08.persistence | V004, ADR007 §9/13 | PARTIAL | COMPLETE — Attempt adapters/entities | real flush/rollback, mutable-column updates, microseconds/timestamptz, role r15 allows writes and denies immutable rewrites/DELETE |
+| AS08.guard | ADR007 §3.1, ADR005 §13.3 | MISSING | COMPLETE — Course `withLearnerAssessmentWrite` / `withAssessmentExpiryWrite` | actual Course root before Quiz/Attempt/answers; post-wait LEFT denial, definition winner re-read, manual/save/expiry races, explicit test statement deadline/rollback; existing guard regressions reused unchanged |
+| AS08.evidence.execution | ADR011 §12 | MISSING | COMPLETE — `readLatestSkillEvidence`, `ExecutionScope`, `findLatestEvidenceCandidates` | correct tuple/counts, missing capture/membership fail closed; marker rejects wrong Course/thread/physical transaction/after-return and start/ordinary guard; production AD13 caller absent |
+| AS08.evidence.self | ADR011 §12 | MISSING | COMPLETE — `readMyLatestSkillEvidence` | trusted self only, LEFT/other-role denial, RR join, latest diagnostic/hidden evidence; map consumer remains separate |
+| AS08.reporting | ADR012 §13 | MISSING | COMPLETE — `readQuizOutcome`, set-based adapter aggregate | latest per learner/Quiz, diagnostics excluded, hidden practice/test included, exact pair mean/null; Admin composition remains separate |
+| AS08.settings-barrier | ADR005 §13.2 | MISSING | COMPLETE — `hasSubmittedAttempts`, `hasSubmittedInCourse` | owner-only conservative existence probe under shared root; actual AD08 threshold-edit integration absent |
+| AS08.diagnostic-gate | ADR011 §11 | MISSING (unconditional rejection) | COMPLETE — `requireDiagnosticAdmission`, `hasBlockingDiagnosticAttempt` | first start/same active resume, overdue and submitted refusal, two different diagnostic starts serialize to one winner |
+| AS08.placement-projection | ADR011 §11 | MISSING | COMPLETE — `readMyPlacementQuizId`, `findPlacementQuizId` | server title-C/UUID choice, same active resume, null after expiry/submission; only PlacementDiagnosticService may consume; AD10 caller absent |
+| AS08.contract-sync | CT04 bindings, CT38, CT17 ceiling | MISSING | COMPLETE — OpenAPI seven operations, `.env.example`, setup/deployment records, Compose, existing startup fixtures | schemas and request/response contracts retained; implementation metadata explicitly records integration blockers; no frontend runtime attempt client exists to synchronize |
+| AS08.focused-test-source | CT14/ADR007 §14 | PARTIAL (mock-only timed tests) | COMPLETE — `AttemptServiceTest`, `AppConfigTest`, `AssessmentPersistenceIntegrationTest.TimedAttemptRuntime` | unit/configuration + actual Spring/PostgreSQL/security/concurrency/role tests; independent QA04 atomic-event acceptance not claimed |
+
+There are **18 applicable AS08-owned code checkpoints, 18 implemented** (100% of
+this explicit code inventory). This is not a 100% integrated-AS08 or US-06 claim.
+The full required implementation/integration percentage is not defensible: the
+remaining Issues contain unequal orchestration, security, persistence and
+acceptance work. In particular, publication, owner-insight consumption, atomic
+Adaptive execution and client workflows cannot be counted as completed by these
+published/locally tested methods. Exact deferred capabilities are listed below.
+
+### Upstream assessment and bounded additions
+
+Remote main, PR branch and all fetched remote integration refs were inspected.
+AS12 event/listener/orchestration scaffolds remain empty; neither AS16 owner method
+is present on another fetched branch. No upstream PR or unrelated commit is imported.
+Percentages are functional/complexity estimates, not LOC ratios, and additions
+are aggregated per owning Issue.
+
+| Owner / exact contract | Full implementation denominator | Missing slice / estimate | Decision and effect |
+|---|---|---|---|
+| CO14 #177 / ADR005 guard and ADR007 §3.1 | settings read/write handoff and compare-and-set, ownership, both lock entries, actual transaction compatibility/joining/refresh/savepoint/rollback enforcement and focused tests | two Assessment admission adapters reusing the existing enforcement, approximately 10–15% | IMPLEMENTED, no new lock identity or schema; original Instructor/NOWAIT behavior unchanged |
+| AD07 #165 / CT40, ADR007 §16 companion | graph repositories, skill CRUD, DAG/prerequisite mutations, lesson mappings, ancestry, locking, REST/security and tests | assertion-only Course-skill validation plus allowlist/negative tests, approximately 3–5% | IMPLEMENTED under delegated technical authority; existing owner-only projections unchanged |
+| CT38 #21 / ADR007 §3.2 | existing configuration contract plus the AS08 feature-owned binding | the three already-approved inputs, strict validation and scheduler activation | AS08-owned support implemented; no production values selected |
+| CT17 #70 / ADR012 §19.2 | 27-relation runtime matrix, provisioning/containment/consumer verification and deployment gates | two existing relation rows and exact consumer tests, approximately 5–10% of the runtime-privilege slice (less of CT17 as a whole) | IMPLEMENTED as r15, inside the exact ceiling; no applied migration or real shared-system grant changed |
+| AS18 #164 / ADR005 §3.3, ADR011 §§4/12 | conditional tagged-question coverage lookup: `QuestionBankService.readCoverage`, nested immutable `CoverageSnapshot`, and execution-only `readCoverageForExecution` | the coverage producer and execution companion are absent; substantial AS18 work | DEFERRED external dependency, omitted from the original author inventory and added after independent review; AD08 consumes readiness coverage and AD13 consumes conditional execution coverage; not implemented by this remediation |
+| AS12 #161 / ADR007 §12, ADR011 §§4–5 | immutable validated event artifact AND complete persisted/flushed producer, transition-only publication, synchronous failure/rollback tests | both principal checkpoints absent, approximately 100% | DEFERRED, above threshold; event file stays empty, no dummy listener/publication or integrated mastery claim |
+| AS16 #162 / ADR011 §12/14 | owner insight evidence/read admission with same-snapshot joined membership, result projection, submitted attempt paging and tests | `readOwnedLatestSkillEvidence`, `listLearnerAttemptsForOwner`, membership integration and tests; approximately 70–100% of the owner slice | DEFERRED, material scope above threshold; AS08 learner/owner single-result HTTP endpoints remain delivered |
+| AD13 #169 / ADR011 §§3–5 | listener, authoritative latest-evidence/mastery update, atomic Course progress, decision/recommendation history and all-or-nothing tests | all four AD13 functional checkpoints absent, approximately 100% | DEFERRED; AS08 result persistence is only the Assessment-local unit, not the required whole atomic flow |
+| CO15 #178 / ADR011 §3 | Course execution snapshot, monotonic mastery skips, Enrollment/progress transaction participant and tests | no missing code needed here, 0% addition | REUSE current main implementation; actual AS12→AD13→CO15 integration remains blocked |
+| AD08 #166 / ADR005 settings/freeze | enablement/readiness validation, settings handoff/ETag/If-Match and threshold freeze, REST and tests | settings consumer is empty; implementing it is approximately 100% of AD08 | DEFERRED; AS08 provides the submitted-history probe and shared root, not a fabricated settings endpoint |
+| AD10 #167 / ADR011 §11 | diagnostic guidance/initialization/skip composition, approved evidence consumer and tests | its application consumer is empty; material whole-use-case work, approximately 100% | DEFERRED; Assessment diagnostic start/projection implemented without claiming guidance or initialization |
+| Frontend FE09/FE10, Adaptive maps/insights and Admin reporting | their complete owning user workflows | actual consumers, save-before-submit, current-session decoders/views and composition | OUTSIDE AS08; `quizApi.ts` is empty, preview view types are not API DTOs; no mock production client or browser acceptance claim |
+
+### Technical selections and audit disposition
+
+The only new material interface selection is **AS08-ANCESTRY-2026-11-26-r1**,
+recorded with alternatives, authority and exclusions in ADR007 §16. A real
+PostgreSQL test showed that calling the existing Instructor-only skill projection
+from a Learner/actorless path denies valid attempts. The narrow assertion returns
+no graph data and preserves that settled owner boundary. Root identity, READ
+COMMITTED write propagation, REPEATABLE READ snapshots, local UTC clocks,
+fixed full membership, exact masks and the approved evidence tuple remain unchanged.
+CT17 r15 is a bounded existing-ceiling realization, not a new privilege policy.
+Runtime deadlines use explicit synthetic test budgets; no production timeout,
+resource, credential, risk or deployment decision is invented.
+
+| Finding | Severity | Evidence / impact | Remediation and verification |
+|---|---|---|---|
+| F01 root missing | P1 | initial `AttemptService.withLearnerAssessmentWrite` / `withAssessmentExpiryWrite` used only TransactionTemplate; no shared physical root | Course-owned entries and real wait/recheck/start/definition/terminal race tests; existing guard regression suite |
+| F02 scheduler configuration/activation | P1 | scheduler properties unbound, no scheduling activation, disabled mode skipped validation | eager AppConfig settings, explicit inputs, actual @Scheduled invocation and keyset poison-row tests |
+| F03 AS12 event/publication absent | P1 integration blocker | empty `QuizSubmittedEvent.java`, no persisted/flushed publication | DEFERRED at approximately 100% AS12; no event/schema/consumer acceptance claimed |
+| F04 public result reads missing | P2 | no CT33/CT13 Assessment projections | execution/self/reporting/placement projections delivered and exercised; AS16 owner reads remain upstream-blocked |
+| F05 runtime/API boundary | P1 | Attempt routes default-denied; parser accepted duplicate/trailing JSON and noncanonical UUIDs; metadata remained unimplemented | exact security methods/roles, strict Jackson 3 byte parser, admitted body validation, no-store and real HTTP regression; OpenAPI synchronized |
+| F06 persistence verification/privileges | P1 | original timed tests bypassed transaction enforcement; runtime role could not read/write Attempt data | real Spring/PG role/rollback/concurrency tests; dynamic mutable-column updates; r15 containment contract |
+| F07 capture/provider integrity | P1 | initial service could grade an incomplete captured subset and accepted incorrect provider flags/percentage | exact full frozen membership/position/ancestry and persisted-mask/correctness/score validation; incorrect-provider and corruption tests |
+| F08 owner-only ancestry reuse | P1 | real Learner start returned 403 when an owner-only SkillGraph projection was reused | ADR007 §16 assertion companion, admitted snapshot/held-root contract, foreign/no-transaction negatives and allowlist |
+| F09 lost membership looked like absent evidence | P1 | latest candidate query based only on membership could return Unknown after membership loss | union of frozen membership and captured skill candidates, full selected-capture validation; deletion reproducer now refuses |
+| F10 effective CT25 missed | P2 | initial `rejectDiagnostic` always returned 409 despite later ADR011 §11 approval | conditional one-time gate and server-chosen placement projection, diagnostic history/expiry and concurrent cross-Quiz tests |
+
+No confirmed unresolved in-scope P0–P3 remains after remediation. F03, AS16 and the
+other named substantial dependencies remain explicit external blockers. This
+statement covers the complete effective PR diff and AS08 runtime, not just the
+follow-up delta; it is still an author audit. Test-source mistakes (proxy spy
+unwrapping, a gapped fixture used with canonical AS06 authoring, and an allowlist
+scanner confusing a private repository delegation with a cross-module call) were
+corrected; they are not reported as product findings or successful test runs.
+
+### Verification and retained gates
+
+All commands below run in `backend/` unless otherwise stated. Focused runs compile
+main and test sources; no full unrelated suite, browser/E2E journey, deployment,
+workflow dispatch or post-push CI wait is performed. PostgreSQL is the existing
+Testcontainers hardened PostgreSQL 17.11 image and real V001–V009 migrations.
+The default test profile disables expiry with explicit case inputs; the scheduler
+activation test separately proves real task registration and invocation.
+
+Final suite reports represent **254 distinct unit tests and 158 PostgreSQL integration
+tests, zero current failures/errors/skips**, obtained across focused runs rather than
+one repository-wide verify. Reuse is limited to unchanged dependencies: AS05 (88),
+AD07 (56), AS04 (12), AppConfig (42) and Course-guard integration (110). Final AS08
+runs execute AttemptServiceTest (56) and AssessmentPersistenceIntegrationTest (48,
+including 19 AS08 runtime cases). The latter also preserves its 29 existing mapping/
+repository cases. No duplicate run is counted twice.
+
+| Exact command | Actual outcome / revision scope |
+|---|---|
+| `./mvnw -B -q -DskipTests compile` | PASS; subsequent test-compile goals compile the final main/test code |
+| `./mvnw -B -q test -Dtest='AttemptServiceTest,QuizGradingServiceTest,AppConfigTest'` | PASS after sandbox access and test input corrections; later source changes verified below |
+| `./mvnw -B -q verify -Dtest='AttemptServiceTest,QuizGradingServiceTest,AppConfigTest,QuestionBankServiceTest*,SkillGraphTest*' -Dit.test='AssessmentPersistenceIntegrationTest,AdaptiveLearningFlowIntegrationTest'` | This run was RED only for the allowlist test's repository-call false positive (253 unit cases, 1 failure); its 198 unchanged AS04/AS05/AD07/config cases passed. No claim this entire command passed |
+| `./mvnw -B -q test-compile surefire:test failsafe:integration-test failsafe:verify -Dtest='AttemptServiceTest' -Dit.test='AssessmentPersistenceIntegrationTest,AdaptiveLearningFlowIntegrationTest'` | PASS after the allowlist correction; real existing Course guard regression report: 110 passing cases. Later AS08-only changes do not change that guard or its dependencies |
+| `./mvnw -B -q test-compile surefire:test failsafe:integration-test failsafe:verify -Dtest='AttemptServiceTest' -Dit.test='AssessmentPersistenceIntegrationTest'` | PASS on the final code, after the full-diff audit's membership correction and CT25 implementation: 56 unit and 48 PostgreSQL cases |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` (repository root) | PASS: all 27 relations match the retained revisions plus exactly two r15 rows; malformed matrix cases refused |
+| Per-file `bash -n <path>` over the eight modified VM scripts (repository root) | PASS; syntax only, not execution of a live deployment/VM |
+| `docker compose --env-file <temporary-synthetic-file> -f infrastructure/docker-compose.yml config --quiet` (repository root) | PASS; explicit synthetic inputs, temporary file removed, no service started |
+| Read-only Python OpenAPI audit (repository root) | PASS: JSON parses, 946 internal refs resolve, exactly seven operation metadata/descriptions change, every component/schema/response/security definition remains identical to initial PR HEAD |
+| `git diff --check` (repository root) | PASS |
+
+The final commands execute the final production/test code; later changes are English
+records and comments only. Test revision is the follow-up commit containing this
+record. The earlier real ancestry failure exposed F08 and was remediated before the
+final pass. No unexecuted event constructor, listener, seeded SD04, browser or whole
+Adaptive-flow test is reported as passed.
+
+The original sandbox could not attach Mockito's agent or reach the Docker socket;
+focused verification was rerun with authorized local access. Subsequent essential
+PostgreSQL tests executed, so those transient failures are not remaining environment
+blockers. Initial red test runs are retained as debugging evidence and never counted
+as passes. Production pool/load, enabled multi-instance timeliness and real deployment
+statement/transaction budgets are not qualified by these controlled cases.
+
+Remaining gates: AS12 producer and AD13 synchronous consumer with the approved
+Interaction phase; real whole-unit result/mastery/progress/recommendation rollback
+and independent QA04; AS16 owner reads and their joined-member Course handoff;
+AD08 settings and AD10/map/Admin/frontend consumers; SD04 seeded score acceptance;
+independent CODEOWNER/last-contribution review, required CI and protected integration;
+operator-selected scheduler/deadline/pool values and runtime provisioning; separate
+release/deployment authorization. No Issue is closed, no PR merged/approved and no
+operational risk accepted.
+
+AI disclosure and attribution: OpenAI Codex performed this follow-up implementation,
+test authoring and author self-audit under @chi-thanh-nguyen's instruction. Original
+commit objects identify `minhtan29042006 <tan.buikhmt0429@hcmut.edu.vn>`, but no
+identity-holder authorization for attributing these new contributions to that person
+was available. CONTRIBUTING.md requires attributable genuine contributions. Follow-up
+commits therefore use the performing maintainer's verified existing Git identity;
+authenticated CLI/pusher is `chi-thanh-nguyen`. No global Git config, credential,
+existing commit, signature or original contribution attribution is rewritten.
+
+### Targeted IR296-01/02/03 remediation-author qualification — 26 November 2026
+
+> Historical first-round author record at `10bcc9c`. The later independent review
+> verified IR296-01/02 but left IR296-03 PARTIALLY_FIXED (IR296-D01/D02). Current
+> second-round evidence and author dispositions are recorded below.
+
+The full-scope independent review of `031dbff` issued **REQUEST_CHANGES**, with
+three P2 defects. Those findings remain valid historical results. This follow-up
+changes qualification fixtures, release smoke generation and affected test support;
+it does not replace that review with an independent approval. Current author
+verdict: **REMEDIATED_READY_FOR_DELTA_INDEPENDENT_REVIEW**, subject to the focused
+results below, required CI and formal review of the new HEAD.
+
+| Finding | Confirmed mechanism | Correction and author evidence | Current status |
+| --- | --- | --- | --- |
+| IR296-01 | The containment fixture is unsubmitted; updating only score violates V004 `ck_attempts_submission` (`23514`). A zero-row INSERT also did not qualify real capture writes. | Update both terminal columns on the controlled existing Attempt and assert exactly one terminal row; insert an actual Attempt/Answer, update both permitted answer columns and assert the stored values; a subsequent probe proves all writes rolled back. Full containment reaches its multiversion and both failure-containment sentinels. Immutable-column and DELETE denials remain. | FIXED_AUTHOR_VERIFIED |
+| IR296-02 | The actual `smoke()` environment generator omitted all three mandatory expiry inputs, so HEAD Compose rendering and preflight reject its output even when expiry is disabled. | `smoke()` and isolated regressions share `write_smoke_env`; it writes explicit test-only `false`, `1000`, `2` in a private file. Release tests check exact inputs, duplicate keys, mode 0600 and the existing host refusal. Rendered preflight uses the generator itself, then rejects missing and invalid values for each input. The generated inputs also pass the committed VM override and actual preflight in an isolated Ubuntu container. | FIXED_AUTHOR_VERIFIED |
+| IR296-03 | Reverse resource close order waits for an executor while its worker is blocked on the still-held Course root. A Future timeout does not release that root or cancel JDBC execution. | Test-local `AttemptWorkers` owns blocker and workers, marks pending transactions for rollback, releases the blocker before bounded cancellation/termination, and preserves interruption. Worker statements/locks and blocker setup have explicit test-only deadlines. Four real PostgreSQL failure cases before blocker commit verify finite failure, rollback of an uncommitted Enrollment mutation, no partial Attempt/Answer, no remaining worker transaction/root lock, zero borrowed pool connections, and a subsequent successful root acquisition. | FIXED_AUTHOR_VERIFIED |
+
+**Checkpoint reassessment.** `AS08.contract-sync`: PARTIAL at independent review
+(IR296-02), now AUTHOR_VERIFIED for the affected release/configuration path.
+`AS08.focused-test-source`: PARTIAL at independent review (IR296-01/03), now
+AUTHOR_VERIFIED for the corrected containment and concurrency sources. All 18
+implementation groups exist; this is neither independent acceptance of 18 delivery
+checkpoints nor a complete integrated quiz/adaptive capability.
+
+**Related-path audit.** The AS08 concurrent-start, manual/save/expiry, diagnostic,
+definition-winner, explicit-statement-deadline and execution-scope negative workers
+now use bounded executor cleanup. Database-capable workers use read-write READ
+COMMITTED transactions with local 8-second statement and 6-second lock deadlines,
+a 10-second test transaction budget and a 10-second cleanup bound. Blocker setup
+uses 5-second statements/4-second lock waits. Existing 1-second cancellation
+verification is retained. Expected BusinessRuleException refusals in diagnostic/save
+races are caught outside the bounded transaction, after its rollback; the
+execution-scope wrong-thread negative deliberately remains outside a transaction.
+No production deadline is selected. Physical lock observation is scoped to the
+recorded worker PostgreSQL PIDs rather than any lock wait in the database.
+
+Other startup consumers checked: Compose, deploy validation, release paths/workflow,
+E2E local-stack generation, runtime-backend initial/upgrade fixtures, ingress and
+env-custody fixtures, `.env.example` and the backend test profile. No additional
+missing mandatory expiry inputs were confirmed. CT17's executable matrix,
+ADR012 §19.2 ceiling, applied migrations and retained r1–r15 records are unchanged.
+
+**Executed verification.** Repository-root commands unless noted:
+
+| Command / environment | Actual result |
+| --- | --- |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` — macOS host, Docker Desktop, disposable PostgreSQL 17.11 Bookworm clusters | PASS; 119 SQL probes and 36 expected rejection messages, multiversion PASS and both containment PASS sentinels reached |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | PASS; exact 27 relations and retained revisions including r15 |
+| `python3 -m unittest discover -s infrastructure/release/tests -v` | PASS; 97 tests, including 2 new generator/refusal tests |
+| `bash infrastructure/vm/tests/test-deploy-preflight-rendered-compose.sh` — existing Ubuntu 24.04 linux/amd64 harness container under emulation, checkout read-only, `--network none`, Docker socket for read-only Compose/preflight inspection | PASS; actual generator accepted, 6 new missing/invalid-input refusals, all 33 existing policy/certificate negative calls retained, final PASS sentinel reached |
+| Actual shared smoke generator → `docker compose --env-file <generated-file> -f infrastructure/docker-compose.yml -f infrastructure/vm/docker-compose.vm.yml config --format json`; then `bash infrastructure/vm/deploy.sh preflight --env-file <generated-file> --origin https://smoke.example.invalid --compose-override infrastructure/vm/docker-compose.vm.yml` — same isolated Ubuntu harness, synthetic certificate custody inside container only | PASS; exact three rendered backend values asserted and PREFLIGHT OK |
+| `./mvnw -B -q test-compile failsafe:integration-test failsafe:verify -Dit.test=AssessmentPersistenceIntegrationTest` — `backend/`, Temurin Java 25, Testcontainers hardened PostgreSQL 17.11, V001–V009 | PASS; 52 actual cases: 48 retained plus 4 new adversarial cases, zero failures/errors/skips |
+| `bash -n` on the three changed shell scripts; `git diff --check` | PASS |
+
+Baseline reproduction used the original smoke-generation block itself and failed
+HEAD Compose on missing expiry inputs. The original full containment run failed
+at `23514`; neither baseline failure is counted as a successful qualification.
+An initial new helper compilation error and a first integration run exposing
+caught-exception transaction boundaries/interruption handling were corrected before
+the final successful runs. The arm64 Ubuntu preflight attempt correctly refused
+the platform; qualification used the amd64 harness without bypassing validation.
+Full smoke/load/provision/deploy was not executed; host `/etc/codemastery`, shared
+Compose resources and real credentials were not modified. The broader 415-case
+independent baseline was not rerun and is not new-HEAD verification.
+
+**AS18 dependency correction.** AS18 #164 owns the conditional tagged-question
+coverage lookup, not AS08. ADR005 §3.3 defines `QuestionBankService.readCoverage`
+and nested deeply immutable `CoverageSnapshot` with exactly the requested skill
+counts; AD08 uses its readiness result. ADR011 §4 step 6 and §12 define
+`readCoverageForExecution`, with the same population/shape and execution-scope
+precondition, for the AD13 conditional readiness path. Source inspection confirms
+all three symbols are absent at this revision. This is substantial missing AS18
+implementation, not a small wrapper to implement here. The Issue's old publication
+status text does not supersede the effective ADR contracts.
+
+**Retained boundaries.** AS12 publication, AD13 whole-transaction mastery/progress/
+recommendation integration, AS18 coverage, AS16 owner evidence/paging, AD08 settings,
+AD10 diagnostic composition and the appropriate frontend/map/Admin consumers remain
+incomplete. QA04 whole-unit rollback, SD04 seeded acceptance, operational scheduler/
+pool/deadline qualification and reserved risk acceptance remain separate. After
+these defects are fixed and applicable protected gates pass, PR #296 may be
+considered for merge as a bounded Assessment foundation. It is not authorized for
+integrated quiz/adaptive exposure or production deployment. An absent frontend or
+a disabled scheduler does not restrict accessible REST endpoints. No risk is
+accepted and no Issue closure, merge, review approval or deployment is performed.
+
+AI assistance: OpenAI Codex authored this targeted remediation and its author-side
+qualification under the explicit Leader task. New commits use the verified
+maintainer identity Nguyen Chi Thanh / `nguyenchithanh.me@gmail.com`; authenticated
+GitHub identity is `chi-thanh-nguyen`. The original three commits are preserved.
+
+### Second-round IR296-D01/D02 author qualification — 26 November 2026
+
+**Review history.** The full-scope review of `031dbff` issued REQUEST_CHANGES
+for IR296-01/02/03. The first author remediation ended at
+`10bcc9c6b751c54c8e0e36ccfa16072bc237d30c` (six PR commits, 37 files,
++3553/-101; main/merge-base `cc6cb54ddedf226966a51c9614fc5fc5756267bb`).
+The subsequent independent narrow-delta review independently VERIFIED_FIXED
+IR296-01 and IR296-02, but assessed IR296-03 as PARTIALLY_FIXED and confirmed
+P2 findings IR296-D01 (late physical commit) and IR296-D02 (suppressed cleanup
+failure). The preceding first-round author claims are historical, not independent
+closure. This second round changes only this integration test and testing records.
+
+**D01 mechanism and correction.** With Spring 7.0.9's actual
+`JpaTransactionManager` and Hibernate 7.4.5.Final, returning from a
+`TransactionTemplate` callback precedes Spring beforeCommit/beforeCompletion,
+JPA commit, Hibernate completion/flush and physical JDBC commit. Checking a flag
+in the action callback cannot cancel that later commit. Each worker now owns a
+test-local `JpaTransactionManager` using the application's existing
+EntityManagerFactory, DataSource, JpaDialect and execution listeners. Its doCommit
+runs after Spring synchronizations, explicitly flushes outside the coordination
+lock, and then arbitrates admission under the same short lock as cleanup.
+
+The assignment to ADMITTED is the commit-admission linearization point. Cleanup
+sets stopping and marks PENDING units CANCELLED under that lock. If cancellation
+wins, the callback or doCommit throws `WorkerCancelled`; Spring executes physical
+rollback. No action result is returned as a successful cancelled transaction.
+If admission wins, cleanup cannot revoke it: JPA/Hibernate/JDBC completion runs
+outside the lock and may commit or fail. ADMITTED is permission to attempt commit,
+not proof of a successful or irreversible commit. Actual afterCompletion status
+is recorded separately. Missing/UNKNOWN completion, failed commit/rollback/resource
+cleanup, or a CANCELLED unit that did not roll back makes cleanup qualification
+fail, even when Future.cancel has hidden the worker exception. Failures after the
+callback, including afterCommit, are retained. An action exception replaced by a
+rollback exception remains attached for diagnostics.
+
+The deterministic advisory-lock regression runs actual AttemptService.start,
+checks one pending Attempt and two pending Answers inside its transaction, and
+blocks real JDBC after the old callback check. The test observes that worker's
+PostgreSQL lock wait before starting cleanup. It observes cancellation winning
+before releasing the controlled blocker. beforeCommit and beforeCompletion cases
+both end CANCELLED/ROLLED_BACK with zero committed Attempts/Answers. The admitted
+case ends ADMITTED/COMMITTED with one Attempt/two Answers despite a cancelled
+Future. Two additional faults prove that an admitted commit failure rolls back
+and fails qualification, while an afterCommit failure reports committed data and
+also fails qualification. Neither is misclassified as successful cancellation.
+
+**D02 correction and faults.** Expected-primary qualification checks the exact
+expected failure family and rejects suppressed exceptions on the original/cause
+chain, preserving the original throwable and its cleanup diagnostics. Four
+permanent real-cleanup fault cases delegate physical blocker rollback and then
+throw SQLException (SQLState IR296); assertion, timeout, SQL setup and interruption
+must each be rejected as failed qualification. A fifth case injects both rollback
+and close reporting failures after the real operations; both errors survive
+try-with-resources suppression. Cleanup always attempts blocker rollback, blocker
+close, task cancellation, executor shutdown and bounded termination, accumulating
+secondary errors rather than replacing the first. Resource release, rolled-back
+Enrollment mutation, zero partial data and subsequent root reacquisition are
+asserted on these fault paths too.
+
+**Executed verification** (backend directory, Temurin 25.0.4.1, disposable hardened
+PostgreSQL 17.11 Testcontainers, unchanged V001-V009):
+
+```bash
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify \
+  -Dit.test=AssessmentPersistenceIntegrationTest
+```
+
+| Source under test | Actual cases | Failures/errors/skips | Evidence |
+| --- | ---: | --- | --- |
+| Exact vulnerable helper plus supplied independent JDBC/cleanup harness | 54 | 2/0/0 | D01: stopping=true, cancelled=true, terminated=true, attempts=1, answers=2. D02: original qualification returns success despite cleanup SQLException. |
+| First corrected source with permanent regressions | 60 | 0/0/0 | All 52 retained cases plus eight new cases pass. |
+| Controlled mutations restoring the absent completion gate and ignored suppression | 60 | 7/0/0 | Both cancellation regressions and all five cleanup-fault regressions fail; complementary admitted commit still passes. These are deliberate red results, not qualifications. |
+| Final corrected source, including two completion-failure audit cases | 62 | 0/0/0 | All 52 retained plus ten new cases pass; actual testcase records inspected. |
+
+`git diff --check` passes. All original behavioral assertions remain: concurrent
+start/retake, manual/save/expiry, diagnostic winners, definition re-read, the
+one-second statement deadline and execution-scope wrong-thread refusal. Blocker
+release remains before cancellation/termination waiting. Existing 8-second
+statement, 6-second lock and 10-second transaction budgets, 5-second/4-second
+blocker setup limits, 10-second termination limit, interruption preservation,
+worker security-context cleanup and PID-scoped observation remain test-local.
+The new race qualification has a 15-second successful-execution budget and a
+12-second bounded join around the helper's 10-second termination deadline. It
+checks no worker transaction, Course/advisory lock or borrowed Hikari connection,
+probes advisory reacquisition and performs a subsequent valid Course-root operation.
+The admission lock is never held during JDBC, flush or commit. No sleeps are used.
+
+**Current dispositions.** IR296-01/02 remain independently VERIFIED_FIXED within
+the previously reviewed scope; AS08.contract-sync retains that bounded independent
+verification. IR296-D01/D02 and the remaining IR296-03 obligations are now
+FIXED_AUTHOR_VERIFIED. AS08.focused-test-source is AUTHOR_VERIFIED pending final
+independent narrow-delta closure. This does not claim independent 18/18 acceptance.
+No production implementation, migration, grant, containment or release-tooling
+source changes in this round; their unchanged historical tests are not rerun.
+No CI wait or gate bypass. AS12, AS16, AS18, AD13, AD08 and AD10, whole-unit QA04,
+SD04, operational qualification, integrated exposure restrictions, bounded
+Assessment-foundation merge conditions and reserved Leader decisions all remain.
+No merge, approval, Issue closure or deployment is performed.
+
+AI assistance: OpenAI Codex implemented, tested and audited this second-round
+remediation under the explicit Leader task. Commit attribution uses Nguyen Chi
+Thanh and the GitHub noreply address for the authenticated maintainer account
+`chi-thanh-nguyen` (account ID 212181152); no other contributor is impersonated.
+
+### Targeted IR296-D03 CT38 consumer synchronization — 26 November 2026
+
+**Baseline and provenance.** PR #296 was OPEN at
+`a7da23a10ff78fd1650e442ede394bd26c4642ff`, with main/merge-base
+`cc6cb54ddedf226966a51c9614fc5fc5756267bb` (seven retained commits,
+37 files, +3989/-101). The [VM MinIO failed job](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45826625255/job/139932322567)
+and [Release rehearsal failed job](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45826625121/job/139932543186)
+both identify that PR head and fail at mandatory backend CT38 Compose interpolation.
+The subsequent Python JSONDecodeError is secondary to the failed rendering.
+These failures are separate from historical GHCR TLS timeouts and Maven Central
+HTTP 429 failures. This is an author remediation, not an independent review.
+
+Commit `031dbffffd4d7f8c60570755354ec11e7eb056b5` made the three expiry
+inputs mandatory in the base Compose model. The MinIO qualification generator
+was byte-for-byte unchanged from main. Even a MinIO-only `up` renders the complete
+model, including backend configuration and the test backend placeholder. CI VM
+invokes the same suite for golithus, chainguard and minimal; release.sh `qualify()`
+invokes it for the archived candidate initializer/minimal server after Q00 reload.
+This is an AS08 configuration synchronization omission, not a MinIO implementation
+defect or a reopening of the resolved IR296-02 smoke-generator mechanism.
+
+**Correction and permanent regression.** The actual `${WORK}/compose.env`
+generator in `infrastructure/minio/test-minio-init.sh` now writes explicit
+`APP_QUIZ_AUTO_SUBMIT_ENABLED=false`, `APP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000` and
+`APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2`. ADR007 §3.2 permits these disabled synthetic
+case values; application-test.yml and the existing release/VM/E2E fixtures use
+the same convention. These are not production defaults or operator selections.
+The suite unsets all three inherited variables before generating its fixture.
+Its permanent assertion requires exactly one definition per key in that file,
+the exact case values in the rendered backend (including the placeholder), and
+absence of those keys from the MinIO server and initializer environments. It
+checks Compose exit status before loading JSON. It exercises base, local override,
+committed VM override, VM plus generated release-image override, and every local
+credential-boundary override. Existing exact six-variable initializer assertions
+and server environment/capability/filesystem/privilege assertions remain unchanged.
+
+**Tracked-source consumer coverage ledger.** Searches covered all tracked sources
+for the three new inputs, prior backend inputs, Compose invocations/base-model
+references, environment generation and real-backend startup; indirect callers
+were traced through workflow scripts, release.sh, deploy.sh and host operations.
+The available Graphify graph was dated 5 November, so its navigation hints were
+verified against source rather than treated as current coverage evidence.
+`ALREADY_SYNCHRONIZED` denotes inspected source/configuration, not a rerun of every
+unchanged runtime suite. No other confirmed omission was found in this scope.
+
+| Consumer / source | Actual caller | Environment source | CT38 applicability | Disposition |
+| --- | --- | --- | --- | --- |
+| MinIO base/local/VM/release-image/credential models and cleanup | test-minio-init.sh; ci-vm.yml's three server steps; release.sh qualify Q01 via release.yml rehearsal/candidate | Actual generated WORK/compose.env, with existing storage credential exports | Whole base model renders backend even for MinIO-only operations and the sleeping placeholder | FIXED |
+| Base Compose backend and committed VM override | Local README/setup/sample-data commands; deploy.sh; all model consumers above | Explicit env file; VM inherits base CT38 bindings | Required interpolation; VM does not erase the three backend inputs | ALREADY_SYNCHRONIZED |
+| Release smoke generator and cleanup | release.yml rehearsal/promote -> release.sh smoke -> write_smoke_env -> deploy.sh | Private synthetic smoke env | Starts real backend through base plus VM override; all three explicit case inputs already present (IR296-02) | ALREADY_SYNCHRONIZED |
+| Rendered preflight regression | ci-vm.yml deployment-script -> test-deploy-preflight-rendered-compose.sh | Calls actual write_smoke_env; generated release override | Whole base model plus missing/invalid-input cases | ALREADY_SYNCHRONIZED |
+| Env custody and committed ingress preflight | ci-vm.yml -> test-deploy-env-file-custody.sh; test-ingress-dp01-preflight.sh | write_env / generated operator and root env files | validate_env_file and, for ingress, real base plus VM rendering | ALREADY_SYNCHRONIZED |
+| Real backend ingress | ci-vm.yml -> test-ingress-real-backend.sh | Generated backend.env passed to docker run | Real backend startup; explicit false/1000/2 | ALREADY_SYNCHRONIZED |
+| Runtime privilege fresh install and V008 upgrade | ci-vm.yml and release.sh qualify Q03 -> test-runtime-real-backend-privileges.sh | backend.env -> backend-recovery.env; upgrade.env -> upgrade-v008.env | Both generators and recovery/V008 variants start real backend; explicit false/1000/2 | ALREADY_SYNCHRONIZED |
+| E2E disposable stack | ci-e2e.yml -> npm test -> fixtures/local-stack.ts | Explicit docker run -e arguments | Starts real backend directly; explicit false/1000/2 | ALREADY_SYNCHRONIZED |
+| Backend host/container bootstrap | Maven host startup or backend/Dockerfile entrypoint -> application.yml -> AppConfig | Required environment placeholders; eager QuizExpirySettings validation | All three required even when disabled; no defaults | ALREADY_SYNCHRONIZED |
+| Backend integration/config tests | ci-backend.yml Maven verify; AbstractIntegrationTest and storage/security suites | application-test.yml via test profile; AppConfigTest explicit properties; focused overrides | Real Spring contexts use explicit test properties; negative cases deliberately omit/alter inputs | ALREADY_SYNCHRONIZED |
+| Deployment/plan/update and operational verification | deploy.yml -> cd/deploy-release.sh / vm-transport.sh -> host/ops.py -> deploy.sh preflight/all; release smoke | Operator env path forwarded unchanged, or synchronized synthetic smoke env | deploy.sh validates presence, boolean/integer bounds and effective backend binding; no synthetic operator generator | ALREADY_SYNCHRONIZED |
+| Actual operator/production runtime values | Manual local/VM startup and the same host operations | Untracked operator env file, documented by .env.example/setup | Inputs required; real choices and deployed acceptance were not accessed or executed | UNVERIFIED — outside this synthetic remediation; operator qualification remains required |
+| Recovery capture/restore and test-recovery-roundtrip.sh | ci-vm.yml recovery steps; host/ops.py -> host/recovery.py | Existing container identity/environment; test uses direct docker run and Alpine sleep writers | No base-model interpolation or real backend configuration in standalone recovery fixture; actual post-deploy verification follows deploy preflight above | NOT_APPLICABLE — no replacement backend env is generated |
+| Standalone archive/image/static guards | ci-vm.yml -> test-containerd-archive-roundtrip.sh; release.py/verify-release.sh; image-layer/truststore tests; FileStorageIntegrationTest pin checks | Image/archive metadata, scratch payloads or test-profile properties | Reads pins/source or inventories artifacts; does not render base model/start a configured backend in the archive/image-only paths | NOT_APPLICABLE — Compose file reference alone is not a consumer |
+| Isolated PostgreSQL/containment tests, ingress stub and deployment mocks/early authorization refusals | ci-vm.yml -> test-postgres-*.sh; test-ingress-stub-backend.sh; offline-compose-guards, frontend-stage-cleanup, syntax-and-authorization-gates | PostgreSQL-only fixtures (including runtime-privilege env/.env used only by pgcompose), Nginx stub, mocked COMPOSE arrays/JSON or deliberately unreadable /dev/null | No real backend startup/base interpolation; early refusal tests intentionally stop before env validation | NOT_APPLICABLE — adding feature inputs would not exercise the guarded boundary |
+
+**Executed verification.** All isolated render/mutation runs and runtime invocations
+clear the three inherited inputs. The render harness executes the actual generator
+and Compose section extracted from the qualification source, stopping before runtime
+startup; it does not substitute an independently populated environment fixture.
+
+| Check | Actual result |
+| --- | --- |
+| Original a7da23a generator and actual VM/release model | Exit 1 at mandatory CT38 interpolation, followed by secondary JSONDecodeError; all three omissions reproduced |
+| Corrected generated-env regression and security assertions | Exit 0; actual file unique/exact values, backend propagation, no MinIO propagation; existing six-variable initializer and server restrictions pass |
+| Compose render paths | Base; base plus actual local override; base plus committed VM; base plus VM/generated release-image override; actual local credential override all pass |
+| Controlled generator mutations | 10/10 rejected: each of three missing keys at Compose interpolation; each duplicate (even the same value) and invalid case value at the explicit fixture assertion; all keys absent with valid inherited values also fail |
+| Semantic boundary | Nonempty invalid values can render in Compose; exact synthetic-value assertion rejects them. AppConfig and deploy preflight own boolean/integer semantics, unchanged and not requalified by rendering |
+| Existing release smoke generator tests | 2/2 SmokeEnvironmentTests pass; full unchanged release-tooling suite not rerun |
+| golithus runtime | PASS; exit 0; 30/30 checks; final All 30 MinIO initializer checks passed sentinel reached |
+| chainguard runtime | PASS; exit 0; 29/29 checks; final All 29 MinIO initializer checks passed sentinel reached |
+| minimal runtime | PASS; exit 0; 29/29 checks; final All 29 MinIO initializer checks passed sentinel reached |
+| Exact archived-candidate release qualification | UNVERIFIED: no archive for the new source revision was built/reloaded; local minimal qualification is not Q00-Q05/exact release acceptance |
+| Modified shell syntax and whitespace | bash -n infrastructure/minio/test-minio-init.sh and git diff --check pass |
+
+Runtime commands, from the repository root (each prefixed with
+`env -u APP_QUIZ_AUTO_SUBMIT_ENABLED -u APP_QUIZ_AUTO_SUBMIT_DELAY_MS -u APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`):
+
+```bash
+MINIO_INIT_TEST_SERVER=golithus bash infrastructure/minio/test-minio-init.sh
+MINIO_INIT_TEST_SERVER=chainguard bash infrastructure/minio/test-minio-init.sh codemastery-test/minio-init:qualification
+docker build --platform linux/amd64 -t codemastery-test/minio-server:qualification - < infrastructure/vm/Dockerfile.minio-server
+MINIO_INIT_TEST_SERVER=minimal bash infrastructure/minio/test-minio-init.sh codemastery-test/minio-init:qualification
+```
+
+The golithus invocation builds the initializer from the unchanged pinned Dockerfile
+and verifies its Corresponding Source; the two subsequent variants reuse that exact
+initializer and still verify its artifact, filesystem and binary hashes. The minimal
+server was locally rebuilt from the unchanged Chainguard pin and subjected to its
+existing exact filesystem/binary/identity checks. All are linux/amd64 on Docker
+Desktop's Linux VM (arm64 host with emulation), Docker 29.8.1 / Compose v5.5.1.
+The initializer image ID under test was `sha256:51a40f9eb15394408b6eba41223a2ac2ecc40e696c559c129c37fe0d3fd0389c`; the locally rebuilt minimal server was `sha256:17b7adbfb50540dcc617685444d469dbce4c71bd4e7655a6d3592ad57724e8e7`.
+No production provisioning, destructive release smoke or deployment was run. No
+backend, Adaptive, concurrency, containment or full release-tooling suite was rerun.
+No CI waiting, polling, manual rerun or workflow/gate change was performed.
+
+**Author verdict: REMEDIATED_WITH_VERIFICATION_LIMITATIONS.** All three local MinIO runtime variants passed; exact archived-candidate release qualification and actual operator configuration remain unverified.
+
+**Reconciliation and remaining review.** IR296-01 and IR296-02 remain independently
+VERIFIED_FIXED for their original mechanisms. IR296-03 was independently
+PARTIALLY_FIXED; its remaining obligations and D01/D02 remain FIXED_AUTHOR_VERIFIED
+at a7da23a, pending independent closure. IR296-D03 is FIXED_AUTHOR_VERIFIED with the
+exact-release limitation above. AS08.contract-sync's earlier independent closure
+was bounded: it did not cover this newly identified MinIO path. That path is now
+AUTHOR_VERIFIED, pending independent closure; no independent 18/18 delivery
+acceptance is claimed. The next independent review must examine the complete delta
+from `10bcc9c6b751c54c8e0e36ccfa16072bc237d30c` to the new final HEAD, including
+D01/D02/D03 and closure of IR296-03. All D01/D02 source and regression coverage is
+unchanged by this remediation. AS12, AS16, AS18, AD13, AD08, AD10, QA04, SD04,
+integrated-exposure restrictions, bounded foundation merge conditions, operational
+qualification and reserved Leader decisions remain unchanged. No merge, approval,
+Issue closure or deployment is authorized by author qualification.
+
+AI assistance: OpenAI Codex implemented, verified and audited this targeted
+remediation under the explicit Leader task; attribution uses the authenticated
+maintainer's GitHub noreply identity, preserving all seven existing commits.
+
+## Shared CI reliability remediation qualification — 26 November 2026
+
+Author-side implementation baseline: main
+`23402754743e0d35048e74cbabebfa133e5e6da3`. The user explicitly authorized one
+shared remediation PR and disposable integration revisions. No feature branch,
+protected requirement, normative contract, release admission or deployment is
+changed. See [design and limits](deployment.md#shared-ci-reliability-remediation--26-november-2026).
+
+Historical failure evidence was retrieved by individual run attempt:
+
+| Run / attempt | Verified failure boundary |
+| --- | --- |
+| [45845186528 / 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45845186528/attempts/1) | 31 Maven integrity controls passed, then release frontend APK resolution failed on libxml2 r3 |
+| [45845186528 / 2](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45845186528/attempts/2) | Actual verifier rejected the changed tree; harness rejected `sha512sum: /tmp/maven-tree.tar: FAILED` |
+| [45845186426 / 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45845186426/attempts/1) | lifecycle test `readRecord`/`awaitActive` threw ENOENT during record archival |
+| [45845186426 / 2](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45845186426/attempts/2) | lifecycle proceeded; PostgreSQL APK build then failed on libxml2 r3 |
+| [45844066644 / 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45844066644/attempts/1) | backend Docker package failed resolving Spring Boot parent POM with Central HTTP 429 after existing retries |
+| [45834577950 / 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45834577950/attempts/1) | five FE14 upload journeys returned 500 instead of 201 with no real initialized storage |
+| [45834577950 / 2, 3](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45834577950) | PostgreSQL APK build blocked the browser suite before upload assertions |
+| [45849479517 / 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/45849479517) | Release rehearsal blocked by the same retired libxml2 constraint; no candidate produced |
+
+Regression commands remain the repository's existing entry points:
+
+- `node --test e2e/fixtures/*.test.mjs`: deterministic archive-before-open probe,
+  subsequent-generation observation, ENOENT-only handling, propagated EACCES/EIO/
+  ENOTDIR/JSON failures, initializer exit/timeout/inspection failures, default
+  storage isolation and partial-setup cleanup, plus existing lifecycle/recovery.
+- `MAVEN_TEST_PLATFORM=linux/arm64 bash infrastructure/vm/tests/test-maven-bootstrap.sh`
+  (also linux/amd64): actual offline verifier, status 0/1, independent execution
+  sentinel and malformed-Dockerfile controls. An added output-format control runs
+  the real digest rejection with the alternate prefix and preserves its status.
+- `bash infrastructure/vm/tests/test-maven-wrapper-pins.sh`: existing separate
+  host archive-pin/extraction-order controls.
+- `cd backend && ./mvnw verify`: units and real PostgreSQL/MinIO integration.
+- `cd frontend && npm test` and `npm run build`.
+- Default `cd e2e && E2E_WORKERS=1 npm test`, all five projects, followed by
+  `npm run stack:down`; no upload mocks, extra skips or reduced assertions.
+- Existing VM scripts and Release rehearsal retain exact-candidate/runtime,
+  ingress, containment, containerd and security qualification responsibilities.
+
+Execution results and integration limitations are recorded below as they finish;
+unexecuted checks must not be inferred from this command list. Author-side
+verification is separate from independent acceptance and protected integration.
+
+### Direct checks completed before the initial PR push
+
+- Signed APK index probes on x86_64/aarch64: r5 available; exact-base x86_64
+  install of r3 fails and r5 succeeds. Real hardened PostgreSQL image builds
+  pass on both architectures; local and release frontend images build on amd64.
+- Maven integrity suite: original 31 controls pass on amd64 and arm64; the
+  expanded 32-control suite (real digest rejection under the alternate output
+  prefix) passes on arm64. The unchanged host Wrapper suite passes 36 Unix cases
+  in a network-disabled Linux arm64 container; PowerShell was unavailable there.
+- E2E fixture suite: 159/159 pass in a network-disabled Linux arm64 container
+  with an init process, including ownership/fencing/recovery and new controls.
+  A fresh-registry regression case first exposed a test initialization omission;
+  it now asks the real coordinator to initialize its private registry before
+  simulating archival. macOS sandbox execution cannot obtain the kernel boot
+  identity and correctly refuses recovery; no production guard was relaxed.
+- Maven dependency resolution completes cold. Its standard local cache exports
+  from an isolated docker-container builder and imports into the normal Docker
+  builder. A second, fresh builder imports that cache and completes the actual
+  package lifecycle with `RUN --network=none`, with no dependency downloads.
+  Supplying a different global RUN network mode invalidates a BuildKit cache key;
+  that deliberately invalidated cold/no-network probe fails, as expected.
+- Native arm64 backend runtime image builds successfully. Release tooling unit
+  tests pass 95/95. Actionlint 1.7.12, shell syntax and `git diff --check` pass.
+- Frontend's initial full run reports 1052 passed/14 failed after the first
+  Settings test times out under concurrent qualification load; its unchanged
+  file passes all 87 cases in an isolated rerun. Hosted final-revision results
+  remain the required evidence; no application assertion or timeout is weakened.
+
+Backend full verification, active-PR integration journeys and hosted CI are still
+in progress at this initial-push checkpoint. The final PR report must supply
+those actual results and distinguish any residual scanner findings.
+
+### CT38 integration follow-up
+
+The disposable PR #296 integration exposed another consumer of its required
+configuration: rendering the entire local Compose model for the shared MinIO
+initializer also validates the backend's quiz-expiry variables. Backend launch
+arguments alone are insufficient. The fixture now supplies the same explicit
+case values to both Compose rendering and backend launch. The Docker double
+rejects their omission during Compose rendering, and initializer failure tests
+also observe redaction of administrative credentials and prohibit passing them
+to the backend. This changes no production default or feature branch.
+
+Initial PR #300 hosted ingress qualification independently reproduced the
+remaining *cold-cache* Central limit: job 140032235617 in run 45855378142 fails
+resolving the Boot parent after the bounded 90-second retry window, before it can
+export a dependency cache. Other jobs successfully export the same dependency
+stage. This is the documented first-build/service-availability boundary, not
+proof that cache persistence fixes a cold service outage. A later successful
+cached evaluation must be reported separately from that failed attempt.
+
+### Additional completed author checks
+
+- Full host Maven verification succeeds: 1,167 unit and 638 real PostgreSQL/MinIO
+  integration cases, zero failures/errors/skips. The backend runtime image retains
+  UID/GID 999, a root-owned mode-0444 JAR, no Maven/cache/observer directories and
+  no setuid/setgid files. This is author-side evidence, not release admission.
+- The expanded Maven bootstrap suite passes 32/32 on both amd64 and arm64.
+  CT38/redaction-enhanced local-stack controls pass 26/26 in Linux.
+- PR #294 `bec98bd0b740b746b4a069523d75175d05bf69fb` merges cleanly with the
+  remediation in a disposable worktree and passes frontend typecheck/build.
+- PR #295 `46fdc65e0e12826826ce24c570f0e143bddf33fa` merges cleanly and passes
+  all 70 SkillGraph unit cases. PR #297
+  `5af4f4b96ad56b57d5a3ad2c64e4479b54175ba1` merges cleanly and passes all
+  47 SubmissionService unit cases. These do not qualify all branch behavior.
+- PR #298 `69672e49eb528e45d633f345eeefc8d1035cefee` merges cleanly and its
+  lifecycle-managed Linux discovery lists 135 tests in two files and completes
+  recovery. Its adaptive journeys have not been executed in this integration.
+- PR #296 `4fa292386144d6ab5037058b81bef3065e7891af` focused verification
+  passes 98 unit and 62 real PostgreSQL integration cases. Its backend image
+  builds from the shared dependency cache without further Maven downloads.
+  After the Compose-input correction, its two-project Chromium E2E run passes
+  46 cases with two existing skips; all seven owned resources are removed and
+  coordinator finalization confirms recovery complete.
+- PR #279's real-storage integration: 14 passed, five existing project-specific
+  skips, one retained WebKit page-overflow failure (377 > 360) after successful
+  file operations. Direct WebKit upload returns 201. Its initial main merge
+  required only documentation conflict resolution; feature source was preserved.
+  No remote feature branch was modified. See the
+  [precise remaining boundary](deployment.md#executed-integration-and-residual-security-boundary).
+
+The scan findings described there are actual current-database results, not
+acceptance. Historical zero-finding scans do not replace this new scan.
+
+The final author-side self-audit checked the complete diff against main, unchanged
+required checks and runtime/security contracts, every backend Docker build
+consumer, cache input/ref boundaries, exact verifier status and sentinel controls,
+MinIO credentials/volume ownership and failure recovery, and integration with the
+recorded active revisions. It additionally reproduced and corrected the optional-cache empty-array failure
+under Bash 3.2 with nounset enabled. The committed shell consumer blocks now run
+without a cache, with an explicitly empty cache input and with a spaced cache
+path under the available native Bash versions; the regression failed four cold/
+empty cases before the fix and passes after it. This is an author
+audit, not independent approval.
+
+A final readback found newer PR #279 `b6763a36fb7ef7562a93bc6a19f2f6726cdf1eac`
+and PR #298 `b92606b7ff3f9dc41fdcb2bf6bd91b5330da6f5e`. Both were fetched and
+reintegrated in separate disposable worktrees. Latest #279 repeats 14 passes,
+five existing browser skips and the same WebKit 377/360 overflow after file
+operations, with complete teardown. Its new storage opt-in guards do not skip
+the PDF cases because successful owned setup publishes the capability. Latest
+#298 lifecycle-managed discovery again lists 135 cases and recovers completely;
+its changed adaptive UI journeys remain unexecuted in this qualification.
+
+The final release-tooling suite includes the cold/empty/warm optional-cache
+consumer regression (96 tests total). This follow-up preserves the existing
+Bash 3.2 command path without a cache and tests argument boundaries directly from
+the committed production shell, with Docker replaced only by an argument recorder.
+
+
+## FE14 author verification and self-audit — 26 November 2026
+
+Refs #199; PR #279 is repurposed from its old FE28-only change under the Leader's explicit task.
+Baseline main: `cc6cb54ddedf226966a51c9614fc5fc5756267bb`. The granularity below is functional,
+non-overlapping behavior checkpoints, not LOC or Issue checkbox counts. Before: 9/34 complete
+(26.47%); after: 34/34 implementation checkpoints author-verified (100%). This is code/author
+verification, not completion of Issue governance, independent CODEOWNER review, CI, protected
+merge, release/deployment, broad QA or assistive-technology acceptance.
+
+### Before/after implementation inventory
+
+| ID / behavior | Initial | Final | Implementation | Verification |
+| --- | --- | --- | --- | --- |
+| E01 Owned-course pagination | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | InstructorCoursesPage.tsx / instructorCourseApi.ts | Existing authoring/routes regressions; E02 also real E2E create |
+| E02 Hidden Course creation and editor navigation | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | InstructorCoursesPage.tsx / instructorCourseApi.ts | Existing authoring/routes regressions; E02 also real E2E create |
+| E03 Course metadata and Settings causal acknowledgment | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / useCourseEditor.ts | D1/D1-R1/D1-R2 existing regressions; E04 real E2E publish/hide |
+| E04 Course publication and confirmation | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / useCourseEditor.ts | D1/D1-R1/D1-R2 existing regressions; E04 real E2E publish/hide |
+| E05 Chapter append | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E06 Chapter title edit | MISSING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E07 Full sibling Chapter order | MISSING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E08 Hidden Lesson append | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E09 Full sibling Lesson order and announcements | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E10 Lesson publish/hide confirmation | PARTIAL | COMPLETE_AUTHOR_VERIFIED | CourseEditorPage.tsx / instructorCourseApi.ts | Existing/new authoring regressions; real E2E Chapter/Lesson create/edit/order/publication |
+| E11 Production Lesson route and Content Edit entry | MISSING | COMPLETE_AUTHOR_VERIFIED | LessonEditorPage.tsx / routePaths.ts / routes/index.tsx | FE14 component/API/route regressions and real E2E Lesson save/Preview |
+| E12 Whole Lesson title/Markdown replacement | MISSING | COMPLETE_AUTHOR_VERIFIED | LessonEditorPage.tsx / routePaths.ts / routes/index.tsx | FE14 component/API/route regressions and real E2E Lesson save/Preview |
+| E13 Sticky save state and leave guards | MISSING | COMPLETE_AUTHOR_VERIFIED | LessonEditorPage.tsx / routePaths.ts / routes/index.tsx | FE14 component/API/route regressions and real E2E Lesson save/Preview |
+| E14 One shared course/skill graph and session boundaries | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | useCourseEditor.ts / LessonEditorPage.tsx / existing skillGraphApi.ts | FE14/session/shared-context regressions; real E2E map/unmap/re-read |
+| E15 Skill map/unmap and authoritative graph refresh | MISSING | COMPLETE_AUTHOR_VERIFIED | useCourseEditor.ts / LessonEditorPage.tsx / existing skillGraphApi.ts | FE14/session/shared-context regressions; real E2E map/unmap/re-read |
+| E16 Lesson loading/refusal/retry and session lifecycle | MISSING | COMPLETE_AUTHOR_VERIFIED | useCourseEditor.ts / LessonEditorPage.tsx / existing skillGraphApi.ts | FE14/session/shared-context regressions; real E2E map/unmap/re-read |
+| M01 Create text/video material | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M02 Replace text/video title/content | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M03 Explicit relational publication | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M04 Create hidden PDF | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M05 Edit PDF title | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M06 Replace protected PDF | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M07 Explicit PDF publication | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M08 Protected binary download | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / LessonEditorPage.tsx / FileUploadField.tsx | Strict API tests + real E2E eight material consumers; replacement download exact bytes/name |
+| M09 Strict operation response decoding and returned material order | PARTIAL | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| M10 Actual File bytes and one-file feedback | PARTIAL | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| M11 Pending locking and cancellation | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| M12 Unknown-outcome reconciliation before another upload | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| M13 Safe filename/object URL lifecycle | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| M14 400/413/415 accessible error states | MISSING | COMPLETE_AUTHOR_VERIFIED | instructorCourseApi.ts / MaterialForm.tsx / FileUploadField.tsx / shared provider | FE14 transport/component/session/cancellation/unknown-outcome regressions; real E2E PDF lifecycle |
+| U01 Compliant shared Markdown preview | BLOCKED_BY_UPSTREAM | COMPLETE_AUTHOR_VERIFIED | MarkdownRenderer.tsx + exact pinned AST dependencies | 26 shared Markdown tests plus 12 canonical-video tests in the FE14 API suite; real E2E headings/table/literal HTML Preview |
+| U02 Canonical CT37 video validation/helper | MISSING | COMPLETE_AUTHOR_VERIFIED | MaterialForm.tsx youtubeEmbedAddress | Canonical/obfuscated URL cases and real E2E video create/update |
+| Q01 Production/preview isolation | COMPLETE_EXISTING | COMPLETE_AUTHOR_VERIFIED | Existing app/theme/shell + semantic FE14 surfaces | Routes/context regressions; real browser 360/768/1024/1280/1440, Dark/System and keyboard mapping |
+| Q02 Semantic themes/responsive/keyboard across new journeys | PARTIAL | COMPLETE_AUTHOR_VERIFIED | Existing app/theme/shell + semantic FE14 surfaces | Routes/context regressions; real browser 360/768/1024/1280/1440, Dark/System and keyboard mapping |
+
+### Executed commands and results
+
+All commands ran in the isolated FE14 checkout. `npm --prefix frontend ...` from the root is the
+same repository script as `npm ...` from `frontend/`.
+
+| Command | Observed result |
+| --- | --- |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/api/instructorCourseApi.test.ts src/shared/components/MarkdownRenderer.test.tsx src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/shared/api/httpClient.test.ts src/routes/index.test.tsx` | Exit 0; 518 tests, 8 files. Includes the existing Settings/causal-read and FE15/FE16/FE18/FE32 regression protections; 68 tests in the three new frontend files at this run; four further file-error/widget tests were then added |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx` (after the additional 400/413/415/multi-file cases) | Exit 0; 20 tests, including the four additions. Final unique focused test coverage is 522 tests across the eight suites; the 518-suite run and this final 20-test run overlap |
+| `npm --prefix frontend run typecheck` | Exit 0 |
+| `npm --prefix frontend run build` | Exit 0, including typecheck; existing Vite warning for chunks above 500 kB |
+| `node --test e2e/fixtures/local-stack.test.mjs` | Exit 0 outside the restricted sandbox; 24 tests, 4 suites. The earlier sandbox run could not validate OS host/process identity and failed/preserved its synthetic scratch resources; it is not a PASS |
+| `E2E_MATERIAL_FILES=1 npm --prefix e2e test -- instructor-authoring.spec.ts --project=chromium-desktop --workers=1` | Exit 0; 1 real-browser integration journey, 10.2 s test / 26.5 s total. Chromium; actual backend built from the checkout, PostgreSQL and Compose-pinned MinIO. All 7 owned resources verified absent by the lifecycle finalizer |
+| `impeccable context --target frontend/src/features/instructor` (installed launcher) | Context loaded from actual project; no PRODUCT.md; existing DESIGN r13 retained. No context/init/doctor/hook write |
+| `impeccable detect --json <the five changed UI surfaces>` | Exit 0; `[]` findings. Source detector, not browser or acceptance evidence |
+| `git diff --check` | Exit 0 |
+
+The successful real E2E journey exercises hidden Course creation and navigation, Chapter edit and
+complete sibling order, Lesson creation/order/Edit routing, whole-Lesson Markdown save, safe Preview,
+text/video create and update, relational publication/hide, PDF create/title update/replacement,
+protected download (asserted replacement bytes and `replacement.pdf`), file publication/hide,
+real Skill creation followed by Lesson mapping and keyboard unmapping, Lesson publication and
+Course publish/hide. Screenshots and no-page-overflow checks at 360, 768, 1024, 1280 and 1440 px;
+Dark and System following both emulated OS schemes were asserted. The 360 px and Dark screenshots
+were visually inspected. No provider video was activated or fetched.
+
+Earlier E2E failures were investigated and corrected, never counted as PASS: (1) Compose JSON
+preserved `$$` and the direct initializer needed unescaping; (2) the first test used an exact required
+label; (3) it assumed segmented controls were tabs rather than buttons; (4) a partial label also
+matched its Dialog name; (5) it tried to reopen a closing Lesson dialog before the prior command
+finished. The final test uses typed textbox/button selectors and waits for the old dialog to close.
+All real disposable runs were finalized with their owned resources verified absent.
+
+### Full-scope author self-audit and remediation
+
+The audit covered the full effective diff, every checkpoint above, operationId/path/body/status
+parity with OpenAPI, production call/route reachability, existing assessment/graph/navigation
+consumers, ownership concealment, D12-3 and Settings D1/D1-R1/D1-R2, session/cancellation/stale-read
+interleavings, success/rejection/unknown outcomes, PDF/filename/object URL safety, Markdown, semantic
+roles, responsiveness/keyboard, dependency/lockfile/attribution and scope integrity.
+
+| Finding | Severity and root cause | Correction and regression evidence | Closure |
+| --- | --- | --- | --- |
+| A1 Lesson re-entry could lose a local post-save reconciliation barrier while the shared tree was old | P1; child state did not survive unmount | Retain a session/course-bound minimum eligible GET sequence in the provider; Content and Lesson mutations wait across remount. Dedicated delayed-GET test exercises navigation after save and verifies disabled stale-tree Edit/create controls until a fresh read; existing Settings causal tests retained | FIXED_AUTHOR_VERIFIED |
+| A2 Markdown escape decoding could remove a backslash before URL admission | P2; percent-decoded backslash was interpreted as a Markdown escape | Reject backslashes immediately after percent decoding, before escape/entity decoding; encoded host/userinfo and protocol-relative security regression cases pass | FIXED_AUTHOR_VERIFIED |
+| A3 The new graph barrier initially cleared the old S20 staleness ref before its fresh read started | P2; extra effect dependencies observed the old successful graph | Clear only after the requested loading cycle; unchanged N1 regression first failed (2 reads instead of 3), then passed with the correction; no automatic GET retry | FIXED_AUTHOR_VERIFIED |
+| A4 Course refusal wording named assessments in the shared authoring context; local invalid fields lacked a summary | P3; reused feature-specific copy | Generic owned-course wording and linked field/error-summary presentation; production refusal and validation cases, typecheck and browser source rendered successfully | FIXED_AUTHOR_VERIFIED |
+
+Regression-sensitivity probes deliberately disabled the provider barrier and the decoded-backslash check separately; each produced the expected test exit 1. Both source files were restored byte-for-byte in `finally` before final typecheck. These intentional failures are evidence of regression sensitivity, not final-suite failures.
+
+No confirmed remediable in-scope finding remains after correction/re-audit. This is implementation-author
+self-audit, not an independent review. Component/mock tests establish deterministic failure races;
+real E2E establishes the successful REST/storage journeys. Neither is release qualification.
+
+### Scope and execution limits
+
+No backend code, OpenAPI public behavior, database migration, production storage policy, auth stack,
+FE13/FE19 activation, native-router history model, Issue/Project fields, PR #280, ruleset, CI dispatch,
+merge or release/deployment was changed. No full backend, historical unrelated E2E/VM/release matrix,
+Firefox/WebKit, NVDA/VoiceOver or 200% zoom qualification was run. The existing declarative-router
+native Back/Forward limitation (DESIGN A15) remains; app Back/shell navigation and unload warnings
+are implemented. Light/Dark/System checks are targeted developer evidence, not complete WCAG
+conformance. CI is neither polled nor awaited.
+
+Metadata arrangement: by explicit consensual PR-specific Leader instruction, new commits use Git
+name `heizseung` and email `thangle12012006@gmail.com` for author and committer. GitHub commit
+`1e4c54be01c78b14aa4734eb6e6e50426dbe3fe6` associates that name/email with account `heizseung`.
+The authenticated pusher remains `chi-thanh-nguyen`. Metadata is not proof of human authorship;
+this implementation/test/documentation work was AI-assisted with Codex. No signatures, owner
+reviews or academic contribution claims are fabricated. No PR #286 code was copied.
+
+## FE14 targeted IR-01/IR-02/IR-03 remediation — 26 November 2026
+
+### Baseline, provenance and scope
+
+This append preserves the original implementation verdict and A1–A4 audit above.
+The subsequent independent verdict was **REQUEST_CHANGES** at
+`e4d7eb3febfad8f89db1b9091c7931ed3308654a` (main/merge-base
+`cc6cb54ddedf226966a51c9614fc5fc5756267bb`, 21 files, +1943/-61, two commits).
+Remote PR state, both SHAs and legitimate existing heizseung author/committer
+metadata were reverified. Remediation uses an isolated shared-object clone; the
+clean main checkout, other occupied worktrees and PRs #280/#286 were preserved.
+Only additive commits and a normal fast-forward push are authorized.
+
+The previous review's `fe14-review-evidence.zip` was retrieved and inspected,
+including `evidence.json` and the four probes. Its executed evidence remains
+historical independent evidence. The executions below are **new author evidence**
+from Codex-assisted remediation; none is independent acceptance.
+
+### Findings, implementation and focused self-audit
+
+| Finding | Confirmed cause and correction | Status |
+| --- | --- | --- |
+| FE14-IR-01, P1 | Child unmount aborted sent work before the owner registered recovery. Register the operation/controller synchronously in the existing Course owner; preserve settlement across child routes, suppress child callbacks, sequence authoritative Course/graph recovery and enforce the shared runner entry barrier | FIXED_AUTHOR_VERIFIED |
+| FE14-IR-02, P2 | Inspection decoded and stripped the destination that was emitted. Separate inspected spellings from the emitted mdast URL; compare reference kind, standard-parser scheme/origin, validate encoding and retain encoded navigation data and external attributes | FIXED_AUTHOR_VERIFIED |
+| FE14-IR-03, P2 | Definition collection inspected only root children. Walk the complete AST in document order, retain first definitions and the parser's normalized identifiers; links/images use the same admission function | FIXED_AUTHOR_VERIFIED |
+
+Owner transitions are `idle -> pending -> recovery-required -> idle` on a
+causally eligible successful read. Unknown/cancelled settlement adds a persistent
+uncertainty notice; inspection permits a deliberate next attempt under CT16/CT37,
+not proof that an unobserved transaction ended. A failed read retains the obligation.
+No mutation replay, backend transaction-status contract, timeout, history blocking,
+new global state or provider is introduced. Owner/session replacement aborts old
+work and rejects its result. Whole-owner navigation keeps the existing CT16 scope;
+the fix guarantees survival across child-route changes while that owner remains.
+
+The actual entry-point test invokes all eight Course operations and both S20
+mapping operations directly during pending and recovery; every call is refused
+before dispatch. Course header, Settings, Chapter/Lesson operations, relational
+materials, PDF create/title/replace/publication and Lesson mapping share the owner.
+Other S20 multi-step operations retain their lifecycle and check its barrier.
+FE15/FE16 writes do not replace these resources and remain in their existing
+hooks; their shared selectors and FE18 reads were exercised in the regression set.
+
+D1/D1-R1/D1-R2 retain acknowledged fields, dirty drafts, causal read evidence,
+superseded-read suppression, explicit retry and course/session isolation. Tests
+that previously induced a competing header write now initiate an independent
+shared read: the new contract explicitly forbids that dependent write while
+pending. Second-save tests first prove refusal, then recover and explicitly save;
+no prior assertion is represented as an unchanged concurrent-write permission.
+A1 post-acknowledgment remount and A3/N1 graph stale/retry checks remain covered.
+
+Self-audit found and corrected a remediation regression: after moving recovery
+to the owner, the still-mounted Lesson form could adopt old fields while its
+post-settlement GET waited. Its synchronization now uses the owner's barrier.
+The new delayed-read test failed before this correction and passed afterwards.
+A second inspection retained external-link attributes when browser URL parsing
+removes scheme control characters; the rendered-anchor regression passes.
+
+### Newly executed commands and results
+
+Paths in the commands are relative to the isolated repository root. Tests were
+run with the repository's pinned dependencies (`npm --prefix frontend ci`, exit 0;
+no manifest/lockfile change). The 15000 ms test limit accommodates concurrent host
+load; it is not an application request deadline.
+
+| Exact command | Outcome |
+| --- | --- |
+| `npm --prefix frontend test -- src/shared/components/markdown.review.test.tsx src/features/instructor/course-management/pages/lifecycle.review.test.tsx` | Baseline: exit 1, 8 failed / 13 passed; five legitimate URL destinations, nested definition, sent PUT and sent PDF barriers reproduced in actual rendered DOM/component routes. The PDF app-link probe clicked behind a modal; native Back is established separately below. Temporary copied probes were removed from the checkout |
+| `E2E_MATERIAL_FILES=1 npm --prefix e2e test -- independent-fe14.review.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=1` | Baseline: exit 1; 3 positive reproductions passed (PUT overwrite in Chromium/WebKit; two PDF rows in Chromium), WebKit intercepted upload failed with HTTP 400 before acceptance. All 7 owned resources finalized absent |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/shared/components/MarkdownRenderer.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, 125 passed at that point. Subsequent final module runs below include three further regressions; these runs overlap |
+| `npm --prefix frontend test -- src/shared/components/MarkdownRenderer.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, final 88 passed: Markdown 64, FE14 24 |
+| `npm --prefix frontend test -- src/features/instructor/course-management/hooks/assessmentHooks.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, final 40 passed, including actual Course/mapping entry points, failed recovery, early/superseded reads, cancellation and replacement isolation |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx --testTimeout=15000` | Exit 0, 87 passed, including D1/D1-R1/D1-R2, N1/N6, FE15/FE16/FE18 and draft behavior |
+| `npm --prefix frontend test -- src/routes/index.test.tsx src/shared/api/httpClient.test.ts --maxWorkers=1 --testTimeout=15000` | Exit 0, 319 passed, route/session/navigation and transport regressions |
+| `npm --prefix ../negative/frontend test -- src/shared/components/MarkdownRenderer.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx -t 'FE14-IR-01 sent|FE14-IR-02|FE14-IR-03' --maxWorkers=1 --testTimeout=15000` | Isolated original-baseline negative probe with new tests: expected exit 1, 20 failed / 19 passed / 47 skipped. Includes both sent-child lifecycle cases and all five original URL failures plus recursive definitions. Production remediation sources were never reverted |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx -t 'preserves the acknowledged Lesson' --testTimeout=15000` | Self-audit sensitivity: exit 1 before the mounted-form barrier correction; exit 0 afterwards |
+| `npm --prefix frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx -t 'CodeQL' --testTimeout=15000` | Exit 0, 1 passed; included in final FE14 24 above |
+| `npm --prefix ../negative/frontend test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx -t 'CodeQL' --testTimeout=15000` | Isolated old label helper: expected exit 1, 1 failed / 23 skipped |
+| `E2E_MATERIAL_FILES=1 npm --prefix e2e test -- instructor-authoring.spec.ts --grep 'FE14-IR-01' --project=chromium-desktop --project=webkit-desktop --workers=1` | Initial correction probe: exit 1, 3 passed / 1 failed. PUT preserved in both browsers; Chromium PDF recovery passed. WebKit intercepted upload again returned 400 before acceptance; it is not a passed lifecycle scenario |
+| `E2E_MATERIAL_FILES=1 npm --prefix e2e test -- instructor-authoring.spec.ts --project=chromium-desktop --project=webkit-desktop --workers=1` | Final: exit 0, 6 passed / 2 explicitly skipped. Both full authoring journeys and delayed PUT journeys pass; delayed PDF + failed GET/retry passes in Chromium. WebKit upload without interception returns 201 and one row. WebKit delayed multipart interception remains unqualified; its scoped skip is explicit. The other skip is the WebKit-only diagnostic under Chromium. All 7 owned resources finalized absent |
+| `npm --prefix frontend run typecheck` | Exit 0 |
+| `npm --prefix frontend run build` | Exit 0; existing >500 kB Vite chunk warning |
+| `git diff --check` | Exit 0 |
+
+Final positive frontend evidence is **534 unique tests across six suites**, not
+an addition of overlapping run counts. The prior full eight-suite inventory,
+backend suites, Firefox/mobile projects and fixture/recovery qualification were
+not rerun. The unchanged fixture's prior independent qualification is reused;
+only task-owned real integrations were started and finalized. Initial startup
+attempts hit a sandboxed symlink-cache write and missing main-checkout Markdown
+dependencies; an isolated dependency copy followed by pinned `npm ci` resolved
+those setup failures. Intermediate implementation failures were corrected before
+the final positive runs; no failed or unexecuted check is counted as PASS.
+
+### CodeQL adjudication
+
+Read-only GitHub evidence identifies check **CodeQL**, app
+`github-advanced-security` (integration 57789), check-run **139905851960**, at the
+reviewed HEAD (not an inferred PR merge commit). Conclusion: **failure**. Annotation
+and open [alert #8](https://github.com/chi-thanh-nguyen/codemastery/security/code-scanning/8)
+identify `js/incomplete-sanitization`, reported security severity high, in
+`frontend/src/features/instructor/course-management/pages/fe14Authoring.test.tsx:30`:
+`replace('*', '')` handles only the first occurrence. The dynamic analysis run
+**45818858868**, JavaScript job **139905562281**, completed successfully and its
+log confirms result upload; the failure is alert adjudication, not an analysis
+workflow/environment failure. Main's live rules require CodeQL and enforce its
+code-scanning gate; no rule was changed.
+
+Classification: **CONFIRMED_IN_SCOPE_CODE_DEFECT**, limited to test-helper
+correctness. The helper now compares the label's own text nodes, distinguishing
+literal asterisks from the nested required marker. A synthetic DOM label with two
+literal asterisks demonstrates the old failure and the corrected match. No
+production XSS, injection, credential leak or security impact is established by
+this finding. No alert is dismissed/suppressed and no scanner/CI configuration is
+changed. CodeQL on the final revision is **not author-verified PASS**: CI was not
+rerun manually, polled or awaited.
+
+### Inventory and remaining acceptance
+
+The Leader-supplied independent inventory remains historical: 38/41 implemented
+without a confirmed defect, 37/41 independently verified. All three original
+findings are now FIXED_AUTHOR_VERIFIED; that does not convert those counts into
+41/41 independent acceptance. The retrieved JSON does not contain a complete
+41-row crosswalk, so no reconstructed row mapping or new independent total is
+invented. The original 34-row author implementation inventory above is preserved
+as its own denominator. No new product checkpoint or FE08 learner scope is added.
+
+Next gate: targeted delta-focused independent review of IR-01 lifecycle/real
+integration, IR-02/IR-03 URL/reference rendering and the CodeQL helper correction,
+including the explicitly bounded WebKit delayed-multipart evidence gap. Required
+CI, CODEOWNER/protected merge and release/deployment remain separate. No merge,
+approval, Issue closure, Project write, deployment, manual CI rerun or CI wait was
+performed. PR #280 and #286 are untouched. Attribution remains the explicit
+PR-specific consensual heizseung author/committer and chi-thanh-nguyen pusher
+arrangement; implementation/tests/docs are AI-assisted, with no fabricated human
+contribution, signature or review.
+
+
+## FE14 main integration conflict resolution — 26 November 2026
+
+Authority: the Project Leader's narrow PR #279 integration/IR-04 task, executed
+with Codex assistance. Original PR HEAD `36be38f03cbb797c83be4e43a0dba758800ddc5b`
+and merge-base `cc6cb54ddedf226966a51c9614fc5fc5756267bb` were verified against
+GitHub. Integrated main is `23402754743e0d35048e74cbabebfa133e5e6da3`, the FE28
+#280 squash from `16d3fa45865bc9d5599a9080ca32586f370a5607` (initial ahead/behind
+4/1). All four existing FE14 commits are preserved by a regular two-parent merge.
+
+Actual three-way conflicts were limited to `docs/repository-structure.md`,
+`docs/setup.md` and this file. Each resolution is the byte-identical common base,
+then main's complete FE28 append, then FE14's complete append. Both append-only
+histories survive once; earlier FE28 references to #279 retain their dated
+meaning before the PR's authorized FE14 repurposing. No contract is amended.
+The two overlapping route files auto-merged: FE14's `course-lesson` binding and
+`TEACH_LESSON` remain inside the session-keyed Course shell, alongside FE28's
+single Workspace notification owner/Outlet, guarded route and header bell.
+All 14 other main-side changed files are byte-identical to integrated main.
+FE13/FE19 routes remain inactive. IR-01/02/03 and CodeQL helper sources are unchanged.
+
+Two focused regressions in the existing `fe14Authoring.test.tsx` exercise the
+actual Lesson editor with FE28: dirty-draft plain-click confirmation and native
+modified clicks; pending-write Keep editing, failed recovery, deliberate bell
+navigation and authoritative return without replay. Only the count/list API
+functions receive additive synthetic responses in that component harness;
+Course/graph call counts and mutation assertions remain intact. Route tests
+retain explicit unexpected-request allowlists, including unread-count GETs.
+No confirmed production integration defect required a code change.
+
+Executed commands (repository root):
+
+```bash
+npm --prefix frontend ci --cache ../npm-cache
+npm --prefix frontend test -- src/routes/index.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/interaction/hooks/useNotifications.test.tsx src/features/interaction/pages/NotificationsPage.test.tsx src/shared/components/presentation.test.tsx --maxWorkers=1 --testTimeout=15000
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend run test:browser -- --fe28-remediation --case IR-FE28 --out <isolated-evidence-directory> --engine chromium,webkit,firefox
+git diff --cached --check
+```
+
+Locked install, 350 tests in five suites, typecheck, build and diff check pass
+(exit 0). Existing Vite large-chunk advisory and jsdom native-navigation messages
+remain. Initial copied dependencies lacked FE14's Markdown parser; locked `npm ci`
+resolved that setup failure. The first new test incorrectly counted the existing
+mobile drawer as a leave dialog; it was corrected to assert the actual leave
+prompt. Final assertions pass; no production behavior was changed for that oracle.
+The native browser harness exits 1 and reports **zero executed scenarios**: all three
+native macOS engines fail launch (Chromium/WebKit closed, Firefox SIGABRT).
+This is a launch limitation, never a browser PASS. Real E2E evidence and any
+bounded diagnostic follow-up are recorded separately with IR-04 below.
+
+These are author checks, not independent closure, CODEOWNER acceptance, protected
+integration or release/deployment authorization. No CI dispatch or wait is performed.
+
+
+## FE14 IR-04 storage capability gating — 26 November 2026
+
+### Confirmed cause and exact correction
+
+GitHub run `45834577950`, original job `139959952579`, reports 124 passed,
+5 failed and 11 skipped. All five failures required HTTP 201 and received 500:
+delayed PDF recovery in Chromium desktop/mobile and Firefox desktop; direct PDF
+transport in WebKit desktop/mobile. Source confirms the full authoring journey,
+disposable MinIO plus initializer and backend storage endpoint already share the
+`E2E_MATERIAL_FILES=1` opt-in, while these two PDF tests omitted it and default CI
+does not enable it. No internal backend exception is inferred from HTTP 500.
+
+Both tests now begin with `test.skip(process.env.E2E_MATERIAL_FILES !== '1',
+'Requires the disposable MinIO-enabled fixture.')`. It runs before sign-in,
+Course creation, interception or upload, and preserves the existing disposable
+and WebKit applicability checks. The entire original spec is byte-identical
+when just those two lines are removed: exact HTTP 201, no duplicate material,
+failed recovery/explicit retry, full journey and committed PUT/remount assertions
+remain. No production source, fixture architecture, dependency or CI change.
+
+### Actual default and storage-enabled execution
+
+Exact commands from the isolated repository root:
+
+```bash
+(
+    unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
+    E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts
+)
+npm --prefix e2e run stack:down
+(
+    unset E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
+    E2E_MATERIAL_FILES=1 E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts
+)
+```
+
+Default exits **1 before browser execution**. The lifecycle admits run
+`cm-e2e-1a2188bbf2f-397681` for checkout lock `16777234-22098420`, but the backend
+build fails writing Docker Buildx's activity file (operation not permitted).
+No PostgreSQL build, backend start, storage provisioning or PDF operation occurs.
+Separately the sandbox denies macOS boot identity (`host.boot` is null), so cleanup
+cannot prove same-boot writer ownership and fails closed. Recovery exits **1**.
+The subsequent opt-in invocation exits **3 before Playwright entry** because that
+inventory is incomplete. Neither mode reaches test applicability or assertions.
+
+| Project | Default actual | Storage-enabled actual |
+| --- | --- | --- |
+| chromium-desktop | NOT RUN: setup failure | NOT RUN: admission refused |
+| firefox-desktop | NOT RUN: setup failure | NOT RUN: admission refused |
+| webkit-desktop | NOT RUN: setup failure | NOT RUN: admission refused |
+| chromium-mobile | NOT RUN: setup failure | NOT RUN: admission refused |
+| webkit-mobile | NOT RUN: setup failure | NOT RUN: admission refused |
+
+Both modes: **0 PASS, 0 executed SKIP, 0 browser assertion FAIL**; four scenarios
+per project remain NOT RUN. Expected 10 PASS/10 SKIP in default and 15 PASS/5 SKIP
+with storage are contract expectations, not observed results. The two guards are
+implemented and statically verified; runtime skip behavior and real 201/one-row/
+retry behavior at this revision remain unverified. No mocks, retries, direct
+Playwright invocation, external target or backend/PostgreSQL override hides this.
+
+The retained record is `~/.codemastery-e2e/runs/16777234-22098420.json`, state
+`incomplete`, with **zero Docker creation intents**. One marked temporary build
+`/var/folders/bx/b_377_w93sl91jx1l7yrbmj40000gp/T/codemastery-e2e-gjSPE8` remains
+preserved. No E2E containers, volumes or network were created. The record and
+uncertain process ownership are preserved; no process guessing, inventory edit
+or broad Docker cleanup was performed. An authorized host operator must reconcile
+this exact inventory/temp ownership under ADR008 before reusing the checkout.
+The existing automated recover command could not establish the missing identity.
+
+### Infrastructure and CI are separate
+
+Later job `139995247102` of the same run fails before browsers while PostgreSQL
+build resolves `libxml2-2.13.9-r2`, which breaks `world[libxml2=2.13.9-r3]`.
+The current Dockerfile remains identical at original FE14 HEAD and integrated
+main, including that exact security pin and the ADR003 base/byte-clean policy.
+The DP01 23 November security record explains its reviewed update. This is a
+separate observed build failure, not IR-04 and not proof of a permanent upstream
+failure. This local attempt did not reach PostgreSQL; no current cold PostgreSQL
+build PASS or reproduced package failure is claimed. DP01 must separately resolve
+package availability under the existing reviewed pinning/security process and
+qualify the exact resulting artifact. No pins, image digests or repositories change.
+
+A read-only pre-push snapshot at old HEAD `36be38f` shows E2E FAILURE (the later
+job), CodeQL SUCCESS (`139960245386`) and the other reported backend/frontend/VM
+checks SUCCESS. Alert #8's returned most-recent instance is `fixed`; that scanner
+state is not independent closure of the author correction. No final-head CI PASS
+is inferred, no workflow was dispatched/rerun and no CI completion was awaited.
+
+### Narrow self-audit and remaining gates
+
+IR-04: **FIX_IMPLEMENTED_VERIFICATION_BLOCKED**. Conflict integration:
+**CONFLICTS_RESOLVED_VERIFICATION_LIMITED**, with 350 focused component/route tests,
+typecheck/build and exact preservation checks passed; real combined E2E remains
+unverified. Original IR-01/02/03 and CodeQL author corrections remain pending
+independent acceptance. Source and both merge-parent diffs were inspected; no
+confirmed in-scope production defect or assertion weakening remains. Graphify was
+queried only as a navigation aid, with actual source checks governing conclusions.
+
+Recommend **Targeted Delta-focused Independent Review + Main Integration
+Regression Review**, covering the complete remediation delta from
+`e4d7eb3febfad8f89db1b9091c7931ed3308654a` through final PR HEAD, with integrated
+main `2340275` explicitly separated. Include IR-01 lifecycle, IR-02/03 Markdown,
+CodeQL helper, IR-04 default/opt-in runtime evidence, manual documentation merges,
+FE14/FE28 routing/navigation and the two integration regressions. Real E2E must
+be completed in a qualified environment. No full-scope rereview, independent
+closure, protected merge, Issue/Project update or release/deployment is implied.
+Attribution remains consensual heizseung author/committer and chi-thanh-nguyen
+pusher, with truthful Codex assistance disclosure and no fabricated contribution.
+
+
+### Bounded header browser follow-up on the combined production build
+
+After native launches failed, the existing cached official Playwright 1.63.0
+Linux arm64 image was independently identified by both local ID and RepoDigest:
+`sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27`
+(`mcr.microsoft.com/playwright@` that digest). This is a browser tooling image,
+not a backend/PostgreSQL override. A task-owned `--rm` container ran with network
+`none`, UID/GID `502:20`, the isolated checkout mounted read-only and a separate
+writable evidence directory. Its owned loopback static server served only the
+combined build, with SPA fallback; controlled REST doubles stayed in the existing
+harness. No security flags, dependencies, app sources or E2E fixtures changed.
+
+Executed build: `VITE_API_BASE_URL=/api npm --prefix frontend run build -- --outDir
+../../evidence/browser-dist` (exit 0). Inside the container the existing harness
+ran `node src/shared/components/presentation.browser.cjs --fe28-remediation --case
+IR-FE28 --url <that-container-owned-loopback-url> --out /evidence/header-linux
+--engine chromium,webkit,firefox`. The task-local static-server wrapper and Docker
+mounts are diagnostic artifacts outside the repository; no new project entrypoint.
+
+Results: Chromium **153.0.8010.12: 8 PASS / 0 FAIL**; WebKit **26.6: 8 PASS /
+0 FAIL**. D01 verifies focused bell identity through delayed count/reconciliation;
+D02 verifies Home's 44px target and operable edges. Six per-engine role/theme
+cases retain count geometry, hit testing and native navigation. Nineteen unrelated
+cases per successful engine are deliberately excluded by `--case`, not failed or
+executed E2E skips. Firefox executes **0**: launch fails with `CanCreateUserNamespace`
+`clone() failure: EPERM` and `Could not find profile folder`. Overall harness/container
+exit **1**, caused by this launch block, with no assertion failure in either
+executed engine. No namespace/sandbox bypass was introduced. The named container
+`codemastery-fe14-header-1a218870` was verified absent after `--rm`; its loopback
+server and browser processes ended with it. This establishes controlled frontend
+browser behavior only, not real PDF/storage/backend execution or cold-build
+qualification. IR-04 and integration classifications above remain unchanged.
+
+## FE14 post-upstream integration verification — 27 November 2026
+
+Author-side result: **INTEGRATION_COMPLETE_VERIFICATION_LIMITED**. This record
+supersedes current integration/default-storage expectations, preserving every
+earlier failure, remediation and observed result as history. Refs #199; Refs #193
+remains bounded to the shared Markdown renderer. No independent finding is closed.
+
+### Exact inputs, preservation and commands
+
+Original FE14 HEAD `b6763a36fb7ef7562a93bc6a19f2f6726cdf1eac`, merge-base
+`23402754743e0d35048e74cbabebfa133e5e6da3`, integrated actual main
+`3f1831198982b712bfdaa91381e447d39978d550`. Main adds only the #300 and #295
+squash integrations. The normal FE14 merge is
+`a07f334ad36c1c64291fd5d1b19c15265ead9458`, tree
+`6f44a30ee641196fbcff61ebd049ba042019a12d`. Tests ran on this exact integrated
+tree before its commit; the subsequent evidence commit changes only setup/testing
+documentation. Final source/input equivalence and Git checks preserve this evidence.
+
+Actual conflicts: setup, testing and local-stack. Resolution uses complete
+authoritative main fixture blob `22ea227c6563a875964e313a236cfed2815c3312`.
+Main's full setup/testing text is retained, including the in-place FT02 correction;
+each FE14 historical suffix is retained once. All 22 feature-only paths remain
+byte-identical to original HEAD; all 15 main-only paths match integrated main.
+The complete production frontend and original E2E spec are unchanged by this
+integration. No duplicated MinIO provisioning or CT38 bindings remain.
+
+Executed on macOS arm64, Node 24.21.0, Java 25.0.4.1, locked Playwright 1.63.0;
+all commands below are from the isolated checkout root except Maven:
+
+| Command | Actual result |
+| --- | --- |
+| `npm --prefix frontend ci`; `npm --prefix e2e ci` | Both exit 0, locked dependencies |
+| `node --test e2e/fixtures/local-stack.test.mjs e2e/fixtures/lifecycle.test.mjs` | Exit 0, 67 passed, zero failed/skipped |
+| `npm --prefix frontend test -- src/routes/index.test.tsx src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/shared/components/MarkdownRenderer.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, 293 passed across three suites |
+| `npm --prefix frontend run build` | Exit 0, includes typecheck; existing large-chunk advisory |
+| `(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD; E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts)` | Exit 1, 11 passed / 4 skipped / 5 failed; classification below |
+| `npm --prefix e2e run stack:down` | Exit 0, all seven owned resources verified absent |
+| `git diff --check`; unresolved/conflict-marker, both-parent, original-HEAD/main ancestry, fixture blob and whole-file preservation checks | Pass; original six commits preserved, no rewrite |
+
+### Actual real-storage browser matrix
+
+| Project | Full authoring | Committed PUT/remount | Delayed PDF recovery | Direct WebKit PDF |
+| --- | --- | --- | --- | --- |
+| chromium-desktop | FAIL, transient 377/360 overflow after file operations | PASS | PASS | Expected browser SKIP |
+| firefox-desktop | Launch blocked | Launch blocked | Launch blocked | Launch blocked before applicability guard |
+| webkit-desktop | PASS | PASS | Expected browser SKIP | PASS, HTTP 201 |
+| chromium-mobile | PASS | PASS | PASS | Expected browser SKIP |
+| webkit-mobile | PASS | PASS | Expected browser SKIP | PASS, HTTP 201 |
+
+The oracle remains 15 PASS / 5 expected browser SKIP in a qualified five-project
+environment. These actual results do not satisfy it. Firefox fails before test
+body execution with `Could not find profile folder`; its four launch failures are
+not assertion failures or skips. No browser flag, new skip or assertion was changed.
+There are no unexpected storage-capability skips in executed journeys.
+
+Run `cm-e2e-1a21902027a-cfae1b`, lock `16777234-22404782`, initialized real
+MinIO once (exit 0 at `2026-11-26T17:58:41.544194468Z`) before backend creation
+at `17:58:44.498312969Z`. Observed private storage has no host bindings, distinct
+root/application identities and no root environment in the backend. The inventory
+contains none of the generated secrets. Backend image is
+`sha256:032dea97ef818d1af1c67af52f70266f4ac4900ef04f3be62c9c5b7bfa5de600`;
+MinIO/initializer retain the Compose pins. Successful setup enables the retained
+IR-04 guards without caller opt-in. Passing cases exercise actual PDF creation,
+replacement/download-byte equality, accepted delayed mutation, failed recovery,
+deliberate retry, one-row duplicate prevention and authoritative PUT/remount.
+Normal teardown plus explicit recovery confirms all seven resources absent and
+the temporary build removed. Historical incomplete macOS run
+`cm-e2e-1a2188bbf2f-397681` / lock `16777234-22098420` is preserved, not reused.
+
+### Prospective AS08 and responsive diagnostic
+
+Initially PR #296 is OPEN/unmerged at `4fa292386144d6ab5037058b81bef3065e7891af`
+(nine commits ahead / two behind actual main). Its isolated main integration
+conflicts in `docs/deployment.md`, `docs/testing.md` and `local-stack.ts`.
+`docs/setup.md`, release shell and release tests merge cleanly. Distinct AS08
+privilege/history and shared-CI records are retained; main's fixture completely
+supersedes the duplicate direct CT38 arguments. This is preparation evidence,
+not a published #296 resolution or a guarantee about a later revision.
+
+Local AS08+main candidate `24ddfe5bae84796c48601ff68dd63f7c9568cedf` passes
+`cd backend && ./mvnw -B test -Dtest=AppConfigTest`: exit 0, 42 tests, no
+failures/errors/skips. It exercises invalid/missing values including disabled
+mode and actual enabled scheduling registration/invocation. Combining FE14 merge
+`a07f334` yields disposable candidate
+`f8b2e747621a9f34ac08f35237d339a11e870f4d`, tree
+`4474181ecd55fe73ea9940b77f045ca635375ba7`. Only `docs/testing.md` conflicts
+at this second merge; fixture, frontend and E2E spec match FE14, while backend,
+infrastructure and workflows match the tested AS08+main candidate. No candidate
+commit is published to either feature branch.
+
+Pre-push refresh finds new AS08 HEAD
+`25ba001b3cd0b2c1aa2d2cfa2b7c7017ac8e332b`, still OPEN/unmerged, ten ahead /
+zero behind main. It normally merges the same main into the original AS08 HEAD.
+Its tree differs from local `24ddfe5` only in deployment/testing record ordering;
+all executable/configuration inputs, including the exact main fixture, are equal.
+A separate no-commit merge of FE14 `a07f334` into this actual latest AS08 revision
+merges entirely cleanly, tree `a6e9a5bd65b7bc2e973089fa0d973f0d4af19eea`.
+Its executable/configuration inputs equal the tested
+combined `f8b2e74` tree; documentation ordering is the only difference. Thus the
+focused configuration/startup evidence below is reusable for the refreshed
+candidate without claiming a repeated suite or future unknown-head mergeability.
+
+A temporary untracked copy of the full authoring test adds layout diagnostics,
+retains the original immediate-width assertion, and runs only Chromium desktop:
+`(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE; E2E_WORKERS=1 npm --prefix e2e test -- fe14-overflow.probe.spec.ts --project=chromium-desktop)`.
+Exit 1, one assertion failure after successful CT38 startup, real file operations
+and material POST HTTP 201. Actual backend inputs are exactly disabled `false`,
+delay `1000`, batch `2`; initialization precedes backend creation. Backend image
+is `sha256:da5a7d113e679cf8731a12cbbfc228adfe7ad07aa066cda209f0ee168123b2ff`.
+Run `cm-e2e-1a21905be1e-eddeac` cleans all seven resources; explicit recovery
+also exits 0. The probe is moved outside the checkout and is not committed.
+
+The diagnostic captures the same immediate `scroll=377`, `client=360` and an
+account monogram right edge `376.546875`; two animation frames later both document
+widths are 360. The account button temporarily shrinks to 12px around its fixed
+40px monogram. This is a pre-existing shared-header responsive transition exposed
+by immediate resize sampling. The source indicates the responsive mechanism:
+AppHeader uses `useMediaQuery` for desktop Theme
+presence while CSS already applies the compact layout (`AppHeader.tsx:250-251`,
+`:318-322`, account/monogram `:359-381`). Those sources and the assertion are
+identical to original FE14 HEAD. The observed transient is real; it is not a
+persistent Lesson-material overflow or a demonstrated integration-induced defect.
+No UI fix, frame wait, retry or weakened assertion is published. Owner follow-up
+must decide the shared-header transition/test synchronization correction; the
+historical WebKit symptom's exact original cause is not independently established
+by this Chromium reproduction. Both final WebKit full journeys pass all five widths.
+
+### Self-audit and remaining gates
+
+No confirmed defect introduced by this bounded integration requires production
+code changes. CT19's bucket/upload-limit discrepancy remains with the shared
+fixture/learner-case owners, as recorded in setup; PDF success is not CT19/QA08
+acceptance. The attempted Linux harness with host networking and Docker socket
+was rejected by automatic approval review for broad host-Docker authority; no
+such harness was created. Direct host lifecycle execution supplies the evidence
+above without that configuration. Graphify's 5 November graph was used only for
+navigation and verified against current source.
+
+Attribution preserves all original author/committer metadata and timestamps;
+new PR maintenance uses `heizseung <thangle12012006@gmail.com>` under explicit
+consent, with separate authenticated `chi-thanh-nguyen` push verification and
+accurate Codex assistance disclosure. No global configuration, credential or
+signature is changed. No full unrelated frontend/backend/AS08/VM/release suite,
+hosted-CI rerun/wait, independent review, merge/approval, Issue closure, Project
+write or deployment is performed.
+
+Next review: cumulative `e4d7eb3febfad8f89db1b9091c7931ed3308654a` through the
+actual final PR HEAD, separating upstream main changes from PR-owned remediation.
+Cover IR-01–04, Markdown URL/reference security, CodeQL helper, manual conflicts,
+FE14/FE28 coexistence, shared fixture supersession, prospective AS08 impact,
+real-storage evidence and the retained responsive/environment failures. Author
+checks do not close independent CODEOWNER, required-CI, protected integration,
+operational, security or release gates.
+
+
+## FE14 IR-05/IR-06 narrow remediation — 27 November 2026
+
+### Authority, baseline and preserved evidence
+
+The Project Leader explicitly authorized confirmation, narrow remediation, focused
+verification, attribution, commit/push and a factual PR #279 description update.
+`CLAUDE.md` and `CLAUDE_SESSION_CONTEXT_GUIDE.md` were read from the original
+project workspace; both were accessible. Work used a separate clone, preserving
+that workspace and the earlier incomplete macOS inventory. Current source and
+scoped effective ADR/DESIGN contracts govern behavior; the supplied review and
+its JSON/ZIP are historical independent evidence, not new approval.
+
+Starting published HEAD `615a0cb86f0c88cfd0db5c9959e4065e5a03433f`, tree
+`f73e77650143ee753dc18a4774bed2d66ace7050`, main/merge-base
+`114aeec3c6ec5a14eeaa0cf556774e87a7136a8c`: 9 ahead / 0 behind, 24 files
++3139/-129. No intervening delta or additional main integration was needed.
+Code/test remediation commit `a78c34db225d6256c6ae7777ebc43728343ca200`, tree
+`38673ebdac309e6bf888dfe9836fb6dd30e7e101`, descends normally from that HEAD.
+Subsequent documentation commits change only this appended record. Existing
+failed runs, author evidence and independent closures remain historical.
+
+### Confirmed causes and smallest corrections
+
+| Finding | Correction and contract preservation | Author disposition |
+| --- | --- | --- |
+| FE14-IR-05, P2 | Replace the unanchored regex suffix search in production `youtubeEmbedAddress` with two bounded, disjoint scans and `slice`. Each outer ASCII U+0020 is visited at most once; slicing is bounded by input length. URL parsing, exact serialization/origin/path, credential/port/query/fragment rejection, payload and error messages are unchanged. No Unicode trim, input cap, scanner suppression or dependency change | FIXED_AUTHOR_VERIFIED |
+| FE14-IR-06, P2 | The FE14 spec waits for the visible banner and its `Theme:` button at widths >=900, or zero such buttons below 900, before strict overflow sampling. AppHeader's React `desktop` uses the approved MUI `md` breakpoint; DESIGN puts the compact Theme control in the drawer. Both directions use bounded Playwright assertions. `expectNoPageOverflow` remains byte-identical (`scrollWidth <= clientWidth`) | FIXED_AUTHOR_VERIFIED, five-project execution limited by Firefox launch |
+
+Only MaterialForm, its existing API/admission and production authoring test
+files, the existing FE14 E2E spec and this testing record change. No production
+header, shared assertion, lifecycle/storage fixture, CI/Dockerfile, dependency,
+route, policy, normative contract or PR #286 change.
+
+### IR-05 behavior, performance and Sonar
+
+Before editing, lifecycle-controlled production probes at original HEAD reproduced
+120,041-character input (`https://www.youtube-nocookie.com/embed/x`, 120,000 ASCII
+spaces, `!`): synchronous submit took 1911.9 ms in Chromium and 4886 ms in WebKit.
+The corrected full production journey observed 0.9/1.0 ms on the desktop projects
+and 0.8/2.0 ms on Chromium/WebKit mobile, respectively; invalid input dispatched
+zero material writes and exposed the existing accessible field error. The same
+journey then sent a canonical, ASCII-space-normalized video POST with HTTP 201
+and exercised existing editing. Measurements are bounded observations, not
+portable performance guarantees or machine-dependent CI thresholds.
+
+An isolated source-extraction probe compared actual original/corrected functions:
+10k/30k/60k/120k internal-space runs took 39.42/328.00/1303.10/5132.14 ms before,
+and 0.077/0.123/0.235/0.921 ms after. The original production form/function is the
+performance negative control; the correction removes its repeated suffix search.
+A deterministic differential probe checked 49,164 inputs (U+0000..U+3000 in four
+placements, plus outer-space controls): all admission results matched the original.
+Committed tests cover canonical values, ASCII padding, disallowed forms and
+controls, large malformed/all-space/padded values, no dispatch, linked errors,
+and canonical create/edit payloads. They impose no millisecond/ratio oracle.
+
+Live Sonar at original HEAD returned issue `AaIXzm3cFLI6oz5TFngP`,
+`typescript:S8786`, OPEN, line 66, despite a successful Quality Gate.
+Disposition: **S8786_ROOT_CAUSE_REMEDIATED_AUTHOR_VERIFIED**. No NOSONAR,
+false-positive/risk acceptance, exclusion or scanner configuration change.
+Final exact-head scanner status must be read separately; this record does not
+claim official remote closure before matching analysis exists.
+
+### IR-06 geometry and negative controls
+
+Baseline Chromium and WebKit resize-frame observations independently reproduced
+377/360 overflow while CSS was compact but the desktop Theme control remained;
+settled and initial compact layouts fit. This confirms a test synchronization
+defect with the pre-existing shared-header transition dependency, not persistent
+layout failure. No production header correction was warranted.
+
+After synchronization, all four executing projects recorded exact equality of
+scroll/client width at 360, 768, 1024, 1280 and 1440, with desktop Theme counts
+0, 0, 1, 1, 1. All 28 width/Dark/System screenshots were reached. Keyboard mapping
+and subsequent Dark/System assertions remain intact, with no sleep, geometry
+polling, tolerance, retry, removed width or new capability/browser skip.
+
+Disposable probes copied the committed responsive helper verbatim. In both
+Chromium and WebKit: (1) repeated desktop/compact transitions passed with exact
+geometry; (2) after mode synchronization succeeded, an injected 5000px-wide element
+still failed the unchanged strict assertion at 360 and 1280. These four probes
+passed. Initial incomplete-mode injection removed a React-owned node and caused
+two probe failures on the subsequent transition (initial run: exit 1, 4 PASS /
+2 FAIL). This diagnostic is retained, not counted as a product regression or a pass.
+The injection was corrected to hide, then restore, the desktop control without
+removing React-owned DOM. A separate focused rerun (exit 0, 2 PASS) confirmed that
+a never-visible desktop control and a stale visible compact control both fail the
+same bounded mode assertion. No full journey was retried to obtain a pass.
+
+```bash
+(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
+ E2E_WORKERS=1 npm --prefix e2e test -- ir06-negative.probe.spec.ts --project=chromium-desktop --project=webkit-desktop)
+# initial disposable probe: exit 1, 4 PASS / 2 invalid-injection FAIL
+(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
+ E2E_WORKERS=1 npm --prefix e2e test -- ir06-negative.probe.spec.ts --grep 'incomplete responsive mode' --project=chromium-desktop --project=webkit-desktop)
+# corrected incomplete-mode probe: exit 0, 2 PASS
+```
+
+Temporary probes/faults are retained in the evidence archive and removed from the
+checkout. Test source and production source remained at the code commit above.
+
+### Executed commands and matrix
+
+Commands below ran from the isolated repository; overlapping runs are not added
+together as unique coverage. Dependencies came from both existing lockfiles.
+
+| Command | Actual result |
+| --- | --- |
+| `npm --prefix frontend ci`; `npm --prefix e2e ci` | Both exit 0; no manifest/lock change |
+| `npm --prefix frontend test -- src/features/instructor/course-management/api/instructorCourseApi.test.ts src/features/instructor/course-management/pages/fe14Authoring.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, 82 PASS / 2 suites, subsumed by next run |
+| `npm --prefix frontend test -- src/features/instructor/course-management/api/instructorCourseApi.test.ts src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx src/shared/components/MarkdownRenderer.test.tsx --maxWorkers=1 --testTimeout=15000` | Exit 0, 186 PASS / 4 suites; includes IR-01/02/03, CodeQL helper, causal/consumer protections |
+| `npm --prefix frontend run build` | Exit 0; includes typecheck; existing large-chunk advisory |
+| `node work/complexity-probe.mjs` and `node work/semantics-probe.mjs` from task workspace | Exit 0 after correcting disposable harness module/path setup; observations above |
+| Default full matrix command below | Exit 1: 12 PASS, 4 expected SKIP, 4 Firefox launch FAIL; no application assertion failures or unexpected storage-capability skips |
+| `git diff --check` | Exit 0 |
+
+```bash
+(unset E2E_MATERIAL_FILES E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
+ E2E_WORKERS=1 npm --prefix e2e test -- instructor-authoring.spec.ts)
+```
+
+| Project | Full authoring/PDF | Committed PUT/remount | Delayed PDF/recovery | Direct WebKit PDF |
+| --- | --- | --- | --- | --- |
+| chromium-desktop | PASS | PASS | PASS | Expected SKIP |
+| firefox-desktop | Launch FAIL | Launch FAIL | Launch FAIL | Launch FAIL before applicability |
+| webkit-desktop | PASS | PASS | Expected SKIP | PASS |
+| chromium-mobile | PASS | PASS | PASS | Expected SKIP |
+| webkit-mobile | PASS | PASS | Expected SKIP | PASS |
+
+Firefox reports `Could not find profile folder` before application assertions.
+No launch workaround, skip or app change was introduced. The qualified-environment
+oracle remains 15 PASS / 5 expected SKIP; the local 12/4/4 result does not satisfy
+it. No hosted workflow was dispatched, rerun or awaited. Available original-HEAD
+GitHub checks were successful; they are not final-remediation-HEAD evidence.
+
+Default shared provisioning enabled real MinIO without caller opt-in. Passed
+journeys executed actual PDF acceptance, title/replace/download-byte and filename
+checks, publication/hide, protected transport, committed PUT settlement/remount,
+failed recovery/manual retry and one-row PDF recovery. WebKit direct transport
+remains separate from its legitimate delayed-interception skip. Existing tests
+retain real backend/storage operations; no mocks replace them.
+
+Lifecycle runs: baseline `cm-e2e-1a219525874-1d457e`, full matrix
+`cm-e2e-1a21954fbbf-406d68`, initial negative probes
+`cm-e2e-1a21956faf2-6068f4`, corrected mode probes
+`cm-e2e-1a21958a196-8eae92`. Every run completed with all seven owned Docker
+resources verified absent, temporary builds removed and owned processes gone.
+Final recovery via `npm --prefix e2e run stack:down` confirmed absence (exit 0).
+The earlier incomplete macOS inventory is preserved; no broad cleanup, forced
+registry edits or lifecycle fencing bypass occurred.
+
+### Self-audit, inventory and next gate
+
+Full remediation delta inspection preserves IR-01–04, CodeQL #8, D1/D1-R1/D1-R2,
+A1/A2/A3/N1, provider-owned sent-write settlement, cross-unmount recovery, causal
+Course/graph reads, Markdown URL fidelity/recursive definitions, IR-04 storage
+admission, FE14/FE28 coexistence, shared fixture supersession and AS08 integration.
+Their production sources are unchanged. No exactly-once, idempotency, transaction
+ordering or new cancellation guarantee is introduced.
+
+The historical independent inventory remains **39/41 VERIFIED_COMPLETE,
+1/41 IMPLEMENTED_NOT_FULLY_VERIFIED (Q02), 1/41 DEFECTIVE (U02)**. Author evidence
+supports removing U02's IR-05 defect and fixing Q02's responsive synchronization
+portion, not an automatic independent 41/41 upgrade or accessibility acceptance.
+Native 200% zoom, assistive technology and broader QA remain NOT RUN here.
+ADR013 CT19 bucket/explicit-limit discrepancy remains the shared-fixture/FE25
+owner's obligation; no FE14-specific provisioning or production upload policy change.
+
+Overall: **REMEDIATION_IMPLEMENTED_VERIFICATION_LIMITED**, due to unexecuted
+Firefox application assertions and pending final exact-head external analysis.
+Next: **Final Narrow Delta-focused Independent Review — FE14-IR-05 & FE14-IR-06,
+Sonar S8786 Resolution and Responsive Regression Preservation**, comparing
+`615a0cb86f0c88cfd0db5c9959e4065e5a03433f` to final published remediation HEAD.
+Preserve prior closures unless that delta affects them. If unchanged source only
+needs qualified Firefox/scanner execution, use a focused verification follow-up,
+not another comprehensive FE14 review.
+
+Raw author/committer of `aba5e9ce879ef272e1ad4f2ded827ed7828ad6b3` verified as
+`heizseung <thangle12012006@gmail.com>`; new commits use that explicitly consensual
+PR-specific attribution via process-scoped settings. Authenticated pusher is
+`chi-thanh-nguyen`. Codex assisted source/tests/docs; metadata does not establish
+human contribution or independent approval. Refs #199; bounded Refs #193
+(shared renderer retained). No approve/merge, Issue close, Project write or deploy.
+
+## AS16 post-AS08 normalization and author qualification — 27 November 2026
+
+Authority: the Project Leader's explicit PR #301 implementation-completion task,
+including isolated integration, remediation, contributor metadata normalization and
+lease-protected push. Contract: `AS16.read` (#162),
+`CT33-RESULTS-2026-11-12-r1` (ADR011 §12), ADR005 §6.1 and CT04's authoritative
+captured evidence. This is implementation-author verification, not independent
+acceptance, CODEOWNER approval, protected integration or deployment permission.
+
+### Baseline, scope and completeness
+
+Original AS16 HEAD: `fdb7be41f13fa67a3b3d63f998e8d2cd3a3e2805`, parent
+`4fa292386144d6ab5037058b81bef3065e7891af`. Original comparison to current main:
+10 commits / 38 files; merge-base `23402754743e0d35048e74cbabebfa133e5e6da3`.
+AS08 is merged as `114aeec3c6ec5a14eeaa0cf556774e87a7136a8c`; its complete tree
+equals final PR #296 HEAD `25ba001b3cd0b2c1aa2d2cfa2b7c7017ac8e332b`.
+The sole original AS16 commit was cherry-picked onto
+`85a3fadbb3cf172d2c03f6a104f586e4875aab12` without conflicts. Main's AS09
+integration and every unrelated path are retained. No upstream AS08 commit is
+replayed or reattributed. Local backup: `backup/as16-original-fdb7be4` in the
+isolated author checkout. All 13 remote branch tips were inspected; no other
+remote branch contains the original AS16 HEAD, and no open PR targets its branch.
+
+The initial and final implementation each satisfy **12/12 functional checkpoints
+(100%)** below. This denominator measures mandatory Assessment behavior, not test
+counts, LOC, downstream delivery or acceptance. The original production code was
+already complete; its three AS16 production files are preserved byte-for-byte.
+Initial PostgreSQL evidence was absent and the original allowlist was insufficient;
+those verification defects are addressed below rather than counted as missing
+production features.
+
+| Required behavior | Contract | Initial | Final | Evidence / ownership |
+| --- | --- | --- | --- | --- |
+| Exact immutable evidence and seven-field attempt summary | ADR011 §12 | COMPLETE | COMPLETE | AS08 `SkillEvidence`/`LatestSkillEvidence`; AS16 `LearnerAttemptSummary`, immutable `PageResponse`; unit shape and defensive-copy assertions |
+| Trusted current Learner, self-only CT03 admission | CT01.identity, CT03, ADR011 §12 | COMPLETE | COMPLETE | Inherited AS08 `readMyLatestSkillEvidence`, real self/role/LEFT tests and SELECT-only role execution |
+| Owner-only evidence and Course admission | CT03, ADR011 §§12–14 | COMPLETE | COMPLETE | AS16 `readOwnedLatestSkillEvidence`; real owner/Admin/non-owner/Learner denials; Enrollment remains a caller precondition |
+| Submitted summaries, minimized fields, valid stored projections | CT33.results, CT04 | COMPLETE | COMPLETE | AS16 count/page queries, unit malformed-row checks and seven-field projection assertions |
+| Course/learner isolation and hidden Quiz inclusion | ADR011 §12 | COMPLETE | COMPLETE | AS16 real empty foreign-learner and other-Course reads; hidden Course/Quiz owner reads; unsubmitted exclusion |
+| Stable submitted-time/UUID order and paging | ADR011 §12, CT18.minimum | COMPLETE | COMPLETE | Real equal-time UUID order, partial final page, empty and `Integer.MAX_VALUE` out-of-range pages; default/bound validation |
+| Complete latest-evidence selection tuple | ADR005 §6.1 | COMPLETE | COMPLETE | Inherited AS08 DISTINCT ON query; real submitted/start/Quiz UUID/attempt-number tie breakers and diagnostic history |
+| Frozen membership and authoritative capture integrity | CT04, ADR011 §12 | COMPLETE | COMPLETE | Inherited AS08 shared validation; owner null correctness, missing answer, missing membership and mismatched correctness fail as integrity errors |
+| Equal weighting, per-skill counts, HALF_UP and absent evidence | ADR005 §6.1, ADR011 §12 | COMPLETE | COMPLETE | Shared AS08 arithmetic; real 2/3 = 66.67 and separate 0/1 = 0.00 despite overall attempt score 50.00; absent skill omitted |
+| Actual read-only REPEATABLE READ caller snapshot | ADR011 §12 | COMPLETE | COMPLETE | Runtime guards on all three reads; real incompatible isolation/read-only cases; physical SHOW assertions; concurrent commit invisible to evidence/count/pages, visible next snapshot |
+| Execution-only separation and approved production callers | ADR011 §12 / B6-V09 | COMPLETE | COMPLETE | Inherited AS08 marker/root/thread/transaction tests preserved; AST caller and method-reference checks use exact repository paths; no reporting REST exposure |
+| Existing runtime read privileges suffice | CT17 r15, ADR012 §19.2 | COMPLETE | COMPLETE | All three reads execute under a disposable NOLOGIN/NOSUPERUSER SELECT-only subset of the unchanged matrix; matrix-contract regression passes |
+
+No bounded upstream addition or new technical contract decision was needed.
+Course's `readOwnedLearnerState` and Adaptive's AD16 composition are downstream
+admission/orchestration responsibilities, not missing Assessment producer code.
+Do not implement that membership check by reading Course internals from Assessment.
+AS12 publication, AD13, AD16, frontend integration and QA04 retain separate scope
+and acceptance gates. No endpoint, migration, grant, OpenAPI or frontend change is
+necessary for these internal application reads.
+
+### Focused audit and remediation
+
+- **AS16-A01 (P2, test determinism):** the original owner PostgreSQL test used a
+  random visible Quiz UUID while assuming it sorted below `8000...`. Reproduced:
+  63 integration tests, one assertion failure at the expected selected Attempt.
+  Preserve the oracle and use explicit `1000...` / `8000...` Quiz IDs. Also assert
+  unchanged page content/evidence during a concurrent committed submission and
+  the newer evidence on the next snapshot.
+- **AS16-A02 (P2, verification boundary):** the original scanner matched literal
+  `.method(` strings and allowed filenames alone. It missed whitespace-separated
+  calls, unqualified invocations and method references, and could allow a matching
+  basename in another package. Replace it with JDK AST traversal of calls,
+  references and identifiers plus exact source paths. Four parameterized controls
+  exercise direct/spaced/unqualified/reference syntax and ignore comments,
+  strings and longer method names. This was a coverage defect; no unauthorized
+  production caller was found.
+
+Post-implementation audit covered the complete final AS16 production delta and
+shared evidence/authorization/query paths: fields/privacy, strict Course/learner
+predicates, PostgreSQL scalar/time/numeric mapping, order/paging, snapshot behavior,
+capture integrity, AS08 regression preservation, query cost, scope and docs.
+No confirmed unresolved in-scope P0–P3 defect remains. No speculative refactor or
+production rewrite was required. The AST scan enforces source-level call sites;
+it is not a claim about arbitrary reflection or downstream runtime acceptance.
+
+### Executed verification
+
+Environment: macOS arm64, Java 25.0.4.1, Docker 29.8.1, Testcontainers hardened
+PostgreSQL 17.11 from the existing `AbstractIntegrationTest` image builder;
+Flyway V001–V009, no persistent container reuse. Sandbox initially denied GitHub and
+Docker socket access; permitted local execution closed those gaps.
+
+| Command (working directory) | Observed result |
+| --- | --- |
+| `./mvnw -B test '-Dtest=AttemptServiceTest,PracticeQuizProfilesTest'` (`backend/`, initial normalized code) | 68 unit tests; 0 failures/errors/skips; production and test sources compile |
+| `./mvnw -B verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AssessmentPersistenceIntegrationTest` (`backend/`, original AS16 fixtures) | 63 real PostgreSQL tests; 1 failure / 0 errors / 0 skips; AS16-A01 reproduced |
+| `./mvnw -B verify '-Dtest=AttemptServiceTest,PracticeQuizProfilesTest' -Dit.test=AssessmentPersistenceIntegrationTest` (`backend/`, audit test iteration) | 72 unit tests pass; 66 integration tests, 0 failures / 2 test-fixture errors / 0 skips. Fixed a missing required Course description and explicitly rolled back expected proxied transaction refusals; assertions retained |
+| `./mvnw -B verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AssessmentPersistenceIntegrationTest` (`backend/`, final Java sources) | **67 PostgreSQL integration tests; 0 failures/errors/skips; BUILD SUCCESS**; includes SELECT-only role execution, isolation, multi-skill integrity and snapshot assertions |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` (root) | PASS: 27 relations match approved r1–r16 matrix, including unchanged r15 Assessment read privileges and malformed-matrix refusal controls |
+| `git diff --check` (root) | PASS |
+
+The final unit sources equal those that passed 72 cases; subsequent changes are
+integration-test-only and this documentation. Expected injected scheduler failures
+in the logs are assertions of existing failure paths, not failed cases. The two
+intermediate test-fixture errors are disclosed above and do not describe product
+regressions. Compilation includes all production and test sources. Unrelated
+module/full-backend, frontend/browser/E2E, VM qualification and release suites were
+omitted because the shared AS08 production code and other modules did not change.
+No hosted workflow was dispatched, rerun or awaited. Local source/tree equivalence
+preserves test applicability; it does not transfer SHA-bound hosted CI or approvals.
+
+### Attribution and remaining gates
+
+Verified original Git identity: `minhtan29042006 <tan.buikhmt0429@hcmut.edu.vn>`
+from `fdb7be4` and established repository commits. Under explicit Leader and
+contributor consent, both Author and Committer of every remaining PR-only commit
+use that identity; the authenticated pusher remains `chi-thanh-nguyen`.
+Original commit text/author date and genuine trailers are preserved; new audit/test work
+is AI-assisted by OpenAI Codex and does not claim the contributor personally
+reviewed or authored that assistance. No signing key is used. Delivery verifies
+the implementation tree before/after metadata-only rewriting and preserves all
+messages; the mapping and final remote HEAD are recorded in the delivery report.
+
+Next: independent review of the six-file effective AS16 delta, including the
+AS08-to-main normalization and these test oracles; eligible CODEOWNER approval,
+current hosted checks and protected integration. AD16 must establish
+ACTIVE/COMPLETED Enrollment through Course in the same snapshot before owner
+reporting calls. Implementation completeness and author verification do not close
+#162, qualify the whole adaptive journey, authorize exposure, or replace those gates.
+
+## AS16 main integration and independent focused full-scope review — 27 November 2026
+
+Authority: the Project Leader's explicit PR #301 conflict-resolution, independent
+review, direct findings-remediation and commit/push task. All required context was
+available: root `CLAUDE.md` and `CLAUDE_SESSION_CONTEXT_GUIDE.md` were read completely
+from the original project environment; repository instructions, CONTRIBUTING,
+CODEOWNERS, live #162/#301/#296, effective ADR005/007/011 and relevant source/tests
+were inspected. The existing local graph was a navigation aid only; its dated
+content was checked against current source. The original workspace was untouched.
+
+### Exact baseline and preservation
+
+- Original PR HEAD: `74545db53627b2ffa82d07aaeed154edfe3dbff9`, tree
+  `5150b43981ecf48d2ef7427f28274b75567d0385`.
+- Remote main: `13d9ca7e58ead77ecc66efc8408199059d57588a`; previous merge-base:
+  `85a3fadbb3cf172d2c03f6a104f586e4875aab12`. AS08 squash
+  `114aeec3c6ec5a14eeaa0cf556774e87a7136a8c` remains an ancestor.
+- Isolated clone backup: `backup/as16-before-main-20261127`. A normal merge,
+  without replay/rebase/history rewriting, produced integration and independent
+  review HEAD **`257cea5f8e55c27eb1ebd32cf918641601c9ef28`**, tree
+  `dcf2e6bca5719c47d2413a5894d0af65df3e5bdb`.
+- The actual three-way conflict was only `docs/testing.md` (base blob
+  `0b27ea6642f59b2b97bb7317819022fdc800a2ab`, AS16
+  `698265d72f44220b06ef93b810d14e9d3c24318e`, main
+  `692b9336c71082aab9b2ba7f966b82352eb8256e`). Both versions preserve the entire
+  879,418-byte common document prefix. The resolution retains main's complete
+  944,476-byte document, including all FE14 records, and appends the exact
+  10,723-byte AS16 qualification addition. No historical section is rewritten.
+- All 23 other main-changed paths match main's blobs exactly. Relative to main,
+  the integrated tree changes only the original six AS16 paths. Both original
+  AS16 commits (`945879a1b44bb001a841760ec1ae36b121b216c1` and `74545db...`) remain
+  exact ancestors, preserving original metadata, messages and trailers.
+
+The following pre-integration blobs equal their integrated and final source blobs:
+
+| AS16 path (under `backend/src/`) | Unchanged Git blob |
+| --- | --- |
+| `main/java/com/codemastery/modules/assessment/application/service/AttemptService.java` | `6eec1fbc7bd093743f9a5324001ca6cb8535df0c` |
+| `main/java/com/codemastery/modules/assessment/domain/repository/AttemptRepository.java` | `f16d5e3132bccbf68d42d0e0babf5d98aeffb0c5` |
+| `main/java/com/codemastery/modules/assessment/infrastructure/persistence/repository/AttemptRepositoryImpl.java` | `97620ede8828c3eb304cd527e22e3ab950519eff` |
+| `test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java` | `88c58a067a34955e6c617e40bb429171375b2277` |
+| `test/java/com/codemastery/modules/assessment/AttemptServiceTest.java` | `238c4d681feb44e88f4f7274df01ab88d2cb9d4e` |
+
+### Independent completeness and finding inventory
+
+The initial inventory was recorded against the exact integrated HEAD before any
+subsequent documentation change. **No new confirmed actionable P0-P3 finding** was
+established. No production/test remediation or artificial remediation commit is
+needed. The initial and final statuses below are independently established for the
+unchanged implementation, rather than inherited from the preceding author audit.
+
+| Checkpoint | Effective requirement | Initial / final independent status | Direct evidence |
+| --- | --- | --- | --- |
+| Exact immutable DTO shapes | ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Exact records; defensive `Map.copyOf` and `PageResponse` content copy; seven summary fields |
+| Trusted learner self-read | CT01.identity, CT03, ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Current identity only; real non-Learner/LEFT denials; restricted-role self read |
+| Instructor ownership admission | CT03, ADR011 §§12-14 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Shared CT03 assertion; actual Admin/Learner/non-owner denials and hidden-Course concealment |
+| Submitted summaries and field minimization | ADR011 §12, CT04 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Count/page predicates agree; immutable seven-field projection, stored-row validation, no answers/keys |
+| Course/learner isolation and hidden Quiz history | ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Strict SQL scope; hidden history; populated foreign-learner negative control; separate-Course reads |
+| Deterministic order and paging | ADR011 §12, CT18.minimum | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Submitted time DESC / UUID C ASC; valid bounds, long offset, empty/partial/out-of-range pages |
+| Complete latest-evidence tuple | ADR005 §6.1, ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Submitted/start/Quiz UUID/attempt-number tests; extra `7fff...` versus `8000...` tie control |
+| Frozen authoritative capture integrity | CT04, ADR007 §16, ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Frozen mutation boundaries; whole selected capture validation; null/missing/mismatched correctness, answer and membership refusals |
+| Per-skill counts, equal weight, HALF_UP and absence | ADR005 §6.1, ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | 2/3 = 66.67 and separate 0/1 = 0.00; independent historical-skill 1/1 = 100.00 despite whole score 66.67; absent skill omitted |
+| Actual caller transaction and snapshot | ADR011 §12 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | MANDATORY proxy, runtime guard, PostgreSQL SHOW, incompatible transactions; concurrent commit invisible until a subsequent snapshot |
+| Execution-only marker and caller separation | ADR011 §12, B6-V09 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | Course guard then marker; read-write READ COMMITTED; Course/thread/physical transaction/finally cleanup; actual AST allowlist fault controls |
+| Existing runtime privileges suffice | CT17 r15, ADR012 §19.2 | VERIFIED_COMPLETE / VERIFIED_COMPLETE | All three reads under verified SELECT-only role; no superuser or write privileges; unchanged 27-relation matrix check |
+
+**12/12 Assessment producer checkpoints VERIFIED_COMPLETE.** Issue #162 and the
+effective contract add no omitted Assessment producer behavior to this denominator.
+The self-read, shared evidence engine and execution boundary are inherited AS08
+functionality whose AS16 use was independently checked. Course-owned
+`readOwnedLearnerState` ACTIVE/COMPLETED admission and downstream owner map/insights
+composition remain consumer responsibilities, required before either owner read
+in the same transaction. That owner composition is not exposed here, and no
+unauthorized production caller was found. Its future implementation, AS12/AD13,
+AD16, frontend and QA04 acceptance remain separate; producer completeness does not
+assert their delivery. Assessment must not duplicate Course membership ownership.
+
+### Independent closure of prior findings
+
+- **AS16-A01: VERIFIED_FIXED.** Explicit visible `1000...` and hidden `8000...`
+  Quiz UUIDs preserve the original selection assertion with real competing
+  attempts. The 67-case PostgreSQL run passes; the supplementary independent
+  signed-UUID-boundary fixture also selects the canonical maximum, rather than
+  relying on random IDs or changing the expected result to fit bad ordering.
+- **AS16-A02: VERIFIED_FIXED.** All 244 production Java sources are discovered
+  beneath the configured source root. Missing-root/read failures propagate;
+  compiler absence and parse diagnostics fail closed. Exact relative paths,
+  invocation and method-reference traversal and API identifier checks were read
+  directly. The actual committed allowlist assertion, rather than just its parser
+  helper, rejected disposable direct/duplicate-basename, commented-whitespace,
+  unqualified, instance-reference, type-reference, static-import-invocation and
+  Unicode-escaped-identifier callers, a fully qualified API projection and malformed
+  Java. Comments/string literals/longer names pass; the clean scan passes after
+  removing all injections. These 11 controls establish source-level enforcement,
+  not arbitrary-reflection detection or future consumer runtime acceptance.
+
+### Executed verification and limitations
+
+Environment: Java 25.0.4.1, Docker Desktop 29.8.1, macOS arm64, existing hardened
+PostgreSQL 17.11 Testcontainers builder, Flyway V001-V009, no persistent reuse.
+All results below apply to the integrated production source; final changes after
+the reviewed HEAD only append this record. The temporary probe and all injected
+sources were removed and the five original Java blobs rechecked.
+
+| Exact command / working directory | Observed result |
+| --- | --- |
+| `./mvnw -B verify '-Dtest=AttemptServiceTest,PracticeQuizProfilesTest' -Dit.test=AssessmentPersistenceIntegrationTest` (`backend/`) | BUILD SUCCESS; 72 unit and 67 real PostgreSQL cases, zero failures/errors/skips |
+| `./mvnw -B verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#independentReviewSeparatesPerSkillHistoryFromForeignRowsAndSignedUuidOrdering'` (`backend/`, temporary review-only test method) | BUILD SUCCESS; 1 additional PostgreSQL probe passes: different latest historical attempts per skill, UUID sign-boundary ordering, populated foreign learner and unsubmitted exclusion, hidden Quizzes, counts, self identity and role confinement |
+| `./mvnw -o -B surefire:test '-Dtest=AttemptServiceTest$TimedAttempts#assessmentCompanionAndGuardCallersStayInsideTheirApprovedAllowlist'` (`backend/`, once per controlled injection and after cleanup) | 9 expected assertion failures at the injected boundary/parse error, 2 successful positive/clean controls; all 11 controls pass |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` (root) | MATRIX_CONTRACT_SYNC_PASS; 27 relations and malformed-policy refusal controls |
+| `git diff --check origin/main...HEAD` (root), ancestor/path/blob/document comparisons | PASS; no conflict markers or unexpected path changes |
+
+The extra PostgreSQL probe used committed production services and a disposable
+NOLOGIN/NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOINHERIT role. It checked `current_user`
+before owner reads and after self-read, role attributes and absent write grants;
+all three reads ran within that restricted transaction. Role grants were a
+SELECT-only subset of the existing policy, and DROP OWNED/DROP ROLE ran in finally.
+This is genuine restricted-role query evidence, not complete deployment/runtime
+qualification or authority to change real grants.
+
+Two scanner harness setup attempts supplied no valid negative-control evidence:
+the outer-class method selector ran zero tests, then the corrected nested selector
+inside the sandbox hit Mockito/JDK attach denial before the assertion. The
+completed controls used the correct nested selector with permitted local execution;
+test counts and the specific failing assertion were checked, so neither an empty
+run nor an environment error was counted as a refusal. No production or assertion
+change was needed to make these controls pass.
+
+At original HEAD, all 16 immediately available checks succeeded, the CodeQL open
+alerts response for `refs/pull/301/merge` was empty, and SonarCloud PR issue search
+returned total 0. Those are historical snapshots, not final-HEAD analysis or an
+independent security qualification. No hosted workflow was dispatched, rerun,
+polled to completion or awaited. Unrelated FE14/frontend/browser/E2E, full backend,
+VM and release suites were omitted: main's unrelated blobs and all reviewed Java
+sources are unchanged. Repeating the same unchanged suites after this documentation
+append would add no material assurance.
+
+### Disposition, attribution and remaining gates
+
+**APPROVE_AFTER_GATES** for the independently reviewed, unchanged Assessment
+producer implementation. Integration resolves the documentation conflict and
+preserves main; there are no new findings to remediate and no implementation delta
+requiring another technical review. This evidence-record append is author-verified
+documentation, not an independent acceptance of new code authored in this session.
+
+The two existing contributor commits retain their exact Author/Committer identity,
+dates, messages and disclosures. New merge/evidence commits use the current
+authenticated contributor's configured identity, Nguyen Chi Thanh, with explicit
+OpenAI Codex assistance disclosure; they are not reattributed to the AS16 author.
+Authenticated GitHub pusher is `chi-thanh-nguyen`. Normal non-force push is subject
+to remote-tip revalidation; the exact final delivered HEAD belongs in PR #301's
+description rather than a self-referential commit hash in this record.
+
+Eligible independent CODEOWNER approval, final-HEAD required CI/scanning and
+authorized protected squash integration remain gates. No GitHub approval, merge,
+Issue closure, Project update, grant expansion, release or deployment is performed.
+Downstream owner Enrollment admission and complete adaptive acceptance stay open.
+
+## IN06.report initial intake checkpoint (#181) — 27 November 2026
+
+**Historical incoming revision `a8eea307`.** The coverage and limitations below
+describe the original PR, superseded by the IN06 completion record later in this document.
+
+IN06 (`Refs #181`) checkpoint `IN06.report` implements CT30 report intake
+([ADR012 §6.3, §6.5](decisions/012-batch-07-contract-approvals.md)): `POST /api/lessons/{lessonId}/reports`
+and `POST /api/lessons/{lessonId}/discussion/{postId}/reports`, through `ContentReportController`,
+`ContentReportService`, `InteractionRequests`, `InteractionResponses` and the `SecurityConfig` rule. This record
+lists the suites added and what they do and do not cover. It claims no execution result; the pull request
+records the executed `./mvnw verify`.
+
+| Suite | Kind | Covers |
+|---|---|---|
+| `modules/interaction/application/service/ContentReportServiceTest` | Unit (Mockito, fixed `Clock`) | Lesson and post targets, open status, verbatim reason, microsecond `createdAt`, concealment of missing, hidden, other-Lesson and hidden-question replies, CT03 admission before any lookup or body read, body rules after admission, blank-reason rejection |
+| `modules/interaction/InteractionRequestsTest` | Unit | Strict path UUID text; the closed one-property report body returned verbatim |
+| `integration/InteractionReportIntakeIntegrationTest` | PostgreSQL Testcontainer, MockMvc | 401 for anonymous callers, 403 for an Administrator, concealed 404 for non-members, other Instructors and hidden Lessons, 201 receipt with `Cache-Control: no-store`, the stored Lesson and post report rows, owner preview of a hidden Lesson, duplicates, concealed posts writing nothing, 400 for malformed paths before admission and for invalid bodies after admission, 415 for a non-JSON media type |
+
+Not covered by these suites: Q&A posting, replies and reading, reply notifications, moderation resolution and the
+moderation queue (the other `IN06` checkpoints), the §19.2 runtime-privilege matrix for these tables, and
+`InteractionAdminIntegrationTest`. A request body that is not parseable JSON, or is absent, is rejected as 400 by
+the framework before CT03 admission runs; bodies that parse are checked after admission. The placement of these
+suites is for review.
+## AS12 completion and producer self-audit — 27 November 2026
+
+**Authority and disposition.** The Project Leader's explicit AS12 completion task
+permits implementation/remediation, focused supporting tests/documentation, eligible
+bounded upstream work, necessary delegated technical decisions, new commits and
+normal push to existing PR #302, and a body-only PR update. This record describes
+OpenAI Codex-assisted implementation and author-side self-audit, not independent
+acceptance. No merge, Issue/Project mutation, workflow dispatch, release or deployment
+is authorized by this record.
+
+**Baseline and provenance.** PR #302 is open on
+`feature/as12-quiz-submitted-event`, original author `minhtan29042006`.
+Initial HEAD: `550ff24972cb16be5f2387d71452b7f50fa494be`; merge-base:
+`daddc507f1bb109f66c988537c00cab7bc08f256`. Refreshed main:
+`e2106f68c612468f1d6e4eb5f86c086256010bc7`; its one additional commit is the
+unrelated FE17 #288 delivery. No main integration is necessary for these backend
+changes; strict up-to-date merge remains a separate gate. An isolated clone
+preserves all existing worktrees and user changes. Original commits `0963e93` and
+`550ff249` are preserved; the new delivery SHA is recorded by Git and the PR to
+avoid a self-referential SHA here.
+
+**Effective authority.** ADR001 module boundaries and CT01/CT03 remain binding.
+ADR007 §§3–12 supplies `CT03-ASSESSMENT-GUARD-2026-11-09-r1`, CT04 start/submission/
+expiry/results, CT23 frozen definitions/membership and
+`CT08-EVIDENCE-2026-11-09-r1`; §16 preserves the AS08 ancestry assertion.
+ADR011 §§3–5/12/16 supplies `CT22-ATOMIC-2026-11-12-r1`,
+`CT08-EXECUTION-2026-11-12-r1`, `CT08-FAILURE-2026-11-12-r1` and
+`CT08-VERIFICATION-PLAN-2026-11-12-r1`, with its §§19–21 corrections.
+These records identify the Leader delegation and retain owner/QA/risk gates.
+ADR012 §§8/9.3/21 distinguishes mandatory in-transaction Adaptive handling from
+best-effort after-commit Interaction handling; its approved two-member subscriber
+set supersedes the earlier one-member total, preserving exactly one in-transaction
+consumer. ADR005 §6.1's latest-evidence tuple and immutable history remain unchanged.
+ADR013 §19's Leader-selected E02 uses fixed practice Quizzes; dynamic capture is
+not adopted. Historical pending wording in Issue #161/ADR007 does not override
+these later scoped decisions. Existing CT14 placement, CT18 errors, CT38 scheduler
+inputs, CT39's local Clock seam and CT40 ancestry are reused. No contract amendment
+or new delegated technical decision is required.
+
+### Initial and final AS12 checkpoint matrix
+
+| Checkpoint / Issue #161 criterion | Binding requirement | Initial implementation/test evidence at 550ff249 | Initial | Remediation and final evidence | Final |
+|---|---|---|---|---|---|
+| AS12.artifact | ADR007 §12 exact immutable 10-field record and 4-field AnswerEvidence | QuizSubmittedEvent constructor; QuizSubmittedEventContract schema/invariant tests | COMPLETE | Preserved byte-for-byte: null rejection, defensive copy, exact V004 literals, nonempty unique strictly ordered evidence, gaps and inclusive time bounds | COMPLETE |
+| AS12.publish | ADR011 §4 persisted rows, synchronous guarded transaction | gradeAndFinalize publishes after flushing; manual/expiry tests; evidence uses in-memory gradedAnswers and legacy no-op constructors remain | PARTIAL | Refreshed persisted answers validated after both flushes, real publisher mandatory, same common path; PostgreSQL transaction/lock/rollback/retry/concurrency checks | COMPLETE |
+| AC1 approved identities and tested skills only | ADR007 §12 full frozen membership and persisted grading | Exact payload and frozen Quiz/Question ancestry checks; persisted-row construction gap | PARTIAL | Event/result use validated refreshed rows; six corrupt-readback cases and PostgreSQL stale-context case fail closed | COMPLETE |
+| AC2 one event per successful terminal transition at approved point | ADR011 §§4–5 | Guard/locks/marker and duplicate recheck exist; no-op construction permits omission | PARTIAL | All constructors require publisher; real manual/expiry duplicates and both controlled race winners commit one event | COMPLETE |
+| AC3 no Assessment consumer | ADR001; ADR011 §4; ADR012 §8 | Event production only; caller/API allowlist tests | COMPLETE | Retained; no Adaptive/Interaction consumer, new REST route, entity/key/mask/score payload or direct Adaptive orchestration call | COMPLETE |
+| AC4 publication and non-publication tests | Issue #161; ADR011 §16 producer obligations | Unit tests and one PostgreSQL test exist, but rollback checks omit saved masks/retry and listener is never removed | PARTIAL | Scoped listener removal; real flush/marker/root/transaction checks; no event on non-submission/persistence/incomplete evidence; rollback, latest committed masks, scheduler retry and deterministic writers | COMPLETE |
+
+Estimated AS12-owned code completeness: **about 90% initially, 100% finally**.
+This is a behavior-based engineering estimate, not a LOC/test-count calculation
+or a percentage of US-06/system acceptance. The original event schema, grading,
+admission, frozen capture, common finalizer, transaction scope, lock order and
+idempotency were already correct and are preserved. No required AS12-owned
+implementation behavior remains missing after remediation.
+
+### Confirmed findings and remediation
+
+| ID / severity | Initial location and mechanism | Impact / remediation | Regression evidence and final state |
+|---|---|---|---|
+| AS12-R01 / P2 | AttemptService.java:813–815 builds event answers from gradedAnswers; updateAnswers flushes but returns void | Cannot establish ADR011 §4 persisted-row evidence or detect inconsistent stored grading. Reuse existing findAnswersInPositionOrderForUpdate after both flushes; its refresh bypasses stale managed entities. Revalidate frozen membership, masks, score and nonnull correctness, then use those rows for event and result | Six unit fault variants fail on original code, pass on fixed code. Real PostgreSQL mutation distinguishes refresh from an ordinary entity query; incomplete DB correctness rolls back without publication. FIXED_AUTHOR_VERIFIED |
+| AS12-R02 / P3 | AttemptService.java:156–175 legacy public constructors silently install no-op publisher | Mandatory event can be suppressed on explicit construction; existing Spring @Autowired path itself was correct. Remove only no-op overloads, retain UTC/Clock publisher-aware constructors, update every test caller with explicit mock or actual context publisher | Compilation checks every caller; real Spring producer wiring and fixed-clock PostgreSQL paths publish. FIXED_AUTHOR_VERIFIED |
+| AS12-R03 / P3 | AssessmentPersistenceIntegrationTest.java:2226–2248,2292–2294 registers listener but only disables it; original rollback checks omit masks/retry | Retains listener/captured fixture in cached context and leaves producer failure/concurrency obligations insufficiently proved. Use AutoCloseable probe, unconditional remove and membership readback; deterministic clocks/latches/actual pg lock waits; independent physical reads and completion outcomes | Scoped probe verifies READ COMMITTED, same thread, held root via NOWAIT/55P03, execution seam and uncommitted visibility; committed reads prove rollback/retry and both race winners. FIXED_AUTHOR_VERIFIED |
+| AS12-R04 / P3 | Initial effective diff has no docs/testing.md AS12 record; PR describes retained no-op constructors and missing Docker only | Missing directly affected verification/limitation synchronization. Append this dated record, preserve historical records and update the existing PR body accurately | Diff/content checks, exact PR body readback; no old result reassigned to new code. FIXED_AUTHOR_VERIFIED |
+
+**Rejected or bounded hypotheses.** The payload needs no extra event ID/score/key,
+positions must not be renumbered, expiry uses its logical timestamp, and failed
+transactions may invoke an event again on legitimate retry. No durable crash-proof
+exactly-once delivery, ledger, outbox, async/new producer transaction or after-commit
+producer is approved. Production Spring injection was not previously missing;
+the defect was the additional silent constructors. A successful constructor alone
+never proves database completeness. No assignment grading, start/save/read/history
+publication or new public event exposure is introduced. Existing SkillGraph ancestry
+imports are the approved exception, not a forbidden consumer coupling.
+
+### Upstream adjudication and decision scope
+
+| Owner | Consumed capability / current finding | Action |
+|---|---|---|
+| AS08 #159, merged PR #296 / 114aeec3 | Authoritative captured lifecycle, repository flush/refresh, locks, execution-only/latest/owner reads and real expiry scheduler | Sufficient for AS12; reuse existing repository methods without upstream source changes |
+| AS04 #32 | Complete exact-mask grading, per-item correctness and equal-weight two-decimal score | Sufficient; real grader and its 12 unit cases retained |
+| AS05 #156 | Valid frozen used Question definitions and skill association | Sufficient; authoring/use checks retained |
+| AS06 #157 | Frozen used Quiz kind/time/membership, legitimate legacy position gaps | Sufficient; start and frozen-membership integration tests retained |
+| CO14 #177 and AD07 #165 | Course guarded READ COMMITTED unit and course-scoped Skill ancestry assertion | Sufficient; physical lock and execution-boundary regressions retained |
+| AS18 #164 | readCoverage / CoverageSnapshot / readCoverageForExecution still absent | Substantial separate conditional readiness capability for AD08/AD13, not a dependency of AS12 event construction/publication. No implementation or 100%-upstream claim; defer outside the bounded threshold |
+
+**New upstream implementation: none (0% per upstream Issue).** All production
+remediation is AS12-owned orchestration. No new decision under the delegated
+technical authority is necessary: refresh-capable readback and mandatory injection
+are ordinary implementation choices under existing contracts. A plain entity query
+can return stale managed state; a new DTO query/repository abstraction or persistence
+redesign is unnecessary because the approved refresh-capable method already exists.
+Reacquisition refreshes the same already-held answer rows, preserves root → Quiz →
+Attempt → answers ordering and introduces no new lock class or cross-module seam.
+
+### Executed verification and exact attribution
+
+Environment: macOS arm64, Temurin Java 25.0.4.1, Maven Wrapper 3.9.16,
+Docker Desktop server 29.8.1, Testcontainers' shared disposable hardened PostgreSQL
+**17.11**, actual Flyway migrations and Spring runtime. Initial sandbox denied
+GitHub/Docker access; authorized elevated calls provided both. No H2/mock substitute
+or persistent test-container reuse was used.
+
+Commands actually executed from `backend/`:
+
+```bash
+# Original 550ff249: PASS, 68 unit cases, zero failures/errors/skips.
+./mvnw -B test -Dtest=AttemptServiceTest
+# New regression on original production: expected RED, six assertion failures.
+./mvnw -B test '-Dtest=AttemptServiceTest$TimedAttempts$QuizSubmittedEventContract#persistedAnswerReadbackMustBeCompleteAndConsistentBeforePublication'
+# First corrected-code unit run: 74 cases, one test-double failure (no physical rollback).
+# Explicitly restore the last committed double capture before testing expiry failure.
+./mvnw -B test -Dtest=AttemptServiceTest
+# First integrated run: 86 unit PASS; 75 ITs, one test-clock error.
+# Fix active read to use the same local 2030 fixture Clock, retaining production checks.
+./mvnw -B verify -Dtest=AttemptServiceTest,QuizGradingServiceTest -Dit.test=AssessmentPersistenceIntegrationTest
+# Controlled mutant: use ordinary entity query rather than refresh-capable readback.
+# Expected RED: 3 real-PostgreSQL cases, 1 assertion failure, zero errors/skips.
+./mvnw -B verify '-Dtest=AttemptServiceTest#noSuchTest' -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#persistenceOrIncompleteRefreshedGradingFailsClosedWithoutPublication'
+# Restore refresh, retain the clock fix, add real Spring constructor/publisher coverage.
+# FINAL PASS: 86 unit + 76 PostgreSQL IT cases, zero failures/errors/skips.
+./mvnw -B verify -Dtest=AttemptServiceTest,QuizGradingServiceTest -Dit.test=AssessmentPersistenceIntegrationTest
+```
+
+The final run compiled all **244 production and 63 test sources**, packaged the
+backend and completed Surefire, Failsafe and JaCoCo. Counts come from current XML;
+68 baseline/6 red/74 intermediate/75 intermediate/3 mutant cases are **not** added
+to final passing counts. Expected fault-injection scheduler logs do not represent
+unhandled final test errors. No production/test source changed after final PASS.
+
+Final verified source Git blob IDs (based on initial HEAD 550ff249):
+
+| Source | Git blob |
+|---|---|
+| QuizSubmittedEvent.java (preserved) | `a654a6f14c590d785e9f7f4a83992f4870e0c0cd` |
+| AttemptService.java | `35ebb207fa70c45e381b2c899c11f3a9dcc28f64` |
+| AttemptServiceTest.java | `1534eeee9b29fe517ebe649811406d0b59b6fda5` |
+| AssessmentPersistenceIntegrationTest.java | `a5b14f5544107123d232bfd511f797c7aa5fcf11` |
+
+All four blobs are included unchanged in the delivery commit, whose Git/PR SHA
+identifies the final tree. Only this English documentation record and PR prose
+were finalized after test execution. `git diff --check`, focused path/history/blob
+checks and preservation of the prior testing record passed.
+
+**Existing hosted CI snapshot:** all 16 inspected check runs at **550ff249** were
+completed/success, including Backend, Frontend, E2E, CodeQL and the VM checks.
+These are earlier-revision checks, not verification of this remediation. Original
+author Windows evidence in the PR (68 unit cases and a Docker-unavailable IT attempt)
+remains historical; actual current PostgreSQL execution is the final local run above.
+No hosted workflow was dispatched, rerun, polled or awaited.
+
+**Intentionally omitted:** unrelated backend suites, frontend builds/tests, browser/
+E2E, VM/runtime/release/deployment qualification and whole-system adaptive QA.
+The change is backend producer orchestration using unchanged existing reads/grants;
+its full impacted Assessment persistence suite and grading tests already cover the
+required source, DI, authorization, execution-scope, SQL, rollback and lock behavior.
+No privilege/schema/operational behavior changes justify repeating those separate
+qualification suites. AD13/CT28/QA04 production integration remains unverified.
+
+### Final self-audit, preservation and remaining gates
+
+The post-implementation audit re-inspected the **whole effective PR**, including the
+original event, all publication paths and tests, not only the remediation delta.
+The audit covered CT08 schema, evidence authority/ancestry, common manual/expiry
+semantics, persistence/flush/root/marker lifetime, isolation and synchronous failure,
+duplicate/race outcomes, DI, strict admission/error precedence, security/caller
+allowlists, test lifecycle/cleanup, and documentation/attribution. All confirmed
+in-scope findings above are resolved; this is author-side verification only.
+
+AS08 grading/math, client validation/error precedence, owner/self/execution-only
+read audiences and AS16 owner projections remain unchanged. No migration, schema,
+public API/OpenAPI/frontend type, security configuration, dependency, scheduler
+configuration, threshold, policy or unrelated implementation changes. Original
+reference artifacts remain immutable. Existing shared test context/container and
+AttemptWorkers cleanup/commit-admission rules are preserved. The graph lookup was
+navigation only, verified against current source; no generated graph is committed.
+
+The task expressly records mutual Leader/original-contributor consent for new
+AS12 commit author and committer metadata copied exactly from the original commits.
+Original name/email are read from Git, not guessed from a login. New messages and
+this record disclose OpenAI Codex-assisted implementation/self-audit; metadata does
+not claim the original contributor personally performed the remediation or review,
+and establishes no legal identity or cryptographic verification. No account switch,
+credential impersonation, fabricated co-author or global Git identity change occurs.
+Authenticated push identity must be checked as `chi-thanh-nguyen` immediately before
+normal push; final Git/PR SHA, body and state are read back after delivery.
+
+AS12-owned code and producer-side verification are separate from **AD13 orchestration,
+CT28 after-commit notifications, AS18 conditional coverage, QA04 full result/mastery/
+progress/recommendation atomicity, the actual approved two-subscriber set, independent
+acceptance/CODEOWNER review, final-head required CI, up-to-date protected merge,
+release and deployment**. Adaptive and Interaction listener files remain empty in this
+checkout. Test probes are not fabricated production subscribers. Existing CI at
+550ff249 is historical evidence only; no hosted workflow is dispatched or awaited.
+The next appropriate step is focused independent review of the complete PR and the
+producer regressions, followed by separately authorized downstream integration/QA.
+
+
+## AS12 independent producer review and integration preservation — 27 November 2026
+
+### Phase A — frozen incoming revision and authority
+
+OpenAI Codex performed this fresh independent review under the Project Leader's
+explicit "AS12 — Focused Full-scope Independent Review, Direct Findings Remediation
+and Main Integration Preservation" instruction. The instruction authorizes review,
+confirmed in-scope remediation, focused verification, normal commit/push and an
+existing-PR body update; it authorizes no approval, merge, Issue/Project change,
+contract amendment, release or deployment. Earlier author-side conclusions were
+hypotheses, not independent proof. The previous section remains historical
+implementation/self-audit evidence with its original attribution and results.
+
+**Frozen reviewed/tested HEAD:** `b71af2d935016611f7322f82cac64b80885f6c12`.
+**Refreshed remote main and merge base:**
+`e2106f68c612468f1d6e4eb5f86c086256010bc7`.
+A clean isolated clone preserved existing user worktrees. Root local `CLAUDE.md`,
+tracked `AGENTS.md`, `CONTRIBUTING.md` and applicable CODEOWNERS were inspected;
+there is no tracked CLAUDE.md or nested instruction in the affected subtrees.
+The existing graph was a navigation aid only; current source and effective
+contracts were inspected directly rather than treating its older main snapshot
+as AS12 evidence.
+
+The complete effective diff is five files, +928/-15, over four commits.
+The review covered both checkpoints, all four Issue #161 criteria, original
+implementation, subsequent remediation, integration merge and necessary unchanged
+supporting persistence, guards, grading, ancestry, execution scope and scheduler.
+
+**Contract authority reconciliation.** ADR001 owns module boundaries; ADR007
+sections 3-12 record the explicit Batch 3 delegation, CT03 assessment guards,
+CT04/CT23 frozen lifecycle and `CT08-EVIDENCE-2026-11-09-r1`; section 16 records
+`AS08-ANCESTRY-2026-11-26-r1`. ADR011 sections 1/3-5/12/16 and corrections 19-21
+record the Batch 6 delegation, `CT22-ATOMIC-2026-11-12-r1`,
+`CT08-EXECUTION-2026-11-12-r1`, `CT08-FAILURE-2026-11-12-r1` and
+`CT08-VERIFICATION-PLAN-2026-11-12-r1`. These scoped decisions are integrated in
+this tree; historical pending wording in Issue #161 and ADR007 is not current
+execution authority. ADR012 sections 8/9.3/21 preserve exactly one in-transaction
+Adaptive subscriber and authorize Interaction only after commit. ADR013 section 19
+records the Leader's E02 choice of fixed per-difficulty Quizzes and rejects dynamic
+capture. ADR005 section 6.1's latest-evidence tuple and immutable history remain
+binding. CT01 trusted self, CT14 existing test placement, CT18 safe errors, CT38
+explicit expiry inputs, CT39 local Clock and CT40 Course ancestry are preserved.
+No new decision, contract requirement or amendment was needed.
+
+| Checkpoint / criterion | Contract and implementation evidence at frozen HEAD | Independent verification | Disposition |
+|---|---|---|---|
+| AS12.artifact | ADR007 section 12; QuizSubmittedEvent.java:16-79, exactly ten top-level and four nested components | QuizSubmittedEventContract reflection, null/shape/time/kind/order/immutability checks | COMPLETE; APPROVE_AFTER_GATES |
+| AS12.publish | ADR011 sections 4-5; AttemptService.java:494-525,628-665,718-820 | Real Spring publisher, manual/expiry, flush/transaction/lock/execution reads, failure/retry/races | COMPLETE; APPROVE_AFTER_GATES |
+| AC1 approved identities and tested skills only | Frozen Quiz/Question ancestry; requireCapturedAnswers:938-970; refreshed rows:795-819 | Six corrupt-readback unit variants and PostgreSQL stale-context corruption case | SATISFIED |
+| AC2 once at approved terminal point | Common finalization; Course-root serialized submitted-state recheck | Duplicate manual, repeated expiry, duplicate writers and both manual/expiry winners; completion status assertions | SATISFIED within committed-transition boundary |
+| AC3 no consumer in Assessment | Event and producer diff; approved SkillGraph assertion remains metadata validation | Source/caller/API boundary inspection and executed allowlist tests | SATISFIED |
+| AC4 positive/negative publication tests | Unit and real PostgreSQL producer probes in existing suites | Start/save/read/history remain silent; grading/persistence/corrupt evidence fail closed; listener failure rolls back | SATISFIED |
+
+### Independent finding adjudication before remediation
+
+| Finding | Incoming disposition | Independently established evidence / required correction |
+|---|---|---|
+| AS12-R01 / P2 persisted evidence | VERIFIED_FIXED | AttemptService.java:780-820 flushes answers and terminal fields, then validates refreshed persisted answers. AttemptRepositoryImpl.java refreshes locked answer entities. Complete membership, ownership, positions/gaps, masks, exact correctness and score are checked. The six unit corruptions and real PostgreSQL JDBC corruption case pass without publication. |
+| AS12-R02 / P3 publisher wiring | VERIFIED_FIXED | AttemptService.java:143-173 exposes only publisher-required UTC/Clock constructors. Real Spring-managed producer and explicit Clock paths publish through the context. The original Spring-managed path was already wired; only old silent overloads were defective. |
+| AS12-R03 / P3 isolation/runtime evidence | VERIFIED_FIXED | AssessmentPersistenceIntegrationTest.java:2216-2469 uses AutoCloseable listener removal, independent physical visibility/NOWAIT SQLSTATE 55P03, execution-only reads, transaction completions, committed masks, retry and controlled terminal races. Existing bounded AttemptWorkers joins workers before listener/fixture teardown and records physical completion. |
+| AS12-R04 / P3 documentation synchronization | PARTIALLY_FIXED | The historical AS12 record and hashes are accurate, but the incoming PR's current-status paragraph still says merge-base daddc507 and FE17 not integrated, and describes 540db491 as current delivery. This contradicts verified b71af2d ancestry and can misdirect review/merge assessment. Update current integration/review/test status while retaining historical evidence. |
+
+**New confirmed AS12-IR findings: none.** No production or test correction was
+justified. In particular, no new terminal-row query is required: the actual
+repository updates the already locked Attempt, flushes, and returns its mapped
+fields; persisted answer validation binds those fields to the same Attempt and
+score. Re-reading/refreshing answers reuses existing locks and adds one ordered
+query plus entity refreshes, without a new lock class or unrelated query redesign.
+No supported runtime path was found that produces a self-consistent but incorrect
+event under the approved persistence/locking contract.
+
+**Phase A verdict:** `REQUEST_CHANGES` for delivery documentation only (R04).
+The independently reviewed **producer code/tests** at `b71af2d` satisfy
+`APPROVE_AFTER_GATES`. This phase completed before any Phase B modification.
+Constructor shape alone, mock interactions and annotation presence were not used
+as proof of PostgreSQL runtime semantics.
+
+### Independently executed verification
+
+From `backend/` at the frozen incoming revision, before documentation changes:
+
+```bash
+./mvnw -B verify -Dtest=AttemptServiceTest,QuizGradingServiceTest -Dit.test=AssessmentPersistenceIntegrationTest
+```
+
+**PASS: 86 unit cases (74 AttemptServiceTest + 12 QuizGradingServiceTest), 76 real
+PostgreSQL integration cases, zero failures/errors/skips.** Surefire/Failsafe XML
+and exit status 0 confirm BUILD SUCCESS; 244 production and 63 test sources compiled,
+packaging and JaCoCo completed. Run finished 27 November 2026 at 15:42:45 ICT.
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Docker Desktop
+29.8.1, existing shared disposable hardened PostgreSQL 17.11 with actual Flyway
+migrations, no persistent container reuse. Sandbox network/Docker restrictions
+were resolved by authorized elevated execution. Expected injected scheduler
+failure logs are not failed tests.
+
+The real probe proves same-thread read-write READ COMMITTED execution, authoritative
+execution-only evidence visibility while the marker is bound, uncommitted terminal
+state invisible through another physical connection, and the held Course root
+through NOWAIT/55P03. Real committed reads prove listener-failure rollback of
+terminal fields, grading and POST masks to the last committed saved masks. Scheduler
+passes retry after failure without losing another candidate; the other-tab case
+grades latest committed N. Latches and observed PostgreSQL lock waits prove
+concurrent duplicate/manual-first/expiry-first writers produce one committed
+transition. Failed publication invocations are counted separately from commits.
+The Clock fixtures test after-lock expiry boundaries; the actual Spring UTC
+constructor is exercised separately. Resources/listeners are scoped and cleaned.
+
+Historical 540db491 passes and mutation runs are retained with their original
+author-side attribution. Their four source blobs match the independently tested
+incoming revision exactly, but the prior mutation runs were **not rerun** or
+relabeled independent. The new execution supplies current producer evidence.
+Unrelated backend suites, frontend/browser/E2E, VM/security qualification, release,
+deployment and QA04 whole-flow suites were omitted: their sources/configuration
+are unchanged and the full impacted Assessment persistence/grading suites passed.
+No deployed subscriber or production-latency qualification is claimed.
+
+### Integration preservation and Phase B delivery
+
+The merge commit's parents are exactly `540db4915ab3b9180608324f041c74b9c4d8e8dc`
+and `e2106f68c612468f1d6e4eb5f86c086256010bc7`. Original commits `0963e93`,
+`550ff249`, `540db491` and user merge `b71af2d` remain ancestors. All four Java
+blobs equal the prior table byte-for-byte. All **19 paths** in main's FE17 delta
+from `daddc507` are preserved; for every non-documentation path the integrated blob
+matches main. The incoming `docs/testing.md` equals the **entire exact main blob
+plus the exact historical AS12 suffix from 540db491**: no loss, duplication or
+reordering. No FE17/frontend/E2E/setup path enters the effective AS12 diff.
+Incoming main is an ancestor, four ahead/zero behind. No repeated main merge is made.
+
+**Phase B is documentation only:** append this independent record and synchronize
+the existing PR body's current baseline, independent verdict, verification and
+remaining gates. Preserve its original template, historical results and original
+contributor/author-side attribution. New review-record work uses the authenticated
+Leader account's own Git identity with truthful `AI-Assisted-By: OpenAI Codex`;
+the earlier original-contributor metadata waiver is not extended. Git metadata and
+GitHub login establish attribution context, not legal identity or a signature claim.
+The final delivery SHA and normal-push/body readback are recorded in PR #302;
+all production/test blobs remain unchanged from the independently reviewed revision.
+Documentation checks and blob/history preservation are sufficient after this edit;
+no behavior test rerun is needed. R04 closes only with the corresponding PR body
+synchronization/readback. No reviewer-authored implementation is self-approved.
+
+**Final technical disposition: APPROVE_AFTER_GATES for unchanged AS12 producer
+code/tests.** No further full-scope or remediation-code independent review is
+needed for this documentation-only delta; eligible CODEOWNER review still applies.
+The incoming CI snapshot had 16 runs: 14 completed successfully, with E2E and VM
+MinIO initializer qualification in progress. It is evidence for b71af2d only.
+No GitHub reviews or review threads existed; reviewDecision was REVIEW_REQUIRED.
+No hosted CI was dispatched, rerun, polled or awaited; final-head checks are separate.
+
+AS12 producer completion and this technical review do not establish AD13 execution,
+CT28 consumption, AS18 conditional coverage, QA04 result/mastery/progress/
+recommendation atomicity, or the actual approved two-member production subscriber
+set (both listener files remain empty here). CODEOWNER approval, required final-head
+CI/scanning, up-to-date protected squash integration, release and deployment remain
+separate gates. No Issue closure, Project synchronization, formal GitHub approval,
+protection change, merge or deployment is performed. Next: eligible CODEOWNER review
+and protected gates for this unchanged producer, with downstream implementation/QA
+handled in its own authorized scope.
+
+
+## IN06 complete code scope and implementation-side audit — 27 November 2026
+
+**Authority and provenance.** The Project Leader's explicit “Comprehensive IN06
+Completion, Bounded Upstream Implementation, Technical Decision Reconciliation and
+Post-Implementation Audit on Existing PR #303” instruction authorizes implementation,
+small upstream provider additions, bounded technical/test-placement decisions,
+main synchronization, task commits/push and PR title/body maintenance. OpenAI Codex
+performed the additional implementation, integration, review and remediation; this
+is author-side verification, not independent acceptance. The original verified Git
+identity `tihh647-ui <tihh647@gmail.com>` is used for author and committer metadata
+only, under the Leader's explicit task-specific arrangement. It is not evidence
+that the original contributor personally implemented or approved the additions.
+The authenticated GitHub account was checked as `chi-thanh-nguyen`; identity metadata
+and authenticated account names do not prove legal identity.
+
+**Baselines.** Incoming PR `a8eea307b274466b2b4f4cea9fdb80883e84d9d9`, main
+`fe3160d535b33652587e14e2fc55ca267f6a5222`, merge-base
+`daddc507f1bb109f66c988537c00cab7bc08f256`. Normal merge `3aab3f90` integrated
+main without rewriting original commits. Concurrent remote merge `fe7e24eec078c49df686256e03f1c45c4b1f9d37`
+was then preserved by normal merge `339fcf84`; its only tree difference from the local
+integration was one blank line in this document. No existing worktree was changed.
+The delivered immutable SHA and remote readback are recorded in PR #303.
+
+| Checkpoint | Incoming implementation | Delivered implementation and verification boundary |
+|---|---|---|
+| IN06.repo | Original PR #250 adapters in main; insufficient for full CT30/CT32 | Preserved targeted saves; added root-only question paging/counting, visible replies, parent SHARE/post UPDATE locks, status queue and ordered report locks. PostgreSQL and restricted-role tests cover actual rows and writes. |
+| IN06.qa | Empty Discussion service/controller | CT03-admitted question/reply REST, trusted identity, verbatim plain text, depth one, hidden ancestry concealment, author summaries in batches of 100, deterministic ordering and microsecond clocks. Direct CT11.create notification shares the reply transaction. |
+| IN06.report | Working Lesson/post intake with premature MVC body parsing | Preserved receipts, duplicate reports and target integrity; deferred strict JSON parsing until admission; duplicate fields, trailing values, invalid UTF-8 and closed body shapes are rejected. |
+| IN06.resolve | No Interaction moderation boundary | Four ADR012 §11.1 methods; active-admin identity boundary, content-first deterministic locks, refresh after lock waits, terminal decisions, targeted writes and participation in the Admin caller's transaction. IN21 still owns Admin REST, Course hiding and audit orchestration. |
+| IN06.rest | Only report intake bound | All four CT30 operations, stage ordering and no-store, synchronized OpenAPI and frontend contract types. No IN21 public route is enabled. |
+
+### Upstream assessment and bounded decisions
+
+Already available on main: CT03 Lesson admission; CT01 trusted identity and
+`userSummaries`; CT11/IN07 deterministic notification creation and r13 privileges;
+Course ancestry/content repositories. Reuse is verified against current source.
+
+Implemented `CT40-NOTIFICATION-CONTEXT-2026-11-15-r1` (ADR012 §3.1, CT40 #46;
+Course provider in the CO03/CO05 area, #55) as two actorless projections in the existing
+`CourseCatalogueService` plus one private Course ancestry repository query. The
+existing reads supply titles/publication state; no membership, owner, material,
+body or progress field crosses the boundary. Requested IDs are capped at 100,
+foreign/missing descendants are omitted and missing resources return empty.
+This is estimated at 10–15% of the owning Course provider/use-case scope by functional
+complexity, not LOC: no new public REST, policy, schema, Course authoring or full
+CT40 feature is implemented. Tests prove the exact allowed production caller paths.
+No large upstream implementation was necessary; other CT40 providers and IN21 are
+not required additions to this IN06 delivery.
+
+No new product/API/module contract was selected. Bounded implementation decisions
+under the task delegation are recorded as `IN06-IMPLEMENTATION-2026-11-27-r1`:
+
+- Preserve ADR012 §12 by reading strict UTF-8 JSON through a deferred supplier after
+  CT03 and path-target admission. Reject duplicate fields and trailing values; for
+  a usable body-supplied parent, conceal/admit that parent before other body field
+  rules. Framework `@RequestBody Map` could not preserve those stages.
+- Use database `LIMIT/OFFSET` with a long offset and a separate snapshot count for
+  question/queue pages; JPA's integer first-result API cannot represent every valid
+  CT18 page. SQL fixes both timestamp and UUID tie ordering.
+- CT32 mutations use MANDATORY propagation and reject read-only/explicit non-READ-COMMITTED
+  callers, so Interaction cannot commit before Admin's required hide/audit transaction.
+  Locked entities are refreshed to prevent pre-lock JPA identity-map state from reopening
+  a terminal report. Course-root/lesson hiding and audit rows are IN21's caller obligations.
+- Extend the existing BusinessRuleException with an optional code-owned field identifier
+  for CT18 errors (`parentPostId`, `content`, `reason`); legacy constructors and response
+  behavior remain unchanged. No new exception file/status, diagnostic disclosure or
+  rejected value is introduced.
+- `CT14-IN06-COMPLETION-PLACEMENT-2026-11-27-r1`: add
+  `modules/interaction/application/service/DiscussionServiceTest.java`, extend the
+  existing `CourseServiceTest` and `InteractionReportIntakeIntegrationTest` for focused
+  provider/Q&A/CT32/PostgreSQL cases. The latter reuses the original PR's committed
+  fixtures, real filter chain and shared AbstractIntegrationTest lifecycle. Existing
+  InteractionAdminIntegrationTest remains intact and is rerun for audit transaction
+  compatibility. This additive placement avoids restructuring existing suites.
+- CT17-P6 r17 ships only the ADR012 §19.2 discussion/report ceiling rows with script,
+  matrix-contract, containment and real-backend consumer probes; no deployed grant.
+
+Frontend compatibility was checked against concurrent FE13 PR #271 at
+`c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2`. Only its matching CT30 field definitions
+were mirrored into the existing interaction types file, retaining main's preview
+models and notification contract. No FE13/FE16 UI, route or hook is implemented here.
+
+### Post-implementation audit dispositions
+
+Confirmed and remediated: premature MVC body parsing; genuine incoming SecurityConfig
+regressions (notification/timed-attempt/material/Assignment bindings, no-store header
+writer, upload transport and form-filter protection, CORS Content-Disposition exposure);
+missing Q&A/context/moderation; large-page offset overflow; missing parent field-error
+projection; stale pre-lock report state and caller transaction enforcement.
+`SecurityConfig` now differs from current main only by the four exact CT30 method/path
+bindings. Existing refresh/session policies, uploads, default-deny and shared DTOs remain.
+
+The audit verified actual notification insert failure rollback and pre-commit
+invisibility; hidden-parent and cross-Lesson concealment; active/completed/left/locked
+actors; both parent-lock race orders; two competing hides and dismiss/hide ordering;
+terminal revalidation; report target isolation; restricted JPA writes; PostgreSQL UUID
+tie ordering and long pages; API field shape, safe errors, no-store, caller allowlists
+and the absence of new migrations/dependencies. Rejected hypotheses: direct Course
+persistence access by Interaction (none); duplicate notification service/event needed
+(existing IN07 suffices); IN21 public orchestration being IN06-owned (ADR012 assigns it
+to Admin). Report admission retains the approved statement-snapshot visibility; no
+additional report-intake serialization guarantee is invented. No known actionable
+IN06-owned finding remains; independent acceptance is not claimed.
+
+### Executed verification and limits
+
+Final commands, results and exact tested source revision are recorded below after
+execution. Hosted CI was not awaited or dispatched. No full frontend/E2E, entire
+backend suite, production grant, release, deployment or independent IN21 acceptance
+is claimed: there is no UI change, unrelated suites are outside the focused risk
+surface, and public Admin orchestration remains downstream. The graphify query used
+an older local graph only for navigation; source and contracts determined every edit.
+
+
+| Execution | Result |
+|---|---|
+| `cd backend && ./mvnw -q -Dtest='InteractionMapperTest,InteractionRequestsTest,ContentReportServiceTest,DiscussionServiceTest,CourseServiceTest,CourseContentRepositoryImplTest,NotificationServiceTest,AppConfigTest,PageResponseTest' -Dit.test='InteractionReportIntakeIntegrationTest,InteractionAdminIntegrationTest,InteractionRepositoryIntegrationTest,AuthorizationIntegrationTest,CourseCatalogueIntegrationTest,NotificationRepositoryIntegrationTest,SharedRestInfrastructureIntegrationTest' verify` | PASS: 192 unit tests and 210 integration tests; zero failures/errors/skips. This includes 117 existing authorization cases, 21 shared REST cases and all 42 AppConfigTest cases. |
+| `cd backend && ./mvnw -q -Dtest='InteractionRequestsTest,DiscussionServiceTest,ContentReportServiceTest' -Dit.test='InteractionReportIntakeIntegrationTest' verify` | PASS after the final body-parent precedence and stale-dismiss regression changes: 15 unit and 27 PostgreSQL integration tests; zero failures/errors/skips. Unchanged provider/shared/security suites retain the immediately preceding passing evidence. |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | PASS: all 27 relations match the cumulative dated matrix through r17; malformed inputs rejected. |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | PASS: 138 SQL probes, 36 expected rejection checks, idempotency/drift/escalation checks, V006/V008 upgrades and failure containment. New r17 probes assert real row values and rollback, plus immutable-column/DELETE/TRUNCATE denials. |
+| `BUILDX_CONFIG=<task scratch> docker build -t codemastery-in06:pr303 backend` | PASS using the existing Dockerfile and pinned dependencies. Final tested image ID: `sha256:5ad6a57707497cd4a262dead6f8888cdc45206e5000a89ec14c352c36cb6b47c`. No image was published or deployed. |
+| `BACKEND_IMAGE=sha256:5ad6a57707497cd4a262dead6f8888cdc45206e5000a89ec14c352c36cb6b47c BACKEND_PORT=18086 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | PASS: 205 consumer/upgrade assertions; real backend under the exact r17 runtime matrix, all preserved consumers plus Q&A/report intake and reply notification, zero permission-denied/42501 log entries; real Flyway V008-to-V009 upgrade checks pass. |
+| `cd frontend && npm ci && npm run typecheck` | PASS. All seven new CT30 TypeScript contract property sets also match their OpenAPI schemas. No UI behavior is claimed. |
+| `git diff --check`, staged diff inspection and SecurityConfig comparison with main | PASS; no migration, dependency, secret, local configuration or generated artifact is included; shared SecurityConfig changes relative to main are only the exact CT30 bindings. |
+
+**Tested revision.** These commands ran on the isolated candidate based on integration
+commit `339fcf848465b4beefc2dc0dc375f2ec169f7e3a`; the final targeted rerun includes
+all delivered backend source and test changes. The immutable implementation commit
+and remote final HEAD are recorded in PR #303. Later evidence-only documentation/PR
+changes do not change the tested production sources. Earlier passing image
+`sha256:9d2bde863af75570ac1048d13b6b4b35d09851b6ae4f7671cbdd60c15b7d78f7`
+was superseded by the final immutable-image runtime run above.
+
+**Non-green exploratory execution.** An expanded selector
+`-Dtest='Interaction*Test,ContentReportServiceTest,DiscussionServiceTest,CourseServiceTest,CourseContentRepositoryImplTest,AuthServiceTest,NotificationServiceTest,AppConfigTest'`
+also selected Interaction integration classes in Surefire. That execution stopped
+before Failsafe: 448 tests, 61 failures, zero errors/skips. Every failure's first
+project frame was `AuthServiceTest.MailLogCapture.assertNoRecoveryInformation:988`
+(the missing application-log control assertion after Spring initialized logging),
+not an IN06 assertion or demonstrated sensitive-data disclosure. A disposable,
+unmodified main `fe3160d535b33652587e14e2fc55ca267f6a5222` reproduced the representative
+failure with:
+
+```sh
+cd backend
+./mvnw -q '-Dtest=InteractionAdminIntegrationTest,AuthServiceTest$SmtpSubmissionPolicy#nonListeningLoopbackEndpointFailsWithoutDisclosingCredentials' test
+```
+
+Baseline result: 10 tests, one identical log-control failure, nine passing audit
+integration tests. The other 60 same-frame failures were not independently replayed
+on main. This is baseline/order-sensitive test evidence, not a green full-suite
+claim. No assertion, logging/security control or SMTP production code was weakened.
+The initial documented AppConfigTest concern did not reproduce: its 42 cases passed.
+
+**Environment notes.** A first Docker build was blocked by sandbox write access to
+the user's buildx activity directory; a task-local BUILDX_CONFIG allowed the normal
+build without changing personal Docker configuration. The first added containment
+probe had a shell dollar-quoting error; the corrected script passed in full. The
+first new real-backend reply probe used a Learner fixture intentionally left by an
+earlier membership test and correctly got 404; using the existing active fixture
+made the complete consumer/upgrade run pass. These were tooling/fixture corrections,
+not production-policy changes. No hosted workflow was dispatched or awaited.
+
+
+## IN06 independent incoming review and direct remediation — 27 November 2026
+
+### A. Executive verdict and provenance
+
+**Incoming independent verdict: REQUEST_CHANGES** at
+`3ab9ee28cc267169f80f2f34e49041c4e102554c`. All five retained checkpoints have
+executable implementations; three confirmed defects prevent accepting the incoming
+Q&A/report/REST boundaries. No missing necessary upstream implementation was found.
+The approved CT40 notification-context addition is bounded and sufficient for IN06.
+
+OpenAI Codex performed this fresh review and subsequent remediation under the
+Project Leader's explicit focused full-scope review/remediation instruction. Phase A
+left tracked production, tests and documentation unchanged. Reproductions ran in a
+separate disposable checkout of the incoming production revision. Findings were
+recorded before Phase B edits (local Phase-A record SHA-256
+`8b4aa1742a2ba09c64d647850f0cbdb669e8e73af975f984f8961beea929f99d`). Later probes
+of unchanged incoming production strengthened concurrency evidence. Phase C is
+verification of this session's own remediation, **not independent acceptance**.
+
+The actual isolated checkout has no tracked root `CLAUDE.md`; `AGENTS.md`,
+`CONTRIBUTING.md`, scoped instruction discovery and CODEOWNERS were the authoritative
+fallback. The local primary checkout's `CLAUDE.md` was also read. No nested
+instruction or relevant graph was present in the reviewed checkout; the graphify
+skill was consulted, but no graph was built or treated as current evidence.
+
+### B. Verified Git baseline
+
+- Incoming HEAD: `3ab9ee28cc267169f80f2f34e49041c4e102554c`.
+- Remote main and merge-base: `fe3160d535b33652587e14e2fc55ca267f6a5222`.
+- Incoming comparison: eight commits ahead, zero behind; 32 changed files.
+- Main integration `3aab3f90`, concurrent merge `fe7e24ee` and preservation merge
+  `339fcf84` remain ancestors. No additional main integration was needed.
+- The incoming branch and main were fetched again before delivery. The final
+  immutable delivery commit and remote readback are recorded in PR #303. Tests
+  below identify incoming production versus the remediation candidate; this
+  evidence section does not claim its own commit SHA was already tested.
+
+### C. Independent checkpoint assessment
+
+| Checkpoint | Effective oracle and implementation examined | Independent incoming evidence and disposition |
+|---|---|---|
+| IN06.repo | ADR012 §§6, 11, 19.2; both repository interfaces/JPA adapters, root/reply queries, targeted saves, row refresh and ordered locks | Real PostgreSQL repository suite (14 cases), restricted-role JPA consumer and matrix/containment checks pass. Repository query conceals malformed descendants; intake did not consistently reuse that visibility boundary (IR-01). |
+| IN06.qa | CT30.access/posts/notify, CT03 U04, CT01 summaries, CT11.create; DiscussionService/controller/DTOs | Admission, root paging, PostgreSQL UUID ties, author batching/current roles, plain text, atomic notification and both parent-lock orders examined. IR-02 blocks incoming verbatim text acceptance; IR-01 affects malformed parent concealment. |
+| IN06.report | CT30.reports and V006 exclusive target/status constraints; ContentReportService/controller | Trusted reporter, duplicates, exclusive targets, receipts, microsecond timestamps and ordinary hidden/cross-Lesson cases pass. IR-01 and IR-02 require correction. |
+| IN06.resolve | CT32.queue/hide, CT31 caller transaction; all four Interaction methods | Target isolation, ordered content/report locks, terminal revalidation, stale entity refresh, rollback and restricted writes pass. Additional probes observe actual PostgreSQL lock waits. IN21 public orchestration/audit remains downstream. |
+| IN06.rest | CT30.rest, ADR012 §12, CT18 and four OpenAPI bindings | Strict closed shapes, invalid UTF-8, duplicate/trailing JSON, competing errors and no-store examined through the real filter chain. IR-02/03 require correction. Seven frontend contract property sets match OpenAPI and current FE13 #271 at `c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2`. |
+
+### D. Incoming findings
+
+All references in this subsection are to incoming `3ab9ee28`; severity is P2.
+
+**IN06-IR-01 — report intake admits malformed hidden ancestry.**
+`ContentReportService.java:89–91` checks only whether the immediate parent is visible
+and in the Lesson; it does not require a root question. V006 permits deeper chains
+and multi-row cycles. A synthetic post below `REPLY_UNDER_HIDDEN` receives 201 and
+a persisted report even though Q&A's query correctly excludes it. This violates
+CT30's visible-target/depth boundary (§§6.1–6.3), discloses existence and admits an
+invisible report target. The adjacent check in `DiscussionService.java:90–93` also
+returns a body-field 400 for malformed deeper ancestry instead of concealment.
+The normal supported reply-to-reply case remains a 400.
+
+**IN06-IR-02 — escaped lone surrogates silently lose verbatim content.**
+`DiscussionService.java:96–100` and `ContentReportService.java:199–204` only check
+non-whitespace text. Strict UTF-8 wire decoding in `InteractionRequests.java:19–28`
+does not reject JSON-escaped unpaired UTF-16 surrogates. A real POST with
+`{"content":"x\ud800"}` returns 201; an independent committed JDBC read finds
+second code unit 63 (`?`), versus incoming 55296. The PostgreSQL driver replaced
+unencodable text, violating CT30 verbatim storage. The same unchecked String path
+applies to report reasons. This is actual data corruption, not a stylistic Unicode
+policy. NUL also cannot be stored by PostgreSQL and is covered by the corrected
+field validation; valid surrogate pairs and combining text must remain verbatim.
+
+**IN06-IR-03 — whole-body allocation precedes syntax and parser constraints.**
+`InteractionRequests.java:19–26` reads all bytes, decodes another whole-body buffer
+and only then invokes Jackson. A synthetic stream invalid at its first byte, with
+1 MiB of remaining padding, is consumed completely (1,048,577 read attempts) before
+400. The supported direct backend binding has no configured JSON body cap; multipart
+upload limits do not bound this servlet JSON read. Jackson constraints therefore
+cannot protect the preceding allocations. An admitted actor can impose avoidable
+memory/resource pressure. No production OOM was induced, and this is not a claim
+that every deployed ingress accepts arbitrarily large bodies. The finding rests
+on reproduced eager consumption plus the actual supported direct-backend path,
+not merely the presence of `readAllBytes()`.
+
+Rejected hypotheses: no lost main SecurityConfig protections remain; CT40's
+unlocked multi-statement Course/Lesson publication snapshots are permitted by
+ADR012 §§3.1/4.1 and do not require a root lock; IN21 REST/audit is not missing
+IN06-owned code; timestamp/clock or genuine database-integrity failures retain
+§12's safe 500/rollback behavior. No unrelated Auth defect is remediated here.
+
+### E. Direct remediation
+
+- IR-01: require the immediate ancestor to be a visible same-Lesson **root** in
+  report visibility and supplied-reply ancestry. This bounds inspection at depth
+  one and conceals deeper/cyclic persisted state without traversing arbitrary
+  chains or changing valid reply-to-reply errors. PostgreSQL regressions cover
+  hidden ancestry, a synthetic cycle, 404-before-body precedence and zero reports.
+- IR-02: `InteractionRequests.isRepresentableText` rejects NUL and unpaired UTF-16
+  surrogates; both services apply it at the existing content/reason field stage,
+  after actor/Lesson/parent admission. Regressions assert safe field 400/no-store,
+  no post/report/notification writes, unchanged 403/404 precedence and actual
+  committed verbatim supplementary/combining text. The two OpenAPI request-field
+  descriptions explain the representation rule; property sets/types are unchanged.
+- IR-03: strict UTF-8 `InputStreamReader` feeds Jackson directly, preserving
+  duplicate/trailing-token rejection and existing parser constraints while removing
+  whole-wire-body buffering. A synthetic stream asserts early syntax rejection;
+  another case accepts 1.1 million text characters and rejects malformed UTF-8
+  after a buffer boundary. No arbitrary product text-length limit was added.
+
+Supporting verification changes replace three scheduling-timeout assumptions with
+PID publication and `pg_blocking_pids()` observation, retain both parent-lock race
+orders, force two distinct-report hides to contend, and add dismissal-first
+terminal revalidation and CT40 caller-snapshot coverage. These passed as incoming
+production probes before being retained. No stronger production serialization,
+new transaction propagation or Course-root lock is introduced.
+
+### F. Transaction, concurrency and security assessment
+
+The real PostgreSQL tests establish that reply and derived-ID notification rows
+are invisible to an independent connection before commit, roll back together, and
+a notification insert trigger failure rolls back the reply. Recipient, exact
+message, self-reply exclusion and publication skips use the existing IN07 service.
+The committed-read evidence is not a mock-only atomicity claim.
+
+Parent SHARE versus moderation UPDATE is observed in both race orders. Competing
+hides wait on content first; report rows lock by PostgreSQL UUID order. Both
+dismissal/hide orders and preloaded stale report revalidation are exercised, with
+terminal 409 and rollback instead of reopening. Mutations join the caller's
+transaction and reject absent/read-only/explicit non-READ-COMMITTED callers.
+IN21 must still hide Lessons under the Course root and append the required audit
+rows in its transaction; the Interaction handoff does not claim those end-to-end
+Admin guarantees.
+
+CT40 returns only requested/scoped titles and V002 publication literals, handles
+missing resources and the 100-ID cap, has no public Course REST binding and uses
+the approved caller set. A real REPEATABLE READ caller probe proves participation
+in its snapshot. Outside an active transaction its methods run read-only READ
+COMMITTED; the contract permits distinct unlocked statement snapshots and a hide
+after admission. It does not promise publication remains unchanged until commit.
+
+CT17-P6 r17 changes only SELECT/INSERT and UPDATE(is_hidden) on discussion_posts,
+and SELECT/INSERT and UPDATE(status,resolved_at) on content_reports. Restricted
+JPA execution, row locks, immutable-column/DELETE/TRUNCATE rejection, cumulative
+27-relation matrix equivalence, upgrades and idempotency are tested. No applied
+migration, shared/staging/production grant or operational provisioning was changed.
+
+### G. Executed verification and limits
+
+Commands below ran from `backend/` unless marked repository root. Scratch probes
+use the same incoming production files with only isolated test additions.
+
+```sh
+# Incoming 3ab9ee28: PASS 114 unit + 71 integration; zero failures/errors/skips.
+./mvnw -q -Dtest='InteractionRequestsTest,ContentReportServiceTest,DiscussionServiceTest,CourseServiceTest,NotificationServiceTest' -Dit.test='InteractionReportIntakeIntegrationTest,InteractionRepositoryIntegrationTest,InteractionAdminIntegrationTest,SharedRestInfrastructureIntegrationTest' verify
+
+# Incoming scratch: expected failures for eager consumption and two HTTP defects.
+./mvnw -q -Dtest='InteractionRequestsTest#independentProbeRejectsInvalidPrefixWithoutBufferingTheWholeBody' -Dit.test='InteractionReportIntakeIntegrationTest#independentProbe*' -Dmaven.test.failure.ignore=true verify
+# Three decisive incoming probes: Unicode committed-storage assertion FAILS;
+# dismissal-first database lock wait and CT40 caller-snapshot probes PASS.
+./mvnw -q clean -Dtest='InteractionRequestsTest#parseIdAcceptsCanonicalUuidTextInAnyCase' -Dit.test='InteractionReportIntakeIntegrationTest#independentProbeChecksActualStoredUnicode+independentProbeDismissFirstRevalidatesSelectedReportAfterLockWait+independentProbeContextParticipatesInCallerSnapshot' -Dmaven.test.failure.ignore=true verify
+# Incoming scratch: PASS 1 unit + 3 PID/lock-observed integration cases.
+./mvnw -q -Dtest='InteractionRequestsTest#parseIdAcceptsCanonicalUuidTextInAnyCase' -Dit.test='InteractionReportIntakeIntegrationTest#concurrentHideSerializesReplyAndDismissalWithoutDeadlock+replyShareLockCommitsBeforeAWaitingHideAndBothRowsRemainAtomic+simultaneousHidesOnDifferentReportsOfOneTargetResolveOnce' verify
+
+# Remediation candidate: PASS 17 unit + 32 PostgreSQL integration;
+# zero failures/errors/skips, including final retained lock/context probes.
+./mvnw -q -Dtest='InteractionRequestsTest,ContentReportServiceTest,DiscussionServiceTest' -Dit.test=InteractionReportIntakeIntegrationTest verify
+
+# Repository root: PASS matrix synchronization and PostgreSQL containment/upgrade.
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+# Final production build with task-local BUILDX_CONFIG: PASS.
+# Image sha256:7fb9222317af2ab34598523846d59a3da2128115929b3bb1e0bb76283b1f4720
+BUILDX_CONFIG=<task-scratch>/buildx docker build --iidfile <task-scratch>/backend.iid -t codemastery-in06-review:pr303 backend
+# PASS: 205 real-backend consumer/upgrade assertions; zero permission-denied/42501 entries.
+BACKEND_IMAGE=sha256:7fb9222317af2ab34598523846d59a3da2128115929b3bb1e0bb76283b1f4720 BACKEND_PORT=18087 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh
+```
+
+Expected-failure probe invocations use `maven.test.failure.ignore=true` to collect
+all evidence; their process success is **not** a passing-test claim. An intermediate
+scratch-only run was invalidated by overlapping Maven rebuild/test activity in
+that scratch checkout (missing compiled class); it was excluded and replaced by
+the clean, serialized decisive run above. An initial remediation run passed
+17 unit/30 integration cases before the final retained concurrency/context changes.
+Do not aggregate stale Surefire XML from later selections into new execution totals.
+
+**SMTP differential.** The following identical selection was run separately on
+unmodified main `fe3160d5` and incoming `3ab9ee28`:
+
+```sh
+./mvnw -q '-Dtest=InteractionAdminIntegrationTest,AuthServiceTest$SmtpSubmissionPolicy#nonListeningLoopbackEndpointFailsWithoutDisclosingCredentials' test
+./mvnw -q '-Dtest=AuthServiceTest$SmtpSubmissionPolicy#nonListeningLoopbackEndpointFailsWithoutDisclosingCredentials' test
+```
+
+On **both** revisions: the first command runs 10 tests, with nine audit integration
+cases passing and one SMTP assertion failing at `AuthServiceTest.java:988`; the
+second command passes the one SMTP case in a fresh JVM. Spring configuration sets
+`com.codemastery` to INFO, but MailLogCapture only raises the root logger; its
+DEBUG application-log-control probe remains disabled after Spring initialization.
+Surefire's explicit `-Dtest` selection includes integration classes despite the
+normal package exclusion, exposing this existing lifecycle dependency. Auth SMTP
+production/tests, logging configuration and Maven selection configuration are
+byte-identical between main and incoming. This supports **baseline/order-sensitive
+capture failure for the reproduced case**, not a security-disclosure finding or a
+green full-suite claim. The other 60 author-reported failures were not individually
+replayed/adjudicated; an identical frame alone does not clear them. No SMTP control
+or assertion was weakened.
+
+The earlier 192/210 and 15/27 results remain historical author-side evidence in
+the preceding section, not this review's test totals. Hosted incoming checks were
+read independently: Backend, Frontend, CodeQL, SonarCloud and the runtime privilege
+job passed; open CodeQL alerts for the PR ref were empty. Other jobs were still
+running at the initial snapshot. Final-head hosted gates are refreshed in PR #303
+and are not inferred from incoming success; no hosted job is dispatched or awaited.
+Sonar's successful check is not an independent issue-by-issue Sonar audit.
+
+The entire backend suite, all 61 SMTP cases, frontend builds/browser/E2E and deployed
+acceptance were skipped proportionately: focused changed-path tests and real
+PostgreSQL/runtime evidence cover the backend delta; frontend types are unchanged
+and independently compared with OpenAPI/FE13; unchanged shared error behavior has
+21 incoming integration tests. No UI or IN21 end-to-end acceptance is claimed.
+
+### H. Main and integration preservation
+
+The complete 32-file PR diff, original report-intake history, preserved main merges
+and remediation delta were inspected. Against current main, SecurityConfig differs
+only by the four CT30 binding lines (GET and three POST operations). Notification,
+timed-attempt, Assignment, material/upload/form protections, default-deny, cache
+writer, session/token rules and exposed Content-Disposition remain.
+BusinessRuleException's legacy constructors/public details are retained; only the
+code-owned optional validation-field projection is added, with fixed safe messages.
+Shared exception files and notification response DTOs are unchanged by this
+remediation. Other OpenAPI declarations, migrations, dependencies and historical
+contributions remain intact. The two additional schema descriptions change no
+request/response property, enum, required/nullable field or timestamp representation.
+
+### I. Git delivery and attribution
+
+The existing branch/PR #303 is retained. New task commit author and committer use
+the original exact `tihh647-ui <tihh647@gmail.com>` metadata verified from
+`79fb206bf900702538ba566799cd0638422d4b82`, under the Leader's explicit task-specific
+arrangement. Codex performed the review/remediation; metadata does not establish
+that the contributor personally performed or approved this work. The authenticated
+GitHub API login is `chi-thanh-nguyen`; neither metadata nor login proves legal
+identity. Command-scoped metadata is used; no global identity setting or signature
+is fabricated. PR #303 records the final commit, normal push/readback and concise
+review summary while preserving prior implementation evidence and attribution.
+
+### J. Remaining gates and recommendation
+
+All three findings are fixed in the remediation candidate and focused checks pass.
+This is **REMEDIATED / AUTHOR_VERIFIED**, not APPROVE_AFTER_GATES for newly written
+production/tests. A subsequent **narrow independent review** should cover the three
+changed Interaction production files, their five behavioral areas (ancestry,
+Unicode/NUL, streaming, error precedence, retained test synchronization), two test
+files and two OpenAPI field descriptions. Another full-scope review is not required
+by the evidence unless that review identifies a new cross-cutting issue.
+
+No known remaining IN06-owned implementation gap or necessary upstream code blocker
+was found. IN21 Admin orchestration/audit and FE13 consumer/browser acceptance remain
+separate downstream work. Eligible independent CODEOWNER approval, required final-head
+CI/scanning, resolved threads, an up-to-date branch and protected integration remain
+mandatory. No GitHub approval, merge, Issue closure, Project-field mutation, release,
+deployment or operational grant is performed by this review.
+
+
+## IN06 final narrow independent review — 27 November 2026
+
+### A. Executive verdict
+
+**APPROVE_AFTER_GATES** for independently reviewed code revision
+`b6887e239c72970a642de7c923fabeb3ec88c700`. IN06-IR-01, IN06-IR-02 and
+IN06-IR-03 are independently **VERIFIED_FIXED**. No new actionable defect was
+established within the remediation delta. Previously supported IN06 behavior is
+preserved; no further production or meaningful test remediation is required.
+The automated technical review–remediation cycle can conclude. Another automated
+technical review is not warranted for this reviewed code revision.
+
+OpenAI Codex performed this final acceptance review under the Project Leader's
+explicit narrow-review instruction. No production, committed test, OpenAPI or
+implementation decision was modified to obtain this verdict. Additional probes
+were compiled outside the delivered source tree against its compiled classes;
+the actual Tomcat servlet/filter/controller/service/JPA/PostgreSQL path was used.
+This review does not assert the original contributor performed or approved it.
+
+The reviewed checkout has no tracked root CLAUDE.md. The primary local checkout's
+CLAUDE.md was read, with the reviewed AGENTS.md, CONTRIBUTING.md and CODEOWNERS as
+the authoritative applicable fallback. No nested instruction or graph was present
+in this isolated checkout. The graphify skill was consulted; source inspection
+was used without building a graph. The unrelated primary checkout was preserved.
+
+### B. Verified Git baseline
+
+- Previous reviewed baseline: `3ab9ee28cc267169f80f2f34e49041c4e102554c`.
+- Incoming and independently tested remediation: `b6887e239c72970a642de7c923fabeb3ec88c700`.
+- Refreshed main and merge-base: `fe3160d535b33652587e14e2fc55ca267f6a5222`.
+- Exactly one remediation commit, seven changed files: three Interaction production
+  files, two test files, docs/api/openapi.yaml and this historical evidence record.
+  No intervening production delta or main advance was present on final pre-delivery
+  fetch. The branch was nine commits ahead, zero behind main. Original contribution
+  and integration/preservation commits remain ancestors; no integration was needed.
+- Any following evidence-only commit is distinct from the reviewed code SHA.
+  Its immutable SHA, normal push, final remote HEAD and PR-body readback are recorded
+  in PR #303; its only changed file must be docs/testing.md.
+
+Effective oracles: ADR012 authority/approval inventory and CT30.access/posts/reports/
+rest (§§6.1–6.5), CT32 (§11), error ordering (§12), CT40 notification context
+(§3.1), notification atomicity (§6.4), and runtime privilege ceiling (§19.2).
+CT03 Lesson admission, CT18 safe errors and unchanged V006 constraints support them.
+Prior records at baseline docs/testing.md:11500 and remediation :11664 were read;
+their historical author-side and independent-incoming evidence remains separately
+attributed. No material delta-related evidence discrepancy was established.
+
+### C. Independent finding closure matrix
+
+| Finding | Original defect and remediation | Independent evidence and preservation | Disposition |
+|---|---|---|---|
+| IN06-IR-01 (P2) | Report intake admitted a descendant whose immediate parent was itself a reply. Both intake visibility and new-parent validation now require a visible same-Lesson root ancestor (ContentReportService:82–92; DiscussionService:84–100). | Committed PostgreSQL/HTTP tests and external Tomcat probes cover visible roots/replies, hidden parents/replies, foreign targets, missing supplied parents, deeper ancestry and a two-row cycle. Valid visible reply as parent retains field parentPostId/400; concealed ancestry retains 404 before other body rules. Baseline deep target receives 201; remediated target receives 404. Rejected operations leave post/report/notification counts unchanged. | VERIFIED_FIXED |
+| IN06-IR-02 (P2) | JSON-escaped lone surrogates were accepted but JDBC stored a replacement. isRepresentableText rejects NUL and unpaired surrogates before persistence, at the existing content/reason stage (InteractionRequests:34–43; DiscussionService:98–100; ContentReportService:199–204). | Actual Tomcat/JPA/PostgreSQL reads verify exact text for new questions, replies, Lesson reports and visible-post reports: supplementary characters, escaped/direct Unicode, NFC and NFD, U+FFFD, whitespace and CR/LF. High/low surrogates, repeated/reversed/interrupted sequences and NUL yield safe field 400/no-store without rejected-value/diagnostic disclosure or writes. Baseline x\ud800 receives 201 and stores second code unit 63; remediation gives 400. | VERIFIED_FIXED |
+| IN06-IR-03 (P2) | readAllBytes buffered the entire wire body before parsing. A strict UTF-8 InputStreamReader now directly feeds Jackson and closes in try-with-resources (InteractionRequests:15–30). | Identical external invalid-prefix stream records 1,048,577 read attempts on baseline versus 8,192 and stream closure on remediation. Seventy-seven decoder/JSON cases over chunk sizes 1,2,3,7,8191,8192,8193 pass, plus an existing nesting-constraint rejection. Malformed UTF-8, including a tail beyond 8192 bytes, duplicate fields, trailing tokens and empty/non-object JSON reject safely. Real Tomcat accepts and PostgreSQL preserves a reason exceeding 1.1 million characters; admission precedence is retained. | VERIFIED_FIXED |
+
+Ancestry checks add a predicate to an existing parent read, not another query,
+recursive traversal or a new lock. V006's FK prevents a persisted missing parent;
+its not-self constraint prevents persisted self-reference. Missing parent IDs and
+multi-row cycles are covered without weakening these constraints. Approved
+statement-snapshot report visibility remains; no additional serialization is required.
+Representability enforces verbatim storage in PostgreSQL UTF-8 and does not impose
+an unauthorized product restriction or normalize/trim valid Unicode.
+
+### D. Regression and test quality
+
+The changed tests were inspected and independently executed. The invalid-prefix
+test fails the original eager implementation; external differential probes also
+reproduce the actual old persistence and visibility failures. Existing integration
+cases retain CT03/CT30 precedence, trusted identities, root-only paging and hidden
+reads, notification recipient/message/derived ID, pre-commit invisibility, rollback
+and synthetic notification-insert failure atomicity.
+
+The PID is published through JdbcTemplate inside the same TransactionTemplate and
+transaction manager as the production proxy call. JpaTransactionManager-bound JDBC
+and JPA therefore use the intended transactional connection. The winner's barrier
+keeps its row locks open until pg_blocking_pids observes a database-blocked waiter;
+both reply/hide orders, competing hides and dismissal-first terminal revalidation
+complete with the required committed result/409. Polling is bounded and is evidence
+of a real lock wait, not a fixed scheduling delay. The helper does not name the
+blocker or lock relation; isolated fixtures, held winner locks and inspected lock
+paths exclude an evidenced competing unrelated wait in these executions. This is
+sufficient regression evidence, not a general-purpose lock-graph assertion.
+
+Wrappers join READ COMMITTED production transactions and preserve MANDATORY
+moderation participation; no service method is replaced or mocked. Barrier release
+and executor interruption run in finally blocks; normal completion joins futures
+before fixture cleanup. The synthetic cycle is removed by restoration and the
+fixture's set-wise descendant deletion. No timeout or cleanup failure occurred.
+The CT40 REPEATABLE READ test observes published context across an independent hide
+and hidden context after caller completion, supporting caller-transaction/snapshot
+participation. No broader CT32/CT40 review was reopened.
+
+Reader delivery eliminates eager whole-wire buffering and applies existing parser
+constraints during consumption. A valid JSON tree and subsequent Map are still
+materialized; this is not constant-memory arbitrary-JSON processing. Servlet or
+proxy draining/buffering and transport/container limits are separate. The real
+backend probe establishes supported synchronous servlet behavior, not every ingress
+or a universal wire-size guarantee. No arbitrary length cap or resource redesign
+was introduced; no stress/OOM test was needed.
+
+### E. Independently executed verification
+
+On exact remediation b6887e239c72970a642de7c923fabeb3ec88c700, from backend/:
+
+```sh
+./mvnw -q -Dtest='InteractionRequestsTest,ContentReportServiceTest,DiscussionServiceTest' -Dit.test=InteractionReportIntakeIntegrationTest verify
+./mvnw -q dependency:build-classpath -Dmdep.outputFile=../../classpath.txt
+```
+
+- PASS: 17 unit tests (6 request, 8 report-service, 3 discussion-service) and
+  32 PostgreSQL integration tests, zero failures/errors/skips, Maven exit 0.
+- External javac probes use target/test-classes, target/classes, the resolved test
+  classpath and the already cached JUnit Platform launcher 6.0.3. No dependency
+  or build configuration changed. IndependentParserProbe passes 77 boundary cases
+  plus nesting-constraint rejection and the measured prefix-consumption assertion.
+- ProbeRunner selects only four external methods: unicodeWritesAndSafeRejections,
+  ancestryConcealmentAndValidReplyParentDistinction, realServletStreamingAndAdmission,
+  differentialStoredSurrogateAndAncestry. PASS 4/4 on embedded Tomcat 11.0.27 and
+  real PostgreSQL 17.11, zero skips/failures. Inherited fixture/test infrastructure
+  is reused; the original 32 tests are not rerun or added to this count.
+- The three changed baseline production files were extracted verbatim with git show
+  3ab9ee28:<path>, javac-compiled outside the checkout and placed first on the probe
+  classpath. Runtime CodeSource confirmed all three loaded from baseline-classes.
+  IndependentParserProbe baseline passes its expected full-consumption oracle;
+  ProbeRunner differentialStoredSurrogateAndAncestry passes 1/1 expected-defect
+  assertions: old 201/corruption and 201/invisible-target behavior reproduced.
+  These expected-defect assertions do not mean the original contract passed.
+- git diff --check passes. Parsed OpenAPI leaf comparison finds exactly the two
+  request-field descriptions changed, with no other schema/API declaration change.
+
+An initial external compilation omitted the launcher-only jar and was corrected
+using its existing cached 6.0.3 artifact. After a session interruption, an external
+HTTP attempt could not access the Docker socket (Operation not permitted); its four
+initialization failures are excluded as application evidence. Network permission
+was restored and the complete four-method retry passed. No application change was
+made in response to these tooling failures. Probe sources, invocation/compilation
+script, logs, selected test XML and baseline metadata are retained in the local
+evidence archive delivered with this review, outside the Git tree.
+
+The preceding 114/71 incoming, 17/32 remediation and 205 runtime assertions remain
+historical evidence from the previous session; only the executions listed above
+are this final review's independent results. The unchanged full backend suite,
+frontend/browser/E2E, runtime-image upgrade/containment campaigns, all 61 SMTP cases
+and unrelated Batch 7 oracles were skipped: exact-blob preservation, focused real
+PostgreSQL tests (including restricted-role JPA) and real servlet probes sufficiently
+cover this delta. No expensive unchanged deployment campaign adds material closure
+evidence. The prior sampled baseline/order-sensitive SMTP capture failure remains
+qualified: the other 60 cases were not individually adjudicated, and no green full
+backend suite or SMTP production/security clearance is claimed.
+
+### F. Scope and preservation
+
+Compared with 3ab9ee28, SecurityConfig, repository adapters, Course notification
+context providers, notification service/persistence, shared exception handling,
+runtime privilege tooling/r17 matrix, Flyway migrations, dependencies and frontend
+are byte-identical. The two OpenAPI descriptions accurately describe representable
+text errors after admission; no length policy or unrelated API leaf changed.
+Against current main, SecurityConfig still adds only the exact four CT30 bindings.
+No main advance invalidated prior evidence. Earlier supported full-scope IN06
+conclusions remain applicable within their recorded limits; five checkpoints and
+IN21/FE13 boundaries are preserved. Historical records are retained unchanged.
+
+### G. New findings
+
+No new actionable finding was established within the reviewed delta. No production
+or meaningful test remediation remains necessary for these three findings.
+
+### H. Delivery and remaining gates
+
+Only this appended docs/testing.md record is delivered. The task-specific metadata
+arrangement is explicitly retained: original author/committer fields were verified
+from 79fb206bf900702538ba566799cd0638422d4b82 as tihh647-ui <tihh647@gmail.com>;
+Codex performed the independent review. Command-scoped Git identity preserves those
+fields without changing global configuration or asserting contributor performance,
+approval, legal identity or a signature. Authenticated CLI and connected GitHub
+profile identify chi-thanh-nguyen. PR #303 records the evidence-only delivery SHA
+and remote/body readback, with production/tests/API byte equality to b6887e23.
+
+Immediately before evidence-only delivery, PR #303 was OPEN, MERGEABLE and BLOCKED
+with REVIEW_REQUIRED; no submitted reviews or review threads existed. Required
+checks on b6887e23, including Backend, Frontend, E2E, all required VM jobs and CodeQL,
+were successful; SonarCloud's check was successful. Open CodeQL alerts queried for
+the PR merge ref were empty. Sonar success is a hosted check, not an independent
+issue-by-issue Sonar audit. Live main-quality-gates and main-merge-authority were
+read. These results do not transfer automatically to a later documentation commit;
+required current-HEAD checks/scanning remain a separate integration gate.
+
+Eligible independent CODEOWNER approval, required final-HEAD CI/scanning, resolved
+threads and protected up-to-date squash integration remain. IN21 Admin orchestration/
+audit and FE13 consumer/browser acceptance remain downstream; operational/release/
+deployment grants remain separate. No workflow was dispatched or awaited, formal
+GitHub approval submitted, Issue closed, Project field changed, merge performed,
+release published, deployment run or operational grant executed. The automated
+technical review cycle is closed for the reviewed code; those gates do not justify
+another precautionary code-review cycle.
+
+## FE11 comprehensive completion and author self-audit — 27 November 2026
+
+Task authority, effective contracts, two ordinary main integrations, bounded FE10
+scope and substantial FE08 exclusion are recorded in [setup](setup.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
+The exact tested source is the FE11 working tree over integration
+`3d0415903867bc61c8defa92747db07b1716a691` (main `99abc407`); the publication follow-up
+below identifies the implementation commit. These are Codex **author executions**,
+not independent review, QA acceptance, hosted CI or production qualification.
+
+### Incoming-to-final implementation coverage
+
+Trace: ADR010/CT16/CT37 + OpenAPI → AssignmentController → AssignmentService /
+SubmissionService → assignmentApi request/decoder → useAssignment → S10/S13 →
+WORKSPACE_ROUTES/AppRouter/role navigation → named unit/component and real E2E tests.
+Owner-grading output comes from FE17 and AS09; storage from SH05. The consumed
+backend and OpenAPI are inherited unchanged. Each row is a reporting checkpoint,
+not a replacement for official Project fields.
+
+| Checkpoint | Incoming `2c5aa49` | Final disposition / evidence |
+| --- | --- | --- |
+| C1 raw multipart PDF/ZIP and filename | DEFECTIVE: FormData constructed, body undefined | IMPLEMENTED_VERIFIED_BY_INSPECTION; actual native Request multipart serialization, one `file`, no caller boundary; real 201/bytes |
+| C2 first/replacement status | DEFECTIVE: only 200 | IMPLEMENTED_VERIFIED_BY_INSPECTION; `[200,201]`, no replay, 202/203/204/206 negative controls |
+| C3 own protected download | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; exact own endpoint, binary shared transport, authoritative name, revoked URL; PDF and ZIP, closed/graded |
+| C4 detail/submission decoding | PARTIALLY_IMPLEMENTED: strings instead of instants, no lifecycle/grade consistency or request identity | IMPLEMENTED_VERIFIED_BY_INSPECTION; exact fields, UUID scope, valid UTC microseconds, safe filename, grade 0–100 / two decimals / grouped nullability, graded time order |
+| C4 list decoding | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; exact course/page/size/counts/status and duplicate identities; independent server paging |
+| C5 first submission / replacement | DEFECTIVE: stale auth closure, mutation pending only React state | IMPLEMENTED_VERIFIED_BY_INSPECTION; synchronous one-flight reservation, invocation admission and confirmed current timestamp |
+| C5 uncertainty / failed reconciliation | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; later authoritative GET, locked failure, deliberate read retry, no mutation replay |
+| C5 ordering/cancellation | DEFECTIVE: un-aborted mutations and stale settlement | IMPLEMENTED_VERIFIED_BY_INSPECTION; generation/resource identity, signals, read initiation sequence; route/session/logout/unmount suppression |
+| C5 deadline/grading/replacement race | PARTIALLY_IMPLEMENTED | IMPLEMENTED_VERIFIED_BY_INSPECTION; server open authoritative, confirmation withdrawn by refresh, 409 from current state, later read wins over upload result |
+| C5 known 400/403/404/409/413/415 | PARTIALLY_IMPLEMENTED | IMPLEMENTED_VERIFIED_BY_INSPECTION; safe rejection/access/closed/graded/size paths, independent backend admission |
+| C6 instructions / feedback / grade | DEFECTIVE: paragraph splitter and unsupported aggregation/mastery copy | IMPLEMENTED_VERIFIED_BY_INSPECTION; actual shared Markdown, plain feedback with preserved lines, Grade /100 and graded time; no unsupported claims |
+| C6 deadline and file presentation | PARTIALLY_IMPLEMENTED | IMPLEMENTED_VERIFIED_BY_INSPECTION; timezone/relative date, butter ≤48h / neutral / server Closed, progress/current row and confirmation |
+| C6 loading/empty/error/recovery | PARTIALLY_IMPLEMENTED | IMPLEMENTED_VERIFIED_BY_INSPECTION; shared states; failed reads never admit mutation; exact rejoin message |
+| C6 responsive/theme/keyboard | PARTIALLY_IMPLEMENTED, no execution | IMPLEMENTED_VERIFIED_BY_INSPECTION with scoped browser evidence below; native zoom/screen-reader acceptance remains unexecuted |
+| C7 S10 Assignment list/Open | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; separately paginated Assignment list with none/submitted/graded/closed, all read states, production Open |
+| C7 shared Quiz summary seam | BLOCKED_BY_UPSTREAM initially | Bounded FE10 read/table/paging delivered; full quiz journey remains FE10, not absorbed |
+| C8 S13 production route | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; Learner only, direct entry/reload, identity, My courses context and no fixture data |
+| C8 Course → S10 navigation | MISSING | IMPLEMENTED_VERIFIED_BY_INSPECTION; current membership action and shared destination gates |
+| C8 Related Lesson destination | BLOCKED_BY_UPSTREAM | FE11 canonical guarded handoff implemented; FE08 #193/#286 production S8 remains unavailable; no dead link or route activation |
+| C9 shared consumers/preview | No regression tests | Existing numeric transport/auth/FE14/FE16/FE17/Markdown/preview consumers exercised; no backend, CI or dependency changes |
+
+Issue #196 currently has **12 acceptance criteria** (8 behavior, 4 presentation).
+They are covered by the rows above; this task does not tick Issue checkboxes or
+change Project fields. Full design/QA acceptance is not inferred from code or
+unit counts. The full Related Lesson journey remains blocked by FE08; full Quiz
+attempt integration remains FE10. IN15 delivery is separate from grade visibility.
+
+### Focused commands and observed results
+
+Commands run from `frontend/`, unless stated otherwise:
+
+```bash
+npm ci --ignore-scripts --offline
+npm run test -- src/features/assessment/api/assignmentApi.test.ts src/shared/api/httpClient.test.ts
+npm run test -- src/features/assessment/pages/assignment.test.tsx src/routes/index.test.tsx src/features/learning/pages/MyCoursesPage.test.tsx src/shared/components/presentation.test.tsx
+npm run test -- src/routes/index.test.tsx src/features/assessment src/shared/api/httpClient.test.ts src/shared/components/MarkdownRenderer.test.tsx src/features/instructor/grading src/features/instructor/course-management src/features/auth src/features/learning src/features/catalogue src/shared/components/presentation.test.tsx src/app/preview
+npm run test -- src/features/instructor/course-management src/features/instructor/grading src/routes/index.test.tsx src/features/assessment
+npm run test -- src/features/assessment/pages/assignment.test.tsx src/shared/components/presentation.test.tsx
+npm run test -- src/features/assessment/pages/assignment.test.tsx
+npm run test -- src/features/assessment/api/assignmentApi.test.ts
+npm run typecheck
+npm run build
+```
+
+- Offline installs: frontend 230 packages / E2E 5 packages, both exit 0, no dependency/lock change.
+- Initial operation/transport run: **182 PASS / 2 files** after correcting the API
+  test environment from jsdom to Node for native File/FormData/Request serialization.
+  The mixed environments initially lost the test filename/bytes and lacked Blob.text;
+  real browsers and production transport were not changed to fit the test.
+- Component/route/membership/presentation run: **340 PASS / 4 files**.
+- Broad affected-consumer run before FE16 main advance: **1,085 PASS / 21 files**.
+- Post-FE16 integration affected-owner/route/assessment run: **799 PASS / 12 files**.
+- After the Download viewport correction: **119 PASS / 2 files**.
+- Final added concurrent grading/replacement reconciliation case: **32 PASS** in
+  assignment.test.tsx; API boundary suite including invalid explicit status sets:
+  **65 PASS**. Those cases overlap the earlier runs and are not additive evidence.
+- Final corrected affected API/component/route/preview/transport/Markdown run:
+  **621 PASS / 7 files**, exit 0; counts overlap prior executions.
+- Final type-only reuse of existing AS09 wire types and explicit empty-file
+  component coverage: **97 PASS / 2 files**; production bundle remains
+  `index-BGDGgHqa.js` (no runtime change after the final real E2E).
+- Typecheck and production build: **PASS**, including after integrating main.
+  Vite reports the existing >500 kB chunk warning; no assertion or build is suppressed.
+- Test authoring corrections: timezone assertion now uses the actual explicit
+  display timezone; route denial expects the actual shared access-denied copy;
+  Vitest array cases are wrapped so the invalid status-set array is not expanded
+  into unrelated numeric arguments. None changes an implementation oracle to
+  accept defective behavior. A combined final run containing the last two
+  misbound table cases is recorded as failed, with the corrected 65-case suite
+  then passing separately. jsdom also emits existing unsupported document-navigation
+  diagnostics; the tests still complete and their assertions are retained.
+
+### Real disposable backend/PostgreSQL/MinIO verification
+
+From `e2e/` (the repository lifecycle acquires isolated ownership before execution):
+
+```bash
+npm ci --ignore-scripts --offline
+npm test -- tests/learner-assignment.spec.ts --project=chromium-desktop --project=chromium-mobile --project=webkit-desktop --workers=1
+```
+
+Final run **`cm-e2e-1a21de75c70-825dc5`**, **3 PASS, 0 SKIP, exit 0**, 51.5 seconds:
+Chromium desktop, Chromium mobile emulation, WebKit desktop. Actual production
+Course membership navigation → separately read Assignments → Open → Markdown →
+raw first PDF (201) → protected download with exact bytes → replacement Cancel
+without mutation → confirmed ZIP replacement (200) → exact ZIP download → separate
+Instructor browser context with FE17 protected download and grade-confirmation UI →
+retained exact submittedAt and numeric grade in server read → learner Refresh /
+plain feedback / 85.25 out of 100 → closed Assignment still downloadable → full
+browser reload/session restoration → other enrolled learner cannot download this
+learner's submission (404) → leaving revokes current access (403/rejoin UI).
+Both Choose a file and graded Download bounds are asserted within the initial
+**1280×720 and 390×844** viewport, with no horizontal page overflow.
+No HTTP interception, mocked persistence or substitute storage is used by this test.
+The fixture builds this checkout; real PostgreSQL and initialized private MinIO
+supply committed data and bytes. The lifecycle verified all seven run-owned
+resources absent, temporary build removed and run complete.
+
+Earlier same-command runs: the first run failed all three at the newly authored
+login helper (it sent an extra displayName; the strict API correctly returned 400).
+The helper was corrected to send only email/password. The next run
+`cm-e2e-1a21de1c5bf-2bc5ff` passed 3/3 using the owner grading API. The final run
+above adds the actual FE17 grading UI and viewport regression after main integration.
+These superseded runs are not counted again. Every run used normal lifecycle
+cleanup; no hosted workflow was dispatched, retried, waited on or polled.
+
+### Rendered evidence and self-audit remediation
+
+Playwright CLI task-owned Chrome session `fe11`, isolated local Vite URL printed
+by the process (`http://127.0.0.1:52236`), production S10/S13 with **controlled
+synthetic REST responses**. These observations establish browser presentation
+and interactions, separately from the real fixture test above. Impeccable's context
+engine is not installed; its documented fallback used current DESIGN directly,
+Operate/harden guidance and source/browser inspection. No engine download, skill
+hook, DESIGN rewrite or tool dependency was introduced. No graph exists in the
+checkout, so graphify's documented source-inspection fallback was used.
+
+- S13: widths 320, 360, 390, 768, 1024, 1280, 1440 in Light, Dark and System
+  (21 combinations): no horizontal overflow. Actual shared Theme menu selection;
+  System follows an emulated OS light→dark change (canvas rgb(246,246,247)→rgb(21,23,28)).
+- Keyboard: Tab/Enter opened the native chooser; a synthetic PDF was submitted
+  and reconciled; replacement opened with Cancel focused. The CLI yielded at each
+  native chooser and handled it through `upload`. Escape re-enabled the file control;
+  the immediate DOM-count probe still saw the dialog during its exit transition,
+  so that probe is not reported as a passed dialog-removal assertion.
+- S10: the same seven widths, responsive stacked rows, production Open and route
+  h1 focus. No raw score/grade inferred from summary payloads.
+- No-submission Choose a file: y607.36 / height48 at 390×844;
+  y625.78 / height48 at 1280×720; visible without scrolling even with long instructions.
+- **SA-01 (P2), confirmed and fixed:** graded content originally preceded the
+  current file action. Download was y892.05 at 1280×720 and y852.83 at 390×844,
+  outside both viewports. Move the submission action before grade/instructions;
+  remove the nested stat tile. Final y537.69 / height48 and y527.27 / height48,
+  respectively. Component order regression and real E2E viewport assertions pass.
+- CSS `zoom:2` at 1280 gives document scroll width1675, traced to inherited shared
+  header elements; **main content itself does not overflow**. CSS zoom leaves media
+  queries at the unzoomed width and is not native browser zoom. This failed
+  emulation is retained as a limitation; it is not a passed 200% browser-zoom
+  check or proof of a new production FE11 defect. Native toolbar zoom and screen
+  reader verification remain unexecuted. Normal 320 px reflow passes.
+
+The final author audit re-read the current Issue criteria, consumed contracts,
+current-main DESIGN, complete effective PR and integrated consumers. The incoming
+upload/status/decoder/download/lifecycle/Markdown/route/list findings are remediated.
+No confirmed actionable FE11-owned implementation defect remains after the focused
+corrections. The FE08 production destination and FE10 full quiz flow are explicitly
+excluded upstream integration work, not silently marked complete.
+
+### Evidence limits and remaining gates
+
+Backend implementation is unchanged, so unrelated backend/Adaptive/Admin/deployment/
+recovery suites are omitted. Existing consumed AS09/SH05 behavior is exercised by
+the narrowly scoped real browser/storage test instead of rerunning the full backend
+matrix. Firefox, physical phones, VoiceOver/NVDA, native browser zoom, load/race
+matrices against real storage and full CT19/QA08 are unexecuted; component doubles
+cover deterministic uncertainty/ordering races and do not prove their real database
+interleavings. The inherited CT19 fixture policy discrepancy documented in FE14's
+record is not changed or accepted here. No claim of notification delivery, operational
+acceptance, protected merge readiness, release or deployment is made.
+
+The new test files' structural authority and task-specific purpose are recorded
+in `docs/repository-structure.md`. All other modified files serve the consumed
+Assignment client/lifecycle/presentation, bounded FE10 summary seam, production
+route/navigation or traceable test/decision evidence. No backend/API/CI/dependency,
+Issue checklist, Project field or unrelated PR branch is modified. The required
+independent CODEOWNER/QA review, live hosted checks and protected integration remain.
+
+### FE11 implementation revision and handoff anchor
+
+Implementation commit: **`98c6fd14f57922df5d4c04faf6e620e084d3b1bc`**.
+The working tree exercised by the final focused runs/build is identical to this
+commit's production and test files. Final changes after the real E2E were type-only
+aliases to main's existing AS09 wire types and an additional empty-file component
+assertion; 97 tests and build passed afterwards, with the identical production
+bundle hash. This follow-up changes documentation only; prior results are not
+represented as another execution. The effective PR remains based on main `99abc407`.
+
+Final task verdict: **FE11_OWNED_CODE_COMPLETE_UPSTREAM_INTEGRATION_BLOCKED**.
+FE11-owned implementation is code complete under the explicit task; complete
+production integration including Related Lesson still requires FE08 #193 / #286.
+S10 Assignments, S13, shared transport compatibility and the real submission/
+Instructor grading/result/download journey have author evidence. Full FE10 Quiz
+attempt integration, independent review/QA, hosted checks and protected merge are
+separate. Review should concentrate on the operation-specific status set, strict
+runtime decoding, mutation/reconciliation/session ordering, S10 shared ownership
+and retained upstream destination gates. No self-approval, merge, release or
+application deployment is authorized or performed.
+
+## FE11 targeted IR-01/IR-02 remediation — 28 November 2026
+
+Authority: the Project Leader's explicit “Targeted Remediation — FE11-IR-01 &
+FE11-IR-02” task, including implementation, regression tests, author self-audit,
+documentation, commit and ordinary fast-forward publication to PR #305. Refs #196;
+the existing bounded FE10 #195 handoff is retained. Codex performed this work.
+
+### Baseline and independent history
+
+Incoming/reviewed HEAD: `75b6db7f6c2ed21182806c2f859264e581088908`; live main and
+merge-base: `99abc4072b9893971d7cf15fe3174b25b3da63b9`, six ahead/zero behind.
+A fresh isolated clone preserved existing checkouts. No incoming delta or main
+integration was necessary. Both findings remained reproducible. The independent
+**REQUEST_CHANGES** verdict on that revision remains historical evidence; the
+27 November author code-complete claim above was superseded by that review.
+Author remediation does not independently close it.
+
+The complete prior independent report was recovered from its Codex chat. The
+reviewer's `fe11-review-evidence.zip` and `review-integrity.json` were accessible;
+original `probes/lifecycle-required.test.tsx`, observational sources and logs were
+inspected. The unmodified desired-invariant source (only import paths adapted to
+the isolated clone) reproduced **7 failures / 2 passing controls** before changes,
+and passed **9/9** afterwards. These are recovered probes, not reconstructed cases.
+The observational suite asserts obsolete admission as its expected result; it was
+inspected, not misreported as a post-fix success suite.
+
+### Corrections and author dispositions
+
+- **FE11-IR-01 — FIXED_AUTHOR_VERIFIED.** The old render-written `snapshot` could
+  remain eligible after GET settlement released the read reservation. Every hook
+  transition now synchronously publishes one authoritative State object before
+  calling `setState`. Read initiation installs loading/checking; accepted success
+  installs current data; failure clears data and installs error before release.
+  Controller/sequence/resource/session checks still reject obsolete settlements.
+  Rendering never writes authority. A layout-effect acknowledgement records only
+  a matching committed publication; invocation additionally requires the callback's
+  State object to match that publication. Thus even fast PUT/GET settlement cannot
+  admit an action before the reloaded file and uncertainty notice are presented.
+- The production file-change handler uses the same invocation guard. Replacement
+  selection captures filename and the exact opaque submitted-time string; dialog
+  copy uses that captured evidence. Current eligibility and matching evidence gate
+  the dialog, and refresh/closure/grading/error withdraws it. Old confirmation
+  callbacks fail at the hook; repeated confirmation cannot obtain another mutation
+  reservation. No `Date` conversion is applied to the token.
+- **FE11-IR-02 — FIXED_AUTHOR_VERIFIED.** Remove feature 400/415 explanations and
+  consume the shared safe `ApiError.message`: 400 without admitted fields is
+  `Please check the supplied information.`; 415 is
+  `The request could not be completed.`. Preserve exact 413 copy and 409 wording
+  derived from reloaded graded/open state, including neutral eligible-state
+  conflict recovery. No shared transport/error allowlist was changed.
+- **Adjacent author finding SA-R1 — FIXED_AUTHOR_VERIFIED.** A captured Cancel
+  callback read the current mutation ref and could abort a later upload, including
+  after resource replacement in a reused hook. Two deterministic tests reproduced
+  it before correction. Cancel now checks current identity and the exact controller
+  captured for its rendered operation. This is bounded to the same hook.
+
+### Deterministic regression and transition matrix
+
+All committed cases live in the existing `assignment.test.tsx`. Deferred promises,
+React `act` scopes and the existing deadline scheduler preserve settlement before
+commit; no arbitrary delay, early forced render or weakened dispatch assertion is
+used. The production deadline cases drain the original probe's eight promise
+microtasks while the old file input/confirmation button is still displayed.
+
+| Ordering / protected invariant | Incoming execution | Remediated execution |
+| --- | --- | --- |
+| Reviewer refresh success closed / failure / newly existing submission, old callback before commit | 3 failures: actual PUT dispatched | 3 pass: zero PUT; deliberate successful read recovers legitimate submission |
+| Reviewer first PUT + reconciliation complete, old null-token callback before commit | Failure: second unconfirmed PUT | Pass: exactly one PUT; new confirmed replacement still works |
+| Reviewer production deadline GET then file-change before closed/replacement/failure commits | 3 failures: actual PUT dispatched | 3 pass: zero PUT and no replacement dialog from obsolete selection |
+| Reviewer controls: committed closure; pending server work after cancelled response | Both pass | Both pass; cancellation still does not promise rollback or cause replay |
+| Stale hook confirmation after closed/graded/error/changed/same read evidence | 5 failures | 5 pass; new callback required even if token unchanged; adjacent microseconds remain distinct |
+| Uncertain network/unusable-success/cancelled settlement then GET before presentation | 3 failures | 3 pass: no second PUT until committed evidence and deliberate action |
+| Obsolete production confirmation event after closed/graded/changed/error/same read | 5 failures | 5 pass: zero PUT; no silent filename substitution |
+| Shared safe 400/415 fallback | 2 failures | 2 pass |
+| Obsolete Cancel against newer same-resource/different-resource upload | 2 failures | 2 pass; newer signal remains un-aborted |
+| Active/superseded read cleanup; older read failure versus newer ready data; StrictMode read cleanup; old-route mutation cleanup; logout/unmount; exact 413; neutral 409; duplicate production confirmation | Pass | Pass |
+
+The committed **66-case** suite (32 existing + 34 added) ran against the baseline
+production source in another isolated clone: **24 failed / 42 passed, no unhandled
+errors**. The same test file on the final implementation: **66 passed**. The 24
+failures comprise 7 original invariants, 5 stale hook confirmations, 3 uncertainty
+publication cases, 5 production confirmation events, 2 fallback cases and 2 Cancel
+cases. The 42 passing controls include all 32 original tests. An initial baseline
+harness version awaited a deliberately never-settling erroneous PUT and timed out,
+contaminating later cases; it was corrected to assert the dispatch count before
+awaiting rejection. Those initial 25 failures/3 errors are not regression evidence.
+The final baseline log above is the valid sensitivity result.
+
+### Executed checks and evidence boundaries
+
+Commands from `frontend/` unless stated otherwise; logs retained with the task's
+external evidence bundle. Node 24.21.0 / npm 11.19.0. Existing node_modules were
+copied only after lockfile byte equality; `npm ls --depth=0` passed. No dependency
+installation or manifest/lockfile change.
+
+```text
+npm run test -- src/features/assessment/pages/assignment.test.tsx --reporter=verbose
+# 66 passed, final code including operation-bound Cancel
+npm run test -- src/features/assessment/api/assignmentApi.test.ts src/shared/api/httpClient.test.ts src/routes/index.test.tsx
+# 393 passed / 3 files; API/transport unchanged by subsequent Cancel correction
+npm run test -- src/routes/index.test.tsx
+# 207 passed on final code after Cancel correction (overlaps the prior 393)
+npm run typecheck
+npm run build
+# Pass on final code; existing >500 kB Vite warning remains
+
+# External recovered probe, work/ directory:
+./remediation/frontend/node_modules/.bin/vitest run --config probes/vitest.config.ts probes/lifecycle-required.test.tsx --reporter=verbose
+# 9 passed on final code; 7 failed / 2 controls passed on incoming code
+
+# e2e/, lifecycle-owned disposable fixture, never an external/production environment:
+npm test -- tests/learner-assignment.spec.ts --project=chromium-desktop --workers=1
+```
+
+An initial real smoke on the admission/dialog correction passed **1/1, 0 skipped**,
+run `cm-e2e-1a21e1e83c1-d940ea`, 28.7 seconds. PostgreSQL/MinIO-backed production
+navigation, PDF 201, Cancel without replacement, explicit ZIP replacement 200,
+reloaded current file, exact binary download, Instructor grading, graded/closed
+exclusion, reload, other-learner denial and left-course 403 passed. All seven owned
+resources, preview process and temporary build were verified absent. A final-code
+smoke after SA-R1 is recorded in the publication anchor below.
+
+The final self-audit inspected every authority write, reservation/sequence update,
+settlement guard, publication acknowledgement and confirmation transition. It
+covered before-render read initiation, success and failure, mutation-to-GET
+handoff (synchronous, with authority still uploading until checking is installed),
+GET settlement before presentation, stale cleanup and withdrawn confirmation.
+No related actionable defect remains in author verification. Unknown outcomes
+still require reloading and a deliberate action; a successful GET is not a barrier
+for an earlier server transaction whose response was lost. The frontend token is
+not a backend CAS condition. No unsupported guarantee against another session's
+replacement, automatic retry, flushSync, arbitrary waiting, persistent File, API
+extension or permanent lockout was introduced.
+
+Only `useAssignment.ts`, `AssignmentDetailPage.tsx`, `assignment.test.tsx`,
+`docs/testing.md` and `docs/setup.md` change relative to the reviewed baseline.
+The other 12 previously reviewed changed files remain byte-identical, including
+shared transport, Assignment client/decoder, bounded FE10 summary client/types/S10,
+S10/S13 routes/navigation, real E2E and structure authority. Protected-file transport,
+Markdown, theme and SA-01 Download placement remain intact. FE14/FE16/FE17 source,
+backend/OpenAPI/storage policy, dependencies and CI/protections are unchanged.
+
+Full backend, unrelated feature suites, all browser projects and the seven-width /
+three-theme matrix were omitted because those source/presentation areas are
+unchanged and the focused real production journey covers the affected seam.
+Previous independent protected-byte/Unicode, shared-consumer and theme evidence
+remains **previous evidence**, not new execution. Screen readers, native zoom,
+physical devices and complete QA08/CT19 remain unqualified. Hosted CI is not waited
+on or polled. FE08 Related Lesson remains upstream-blocked; FE10 retains its full
+attempt integration and three-file consolidation handoff. Independent narrow
+rereview, eligible CODEOWNER approval, required protected CI, QA and protected
+integration remain separate; no merge, release or deployment was performed.
+
+Final-code real smoke: **1 passed / 0 skipped**, 26.6 seconds, run
+`cm-e2e-1a21e204563-d1bbfe`. The same production journey above passed after SA-R1;
+all seven owned resources were verified absent, the preview exited and the temporary
+build was removed. No browser-specific risk justified repeating the other projects.
+
+### Remediation revision and narrow-review handoff
+
+Implementation revision: **`78e2697e1432260281a332e69ee04ee633b06bcc`**. Its production
+and test files are byte-identical to the working tree used by the final 66-case
+assignment run, 207-route run and typecheck. The recovered 9-case probe, build and
+final real smoke used the same production files; one additional duplicate-confirm
+control was appended afterwards and passed with the final 66-case suite/typecheck.
+This publication anchor changes documentation only; it is not another test run.
+
+Final author verdict: **FE11_TARGETED_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**.
+FE11-IR-01 and FE11-IR-02: **FIXED_AUTHOR_VERIFIED**. No independent `VERIFIED_FIXED`
+claim is made. FE11-owned code completeness is restored under author verification;
+whole-Issue/upstream delivery and the previous independent REQUEST_CHANGES still
+require their separate gates. Recommended next step: **Final Narrow Delta-focused
+Independent Review — FE11-IR-01 & FE11-IR-02, Synchronous Mutation Admission,
+Replacement Confirmation Integrity and Contract-Compliant Error Recovery
+Preservation**, including SA-R1's operation-bound Cancel regressions.
+
+## AS17 platform reporting outcome read completion and author self-audit — 28 November 2026
+
+**Authority and provenance.** The Project Leader's explicit “AS17 Full-Scope
+Completion, Bounded Upstream Remediation and Final Technical Self-Audit” instruction
+(28 November 2026) authorizes AS17 implementation and test completion, bounded
+upstream slices, delegated technical decisions, documentation, self-audit and
+commit/push to PR #306. It excludes merge, Issue closure, deployment and independent
+approval. Claude Code (Anthropic) performed the audit, the additional tests and this
+record; this is author-side verification, not independent CODEOWNER review or QA
+acceptance. Follow-up commits carry the verified Git identity of the original
+contributor `minhtan29042006` as author and committer metadata only, under the
+Leader's task-specific arrangement; it is not evidence that the contributor
+personally wrote or approved the additions. The pusher is `chi-thanh-nguyen`.
+
+**Baselines.** Incoming PR HEAD `3bfc55cfe965f242249c7b8e817e34ede31bfda2`; main and
+merge-base `4ae384bd632bf4c6920b049cc155bc4a68576905` (the branch already contained
+main, so no integration merge was needed). The two contributor commits are preserved.
+The delivered SHA is recorded by Git and the PR, not self-referentially here.
+
+**Consumed contracts.** `CT13-METRICS-2026-11-15-r1` (ADR012 §13.1, CP-074) and
+`CT13-READS-2026-11-15-r1` (ADR012 §13.2, CP-089), both DELEGATED_APPROVED and not
+amended by ADR012 §§20–21 or ADR013; F7-11 (§20) is already reflected in the field
+name and hidden-Quiz scope. Latest-attempt tuple: ADR005 §6.1. Runtime role:
+`CT17-P6-PRIVILEGES-2026-11-26-r15` (`attempts` and `quizzes` SELECT already granted).
+No migration, privilege, REST, OpenAPI, frontend or new-file change is needed.
+
+**Upstream and delegated decisions.** AS08 (#159, PR #296) already delivers
+`AttemptService.readQuizOutcome` → `AttemptRepository.readQuizOutcome` →
+`AttemptRepositoryImpl.readQuizOutcome` (one PostgreSQL `row_number()` aggregate
+over Assessment-owned `attempts` and `quizzes`). No upstream slice was missing and no
+technical decision was open, so none was implemented or recorded.
+
+| Requirement (CT13) | Incoming | Final | Implementation | Evidence |
+|---|---|---|---|---|
+| Course scope; caller-supplied population only | COMPLETE (inherited) | COMPLETE | AS08 SQL `q.course_id`, `a.user_id IN (:learners)`; no Course table read | PR test (population subset); new cross-Course test both ways; outsider with only foreign/unsubmitted rows → `(0, null)` |
+| `practice`/`test` only; hidden Courses/Quizzes counted; unsubmitted excluded | COMPLETE (inherited) | COMPLETE | AS08 SQL | inherited tuple test; PR test (hidden Course and hidden `test` Quiz) |
+| One latest submitted attempt per (learner, Quiz) by ADR005 tuple | COMPLETE (inherited) | COMPLETE | `PARTITION BY user_id, quiz_id ORDER BY submitted_at, started_at, quiz text, attempt_number DESC` | inherited equal-time `attempt_number` case; new equal-`submitted_at` `started_at` case that beats a higher number and score; new later-unsubmitted case |
+| Pair count; exact mean HALF_UP to 2 digits; null when no pair | COMPLETE (inherited), midpoint unproven | COMPLETE | `round(avg(numeric), 2)` (half away from zero = HALF_UP for scores ≥ 0) | new `(33.33 + 0.00) / 2 = 16.665 → 16.67`; 0.00 (inherited) and 100.00 (new) bounds; empty population (inherited/PR) |
+| Corrupt projection fails closed; inputs validated and copied | PARTIAL → PR | COMPLETE | PR range/scale checks, `Objects.requireNonNull` before `Set.copyOf` (mirrors `readOwnedLatestSkillEvidence`) | PR unit tests; snapshot guard now proven to precede input validation |
+| Joins only the caller's read-only REPEATABLE READ snapshot | COMPLETE; real-proxy evidence only for “no transaction” | COMPLETE | `@Transactional(MANDATORY, readOnly, REPEATABLE_READ)` + `requireReportingSnapshot` | new real-proxy rejection of read-write RR and read-only READ COMMITTED callers; `transaction_read_only = on`; a concurrent committed pair is invisible inside the snapshot and visible after it |
+| Actorless; three aggregate fields; only `PlatformMetricsService` may call; no `api/` exposure | COMPLETE (inherited allowlist) + PR | COMPLETE | record shape; caller allowlist; `api/` identifier guard | PR unit tests and existing allowlist test |
+| Runtime role compatibility | Not executed for this read | COMPLETE | r15 matrix | existing AS08 restricted-role test now also runs the read under `SET LOCAL ROLE` |
+
+**Findings and remediation (all test-side; no production defect found).**
+AS17-F01 (P2) no oracle separated HALF_UP from HALF_EVEN/truncation (66.67, 50.00,
+25.00 and 0.00 are equal under each) — fixed by the 16.665 case. AS17-F02 (P3) the
+`started_at` tuple key was unexercised with differing scores — fixed. AS17-F03 (P2) a
+later unsubmitted attempt displacing the latest submitted one was untested — fixed.
+AS17-F04 (P2) cross-Course exclusion was untested for this read — fixed. AS17-F05 (P3)
+100.00 upper bound — fixed. AS17-F06 (P2) read-write and non-RR outer transactions
+were rejected only in a unit test with hand-set synchronization flags — fixed with
+real proxies. AS17-F07 (P2) snapshot stability under a concurrent commit — fixed.
+AS17-F08 (P2) the read had not run under the restricted runtime role — fixed. AS17-F09
+(P3) the unit test named “before validation” passed only valid inputs — fixed.
+AS17-F10 (P3, documentation) the PR body called the PR's integration fixture
+“tie-breaking” although its timestamps differ; tie-break evidence is inherited — PR
+body corrected. Observation (not remediated): the population binds one parameter per
+learner, so a single Course above the PostgreSQL bind limit (about 65,000 joined
+learners) would fail closed rather than return a wrong figure; this is far beyond
+project scale and CT13 sets no bound.
+
+**Executed commands (macOS, Docker 29.8.1, Testcontainers PostgreSQL).**
+
+```bash
+cd backend
+# Incoming HEAD 3bfc55c in a detached scratch worktree
+./mvnw -B '-Dtest=AttemptServiceTest' '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#ct13QuizOutcomeAggregatesMultiLearnerLatestPairsHalfUpAndIgnoresUnsubmittedAndHiddenCourseFilter+tupleTieBreakersHiddenQuizzesDiagnosticsAndPairAveragesKeepTheirDistinctSemantics+latestEvidenceAndReportingUseAuthoritativeTupleCountsAndLatestPairMean+incompatibleOuterTransactionsAndStartOrSaveDoNotGrantEvidenceExecution+realRuntimeMatrixPermitsOnlyTheImplementedAttemptOperations' verify
+# -> unit 78/0/0/0, PostgreSQL 5/0/0/0, BUILD SUCCESS
+# Final test files, same selectors plus 'as17*'
+# -> unit 78/0/0/0, PostgreSQL 7/0/0/0, BUILD SUCCESS (244 main, 67 test sources compiled)
+# Mutants (scratch worktree only; reverted):
+#   trunc() instead of round() + read-only clause removed from the snapshot guard
+#   -> both as17* tests FAIL (16.66; read-write caller admitted)
+#   started_at removed from the tuple -> as17 tuple test FAILS (50.00)
+```
+
+Counts are run/failures/errors/skipped. Not run, by risk: the full backend unit and
+integration suites, E2E, frontend, VM and release suites; only test files changed
+after the incoming baseline, and the caller-allowlist/`api/` guard ran inside
+`AttemptServiceTest`. Hosted CI was not awaited.
+
+**Self-audit and remaining gates.** A fresh pass over the final SQL, service guard,
+schema constraints (`ck_attempts_submission`, `uq_attempts_user_quiz_number`,
+`numeric(5,2)`), r15 matrix and the final diff found no further actionable AS17
+defect. Verdict: **AS17_CODE_COMPLETE_AUTHOR_VERIFIED** (Assessment producer code and
+tests). Separate and still open: CO16/AD16 producers, IN12 `PlatformMetricsService`
+composition and REST, FE23 UI, QA06 execution of B7-O11 end to end, independent
+CODEOWNER review, required hosted CI, protected squash merge, release and deployment.
+
+## AS18 conditional tagged-question coverage completion and author self-audit — 28 November 2026
+
+Scope: AS18 #164 in PR #307, under the Project Leader's “AS18 Full Implementation
+Completion, Bounded Upstream Remediation, and Final Self-Audit of PR #307”
+instruction. Author self-audit with AI assistance (Claude Code), not independent
+CODEOWNER review. Incoming PR HEAD `afc6731` (a concurrent contributor fix `0d23575`
+landed during the work and is kept unchanged); integrated with `main` `6c9c193`.
+Production/test revision for every result below: `e6b2c6a`.
+
+**Effective contracts.** `CT40-COVERAGE-2026-11-08-r1` (ADR005 §3.3),
+`CT40-SKILL-TAG-2026-11-08-r1` (§3.2), ADR005 §5/§13.3 guard semantics, ADR011 §4
+step 6 and §12 execution scope (B6-V09), `AS08-ANCESTRY-2026-11-26-r1` (ADR007 §16)
+and the one bounded new decision **`AS18-EXEC-COVERAGE-2026-11-28-r1`** (ADR007 §17,
+`DELEGATED_APPROVED`): `QuestionBankService.readCoverageForExecution` is the second
+and last direct caller of `SkillGraphService.requireAssessmentSkillsInCourse`, only
+after the execution scope is verified, because Course-wide readiness asks for skills
+no frozen Quiz captured.
+
+**Implemented boundaries** (existing `QuestionBankService`, no REST, no migration):
+
+| Boundary | Behavior |
+|---|---|
+| `CoverageSnapshot(UUID courseId, Map<UUID, Long> questionCounts)` | Nested, deeply immutable, no null key/value, nonnegative counts, no answer keys |
+| `readCoverage(courseId, skillIds)` | Null Course → `IllegalArgumentException`; only an owner REPEATABLE READ snapshot (its own or joined) or the Course-root READ COMMITTED write unit is accepted, else safe 500 before any query; then CT03 ownership, null set/element rejection, empty → empty map, CT40 `readSkillIds` scope with the same safe 404 for foreign/unknown skills, exact requested keys with explicit zeros |
+| `readCoverageForExecution(courseId, skillIds)` | `AttemptService.requireExecutionScope` first (actual read-write READ COMMITTED transaction, Assessment-private marker for this Course on this thread and physical transaction); no actor; empty → empty map without queries; ancestry through the §17 caller, a foreign skill is safe 500 |
+| Population (both) | Every stored Question of each requested skill, all kinds and difficulties, used or unused, hidden or published membership, counted once by ID; a row failing V004/data-model §11, a null provider result, a row of an unrequested skill or a repeated ID is an integrity failure, never a zero |
+| `QuestionRepository.findAllInSkills` | Assessment-private JPQL over its own `questions` table; materializes rows because a count-only query cannot detect malformed definitions |
+
+**Upstream dependencies.** AS01/AS05 question persistence and validation, AD07
+`readSkillIds` and the AS08 ancestry assertion, CO14 `withCourseConfigurationWrite`,
+AS08 execution marker and AS12 synchronous publication were sufficient; no upstream
+code was added. The AD07-owned change is the §17 caller and one Javadoc line in
+`SkillGraphService` (about 1% of AD07's scope).
+
+**Findings and dispositions.** AS18-R01 (P2) confirmed: the incoming PostgreSQL test
+updated a `true_false` row in violation of `ck_questions_true_false` and leaked its
+extra skill (reproduced at `afc6731`: `DataIntegrityViolationException`, suppressed FK
+cleanup failure); fixed by the contributor in `0d23575` and by new cases that corrupt a
+`single_choice` option to blank, which V004 stores and data-model §11 rejects. AS18-R02
+(P2) confirmed: the package-private `AttemptService` bridge satisfied the file
+allowlist without authorizing Course-wide input provenance; replaced by the §17
+decision and a direct call, removing the bridge. AS18-R03 (P2) confirmed: the
+annotation could silently join a read-only READ COMMITTED or read-write REPEATABLE
+READ context and read a mixed view; fixed by the context check (proven with the real
+`JpaTransactionManager`). AS18-R04 (P3) confirmed: the 5-argument constructor plus a
+compatibility constructor left `attemptService` null in reachable code; removed with
+the bridge (no dependency remains, the bean graph is acyclic). AS18-R05 (P3)
+confirmed: the incoming allowlist used string search and bare file names; replaced by
+the existing AST scanner with exact paths (`requireAssessmentSkillsInCourse`,
+`requireExecutionScope`, `readCoverageForExecution`, API-package bans). AS18-R06:
+covered by the PostgreSQL cases below; no privilege change was needed. New nit, not
+changed: the shared assertion's internal message still says “Quiz evidence” for a
+foreign coverage skill (safe 500, never exposed).
+
+**Executed commands (macOS, Docker 29.8.1, Testcontainers PostgreSQL, JDK 25).**
+
+```bash
+cd backend
+# Incoming HEAD afc6731: the incoming AS18 PostgreSQL test
+./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#as18CoverageReadsEnforceCt40ScopeExecutionMarkerIntegrityAndZeroCountsInPostgresql'
+# -> 1/0/1/0 (ck_questions_true_false), BUILD FAILURE
+# Final revision e6b2c6a
+./mvnw -B verify '-Dtest=QuestionBankServiceTest*,AttemptServiceTest*' '-Dit.test=AssessmentPersistenceIntegrationTest*'
+# -> unit 191/0/0/0 (QuestionBankServiceTest 111 incl. 23 AS18, AttemptServiceTest 80),
+#    PostgreSQL 84/0/0/0 (5 as18* cases), BUILD SUCCESS
+# Pre-merge tree 1f95aaf: AuthorizationIntegrationTest$QuestionBankEndpoints 9/0/0/0
+# Mutants (reverted): context check removed; execution-scope check removed;
+#   stored-row validation removed; ancestry call removed -> each fails the AS18 unit
+#   suite and at least one as18* PostgreSQL case; an extra readCoverageForExecution
+#   caller in SkillGraphService fails the AST allowlist
+```
+
+Counts are run/failures/errors/skipped. PostgreSQL oracles: B1-O05 (reuse counted
+once, unused and hidden-only members count, requested zero-count skill present,
+foreign skill 404, corrupt row fails closed); the AS18 part of B1-O04 (a guarded
+readiness read holds the Course root, a same-Course `create` waits on it — observed in
+`pg_stat_activity` from an independent connection — and lands after commit, while
+another Course's `create` commits meanwhile); B6-V09 (no transaction, owner snapshot,
+plain read-write READ COMMITTED, Course configuration guard and learner write guard
+without the marker, wrong-Course marker, another thread, `REQUIRES_NEW`,
+`NOT_SUPPORTED`, after return, after a listener failure with the Attempt still
+unsubmitted; unit probes inside `start` and answer-save callbacks); positive reads in
+manual submission and actorless `finalizeExpired`; a corrupt stored row makes the
+execution read fail the whole submission; both reads run under a role granted only
+the `infrastructure/vm/deploy.sh` runtime matrix. Not run, by risk: the full backend
+suites, E2E, frontend, VM and release suites; hosted CI was not awaited.
+
+**Self-audit and remaining gates.** A fresh pass over the final diff against `main`
+found no further actionable AS18 defect. Limitation: a read-write READ COMMITTED
+caller cannot prove from Assessment that it holds the Course root, so AD08 must call
+`readCoverage` inside `withCourseConfigurationWrite` for a readiness decision (ADR005
+§5). Verdict: **AS18_CODE_COMPLETE_AUTHOR_VERIFIED** (Assessment provider code and
+tests). Separate and still open: AD08 settings/enablement consumer, AD13 execution
+consumer, QA03/QA04 whole-flow evidence, independent CODEOWNER review, required
+hosted CI, protected squash merge, release and deployment.
+
+## AS18 targeted test remediation (AS18-IR-01, AS18-IR-02) and author self-audit — 28 November 2026
+
+Scope: AS18 #164 in PR #307, under the Project Leader's “Targeted Test Remediation —
+AS18-IR-01 & AS18-IR-02” instruction. Test-only: one file,
+`AssessmentPersistenceIntegrationTest.java`. This is an author self-audit with AI
+assistance (Claude Code), not an independent review. The independent review of
+`c03bf2d` (`6fce59d` after the metadata normalization below) returned
+`REQUEST_CHANGES` for the two P2 findings. Its other dispositions are unchanged and
+remain the reviewer's: AS18-R01 to R05 `VERIFIED_FIXED`, and R06 `PARTIALLY_FIXED`
+because of these two findings.
+
+| Finding | Root cause | Remediation |
+|---|---|---|
+| AS18-IR-01 (P2) | The `CoverageFixture` constructor ran each insert in its own autocommit statement under `NOT_SUPPORTED`. When a statement failed, the earlier rows stayed committed, and try-with-resources never called `close()` on the unconstructed object. The reviewer reproduced this with a `23514` failure on `Hidden only`: an extra Skill and the foreign Course remained, and teardown then failed on `fk_skills_course_id`. | `fixtureTransaction` runs setup in one bounded physical transaction: `READ COMMITTED`, 10 s timeout, `SET LOCAL lock_timeout`/`statement_timeout`. It asserts that it owns that transaction and commits before any worker starts. Cleanup deletes every row the fixture owns, FK-safely, in one bounded transaction, including Questions that workers authored in the fixture's skills. The first AS18 case's extra rows use the same transaction. |
+| AS18-IR-02 (P2) | `as18GuardedReadiness…` closed the fixture before shutting down the executor. A worker that timed out while holding a Course root therefore left `DELETE courses` waiting without a bound, and a later Question insert hit `fk_questions_skill_id`. | The authors now run through the existing `AttemptWorkers`, unchanged, which provides physical transaction ownership, PID tracking, `PENDING`/`CANCELLED`/`ADMITTED` commit admission and bounded termination. `CoverageWorkerRun.close()` calls `AttemptWorkers.close()` first: stop admission, release the blocker, cancel, then wait at most 10 s. Fixture rows are deleted only after the executor has terminated, every started worker transaction has completed, and no tracked backend has an open transaction, a lock wait or a lock. The decision depends on this gate, not on whether close succeeded or a Future was cancelled. If quiescence cannot be established, a bounded recovery terminates only this run's tracked worker backends that still hold a transaction or lock wait, then waits up to 5 s. The recovery is always reported as a failure, and fixture cleanup is withheld if the workers are still not quiescent. |
+
+The shared AS08 `assertWorkerResourcesReleased` helper now excludes its own backend
+(`pid<>pg_backend_pid()`). The connection pool can hand the probe a worker's
+returned connection, and the probe then reported its own statement as a leaked
+transaction. This was observed once during this work. A worker connection that is
+still in use cannot be handed out, so the exclusion does not weaken the check.
+
+**Regression oracles (real PostgreSQL).**
+`as18FailedCoverageFixtureSetupRollsBackEveryFixtureRowAndKeepsTheCourseUsable`
+injects a real `ck_questions_kind` (`23514`) failure inside the setup transaction
+after each of six milestones: extra Skill, foreign Course, foreign Skill, first
+Question, hidden Quiz and first membership. Each case first observes that the
+fixture's rows are visible inside the transaction. It then checks, through
+independent reads, that none survives, that the AS08 Course is intact (exactly one
+owned Course, its Skill, q1/q2 and its Quiz), that a new fixture, an owner coverage
+read and a guarded authoring call succeed, and that the outer teardown passes.
+`as18WorkerFailurePathsAreBoundedAndCleanFixturesOnlyAfterWorkerQuiescence` covers:
+
+- D1: a timeout while a worker holds the foreign Course root (`FOR UPDATE NOWAIT` → `55P03`) and an uncommitted Question.
+- D2: a worker action failure after a write.
+- D3: a main-thread failure while a same-Course worker waits for the root.
+- D4: interruption, with the flag preserved.
+- D6: a blocker rollback fault that the expected primary cannot conceal (`IR296` under `AS18 coverage cleanup failed`).
+
+Each D case requires a bound under 20 s, `CANCELLED`/`STATUS_ROLLED_BACK`, no FK
+failure in the worker, rolled-back completions recorded at the gate, no worker
+Question, no fixture row, released resources (`assertWorkerResourcesReleased`) and
+a later usable Course.
+
+`as18FixtureCleanupWaitsForAnAdmittedWorkerCommitBeforeDeletingFixtureRows` (D5) has
+a worker admitted before cancellation and holds its real commit on an advisory
+lock. While that commit is held, the cancelled Future, the alive closer, the intact
+foreign Course and the absent row prove that cleanup has not started. After
+release, the commit completes (`STATUS_COMMITTED` at the gate) before the committed
+Question is deleted with its fixture Skill.
+
+`as18NonCooperativeWorkerIsTerminatedBeforeFixtureCleanupAndCannotPass` has a worker
+that removes its own timeouts. The test shows that recovery terminates only its
+tracked PID, that the primary carries `AS08 workers exceeded the cleanup deadline`
+plus the recovery failure, and that cleanup runs only afterwards. The success-path
+oracle is unchanged: the same-Course `create` waits on the holder (observed from an
+independent connection), the other Course commits meanwhile, the snapshot is stable
+while the root is held, and coverage is fresh afterwards. Both workers end
+`ADMITTED`/`STATUS_COMMITTED`.
+
+**Executed commands (macOS, Docker 29.8.1, Testcontainers PostgreSQL, JDK 25;
+`-Djacoco.skip=true` for focused runs).** Tested revision: `26389e7`, tree
+`862225a`. Its metadata-normalized successor `5e22a57` has the identical tree,
+so the results apply to it unchanged.
+
+```bash
+cd backend
+./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
+  '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#as18*+failureBeforeBlockerCommit*+cleanupFailureCannotQualify*+rollbackAndCloseFailures*+jdbcCompletionWait*'
+# -> 32/0/0/0: 18 as18* (5 existing + 13 new) and 14 AS08 AttemptWorkers qualification cases
+./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
+  '-Dit.test=AssessmentPersistenceIntegrationTest*'
+# -> 97/0/0/0 (84 previous + 13 new), BUILD SUCCESS
+# as18* repeated twice more -> 18/0/0/0 each; runaway case about 10.2 s by design, others under 0.4 s
+# Mutants (temporary, restored byte-identically):
+#   M1 setup without the transaction -> all 6 setup-failure cases fail (1 to 9 leaked rows)
+#   M2 fixture cleanup before worker quiescence (pre-remediation order) -> D1 fails
+#      (5 s lock timeout surfaces as a concealed cleanup failure) and D5 fails
+#      (cleanup never reaches the worker gate); both runs stayed bounded
+```
+
+Counts are run/failures/errors/skipped. The production source, migrations,
+OpenAPI and decisions are byte-identical to `c03bf2d`. This includes
+`QuestionBankService`, `CoverageSnapshot`, ADR007 §17, CT40 semantics, runtime
+privileges, and the AS08, AS12 and AS17 code. Not run, by risk: the 191 unit tests,
+because no production or unit-test file changed; the full backend, frontend, E2E,
+VM and release suites; hosted CI was not awaited. The pre-remediation failures
+were not re-run on `c03bf2d`. M1 and M2 rebuild that behavior under the new
+oracles instead.
+
+**Metadata normalization.** The Project Leader confirmed mutual consent with
+`minhtan29042006`. On that basis, the Git author and committer of every
+PR-exclusive commit now carry that contributor's existing commit identity. Only
+the identity fields, and the parent links that follow from them, changed: trees,
+messages, dates, parent order and the main-side merge parent `6c9c193` are
+preserved. No commit was signed before or after. The two contributor commits are
+byte-identical. Provenance remains as before: `afc6731` and `0d23575` are the
+contributor's own work. The other commits, including this remediation, were made
+by the Project Leader with AI assistance (Claude Code) and carry the contributor
+identity only by this agreement. Pushed by `chi-thanh-nguyen`.
+
+| Before | After | Before | After |
+|---|---|---|---|
+| `afc6731` | `afc6731` | `2888cb2` | `8df2f81` |
+| `0d23575` | `0d23575` | `e6b2c6a` | `4dcb2ae` |
+| `1936891` | `d0461e3` | `c03bf2d` | `6fce59d` |
+| `54c8db2` | `875416a` | `26389e7` | `5e22a57` |
+| `1f95aaf` | `d9ce39a` | | |
+
+**Self-audit and remaining gates.** A fresh pass over the final delta found no
+remaining actionable instance of either finding and no new regression. One
+residual is accepted rather than fixed: a fixture leaks only if the worker pool
+itself cannot be created, or if the D5 or runaway test cannot obtain its holder
+connection. Both are infrastructure failures, and the outer teardown then fails
+visibly on an FK instead of passing. Verdict:
+**AS18_TARGETED_TEST_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**. AS18-IR-01 and
+AS18-IR-02 are `FIXED_AUTHOR_VERIFIED`, not independently verified. Still open: a
+narrow independent delta review, Assessment/Adaptive CODEOWNER review, required
+hosted CI and CodeQL, protected squash merge, the AD08/AD13 consumers, QA03/QA04,
+release and deployment.
+
+## AS18 targeted test remediation (AS18-IR-03) and author self-audit — 28 November 2026
+
+Scope: AS18 #164 in PR #307, under the Project Leader's “Targeted Test Remediation —
+AS18-IR-03” instruction. Test-only: `AssessmentPersistenceIntegrationTest.java` and
+the shared `AbstractIntegrationTest.java`. This is an author self-audit with AI
+assistance (Claude Code), not an independent review.
+
+**Review baseline.** Two independent reviews of `0feaddd` disagreed. Codex returned
+`REQUEST_CHANGES`: AS18-IR-01 `VERIFIED_FIXED`, AS18-IR-02 and AS18-R06
+`PARTIALLY_FIXED`, and a new P2, AS18-IR-03. It ran 31 PostgreSQL cases, excluding the
+non-cooperative worker case, and found no production defect. Claude Code returned
+`APPROVE_AFTER_GATES` with IR-01, IR-02 and R06 `VERIFIED_FIXED` (32/0, then 18/0).
+Its failed-recovery probe finished in about 15.4 s, but the outer teardown then
+failed on `fk_skills_course_id`. The Project Leader decided to remediate AS18-IR-03:
+a bounded probe does not prove isolation when cleanup stays incomplete. AS18-IR-01
+stays independently `VERIFIED_FIXED` and AS18-R01 to R05 stay closed. Final closure
+of AS18-IR-02 and AS18-R06 depends on this remediation. No unbounded outer-teardown
+hang was reproduced.
+
+**AS18-IR-03 (P2) root cause.** The AS18-IR-02 gate covered only part of the
+cleanup. `CoverageWorkerRun.close()` withheld its own fixture cleanup when workers
+were not quiescent. JUnit then ran `TimedAttemptRuntime.deleteAttemptFixtures()`,
+which did not know the run's outcome. It deleted the primary Course's attempts,
+quizzes, questions, Skill, enrollments, Course, sessions and users in separate
+autocommit statements. Those deletes could race a live worker or wait on its locks.
+They could also stop at an FK, because the withheld fixture's Skill and hidden Quiz
+belong to the primary Course. The rows deleted before the FK stayed deleted. The
+per-JVM shared database was then partly deleted, and later classes could still use
+it.
+
+**Remediation.**
+
+- Registration: `CoverageWorkerRun` registers with the enclosing test as soon as its
+  workers exist, before any worker can be submitted. It records a `lifecycle`:
+  `OPEN`, `CLOSING`, `QUIESCENT` (gate passed), `CLEANED` (fixture deleted) or
+  `WITHHELD`. Only `QUIESCENT` and `CLEANED` permit cleanup.
+- Gated teardown: `deleteAttemptFixtures()` first settles every registered run. It
+  closes a run the test never closed and reports that failure as new. For a run
+  that withheld its cleanup or never reached the gate, it re-checks the same real
+  gate: executor terminated, every transaction completed, and no tracked backend
+  transaction, lock wait or lock. A cancelled Future never counts. If quiescence
+  is still not confirmed, the teardown deletes nothing and throws a distinct
+  `AS18 outer fixture cleanup withheld` failure caused by the run's own cleanup
+  failure.
+- Bounded and atomic: otherwise the teardown runs one `fixtureTransaction`
+  (10 s, `lock_timeout` 5 s, `statement_timeout` 8 s). In it, the same FK-ordered
+  deletes remove the rows of any run fixture not yet `CLEANED`, then the primary
+  fixture. A failure rolls the whole transaction back, so no partly deleted fixture
+  remains. Tests without worker runs keep the same deletes, now atomic and bounded.
+- Fail closed: both a withheld and a rolled-back outer cleanup record the failure
+  through `AbstractIntegrationTest.recordIsolationLoss`. The container is shared per
+  JVM, so the base class's `@BeforeEach requireSharedPostgresqlIsolation` then fails
+  every later integration test in that JVM, in any class. Each such failure carries
+  the original failure as its cause, so the run cannot pass. Nothing truncates,
+  resets the context or stops the JVM. Only a qualification test that simulated a
+  loss clears it, and only that exact failure (`clearSimulatedIsolationLoss`).
+- Unchanged: `AttemptWorkers`, the AS18-IR-02 gate and recovery, the
+  `STATUS_UNKNOWN` handling and all existing oracles.
+
+**Regression oracles (real PostgreSQL).** Each new case calls the real JUnit methods,
+`deleteAttemptFixtures()` and `requireSharedPostgresqlIsolation()`, directly.
+
+- `as18Ir03OuterTeardownWithholdsCleanupAndFailsClosedWhileWorkerQuiescenceIsUnconfirmed`
+  uses a test-only seam (`forceUnconfirmedQuiescence`) so the real gate reports
+  unconfirmed quiescence. The worker is not actually blocked: it really commits a
+  Question and terminates. The run withholds its cleanup (`WITHHELD`). The outer
+  teardown then deletes nothing: independent reads still see all 13 primary rows,
+  every fixture row and the worker's Question. Its failure is distinct from the
+  primary, is caused by the run's cleanup failure and is recorded as the isolation
+  loss, and the guard refuses with it as cause. The primary
+  (`Injected AS18-IR-03 primary failure`) still cannot conceal its cleanup failure.
+  The seam and the recorded loss are then restored. The JUnit teardown re-checks the
+  real gate and removes every row.
+- `as18Ir03OuterTeardownClosesAnUnclosedWorkerRunAndDeletesOnlyOwnedRowsAfterQuiescence`:
+  a run is left unclosed after a committed same-Course worker write. The teardown
+  closes it (`CLEANED`, `STATUS_COMMITTED` at the gate, resources released). It
+  removes every primary and fixture row and the worker's Question, records no loss,
+  and leaves another instructor's Course and Skill untouched.
+- `as18Ir03FailedOuterCleanupRollsBackAtomicallyAndFailsLaterIntegrationTestsClosed`
+  takes the ordinary path, with no worker run. An unowned Skill in the primary
+  Course makes `DELETE courses` fail (`23503`, `fk_skills_course_id`), the failed
+  probe's shape. All 13 primary rows survive, including those deleted earlier in the
+  same transaction. The failure is recorded and the guard refuses with it as cause.
+
+**Executed commands (macOS, Docker 29.8.1, Testcontainers PostgreSQL, JDK 25.0.4.1;
+`-Djacoco.skip=true`).** Tested working tree: `0feaddd` plus this remediation, the
+tree committed as the remediation commit.
+
+```bash
+cd backend
+./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
+  '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime#as18*+failureBeforeBlockerCommit*+cleanupFailureCannotQualify*+rollbackAndCloseFailures*+jdbcCompletionWait*'
+# -> 35/0/0/0: 21 as18* (18 existing incl. the non-cooperative worker case, 3 new)
+#    and 14 AS08 AttemptWorkers qualification cases
+./mvnw -B verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+# -> 757/0/0/0 across all integration classes (TimedAttemptRuntime 100/0/0/0), BUILD SUCCESS, 3 min 24 s
+# Mutants (temporary, restored byte-identically by checksum), '#as18Ir03*' only:
+#   M3 previous unconditional autocommit teardown -> 3/3 detected; the withheld case
+#      reproduces the reported fk_skills_course_id teardown failure
+#   M4 outer teardown ignores the run outcome -> withheld case fails
+#   M5 no isolation-loss recording -> withheld and rolled-back cases fail
+```
+
+Counts are run/failures/errors/skipped. The production source, unit tests
+(`QuestionBankServiceTest`, `AttemptServiceTest`), migrations, OpenAPI, decisions
+including ADR007 §17, the runtime privilege matrix and all other non-test files are
+byte-identical to `0feaddd`. Not run, by risk: the 191 unit tests, because no
+production or unit-test file changed; the frontend, E2E, VM and release suites;
+hosted CI was not awaited.
+
+**Self-audit.**
+
+1. The outer teardown deletes nothing unless every registered run is confirmed
+   quiescent.
+2. No exit can bypass registration. A run registers before its first submission, and
+   an unclosed run is closed by the teardown.
+3. A cancelled Future never authorizes cleanup.
+4. No cleanup failure is lost. A withheld or rolled-back cleanup throws and is
+   recorded. A run that the teardown closed throws after a safe cleanup.
+5. After a loss, every later integration test in the JVM errors.
+6. Every outer cleanup step is bounded.
+7. Successful and ordinary cleanup pass across the full integration suite.
+8. `AttemptWorkers` and the 14 AS08 cases are unchanged and pass.
+
+Residuals, accepted:
+
+- AS08 cases that use `AttemptWorkers` without a `CoverageWorkerRun` are not
+  quiescence-gated, which is outside AS18-IR-03. Their outer cleanup is now bounded
+  and atomic and fails closed.
+- Teardown failures in other integration classes do not record a loss. Only the
+  guard is shared.
+- The fail-closed guard covers the classes that extend `AbstractIntegrationTest`.
+  `SharedRestInfrastructureIntegrationTest` uses no database.
+
+Provenance: this remediation was made by the Project Leader with AI assistance
+(Claude Code). Under the recorded agreement, it carries the contributor identity
+used by every PR-exclusive commit. Verdict:
+**AS18_IR03_TARGETED_TEST_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**. AS18-IR-03 is
+`FIXED_AUTHOR_VERIFIED`, not independently verified. AS18-IR-02 and AS18-R06 are
+remediated within author verification, and their independent closure is pending.
+Still open:
+
+- a final micro-delta independent review;
+- Assessment/Adaptive CODEOWNER review, plus Leader review of the
+  `AbstractIntegrationTest` change;
+- required hosted CI and CodeQL, and the protected squash merge;
+- AD08/AD13, QA03/QA04, release and deployment.
+
+## PR #304 AD10 completion audit and bounded AD16 guidance — 28 November 2026
+
+**Verdict: AD10_OWNED_SCOPE_COMPLETE_WITH_EXPLICIT_INTEGRATION_BLOCKERS.** This is
+OpenAI Codex author-side implementation, audit and verification, not independent
+acceptance. Refs #167. CT25 offer/binding/skip and the complete course-guidance
+read are delivered. CT25.init is still blocked by the substantial AD13 execution
+implementation; diagnostic submission does not yet persist initial mastery through
+that path. No Issue is declared complete and no release/deployment is authorized.
+
+### Baseline, authority and effective contracts
+
+The Project Leader explicitly authorized PR #304 implementation/remediation,
+normal commit/push, documentation and PR metadata updates, and cumulative upstream
+additions below approximately 40% of each owning Issue. Larger or uncertain slices
+must be deferred. Initial HEAD `463145ac23d6b1f1e1a4ddb2a1cddd6b72be3550`, latest main
+`e76b375caf10603c0e121b1eb3ba028b001e4610`, incoming merge base
+`fe3160d535b33652587e14e2fc55ca267f6a5222`; divergence 1 PR-only / 5 main-only commits.
+A separate clean clone preserved all pre-existing worktrees. Normal synchronization
+commit `30ef07c` retains both histories; the incoming contributor commit is an
+ancestor. No published history was rewritten. The original Git author and committer
+fields are exactly `Tên của bạn <thanhtran.3112006@gmail.com>`; the Leader expressly
+authorized their reuse. These fields are declared attribution, not legal-identity,
+account-authentication, personal implementation, signature or review evidence.
+OpenAI Codex produced the remediation, tests and documentation. No signature or
+review record is forged. Publication uses the authenticated Leader account.
+
+Root CLAUDE.md available in the original checkout was read in full, together with
+AGENTS.md, CONTRIBUTING.md and CODEOWNERS. No nested backend/docs instruction was
+found. Requirements §5.3, architecture US-03/06/07 and module flow, repository tree,
+adaptive-learning and data-model ownership, OpenAPI and the relevant testing
+allocation were checked against production. The original local Graphify graph dates
+from 5 November and predates this placement code; source inspection is the evidence,
+not that stale graph. No graph generation or semantic extraction was performed.
+Cross-session archive retrieval was unnecessary.
+
+The effective decisions are ADR005 CT06-PRODUCTION-2026-11-08-r1 and
+CT24-CALCULATION-2026-11-08-r2; CT06-ENABLEMENT-2026-11-08-r2 with N1 and R1,
+its retained R2/R3 transport/traceability corrections; ADR007 CT04/CT08 evidence
+with §§16–17 ancestry companions; ADR011 §§3–7,9,11–16,19–21 (including all
+pre-integration corrections within the same r1 revisions); ADR013 §19's practice
+boundary; and ADR016 categorical persistence. No former Interim-only restriction,
+obsolete unconditional settings replacement or pending pre-Batch-6 event mechanism
+is treated as effective. Live CT25 #141, CT06 #24 and CT24 #25 histories confirm
+integration of ADR005 via `81806fc` and ADR011 via `c80fda9`, plus the Leader's
+15 November review/approval attestation. That attestation is distinct from a GitHub
+APPROVED review. Operational-risk acceptance, CODEOWNER/protected integration and
+runtime acceptance are not inferred.
+
+Live PR #304 had no submitted review or review thread. Open PRs were inspected:
+#299 changes only MasteryProgressTransactionIntegrationTest (QA04), #298 adaptive
+E2E, #308 Mastery Map frontend, #294 learner quiz frontend and #310 sample data.
+No competing production AD13/AD08/AD16 implementation was imported. Those other
+PRs were not changed, reviewed or accepted here.
+
+### Completeness inventory
+
+The status labels below use the task's classification vocabulary. Existing pure
+calculators and producer seams are distinguished from their missing orchestration.
+
+| Requirement | Incoming status | Final status and evidence |
+|---|---|---|
+| CT25.scope, captured-question skills | BLOCKED_BY_UPSTREAM | BLOCKED_BY_UPSTREAM for initialization; existing Attempt capture and QuizSubmittedEvent.AnswerEvidence carry skill IDs, but AD13 does not consume them |
+| CT25.init, exactly assessed skills persisted | MISSING_IMPLEMENTATION | BLOCKED_BY_UPSTREAM: MasteryUpdateService and QuizSubmittedEventListener remain zero-byte scaffolds; no alternative diagnostic writer added |
+| Course-configured exact classification | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IMPLEMENTED_AND_VERIFIED for the existing AD09 pure calculator/classifier; integration remains BLOCKED_BY_UPSTREAM on AD08 parsing and AD13 invocation |
+| Out-of-scope mastery preservation | BLOCKED_BY_UPSTREAM | BLOCKED_BY_UPSTREAM for submission initialization; offer/guidance issue no writes and isolation is verified |
+| Duplicate/reordered diagnostic evidence | BLOCKED_BY_UPSTREAM | BLOCKED_BY_UPSTREAM for mastery effects; Assessment's existing one-time terminal/event and latest tuple remain unchanged and targeted producer tests run |
+| CT25.skip | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IMPLEMENTED_AND_VERIFIED for backend no-effect semantics and canonical nextLessonId/revisit; actual frontend navigation is outside this backend delivery |
+| CT25.binding, authoritative Quiz | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IMPLEMENTED_AND_VERIFIED: current membership/flag/policy-presence/skills/stored-row absence and Assessment ID; real start/resume/expiry/one-time gate tests |
+| Explicit Unknown versus absent row | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IMPLEMENTED_AND_VERIFIED: all four stored states suppress the offer, absent rows do not |
+| Trusted learner/Course and admission | PARTIALLY_IMPLEMENTED | IMPLEMENTED_AND_VERIFIED: public-state re-admission and full-state equality before Adaptive reads; foreign learner, stale settings and refused admission tested |
+| Both placement entry transactions | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IMPLEMENTED_AND_VERIFIED: real Spring proxies, MANDATORY/no caller, wrong isolation/read-only refusal, same-snapshot writer interleaving and PostgreSQL transaction facts |
+| GET adaptive-guidance | MISSING_IMPLEMENTATION | IMPLEMENTED_AND_VERIFIED: complete B6 wire response, no-store, authentication/syntax/CT03, actual warnings, newest visible history, no fallback and no writes |
+| Recommendation validity | MISSING_IMPLEMENTATION | IMPLEMENTED_AND_VERIFIED for course guidance: real CT07 engine; completed remedial stays visible; hidden/stale/changed selected draft hidden; unrelated rename retained; newest-instant tie fails 500 |
+| REST/frontend mastery map | BLOCKED_BY_UPSTREAM | BLOCKED_BY_UPSTREAM: AD16 map/insights/Home and frontend consumers are not delivered |
+| Atomic submission/mastery/progress/history | MISSING_IMPLEMENTATION | BLOCKED_BY_UPSTREAM: requires the complete AD13 unit and QA04 qualification; passing read tests is not atomic initialization evidence |
+| Local deterministic coverage | PARTIALLY_IMPLEMENTED | IMPLEMENTED_AND_VERIFIED for delivered offer/guidance slice; missing initialization scenarios are explicitly blocked, not counted as passing |
+
+`PlacementDiagnosticServiceTest`, the `ad10*` cases of
+`AdaptiveLearningFlowIntegrationTest`, the existing `b8*` cases and targeted
+Assessment/Adaptive persistence suites supply the executable evidence. The
+initialization, replay and atomicity rows above are not declared implemented by
+Mockito tests, pure arithmetic or stored fixtures.
+
+### Cumulative upstream accounting
+
+Percentages are behavioral estimates of the whole owning Issue, not line/file
+counts. They are not project completion percentages.
+
+| Issue | Necessary capability and estimate | Disposition / AD10 impact |
+|---|---|---|
+| AD06 #42 | 0% new: categorical upsert and append-only history already merged | Reused; no write mechanism changed; read addition belongs to AD16 |
+| AD07 #165 | 0% new: Course skills, prerequisites and Lesson mappings already merged | Reused own-module repositories; no owner-only cross-module projection exposed |
+| AD08 #166 | About 15–25% for a standalone policy parser, but the settings/readiness/ETag/enablement use case remains largely absent | No standalone unused parser added: offer/guidance consume presence only, not threshold values; AD13 must consume validated policy, and actual Instructor configuration remains blocked |
+| AD09 #58 | 0% new: exact calculator/classifier already implemented | Reused as evidence of arithmetic only; no defaults or minimum-attempt rule introduced |
+| AD11 #168 | 0% new: decision and warning engine already implemented | Reused unchanged for read-only draft validity/warnings |
+| AD13 #169 | About 80–100%: listener, policy/evidence validation, latest-evidence classification/persistence, readiness, Course skips, history effects and rollback/duplicate/reorder verification | Above 40%; deferred as one cumulative unit. A diagnostic-only subset would violate ADR011's ordinary eligible-evidence path; CT25.init/atomic/replay effects remain blocked |
+| AD14 #170 | 0% new: history insert and recommendation event already implemented | Existing writes untouched; current history SELECT is accounted under AD16 |
+| AD16 #171 | About 25–35%: one complete course-guidance read/REST of the broader map/owner-insights/history/Home/reporting read inventory, plus its newest-history query and runtime SELECT | Within 40%; implemented together, including authorization, engine validity, warnings, cache policy, persistence privilege and real PostgreSQL tests. Map/latest score, owner detail/list/history/attempts, Home paging and reporting remain separate |
+| AS08 #159 | 0% new: diagnostic start/resume/one-time lifecycle and selection already merged | Reused without duplicating Quiz selection or expiry ordering |
+| AS12 #161 | 0% new: immutable event and submit/finalize publication already merged in `fe3160d` | Existing ordinary event preserved; no second subscriber or direct Adaptive call |
+| AS16 #162 | 0% new: admitted result/evidence reads already present | Not needed by this guidance response; no execution-only evidence read called |
+| AS18 #164 | 0% new: owner/execution coverage already merged via #307 at latest main | Not a missing producer here; AD13 readiness remains the missing consumer |
+| CO14 #177 | 0% new: stored configuration and Course-root guard already present | Reused through CT33; Adaptive does not write Course storage |
+| CO15 #178 | 0% new: learner snapshot and execution/progress participants already present | Reused read path; AD13 must still call write participants in the approved transaction |
+
+AD16 accounting includes all new production/query/DTO/security/privilege/test
+responsibilities in this PR, not separate artificially small sub-slices. No
+upstream Issue is closed or marked complete.
+
+### Technical decisions and author audit
+
+D1 (existing approved obligation, implementation choice): a public LearnerCourseState
+record is not an admission capability. Re-read Course's approved admitted projection
+in the caller's same snapshot, compare the whole record, then use it. This rejects
+foreign/stale/unadmitted data before mastery reads, costs one additional admission
+read and introduces no token, cache, new port or Course-exported internal marker.
+An allowlist alone cannot establish identity or same-snapshot provenance.
+
+D2 (bounded AD16 implementation choice): implement the full existing guidance
+contract using MasteryQueryService, MasteryController and MasteryResponses; use
+existing AdaptiveDecisionEngine rather than a second routing/visibility algorithm.
+Select the newest continue/remedial before filtering; fetch at most two rows to
+reject equal greatest instants. Do not fabricate guidance when no valid stored row
+exists. Nested immutable application/DTO records stay in approved existing files.
+No new endpoint shape, migration, file location or contract amendment is selected.
+
+D3 (delegated missing consumer privilege): r18 adds only path_recommendations
+SELECT to existing INSERT within ADR012 §19.2. The exact rationale/authority and
+unexecuted production grants are in deployment.md. No history rewrite is allowed.
+
+D4 (scope/contract reconciliation): retain CT25.init in AD13's one ordinary
+QuizSubmittedEvent path. Do not implement a diagnostic-only listener or a parallel
+persistence path to evade the upstream ceiling. Null policy initializes nothing
+under that future path; malformed consumed policy must fail integrity validation.
+This read consumes only policy presence and never classifies, validates numeric
+thresholds or asserts a valid settings API exists.
+
+| Finding | Severity | Remediation and final author disposition |
+|---|---|---|
+| F01 public-state overload trusts arbitrary learner/configuration before mastery read | P2 | Same-snapshot Course re-admission + full equality, negative unit/real PostgreSQL tests and exact caller allowlist; FIXED_AUTHOR_VERIFIED |
+| F02 UUID entry has no local guard when joining an incompatible caller (its real Course provider already refuses) | P3, defense/contract enforcement | Explicit transaction guard before providers; real proxy tests cover both entries; FIXED_AUTHOR_VERIFIED |
+| F03 AD16 course-guidance binding absent | P2 scope omission | Complete approved composition and REST, actual warning/history semantics, no-store and minimal SELECT; FIXED_AUTHOR_VERIFIED within bounded upstream scope |
+| F04 AD10 initialization/replay/atomic tests absent because AD13 is unimplemented | P1 functional incompleteness | Explicit integration blocker, above upstream ceiling; no false completion, no alternative path; UNRESOLVED_UPSTREAM |
+| F05 PR placeholder/verification inventory omits real boundaries | P3 | Refs #167, accurate scope/title/description and documentation synchronized; FIXED_AUTHOR_VERIFIED on publication |
+
+The final self-audit covers the whole main-relative diff: eligibility, actor/Course
+isolation, complete DTOs, failure confidentiality, transaction joining and snapshot
+coherence, no read writes, newest guidance uniqueness, exact engine validity,
+immutable history, ordinary event architecture and directly affected consumers.
+No other known actionable in-scope defect remains after remediation. No independent
+review/acceptance or protected merge readiness is claimed. Remaining AD13 scope is
+functional incompleteness, not a passing exception to US-03.
+
+### Commands and executed evidence
+
+Environment: Java Temurin 25.0.4.1, Maven Wrapper 3.9.16, macOS arm64,
+Docker Desktop 29.8.1, repository-built disposable PostgreSQL 17.11. Final source
+was restored after the negative control; final targeted runs are sequential.
+
+```sh
+# From backend/: production and all test sources compile, then 255 unit cases pass.
+./mvnw -B -q -Dtest=PlacementDiagnosticServiceTest,AttemptServiceTest,LessonProgressServiceTest,MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest,PracticeDifficultySelectorTest,PracticeQuizProfilesTest test
+# 255 tests, 0 failures/errors/skips. PlacementDiagnosticServiceTest: 17 cases.
+
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad10*+b8*,AssessmentPersistenceIntegrationTest*,AdaptivePersistenceIntegrationTest'
+# 147 tests, 0 failures/errors/skips: flow23 (AD10=17, practice=6), Assessment100,
+# Adaptive persistence24. The wildcard explicitly includes nested Assessment runtime.
+
+# Original placement production source from 463145ac, final regressions, backend/:
+./mvnw -B -q '-Dtest=PlacementDiagnosticServiceTest#publicStateCannotReadAnotherLearnerOrStaleConfiguration+publicStateRechecksAdmissionEvenWhenSuppliedStateWouldSuppressOffer+courseEntryRefusesAnIncompatibleExistingTransactionBeforeAnyProviderRead' test
+# Negative control: 3 tests, 3 expected failures, no errors/skips, exit1.
+# A finally block restored the final production bytes before the passing 255-case run.
+
+# From repository root:
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+# PASS: all 27 relations and r1–r18 documentation/matrix match; malformed inputs refused.
+bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+# PASS.
+git diff --check
+# PASS.
+```
+
+OpenAPI was parsed with duplicate-key rejection; all 946 references resolve.
+Semantic comparison with origin/main confirms that every schema and operation
+shape is unchanged; only guidance's description/implementation-status changes.
+The final commit is identified by the delivery report and evidence manifest;
+production/test blob identity is checked against that commit before publication.
+
+Intermediate failures are retained as limitations, not passing evidence: the
+sandbox prevented Mockito JVM attachment (rerun with authorized environment access);
+adding a second repository method required adapting two append-only test doubles;
+one overlapping compile/test run lost an anonymous test class artifact (final
+builds run sequentially). The first restricted-role fixture omitted Course
+admission's learning_materials column SELECT; the fixture was corrected to the
+already-approved columns, then the full 147-case run passed. No production grant
+was expanded for that fixture correction. The initial 15-case AD10 pass and
+intermediate 76-case run are superseded and not added to the final totals.
+
+No full repository verify, unrelated frontend/browser/E2E, deployment, migration,
+production operation or CI dispatch/poll was run. Linux VM runtime/containment
+scripts were syntax-checked and their consumer probes synchronized; their full
+runtime execution is deliberately not claimed on this macOS host. The new read's
+actual Spring/JPA/PostgreSQL restricted-role test and revoked-history-SELECT
+negative control are local evidence; they do not replace Linux qualification.
+
+### Remaining handoffs
+
+AD13 must implement every ordinary quiz kind under the existing synchronous,
+held-Course-root, read-write READ COMMITTED publication/listener/mastery/progress/
+history transaction. AD08 must provide closed-schema policy parsing and the
+approved settings/enablement behavior, without defaults. AD16 retains map/latest
+scores, Home and owner insight/history operations; FE09 and later consumers must
+implement actual navigation/display. QA03/QA04, independent CODEOWNER review,
+current-head protected checks, any operational-risk acceptance required by ADR011
+§5 and authorized runtime grants/deployment remain separate gates. No CI result
+is awaited or asserted for this delivery.
+
+## PR #304 targeted AD10-IR-01/02 remediation — 28 November 2026
+
+### Authority, baseline and dispositions
+
+The Project Leader's "Targeted Remediation — AD10-IR-01 & AD10-IR-02, Course
+Mapping Integrity and Contract Consistency" instruction supersedes the preceding
+read-only restriction and authorizes implementation, bounded necessary technical
+decisions, tests, documentation, commit/push and the PR-description update.
+Incoming reviewed HEAD is `2b4ae3d2f591bdb9568a3857757bf407ec668e5a`; refreshed main
+is `e76b375caf10603c0e121b1eb3ba028b001e4610`, already its ancestor, so no new
+synchronization merge is needed. Existing user worktrees are preserved; work and
+temporary controls use the isolated review clone.
+
+Both findings are **FIXED_AUTHOR_VERIFIED**, not independent closure. OpenAI Codex
+now acts as remediation author. No full AD10 acceptance, GitHub approval, protected
+integration, CI success, release, runtime grant or deployment is implied.
+
+| Finding | Change and discriminating evidence |
+|---|---|
+| AD10-IR-01 (P2) | `MasteryQueryService` validates every stored mapping target through Course before publication filtering. ADR011 §22 records `CT33-MAPPING-ANCESTRY-2026-11-28-r1`, a void assertion in existing `CourseStructureService`, with MANDATORY read-only REPEATABLE READ and its explicit guard, current-Learner CT03 re-admission, and the sole allowlisted guidance caller. Foreign published/hidden targets both return safe no-store 500; valid hidden same-Course mappings remain accepted and excluded from guidance. |
+| AD10-IR-02 (P3) | Guidance's OpenAPI response-200 description now states the implemented read and retains the explicit AD13, frontend, independent-acceptance, protected-integration and deployment limits. All approved operation/schema shapes remain identical. |
+
+Course reuses its existing internal scalar Lesson → Chapter → Course query. No
+hidden projection, Instructor impersonation or cross-module repository access is
+introduced. An empty target set still requires admission. Incompatible outer
+transactions fail before admission or ancestry reads; missing targets fail
+integrity validation inside the admitted snapshot. Existing owner and learner
+structural projections retain their audiences. CT17 r18 and every grant,
+column inventory, ownership rule and infrastructure script are unchanged: existing
+SELECT covers the query's Lesson/Chapter ancestry columns.
+
+### PostgreSQL controls and snapshot evidence
+
+Five new PostgreSQL invocations in `AdaptiveLearningFlowIntegrationTest` cover:
+
+- Foreign-Course targets with each publication status: safe 500, no-store, no
+  foreign identifiers/exception text and unchanged persisted state (two cases).
+- Valid hidden same-Course mapping: 200, canonical published population and valid
+  stored current guidance unchanged; removing only the hidden mapping leaves the
+  complete response identical. GET writes nothing.
+- The real Course proxy: no caller transaction, wrong isolation/read-only state,
+  non-Learner and non-member refusal, missing target integrity failure, and actual
+  PostgreSQL repeatable-read/read-only facts with no assigned write transaction ID.
+- An already established snapshot while another connection commits a deliberately
+  corrupt hidden-Lesson move to a foreign Chapter. The bounded writer statement
+  commits before the reader continues; the existing snapshot accepts the old
+  ancestry, an independent committed read sees the move, and a fresh HTTP read
+  fails 500. No sleep or scheduling assumption is used.
+
+Negative controls use the same final regression tests in the disposable checkout:
+
+1. Restore only incoming `MasteryQueryService` production bytes: the two foreign
+   mapping cases fail **2/2**, actual 200 instead of required 500 (exit 1, no
+   errors/skips).
+2. Mutate the fixed composition to reject any non-published mapping: the valid
+   hidden-mapping positive control fails **1/1** (exit 1, no errors/skips).
+
+Each control restores the exact fixed production bytes in a `finally` block.
+The final passing verification below runs after restoration. A first test-compile
+attempt passed the suite's long wait constant to JDBC's int query-timeout argument;
+it ran no tests and is not a negative-control result. The test-only conversion was
+corrected with `Math.toIntExact`; only freshly generated reports are counted.
+
+### Executed focused verification and limits
+
+Environment: macOS arm64, Java Temurin 25.0.4.1, Maven Wrapper 3.9.16,
+Docker Desktop 29.8.1 and repository-built disposable PostgreSQL 17.11.
+
+```sh
+# backend/: final fixed production/test bytes, sequential runs
+./mvnw -B -q -Dtest=PlacementDiagnosticServiceTest test
+# PASS: 17 tests, 0 failures/errors/skips; AST allowlist includes the new assertion.
+
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad10*+b8*'
+# PASS: 28 PostgreSQL tests, 0 failures/errors/skips.
+# Existing 17 AD10 + 6 practice cases, plus 5 targeted mapping-remediation cases.
+
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+# PASS: 27 relations, unchanged r1-r18 matrix, malformed inputs rejected.
+bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh
+# PASS; no infrastructure source changed.
+git diff --check
+# PASS.
+```
+
+The selected flow cases retain placement admission and diagnostic semantics,
+latest-history visibility/tie handling, exact reasons, non-mutation, coherent
+snapshots and practice behavior. The existing restricted-role case executes the
+complete guidance including its valid hidden mapping under SET LOCAL ROLE with
+only the approved reads; revoking history SELECT still fails. This verifies the
+new assertion without widening runtime privileges. OpenAPI duplicate-key checking
+passes and all 946 references resolve; comparison with incoming HEAD proves that
+only the guidance response-200 description changed.
+
+The focused post-remediation author audit found no remaining actionable defect in
+this delta. Production/test hashes are checked against the final remediation
+commit and retained with logs/reports in the delivery evidence. Earlier independent
+255-unit/147-PostgreSQL and real-backend results apply to their reviewed SHA and
+are not re-counted as new remediation evidence. No unrelated suite, full repository
+verify, browser/E2E run or CI dispatch/query/wait was performed. The complete Linux
+qualification scripts and backend image were not rerun for unchanged grants/SQL;
+local restricted-role proof does not establish VM-host acceptance or real grants.
+
+`Refs #167` remains: CT25.init and the ordinary synchronous AD13 mastery/progress/
+history execution are still blocked, as are full AD10 completion and diagnostic
+activation. AD08 settings/policy parsing, remaining AD16 functionality, frontend,
+QA03/QA04, independent delta review and CODEOWNER/protected gates remain separate.
+Git author and committer retain the exact task-authorized original contributor
+fields; authenticated pusher is `chi-thanh-nguyen`. AI-assisted implementation,
+tests and this author audit are attributed to OpenAI Codex. Declared Git fields
+are not legal-identity or personal-implementation proof.
+
+## IN20 PR #312 author verification — 28 November 2026
+
+Authority: the Project Leader's “IN20 Full Implementation Completion, Bounded
+Upstream Remediation and Comprehensive Final Self-Audit” instruction. Starting PR
+HEAD `0843fff73b39d1fcf7a1548fe6a9294f393db7ce`; main and merge base
+`e76b375caf10603c0e121b1eb3ba028b001e4610`. The following commands ran locally on
+that HEAD plus the remediation recorded by PR #312. The final commit contains the
+same tested Java sources and tests; subsequent changes record evidence only.
+No hosted CI was queried, triggered manually, rerun or monitored.
+
+### Requirement, source and test matrix
+
+Initial states refer to source inspection of the starting PR, not its old description
+or Issue publication statuses. Final `complete` means author-verified implementation,
+not independent review, QA acceptance, integration into main or deployment.
+
+| Checkpoint | Initial | Final source | Executed evidence |
+| --- | --- | --- | --- |
+| IN20.courses: hidden/published, literal case-insensitive substring, status filter | Implemented; PostgreSQL unverified | `AdminCourseService.list` → `CourseManagementService.listCoursesForAdministration` → `CourseRepositoryImpl.findForAdministration` | `AdminCourses.listingUsesLiteralSubstringCOrderingPagingAndFormerInstructorNames` |
+| CT12 C-collation title/UUID order, paging/defaults/totals | Implemented; incomplete verification | Same public list chain; `AdminCourseSearch` | Same integration case (case and title ties, beyond-last-page totals); service/DTO tests |
+| One read-only REPEATABLE READ snapshot for Course and names | Implemented; unverified | `AdminCourseService.list`, joining Course/Auth reads | `courseRowsAndAuthNamesShareOneReadOnlyRepeatableReadSnapshot`: concurrent committed rename/title change between reads, old coherent projections retained |
+| Distinct page-only IDs, ≤100, one Auth summaries call | Implemented; incomplete verification | `instructorNames` → CT01 `userSummaries` | Service 100-ID and repeated-ID cases; Auth five-case user-summary suite; snapshot spy |
+| Nullable and former-Instructor names; no catalogue name lookup | Implemented; incomplete verification | `AdminCourseItem`, `AdminResponses.AdminCourse` | Unit missing-name case; PostgreSQL former-role list/hide; never-call catalogue lookup assertion |
+| Administrator only, no inheritance, Course public boundaries | Implemented at service, REST default-denied | Admin role admission and Course public seams only | Service denial tests, real denied/read cases, HTTP Learner/Instructor matrix; boundary source inspection |
+| IN20.audit: one READ COMMITTED unit, Course root first, fresh state | Implemented; unverified | `AdminCourseService.hideCourse` → Course `participateInRoot` | Observed PostgreSQL blocker barrier, committed authoring title read after wait; root participant tests |
+| CT21 no cascade, CT22 reconciliation, owner republish | Implemented; unverified | Existing Course hide/reconciliation and Instructor publication | `hideCommitsExactlyOneCanonicalAuditRowAndNoOpDoesNotAudit`, `ownerCanRepublishAndHideHasNoLessonCascade` |
+| Exactly one canonical course_hidden audit per change, none for no-op/read/denial/missing | Implemented; incomplete verification | `hideCourse` → `AuditLogService.record` | Real changed/no-op, read, denial/missing cases; actor/action/type/UUID/time and microsecond assertions |
+| Atomic rollback including reconciliation/audit and subsequent provider failure | Weak ghost-principal oracle | Same caller transaction, MANDATORY audit; no new transaction | Actual audit INSERT trigger raises P2001 only after Course hidden and Enrollment reconciled; independent committed reads prove rollback; summary failure after audit also rolls back |
+| Concurrent hide, authoring, coverage and progress serialization | Missing verification | Existing Course root protocol, unchanged | Simultaneous hides yield exactly one change/audit; bounded barriers observe hide waiting for guard, real authoring, graph/lesson mapping and progress writers |
+| IN20.rest: exact authenticated GET/PUT activation and default deny | Missing route bindings | `SecurityConfig.ADMIN_COURSE_OPERATIONS` | 34 HTTP cases through actual security; unrelated Admin methods/paths remain denied |
+| Authentication before transport validation | Pre-security form decoder not excluded | Same exact operations excluded from form decoding | Invalid/revoked/locked sessions; actual form filter before security with malformed form data |
+| Role/resource before body; missing+invalid body 404 | Defective 400 before missing 404 | `requireCourseForHiding` → Course-owned `requireCourseForAdministration` | Existing/missing × malformed/empty/invalid-value HTTP bodies; admission does not mutate |
+| Strict JSON, escapes, UUID, media/query validation | Regex rejected valid escapes; empty-media and shortened-UUID gaps | `AdminRequests` strict mapper, media/UUID parser; query prevalidation | DTO matrix; HTTP duplicate/unknown/null/coercion/trailing JSON, valid escapes, overflow/duplicates/invalid params, media/path matrix |
+| Safe ProblemDetail, exact response fields, no-store | Success only explicitly; HTTP unverified | Exact security header writer, shared errors, `AdminResponses` | 200/400/401/403/404/415/500 headers and safe 500 body; exact page/course/change field sets |
+| CT17 runtime-role sufficiency and containment | Grants already present; unverified | Existing executable matrix, unchanged | Real role copied from deploy.sh: list, admission, root lock, hide, reconciliation and audit work; audit UPDATE/DELETE/TRUNCATE, identity writes, DDL fail 42501; matrix-contract script passes |
+| Placement and contract/document synchronization | Three new test paths unresolved; implementation markers stale | ADR012 §22; CT14 IN20 placement; OpenAPI; existing frontend types | Two suites consolidated without loss; one justified service suite; JSON/schema-preservation check; focused TypeScript check |
+
+### Exact local validation
+
+From `backend/`:
+
+```bash
+./mvnw '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint' verify
+```
+
+Final run: **123 unit, 86 integration, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**
+(38.107 seconds). Unit counts: CourseServiceTest 85, Auth UserSummaries 5,
+AdminRequestsTest 11, AuditLogServiceTest 10, AdminCourseServiceTest 12.
+Integration counts: AdminCourseEndpoints 34, AuditLogReadEndpoint 30, shared
+InteractionAdmin suite 22 (13 IN20 cases plus 9 existing IN10/CO12 cases). Surefire/
+Failsafe nested-suite summary lines include enclosing tests; do not add the XML
+aggregate again. Explicit `$UserSummaries` selects the existing Auth nested suite.
+The shared AbstractIntegrationTest built the DP01-hardened PostgreSQL image, ran
+Flyway and used a disposable container, with scheduler disabled and synthetic data.
+
+Earlier focused run, before the three extra closure cases: **123 unit + 83 integration**,
+all successful. An earlier parser run executed 15 tests and failed one old assertion
+that incorrectly rejected a legitimate JSON escape; the assertion was corrected to
+accept valid JSON while retaining duplicate/unknown/type/trailing rejection. Test
+consolidation also exposed preparatory compilation errors (unclosed test class and
+an ambiguous boxed-number assertion); both were corrected before successful execution.
+The 17-case focused unit run also passed. These are distinct runs, not additive totals.
+
+The reported `CourseServiceTest.notificationContextHasOnlyTheApprovedProductionCallers`
+passed on macOS before and after the compatibility change. Inspection confirmed the
+Windows mismatch: platform-separated relative paths were compared with slash-only
+allowlist entries. Normalizing `File.separatorChar` to `/` preserves that exact
+allowlist. Windows execution was **not** performed.
+
+From the repository root:
+
+```bash
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+node /Users/nguyenchithanh/CodeProjects/codemastery/frontend/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler frontend/src/features/admin/course-management/types/adminCourseTypes.ts
+git diff --check
+```
+
+All passed. The TypeScript check uses the existing installed compiler and follows
+only the changed wire types and their shared API import; no frontend build ran.
+OpenAPI remains JSON-compatible YAML: parsing and comparison with the base verify
+unchanged schemas and only the two IN20 operation status/description updates.
+
+### Upstream disposition and remaining acceptance
+
+CO06 (#172) already provides list/hide, root enforcement and CT22 reconciliation.
+Its only required addition is one Course-owned read admission responsibility (ADR012
+§22), estimated about **5%** of CO06's aggregate implementation responsibilities:
+compare one plain existence read with Course/Chapter/Lesson authoring, ordered
+structure, publication, transactional reconciliation and fourteen REST operations.
+This is a functional/complexity estimate, not a line-count calculation, and below the
+30% delegation ceiling. IN10 (#184) recording and Auth CT01 providers need **0%**
+additional production capability. Security activation is directly authorized IN20
+integration. CT17's existing r17 matrix suffices: no redundant revision or wider grant.
+
+The AD08 #166 readiness/settings application service is still an empty scaffold on
+this main baseline; completing that consumer would be approximately 100% of AD08
+and is outside this bounded upstream authorization. AS18 #164 is already implemented
+on main in `QuestionBankService.readCoverage`/`readCoverageForExecution`; it needs no
+IN20 production change. Full readiness-consumer race acceptance remains with AD08
+and QA06, rather than requiring IN20 to implement the whole settings Issue. IN20's root participation is verified against the
+actual shared guard, actual graph mapping/authoring and progress writers; no claim
+of executing a missing readiness service is made. This leaves no missing IN20
+production-code checkpoint, and does not prove whole Batch 7 acceptance.
+
+Author-side self-audit remediated route activation, precedence, legitimate JSON
+escapes, transport/query/media/UUID handling, weak rollback/concurrency/runtime
+verification, placement and stale documentation. Cleanup fails closed if a bounded
+worker cannot stop. No migration, dependency, audit mutability, unrelated IN11/IN21
+behavior or Administrator publish/unhide operation is introduced. AI use: OpenAI
+Codex assisted this remediation and self-audit under the Leader's delegation, in
+addition to the original contributor's disclosed Claude-assisted drafting.
+Independent CODEOWNER review, protected integration/checks, QA06 acceptance,
+shared/production privilege application and deployment remain external gates.
+
+## IN20 PR #312 independent review and remediation — 28 November 2026
+
+**Incoming verdict: REQUEST_CHANGES. Final technical disposition:
+APPROVE_AFTER_GATES_WITH_EXPLICIT_VERIFICATION_LIMITATION.** This is a fresh
+independent technical review of the incoming author revision, followed by fixes
+and verification by the same Codex reviewer. The fixes are self-verified; this is
+not an independent human/CODEOWNER approval of those fixes.
+
+Authority: the Project Leader/Owner's “PR #312: Comprehensive Independent Review”
+instruction authorizes bounded corrections, targeted local tests, contributor
+metadata attribution, normal publication to the existing branch and PR-body
+synchronization. No merge, Issue closure, protection change, deployment, production
+infrastructure access or privilege grant is authorized by this review.
+
+### Baseline, scope and provenance
+
+Incoming/reviewed HEAD: `3e9141196621b495ad222a07309bc1023c5a54ee`.
+Refreshed main and merge base: `e76b375caf10603c0e121b1eb3ba028b001e4610`.
+The complete effective 16-file PR diff was examined, including all four existing
+commits, not just the author's remediation delta. Root instructions, CONTRIBUTING,
+CODEOWNERS, Issue #188, effective ADR012 §§3.4/7/10.2/10.3/12/15/19.2/19.3/21/22,
+CT01.identity, CT18.minimum, CT21/CT22, ADR005 §13.3, CT14 placement and executable
+CT17-P6 r17 were checked against their actual implementations and callers.
+Graphify's older graph was queried for orientation; current source, not graph edges,
+establishes the conclusions. No historical session archive was needed.
+
+The admission and test-placement refinements record the original Leader delegation,
+exact additive scope, alternatives and exclusions. This review independently
+reaffirms those same bounded decisions under the current explicit delegation:
+one non-mutating Course-owned admission read, one justified Admin service test
+location, and existing DTO/PostgreSQL/HTTP suite placements. No new upstream
+production capability is required. AD08's entire absent readiness/settings service
+would exceed the upstream cap and remains a separate consumer acceptance gate.
+The four original commits and attribution are preserved. The remediation commit
+retains verified Git author/committer fields `tihh647-ui <tihh647@gmail.com>` under
+the Leader-confirmed arrangement. Both GitHub connector and CLI authenticated as
+`chi-thanh-nguyen`; metadata establishes attribution, not legal identity or a human
+signature. The final commit SHA is available in this record's Git history and the
+PR's delivery record, avoiding a self-referential commit hash in its own contents.
+
+### Incoming findings and closure
+
+Locations below refer to incoming HEAD; production behavior was not changed merely
+to satisfy a test. Both findings concern test isolation or verification integrity.
+
+| ID | Severity / incoming evidence | Reproduction, impact and remediation |
+| --- | --- | --- |
+| IN20-IR-01 | P2; `InteractionAdminIntegrationTest` lines 638–644, 480–483 and runtime-role teardown; shared user teardown in both affected suites | Interrupting `awaitTermination` could escape before the isolation-loss fence while a worker remained active. Failed trigger/function/role cleanup likewise did not fence later classes; the first DROP failure skipped the second DROP. Worker termination now has one bounded deadline, continues through interruption, preserves the interrupt and fences an unproved outcome. `AbstractIntegrationTest.cleanupSharedPostgresql` attempts each required teardown step, preserves failures and fences subsequent shared-DB tests/cleanup. DDL creation is inside protected teardown scope. Two qualification cases exercise these failures; only their exact simulated losses are cleared after the simulated worker is joined. **FIXED_SELF_VERIFIED.** |
+| IN20-IR-02 | P2; `InteractionAdminIntegrationTest` lines 508–509 and 517–524; incomplete republish, coverage/runtime and admission assertions | The literal-search assertion discarded unexpected rows and could pass with wildcard search. The later-provider rollback case could pass on an earlier IllegalStateException without reaching audit insertion, and omitted Enrollment rollback. Exact rows/totals now reject wildcard broadening; the provider fault asserts all three uncommitted effects and their independent pre-commit invisibility, then checks complete rollback. Rehide after owner republish yields a second audit. Concurrency distinguishes mapping from actual Assessment question coverage, observes the exact blocking holder PID and Course FOR UPDATE SQL, and proves admission succeeds while the root is held. Runtime checks prove current role, non-superuser/nonownership, transaction-local reset and audit reads under r17; all containment refusals require 42501. AST tests enforce the sole approved admission method caller and retain exact CT40 allowlists. **FIXED_SELF_VERIFIED.** |
+
+Mutation qualification deliberately removed each fence, omitted audit insertion,
+and substituted unescaped SQL LIKE for literal search. All four selected cases
+failed (4 failures, 0 errors/skips; expected Maven exit 1); the wildcard mutant
+returned 3 rows instead of 1 and the missing-audit mutant failed the post-insert
+assertion. Every mutated source byte was restored before final verification. These
+are negative controls, not unexplained failures of the delivered implementation.
+
+### Requirement and previous-remediation dispositions
+
+| Requirement | Independent evidence / disposition |
+| --- | --- |
+| IN20.courses | Exact Admin/Course public seams; both statuses; SQL `strpos(lower(title),lower(?))`, C-title/UUID ordering, count/page in the same transaction; actual PostgreSQL literal/order/paging tests. Complete. |
+| Snapshot and identity | One read-only REPEATABLE READ transaction joins Course count/rows and one bounded distinct page-local Auth summary call. Concurrent committed Course/name rename retains the old coherent projection. Former-Instructor and absent-summary names are preserved/null; response fields expose no Auth credentials/email. Complete. |
+| IN20.rest / CT18 | Real Spring Security and MockMvc controller/converter/advice chains over PostgreSQL establish authentication, media/path/query, role/resource, body and provider precedence; malformed/empty charset/media, encoded UUID/query keys, duplicate decoded keys, unknown query, no-store, safe ProblemDetail, strict JSON/escapes and unrelated-method/path default deny. Disappearance after admission is rechecked by actual mutation. Complete. MockMvc is not a network/server qualification. |
+| IN20.audit / CT31 | Actual hide/no-op/read/denial, canonical actor/action/type/UUID and UTC microsecond time; changed→no-op→owner republish→changed audit cardinality; P2001 only after Course/Enrollment writes; independent rollback reads; post-audit provider fault; simultaneous hides. Complete. |
+| Course root / CT21 / CT22 | Actual root compatibility, root-first acquisition and fresh JDBC state inspected; no new transaction, stale managed-state overwrite or lock-order inversion introduced. Exact holder contention covers the existing guard, authoring, mapping, real AS18 coverage composition and progress. No child cascade; owning Instructor may republish. Complete for IN20; absent AD08 consumer execution is not claimed. |
+| CT17 | Existing 27-relation r17 matrix suffices for admission, listing, Course root/status UPDATE, Enrollment reconciliation, Auth reads and audit INSERT/SELECT. Effective restricted role/nonownership verified; audit UPDATE/DELETE, identity writes, TRUNCATE and DDL fail 42501. Matrix-contract regression passes. No matrix, migration or grant expansion. |
+| Shared regression / governance | Existing IN10 service/HTTP/repository behavior passes, including a separate audit repository suite after Interaction/Admin in the same JVM. OpenAPI schemas and frontend wire types are preserved. Admission and placement authority/exclusions remain explicit. No IN11/IN21, Admin screen, QA06 entirety or applied migration changes. |
+
+| Previous finding | Independent incoming disposition and final closure |
+| --- | --- |
+| IN20-R01 | Verified: exact authenticated GET/PUT activation, application role checks and unrelated default deny. |
+| IN20-R02 | Verified: plain read admission before body validation, no mutation/row lock, missing+invalid body 404, locked authoritative mutation rechecks existence. |
+| IN20-R03 | Verified: strict parser rejects duplicate/unknown/null/coerced/trailing shapes and accepts valid escaped property/value text. |
+| IN20-R04 | Verified for prior cases; additional malformed charset and encoded path/query combinations passed. |
+| IN20-R05 | Ordinary cases reproduced; incoming lifecycle/oracle closure was incomplete (IR-01/02). Corrected and qualified here. |
+| IN20-R06 | Verified: consolidated DTO/PostgreSQL cases, justified service placement, accurate markers and wire types. |
+| IN20-R07 | Verified original native-separator fix, unchanged exact CT40 caller set; strengthened native-path/CRLF scanner controls. Actual Windows execution unavailable. |
+
+### Repository-wide targeted path compatibility audit
+
+Searches covered `relativize`, native Path/string conversions and matching,
+`getSourceFile`, source allowlists/AST scans, Node path/URL conversions and relevant
+Java/TypeScript/JavaScript development utilities. All three Java `relativize`
+comparisons are already normalized: `CourseServiceTest` uses File.separatorChar;
+`AuthServiceTest` and `AttemptServiceTest` replace backslashes. Other Course,
+Assessment and Adaptive caller suites compare structured Path/URI objects or only
+separator-independent `.java` extensions. The learning import-boundary test uses
+`resolve` plus native `sep`; URL pathname matching has URL semantics.
+
+The POSIX E2E inventory helper's `split('/')` is coupled to the fcntl/Linux/macOS
+lifecycle and process-identity implementation; it is not a supported-Windows
+caller-allowlist defect. It was not modernized. No additional confirmed same-class
+separator defect was found, so no new XPLAT-IR defect is invented. Focused scanner
+controls use native nested filesystem paths and CRLF source, accept approved calls
+and references, and reject other files/methods for both CT40 reads and admission.
+The CT40 allowlist remains exactly its original six paths. macOS arm64 was tested;
+these controls are not proof of actual Windows execution or whole-repository OS
+compatibility certification.
+
+### Executed verification and limitations
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Docker Desktop
+29.8.1, disposable DP01-hardened PostgreSQL 17.11 with Flyway and disabled scheduler.
+Initial sandbox DNS and Docker-socket inspection were denied; authorized execution
+provided the required access. No production/shared infrastructure was contacted.
+
+From `backend/`:
+
+```bash
+# Incoming baseline: 123 unit + 86 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint' verify
+
+# Final complete targeted set: 131 unit + 106 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o '-Dtest=AdminCourseServiceTest,AdminRequestsTest,CourseServiceTest,AuthServiceTest$UserSummaries,AuditLogServiceTest' '-Dit.test=InteractionAdminIntegrationTest,InteractionAdminIntegrationTest$AdminCourses,AuthorizationIntegrationTest$AdminCourseEndpoints,AuthorizationIntegrationTest$AuditLogReadEndpoint,AuditLogRepositoryIntegrationTest' -Dfailsafe.runOrder=alphabetical verify
+
+# Temporary mutations only: all 4 selected cases FAIL as intended; sources then restored.
+./mvnw -B -o -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$AdminCourses#listingUsesLiteralSubstringCOrderingPagingAndFormerInstructorNames+aNameProviderFailureAfterAuditInsertAlsoRollsBackTheWholeHide+teardownFailureAttemptsRemainingStepsAndFencesLaterTests+interruptedShutdownStillFencesAnUnterminatedWorkerAndPreservesInterrupt' verify
+
+# Added encoded-URI/query case only: 1 integration; 0 failures/errors/skips; SUCCESS.
+./mvnw -B -o -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AuthorizationIntegrationTest$AdminCourseEndpoints#encodedUuidAndQueryNamesRetainStrictAdmissionAndDefaultDeny' verify
+```
+
+The 131 unit cases are CourseServiceTest 91, Auth UserSummaries 5, AdminRequestsTest
+11, AuditLogServiceTest 10 and AdminCourseServiceTest 14. The 106 integration cases
+are AdminCourseEndpoints 36, AuditLogReadEndpoint 30, shared Interaction/Admin 25
+(including the 9 enclosing existing tests), and AuditLogRepository 15. The one
+subsequently added HTTP case makes 107 distinct integration cases validated across
+the final two commands, not 107 cases in one Maven invocation. Nested aggregate
+XML counts are not added twice. Source-hash comparison establishes that only the
+one added HTTP test changed after the 131/106 run; no production source changed.
+An intermediate amendment run also passed 11 unit + 61 integration; counts from
+separate runs are not additive. Four intentional mutation failures are described
+above; no unintentional test failure or skip remains.
+
+From repository root, also passed:
+
+```bash
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+node /Users/nguyenchithanh/CodeProjects/codemastery/frontend/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler frontend/src/features/admin/course-management/types/adminCourseTypes.ts
+git diff --check
+```
+
+OpenAPI JSON parsing/comparison confirms unchanged components/schemas and only the
+two authorized IN20 path descriptions/markers differ from main. No full repository
+suite, frontend build, browser/E2E or release qualification ran. Hosted CI was not
+queried, polled, triggered, monitored or rerun. Reading current branch rules is not
+a CI query: the live rules still require an approving review/CODEOWNERS, resolved
+threads, strict up-to-date checks, CodeQL scanning and protected integration.
+
+Final focused review found no remaining actionable IN20 production or test finding.
+IN20.courses, IN20.audit and IN20.rest have 100% authorized code completion with the
+explicit Windows execution limitation. Another automated review is not technically
+required to close the identified findings. Independent eligible CODEOWNER/module-owner
+acceptance of the delivered delta, required protected checks/integration, AD08-specific
+consumer acceptance, whole QA06 acceptance and authorized deployment/runtime
+qualification remain separate. Issue #188 remains open (`Refs #188`). AI assistance:
+OpenAI Codex performed this independent incoming review, test remediation and
+self-verification; the original Claude-assisted drafting disclosure remains intact.
+
+## PR #312 backend resource lifecycle remediation — 28 November 2026
+
+Authority: the Project Leader's explicit “Backend Test Infrastructure Stability,
+PostgreSQL Resource Lifecycle Remediation and Comprehensive Similar-Defect Audit”
+task. Baseline: `5075c1a29dfdb6ccdf03f4144b93f3520269fbf9`; this is an incremental,
+author-verified test-infrastructure change on the existing IN20 branch. OpenAI
+Codex investigated, implemented and verified it under the confirmed attribution
+arrangement. It does not establish independent acceptance or approve deployment.
+
+### Established cause and complete audit findings
+
+Historical attempt 1 of runs
+[46138804059](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46138804059/attempts/1)
+and [46134804409](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46134804409/attempts/1)
+shows successful and explicitly closed pools as well as pools retained across
+classes. The failed catalogue context is a victim of accumulated resource use,
+not evidence of a catalogue business defect. Class-specific dynamic properties,
+Mockito/configuration imports and nested Auth configuration produce distinct
+Spring contexts. Retained pools include ordinary ten-connection pools and three
+Auth contexts configured for twenty each. Their combined capacity reaches the
+unchanged PostgreSQL limit of 100 before another context can initialize Flyway.
+Pool filling and test ordering explain why the same revision can pass or fail.
+The storage suite's existing two-connection/zero-idle override alone cannot solve
+this shared lifecycle problem.
+
+The unchanged baseline was independently executed locally. All 1,323 unit cases
+passed; Failsafe reported 833 executions with 96 errors and SQLSTATE `53300`.
+The ordinary integration inventory is 832: the extra baseline execution is an
+empty-name seed-suite `afterAll` failure after its context could not initialize.
+Connection sampling observed 94 client backends before connection admission
+failed; the sampling connection itself consumes one slot. This is observed
+saturation evidence, not a claim that 94 is the server's configured limit.
+
+| Finding | Confirmed trigger | Remediation and durable regression |
+| --- | --- | --- |
+| TINF-01: retained context pools exhaust one PostgreSQL server | Distinct cached contexts outlive their classes; a later Flyway connection is refused with `53300` | Inherited `AFTER_CLASS` context disposal in `AbstractIntegrationTest`; a separate real Spring `TestContextManager` fixture must close its Hikari pool and remove its backend PID while the shared container stays running |
+| TINF-02: cancellation does not establish worker completion; executor close can wait indefinitely | A worker ignores interruption; cancellation returns before termination, or default `ExecutorService.close()` waits without a deadline. Failed lifecycle methods outside the previous IN20 helper also lacked a shared isolation fence | Shared bounded close/join and interrupt preservation, applied across simple worker owners; the existing IN20 12-second budget is retained and the shared default follows existing 20-second fixture waits. An unproved outcome fences later tests, lifecycle cleanup, storage fixture deletion and seed-database teardown. Non-cooperative-worker and failed-lifecycle controls qualify the fence |
+| TINF-03: role setup leaks a lease | The storage test datasource borrows a physical connection, then `SET ROLE` fails before returning the proxy | Close the connection on setup failure, preserve the original exception and verify real Hikari active-connection accounting |
+| TINF-04: role reset can leak a lease or contaminate a later borrower | A transaction abort makes `RESET ROLE` fail. Closing/rolling back the lease alone leaves the session-level role that was set before that transaction | Always close and balance accounting; evict the unsafe Hikari connection. The regression uses a disposable non-superuser role, observes the failed backend PID, and requires a subsequent borrower to have the original identity on a different PID |
+| TINF-05: failed lock-fixture construction leaks a connection | Auth `HeldLock` obtains a connection but its constructor's SQL fails, so try-with-resources never acquires a closeable fixture | Close on construction failure with suppression of secondary close errors; a real division-by-zero constructor fault must leave no additional active lease |
+
+The ownership boundary is the shared Spring test foundation: contexts need their
+own configuration, fault decorators and datasource beans, and each closes those
+resources when its owning class finishes. The current serial top-level execution
+and one-level nested configurations can overlap two pools. The largest such
+combination is two twenty-connection Auth pools (40 pooled clients); seed and role
+bootstrap connections belong to other serial suites with smaller pools. The
+JVM-scoped database remains available to every class. Worker joining belongs in
+the shared harness, while AS08/AS18 retain their more specific transaction-outcome
+protocols.
+
+Five new regression methods cover these findings. Temporarily restoring the old
+scope, cancellation, wrapper and constructor paths made all five fail at their
+resource or lifecycle oracles. A further control retaining the close fix but
+omitting eviction reproduced a subsequent borrower with the disposable restricted
+role instead of `test`. These are six negative-control executions over five new
+methods, not six new tests. All temporary changes were restored. An initial
+focused run corrected the expected PostgreSQL missing-role SQLSTATE from `42704`
+to its actual `22023`; the connection-accounting assertion was retained.
+
+### Audit coverage and preservation
+
+The audit covered all backend test sources and test resources; every PostgreSQL
+container/datasource declaration; distinct and nested context configurations;
+Hikari overrides and decorators; raw JDBC holders and transactions; executor
+creation, barriers, cancellation, teardown and isolation fences; MinIO/network,
+HTTP server/client and SMTP fixture lifetimes; Surefire/Failsafe/JaCoCo and the
+Backend workflow. Database suites share the existing JVM-scoped, non-reusable
+Testcontainers PostgreSQL foundation. `SharedRestInfrastructureIntegrationTest`
+uses its own MVC context and no PostgreSQL pool; the empty mastery-transaction
+scaffold does not supply executable coverage.
+
+Affected test files are the shared base; Auth, Enrollment, catalogue, storage,
+Adaptive flow, Interaction/Admin, report-intake and seed suites; and Adaptive,
+Assessment and Notification persistence suites. The existing AS08/AS18 worker
+transaction-admission/completion protocols remain intact; only older simple
+Assessment worker owners use the shared join. Existing blocker-release paths are preserved; every tracked Adaptive holder is
+given rollback and close attempts before its worker join,
+and fixture deletion is withheld after an unproved outcome. The extension records
+failed `afterEach` lifecycle methods without clearing real isolation losses.
+Only simulated losses whose workers have actually stopped are cleared by controls.
+
+Production Java/resources, migrations, OpenAPI, wire types, contracts, deployment
+configuration, Maven configuration and CI workflow are byte-identical to the
+baseline. No retry, skipped backend case, assertion weakening, database reset,
+execution-order workaround, cache-size tuning or PostgreSQL/pool-limit increase
+is introduced. The container/profile, real PostgreSQL verification, test-managed
+rollback and explicit committed fixture ownership remain in force. Context
+closure owns pools and application resources; it does not replace row cleanup or
+stop the shared container.
+
+IN20-R01–R07 and IR-01/02 retain their existing security, admission, literal-search,
+root-lock, reconciliation, audit/rollback, runtime-privilege and AST oracles. The
+private IN20 shutdown helper delegates to the shared implementation with its
+original budget and qualification assertions. Auth still uses twenty connections
+and still executes the eleven-issuance-plus-lock-holder concurrency cases.
+
+### Final full verification and resource evidence
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16, Boot 4.1.1 /
+JUnit 6.0.3, Docker Desktop Engine 29.8.1 (Linux arm64), PostgreSQL 17.11 and
+Flyway V001–V009. Both final runs used byte-identical backend source/configuration
+snapshots in isolated checkouts. PostgreSQL `max_connections` remained 100.
+
+| Final complete run | Unit | Integration | Failures / errors / skips | Peak clients including observer | Runtime |
+| --- | ---: | ---: | --- | ---: | --- |
+| Exact failed historical CI class order | 1,323 | 837 | 0 / 0 / 0 | 21 | 9 min 34 s |
+| Alphabetical top-level and nested classes | 1,323 | 837 | 0 / 0 / 0 | 41 | 10:13 min |
+
+```bash
+# backend/: first compile the temporary replay harness shown below
+./mvnw -B -o -Djunit.jupiter.testclass.order.default=HistoricalOrder verify
+./mvnw -B -o -Dfailsafe.runOrder=alphabetical '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName' verify
+```
+
+The final historical sequence exactly matches the fifteen top-level classes in
+the failed CI log. Complete testcase identity multisets match between both final
+runs. All original 1,323 unit and 832 normal integration identities are present;
+only the five named resource regressions are added. Four old direct shutdown
+assertions are centralized in the stronger shared termination/fence implementation;
+no existing business/security assertion is removed. Complete JaCoCo reporting
+also completed in both `verify` executions.
+
+There were 489 and 593 PostgreSQL samples respectively, taken
+approximately every 0.5 seconds plus Docker/SQL command time. Each final sample
+had one client (the observer), zero test clients, zero idle transactions and zero
+lock waiters. This is sampled telemetry, not a claim to capture every transient
+connection peak; the audited context/pool ownership bound and direct PID/lease
+regressions supply the structural and runtime checks. At most two pools were live
+at once; all 23 successfully started pools in each final run logged shutdown
+before JVM exit.
+Both final sessions' containers, networks and temporary PostgreSQL image tags were
+reaped; all 28 observed containers from the seven investigative/verification runs
+were gone. Other local sessions were left untouched.
+
+
+The replay order is validation input only. It is not committed as the suite's
+default order. The local `HistoricalOrder` ClassOrderer orders the fifteen actual
+top-level suites exactly as failed attempt 1: FileStorage; repository Interaction,
+Adaptive, Course, AuditLog, Notification, Assessment; SampleDataSeed; AdaptiveFlow;
+InteractionAdmin; Enrollment; SharedRestInfrastructure; InteractionReportIntake;
+Authorization; CourseCatalogue. Its comparator preserves the engine's nested
+ordering. Alphabetical validation uses JUnit's built-in ClassName orderer.
+Neither command filters tests or bypasses integration execution. To reproduce the
+local replay harness on the documented macOS/POSIX environment (JUnit 6.0.3 is the
+current Boot-managed API), first run `./mvnw -B -o test-compile` from `backend/`,
+then save the following as `target/HistoricalOrder.java`:
+
+```java
+import org.junit.jupiter.api.ClassOrderer;
+import org.junit.jupiter.api.ClassOrdererContext;
+import java.util.List;
+import java.util.Comparator;
+
+/** Local replay of run 46138804059 attempt 1; not a default suite ordering. */
+public class HistoricalOrder implements ClassOrderer {
+    private static final List<String> ORDER = List.of(
+        "com.codemastery.integration.FileStorageIntegrationTest",
+        "com.codemastery.integration.repository.InteractionRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AdaptivePersistenceIntegrationTest",
+        "com.codemastery.integration.repository.CourseRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AuditLogRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.NotificationRepositoryIntegrationTest",
+        "com.codemastery.integration.repository.AssessmentPersistenceIntegrationTest",
+        "com.codemastery.integration.SampleDataSeedIntegrationTest",
+        "com.codemastery.integration.AdaptiveLearningFlowIntegrationTest",
+        "com.codemastery.integration.InteractionAdminIntegrationTest",
+        "com.codemastery.integration.EnrollmentIntegrationTest",
+        "com.codemastery.integration.SharedRestInfrastructureIntegrationTest",
+        "com.codemastery.integration.InteractionReportIntakeIntegrationTest",
+        "com.codemastery.integration.AuthorizationIntegrationTest",
+        "com.codemastery.integration.CourseCatalogueIntegrationTest"
+    );
+    @Override public void orderClasses(ClassOrdererContext context) {
+        context.getClassDescriptors().sort(Comparator.comparingInt(d -> {
+            int index = ORDER.indexOf(d.getTestClass().getName().split("\\$")[0]);
+            return index < 0 ? ORDER.size() : index;
+        }));
+    }
+}
+```
+
+```bash
+javac -cp "$HOME/.m2/repository/org/junit/jupiter/junit-jupiter-api/6.0.3/junit-jupiter-api-6.0.3.jar" -d target/test-classes target/HistoricalOrder.java
+```
+
+The harness stays under ignored build output and adds no dependency or default
+ordering configuration. Its JUnit API compile warnings concern optional annotation
+metadata; the full runs verify that the orderer loads and matches the recorded
+class sequence.
+
+Counts use actual XML `testcase` nodes and Failsafe's completed total. Some local
+nested-suite aggregate `tests` attributes undercount their child nodes; those
+attributes are not used to claim coverage. Repeated runs and nested aggregates
+are not added together as distinct cases.
+
+The unchanged runtime privilege contract check passed for all 27 relations through
+r18. The strict supplementary Maven Wrapper pin script completed 36 POSIX cases
+but could not qualify the PowerShell body because `pwsh` is unavailable; that
+strict invocation failed at the explicit availability gate. No wrapper source
+changed. Native Windows execution, hosted verification of the final HEAD,
+independent review, protected integration, QA06/AD08 acceptance and release/runtime
+qualification remain separate. Only the named historical CI logs were inspected;
+no hosted run was dispatched, rerun, awaited or monitored after delivery. No Issue,
+repository protection or deployment environment was changed.
+
+## PR #312 targeted lifecycle remediation — 28 November 2026
+
+This entry supersedes the preceding section's completion claims for the reviewed
+`c0f6924b438d55665599ed23ea0d124d85c8e5eb` delta. Independent review of that
+revision found TINF-01/03/05 fixed, TINF-02/04 partially fixed, and requested
+changes for TINF-IR-01/02/03. Historical successful runs do not qualify this
+remediation. The Project Leader expressly authorized investigation, bounded
+related fixes, test-only implementation, regressions, local disposable
+verification, documentation and publication to the existing branch.
+
+### Baseline and scope
+
+The refreshed PR head was `c0f6924b438d55665599ed23ea0d124d85c8e5eb`; its parent
+was `5075c1a29dfdb6ccdf03f4144b93f3520269fbf9`, and its merge base was
+`42efe235f90b6fc3c46853eb2a29d6f172e8c9a2`. The previously reviewed IN20 revision
+`108280969cd599e819d9fcad5173b89120e5e417` remains in its history. A separate,
+initially clean checkout preserved every occupied worktree. Live main had
+advanced to `451eb96` (SD01–SD03, PR #310). Its shared isolation-ledger improvement
+was inspected and reused within the directly affected lifecycle mechanism;
+its dataset and unrelated changes were not imported. Integration with that main
+revision remains a separate step, including the shared-base/seed-suite conflicts.
+
+Only backend test Java and this testing record change. Production Java/resources,
+migrations, API/wire contracts, sample datasets, runtime/deployment settings,
+Maven, CI and the original contexts' connection limits remain byte-identical to
+`c0f6924`. A one-connection pool exists solely inside the new session regression,
+so that reborrowing the contaminated physical session is deterministic. It is
+closed by its test, and does not tune an application pool.
+
+### Root causes, decisions and dispositions
+
+| Finding | Established mechanism and correction | Author-side disposition |
+| --- | --- | --- |
+| TINF-IR-01 / remaining TINF-04 | PostgreSQL's successful `RESET ROLE` participates in the still-open transaction. Hikari's subsequent rollback on close can undo the reset while retaining the role established before that transaction. A role-scoped lease with auto-commit disabled is evicted before the underlying close can recycle it, even if RESET succeeded. Reset failure retains eviction, exception propagation, unconditional close, balanced accounting and idempotence. Teardown issues no commit and does not reinterpret commit acknowledgements. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-02 / remaining TINF-02 | The old interceptor refused the entire AfterEach method, preventing its resource release. The interceptor now always invokes teardown and records actual failures. Owners release connections, rollback holders and settle workers before a separate fence checks whether fixture mutation is allowed. Shared cleanup helpers, AS18 fixture transactions and previously unguarded mutation-only teardowns check that fence. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-03 | Logging children resolved worker methods on the PostgreSQL-owning base class, causing JVM initialization of that base. Worker/cleanup/isolation coordination now belongs to database-independent `IntegrationTestLifecycle`; the database base inherits it, and both standalone logging children explicitly call that database-free owner. | FIXED_AUTHOR_VERIFIED |
+| TINF-IR-04 (new, related P2) | A single first-failure reference silently discarded a later independent isolation loss. Clearing the first simulated failure could therefore admit tests despite the second loss. An isolated two-loss probe reproduced this. The immutable identity ledger, based on the bounded main-side improvement in `451eb96`, retains independent losses and clears only a fully known simulation set with CAS. Refusals report the first cause and suppress later causes; a refusal reporting an existing fence is not registered as a new loss. | FIXED_AUTHOR_VERIFIED |
+
+TINF-01 retains class-owned Spring context/pool disposal and the JVM-owned,
+non-reused PostgreSQL container. TINF-03's failed-SET-ROLE lease return and
+TINF-05's failed Auth lock-constructor release remain intact. Their original
+real-resource regressions execute again. Previous independent closure of
+IN20-IR-01/02, R01–R07, TINF-01/03/05 is historical; this entry claims author-side
+preservation and remediation, not independent approval of this new revision.
+
+### Lifecycle audit and durable regression oracles
+
+The bounded audit followed the JDBC decorator's setup, commit fault, reset,
+eviction, physical return, logical close and accounting paths. It followed every
+AfterEach/AfterAll consumer of the shared foundation, Spring transaction/context
+disposal, explicit worker owners, AS08/AS18 admission/completion and settlement,
+IN20 trigger/function/role teardown, storage fixture owners, sample database
+cleanup and all standalone Java probes.
+
+Adaptive flow gives each holder both rollback and close attempts, then attempts
+bounded worker shutdown even if a holder failed. Aggregation retains the first
+release failure and suppresses secondary failures; local fault hooks are cleared
+in finally. Fixture deletion is separately fenced. Adaptive persistence releases
+workers before its mutation guard. AS18 can still settle registered runs; its
+bounded fixture transaction cannot mutate after any shared isolation loss.
+IN20's existing cleanup aggregation and 12-second shutdown budget remain intact.
+Auth, Enrollment, catalogue, report intake and audit repository mutation-only
+teardowns explicitly guard SQL; local security/thread state release precedes
+those guards. Storage row/object deletion and seed database teardown remain
+fenced, while client and Spring resource disposal remain possible.
+
+Nine integration testcase identities are added:
+
+- Four `successfulRoleResetCannotBeUndoneWhenTheLeaseCloses` cases cover pending,
+  committed, rolled-back and lost-commit-acknowledgement transactions. A real
+  dedicated Hikari pool and PostgreSQL non-superuser role check subsequent
+  identity, physical PID, transaction row outcome, lease accounting and repeated
+  close. Pending work must roll back; acknowledged and unacknowledged completed
+  commits must remain committed. The existing aborted-transaction regression
+  still requires RESET's `25P02`, physical eviction and balanced accounting.
+- Three `realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests`
+  cases run an actual JUnit Jupiter engine with body/BeforeEach/AfterEach/AfterAll
+  execution. They cover an existing isolation loss, a release failure and an
+  interrupted caller. Real JDBC holders and executors must close, the PostgreSQL
+  PID must disappear, cleanup mutation must not run, and the following test body
+  must not execute. The primary body error remains identifiable with teardown
+  errors suppressed. These deliberately failing inner fixtures are oracle inputs;
+  all outer suite cases must pass without skips.
+- `standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure` executes both
+  existing logging children. The existing child runner also records JVM
+  class-initialization traces and rejects PostgreSQL foundation, Docker client,
+  Hikari datasource or SpringApplication initialization. The normal logging,
+  allowlisted-error and cleanup behavior and original 60-second deadline remain.
+  Trace paths are quoted for JVM logging syntax and normalized for Windows paths.
+- `aSimulationCannotClearAnIndependentLaterIsolationLoss` verifies authoritative
+  first cause, refusal to clear an unknown second loss, secondary reporting and
+  cleanup of only its complete known simulation set.
+
+The controls use a separate disposable checkout, never the final sources.
+Restoring the old successful RESET path makes all four session cases fail on the
+restricted identity; restoring the old interceptor makes all three real-JUnit
+cases fail on missing release invocations (0/1 instead of 2); restoring the old
+logging owner makes the standalone test fail on actual database initialization;
+and the single-failure ledger fails the new retention test. These nine failures
+establish discrimination, not additional passing coverage. An earlier version of
+the session control failed with permission denied while reading the row count;
+the final oracle checks identity before that read. Both pieces of evidence are
+retained.
+
+The final direct logging comparison observed corrected concurrency/lifecycle
+children at 0.834/1.208 seconds with PASS and no database-base initialization.
+Their old-owner controls passed their logging assertions at 16.354/10.322 seconds
+but initialized the database base, and therefore violate the durable independence
+oracle. These are local observations, not performance limits or a reproduction
+of the reviewer's precise 55.4-second timing.
+
+### JDBC 08P01 investigation
+
+The retained independent alphabetical log failed at the first Hikari/Flyway
+connection, before any pool started: `08P01`, "An error occurred while setting up
+the SSL connection", from `ConnectionFactoryImpl.enableSSL`. Inspection of the
+actual cached pgJDBC 42.7.13 bytecode identifies the unexpected SSLRequest reply
+branch, distinct from authentication, migration SQL and PostgreSQL connection
+capacity errors. The [upstream driver implementation](https://raw.githubusercontent.com/pgjdbc/pgjdbc/REL42.7.13/pgjdbc/src/main/java/org/postgresql/core/v3/ConnectionFactoryImpl.java)
+confirms that protocol boundary.
+
+A synthetic loopback peer receiving SSLRequest and returning `X` reproduced that
+exact SQLSTATE/message before authentication. Against only this task's disposable
+PostgreSQL 17.11 endpoint, an independent raw SSLRequest received the normal `N`
+(78); JDBC connections with unchanged defaults, explicit prefer and explicit
+disable each succeeded, with server `ssl=off`. These are distinct diagnostic
+inputs, not retries of a failed verification run. Repository configuration was
+not changed to disable SSL or hide the failure.
+
+The old run retained neither the unexpected reply byte nor a server/transport
+trace identifying its source. That historical source remains unestablished; no
+repository-owned cause or environmental explanation is asserted without evidence.
+The final complete runs below test the unchanged JDBC/runtime configuration.
+The old failed review runs remain failed evidence, not superseded passing runs.
+
+### Final verification, inventory and resource evidence
+
+| Complete local run | Unit cases | Integration cases | Failures / errors / skips | Elapsed | Peak clients incl. observer |
+| --- | ---: | ---: | --- | --- | ---: |
+| Exact historical failed order | 1,323 | 846 | 0 / 0 / 0 | 404.886 s | 21 |
+| Alphabetical top-level and nested order | 1,323 | 846 | 0 / 0 / 0 | 497.356 s | 41 |
+
+Both commands run from backend, without filtering, retries, skips, relaxed
+assertions, altered concurrency or an increased resource budget. The temporary
+HistoricalOrder ClassOrderer is exactly the replay source in the preceding
+section, under ignored target output. It is not committed or made a default.
+
+```bash
+./mvnw -B -o -Djunit.jupiter.testclass.order.default=HistoricalOrder verify
+./mvnw -B -o -Dfailsafe.runOrder=alphabetical '-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName' verify
+```
+
+Actual XML testcase identity multisets are identical across both final runs.
+Comparison with the retained independent inventory removes none of the 1,323 unit
+or 837 integration identities and adds exactly the nine cases above. Both runs
+complete JaCoCo reporting. The backend input fingerprints remain identical before,
+between and after the two runs; all final code changes are included in that snapshot.
+
+Historical/alphabetical sampling produced 450/535 observations. PostgreSQL
+max_connections remains 100; the observed client peaks are 21/41, including the
+observer. Both final samples have one client (the observer), zero test clients,
+zero idle transactions and zero lock waiters. Each run starts and closes all
+27 Hikari pools, with at most two simultaneously live. Four additional pools,
+compared with c0f6924, belong to the four dedicated session-regression cases.
+These are sampled peaks, not a claim to capture every transient connection.
+Direct physical-PID, lease, worker and JUnit oracles supplement the sampling.
+
+The final readback finds all 44 observed task-owned investigation/final-run
+containers and all 13 observed temporary PostgreSQL tags absent, plus both
+captured full-run MinIO networks absent. Testcontainers reaped those owned
+resources; other sessions were not stopped or removed.
+
+Exploratory failures are retained: the first new lifecycle harness executions
+needed the JUnit 6 output creator and parent/request stores; they were corrected
+before final verification. An initial compilation error in a Void-returning
+interceptor lambda was fixed; a process started against stale compiled classes
+was stopped and is not counted. A preliminary historical run was deliberately
+stopped before integration execution when TINF-IR-04 was confirmed. No complete
+failed run was repeatedly replayed to replace its evidence.
+
+The runtime privilege matrix contract passed for all 27 relations through r18;
+no grants were applied. Repository diff and backend input-fingerprint checks
+passed. Java 25.0.4.1, Maven Wrapper 3.9.16, Boot 4.1.1/JUnit 6.0.3 and local
+Docker Engine 29.8.1/Linux arm64 were used on macOS arm64. Native Windows and
+PowerShell were unavailable (`pwsh` absent); Windows path handling is inspected,
+not claimed as natively executed. No hosted CI is queried, dispatched, rerun,
+monitored or awaited after publication. Protected integration, current-main
+conflict resolution, independent review, QA and deployment remain separate.
+
+Verified code revision: 15eef2ab395796c5e71d1bc81250fc232cc160d2. The accompanying documentation-only
+commit does not alter the backend snapshot used by both complete runs; the PR
+publication record identifies the final delivered head. AI-assisted investigation,
+implementation and self-verification used OpenAI Codex under the Leader's
+explicit delegation. Git author/committer retain tihh647-ui under the confirmed
+attribution arrangement; authenticated publication uses chi-thanh-nguyen.
+
+
+## PR #312 main integration — 28 November 2026
+
+Under the Project Leader's explicit integration authorization, the incoming PR
+revision `90e1140d9d40dd9557d589f2516f92604c6a95c3` integrates main
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513` with a normal merge. The actual
+conflicts were `AbstractIntegrationTest.java` and
+`SampleDataSeedIntegrationTest.java`; this testing history merged automatically.
+Earlier records describing main integration as pending are historical.
+
+The shared database base retains PR #312's database-independent
+`IntegrationTestLifecycle` inheritance and class-scoped context/pool disposal.
+The identical upstream identity-ledger operations remain inherited from that
+single owner; no second ledger or admission method is introduced in the base.
+The expanded seed suite is byte-identical to main. Its scoped worker registry,
+external database-process accounting, safe diagnostic tokens, exact simulated-loss
+clearance, ownership/OID checks, staged storage settlement and outer resource
+cleanup replace the obsolete seed helper edits, preserving their bounded-worker
+and fail-closed objectives without losing the upstream qualification oracles.
+Java executor termination alone does not establish remote fixture completion.
+All five main-only files and all twenty-five PR-only files match their respective
+parents byte-for-byte. No production, build, runtime or privilege setting was
+changed by conflict resolution. Both parents' documentation histories remain.
+
+Integration self-verification, before publication:
+
+```bash
+# backend/
+./mvnw -B -o -DskipTests test-compile
+./mvnw -B -o -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=SampleDataSeedIntegrationTest,InteractionAdminIntegrationTest#realJunitLifecycleReleasesResourcesButFencesMutationsAndLaterTests+aSimulationCannotClearAnIndependentLaterIsolationLoss' verify
+# repository root
+git diff --check
+```
+
+Both Maven commands passed. The focused run includes the complete expanded seed
+suite and the actual-JUnit release/fencing and independent-loss regressions.
+This is integration-author verification, not independent review or complete
+backend qualification. Comprehensive historical-order and different-order runs,
+focused remediation review and independent review of the integrated snapshot
+follow publication; the preceding revision's full-run totals do not qualify it.
+AI assistance: OpenAI Codex performed integration and local verification under
+the Project Leader's delegation. Git author/committer fields retain the explicitly
+authorized `tihh647-ui` attribution; authenticated publication uses
+`chi-thanh-nguyen`. These metadata identify attribution and authentication only.
+
+## AD16 and Course scope author verification — 28 November 2026
+
+### Authority, revisions and responsibility
+
+The Project Leader explicitly authorized full AD16 (#171), CO15 (#178), remaining
+legitimate Course-owned implementation, necessary supporting files, bounded
+technical decisions, tests, author-side audit/remediation, commit/push and an
+update to existing PR #313. Code, documentation and test changes are AI-assisted
+by OpenAI Codex. Graphify was queried for navigation; its 5 November graph was
+stale, so every material conclusion was checked against current source/contracts.
+No external inference service or new product dependency was added.
+
+Initial live main: `451eb96d0b09a49892c6f7ff8d082d024dcfc513`; initial PR HEAD:
+`78783a296f9f516ce9207dea9ffcee776c5c667b`, branch
+`feature/ad16-mastery-map-insights-rest`. A normal merge preserves the contributor's
+history and latest main (including PR #310's shared integration foundation).
+The working checkout is isolated; pre-existing worktrees and changes are untouched.
+Task commits use the contributor's exact existing author/committer metadata under
+the Leader's confirmed agreement. This metadata is attribution, not legal-identity
+proof or a fabricated signature. The authenticated publishing account is checked
+separately as `chi-thanh-nguyen`.
+
+Live Issue bodies, all four inventory pages, PR discussions/reviews and PR #312/#299
+were inspected. Exactly twelve retained CO Issues were found. No Issue/Project
+status, review, merge rule, release or deployment is changed by this assignment.
+
+### AD16 checkpoint and endpoint matrix
+
+| Checkpoint | Effective source and final implementation | Verification and remaining boundary |
+| --- | --- | --- |
+| AD16.map | ADR011 §§12–13,22–23, ADR016; `MasteryQueryService` learner/owner compositions, Course admitted state/ancestry and Assessment AS16 evidence | Every skill, all states, explicit/implicit Unknown, null evidence, canonical published mappings, directed/sorted prerequisites, corruption rejection, stored mastery unchanged; one RR read-only snapshot |
+| AD16.insights | ADR011 §14; `LearnerInsightsService`, `EnrollmentService` and Course queries | ACTIVE/COMPLETED, names through Auth, exact progress/counts, ownership and hidden refusal, unfiltered marker, complete history and Assessment attempt summaries; no cross-module repository access |
+| AD16.reporting | ADR012 §13.2; `readMasteryDistribution` and bulk owning-module mastery projection | All Course skills, supplied joined population, four counts, zero cases and Java name/UUID order; only future PlatformMetricsService, no public Admin operation added |
+| AD16.rest | ADR011 §15, OpenAPI B6, CT01/CT03/CT18; exact authenticated GET matchers and application admission | Eight operations reachable; syntax before role/resource, 401/400/403/404/500, paging, null fields, no-store, unrelated default-deny; frontend wire types synchronized without screen activation |
+| AD13 read handoff | ADR011 §§7,9,23.2; `RecommendationService.readExecutionHistory` | Held-root READ COMMITTED execution read, unique current guidance plus greatest all-type history instant; reporting remains read-only RR; no AD13 orchestration |
+| Home bulk composition | ADR011 §15; bulk Course refs, skills/prerequisites/mappings/mastery/history and admitted ancestry | Same population/order/page as course-progress; one query per Adaptive dataset, no Course graph fan-out; identical shared visibility predicate, no older-row fallback or writes |
+
+All eight implemented CT33 GET operations:
+
+1. `/api/courses/{courseId}/mastery-map`
+2. `/api/courses/{courseId}/adaptive-guidance`
+3. `/api/me/recommendations`
+4. `/api/instructor/courses/{courseId}/learners`
+5. `/api/instructor/courses/{courseId}/learners/{learnerId}`
+6. `/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map`
+7. `/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations`
+8. `/api/instructor/courses/{courseId}/learners/{learnerId}/attempts`
+
+The practice-recommendation endpoint and PR #304's placement/guidance behavior
+are preserved. OpenAPI implementation status is updated only for these reachable
+reads. Instructor history is audit data and intentionally unfiltered. No stored
+mastery is recomputed by a read; AS16 evidence and stored state remain separate.
+
+### Retained Course Issue matrix
+
+“Complete” below describes owning-module production code, not whole-Issue QA,
+consumer implementation, independent acceptance, protected integration or release.
+Existing working implementations were inspected rather than rewritten because an
+Issue was open. Production tests remain in the established suites/harness.
+
+| Issue | Initial implementation and confirmed missing code | Delivered/preserved result | Verification / external dependency |
+| --- | --- | --- | --- |
+| CO01 #30 | Main: Course/Chapter/Lesson/material/enrollment/progress models and scalar mappers present | Preserved; settings deep immutability and scalar mappings retained | CourseMapper/CourseContentMapper and Course repository tests; no scaffold filling |
+| CO03 #41 | Main: catalogue/content/access/enrollment/progress repositories; PR adds CT33 queries | Completed CT33 support; added set-based private ancestry query | CourseRepository, Enrollment and AdaptiveLearningFlow PostgreSQL suites; JDBC mapping and canonical order |
+| CO04 #54 | Main: CT03 learner/owner/access checks complete; maps/Home lacked compatible integrity assertion | Existing checks preserved; new assertion only after admitted Course reads, no hidden data returned | Wrong role/owner, hidden/foreign/missing ancestry, snapshot and caller tests |
+| CO05 #55 | Main: published catalogue/detail, search/filter/paging implemented | Preserved, no confirmed missing production slice | Course service/repository unit tests and CourseRepository PostgreSQL regression |
+| CO06 #172 | Main: authoring/publication and Admin list/hide handoffs implemented; active PR #312 adds `requireCourseForAdministration` for Admin stage-3 admission | Existing Course behavior preserved; the additional companion remains in PR #312, not duplicated | CourseService and Enrollment/AdaptiveLearningFlow regressions; PR #312 integration required for that new IN20 companion |
+| CO07 #173 | Main: membership, list statuses and retained rejoin behavior complete; ADR012 §3.2 producer missing | Added immutable actorless `joinedLearnerIds(UUID)` MANDATORY statement-snapshot producer, using existing Course query | ACTIVE/COMPLETED/LEFT/missing and immutability tests; consumers remain only DeadlineReminderScheduler and CT27 NotificationEventListener |
+| CO08 #174 | Main: progress/manual completion/resume complete | Preserved exact integer formula, zero-Lesson rule, manual completion and active-vs-calculated-completion semantics | LessonProgressService and Enrollment PostgreSQL regression; Home page equivalence |
+| CO09 #175 | Main: protected material/file/video operations implemented | Preserved; no missing producer found and no storage implementation change | Full unit regression includes material services; storage runtime/whole-flow acceptance remains separate |
+| CO12 #176 | Main: CT26 actual-publication event implemented | Preserved one event per real transition, rollback silence and consumer-failure isolation | Existing Course unit and Enrollment PostgreSQL event tests |
+| CO14 #177 | Main: Course guard/settings handoff implemented | Preserved guard/root/compare-and-set behavior | Course unit and AdaptiveLearningFlow PostgreSQL regression; unfinished AD08 consumer does not make this producer incomplete |
+| CO15 #178 | Main: execution state, monotonic skips and learner read implemented; PR adds owner/Home reads | Participant preserved; CT33 owner/Home producer implementation and test evidence completed | 79 existing LessonProgressService tests plus Enrollment transaction/rollback tests and new CT33 tests; AD13 production chain and whole QA04 remain external |
+| CO16 #179 | Main: both metrics overloads and joined-learner aggregation implemented | Preserved owning-table set-based calculations and internal-only learner IDs | EnrollmentService and Enrollment PostgreSQL tests; Admin PlatformMetricsService/REST not implemented here |
+
+### Upstream policy and delegated decisions
+
+ADR011 §23 records the authority, alternatives, scope, caller sets and verification
+obligations for the new admitted bulk ancestry assertion and separate execution
+history producer. Neither changes the architecture, read audiences, lock order,
+schema or privilege matrix. Section 22 remains effective for guidance.
+
+No large outside Issue is implemented incidentally. The AD16 read handoff is a
+small producer slice (roughly 5–10% compared with AD13's subscriber, execution
+scope, decision/update/skip orchestration, atomic failure handling and integration
+tests); it does not deliver AD13. AD13's remaining orchestration is substantially
+above the 30% allowance and remains external. AD08 settings orchestration and Admin
+reporting orchestration likewise constitute separate substantial features, not
+small missing producers. AS16 evidence and Auth names already exist on main, so
+no new Assessment/Auth producer is needed. CO06's ten-line admission companion is
+already in active PR #312 (head inspected: `c0f6924b438d55665599ed23ea0d124d85c8e5eb`);
+it is not copied regardless of its small size. PR #299's QA04 work
+(`59a4e368b554ce36bcd975d027bfb7b7c664b44d`) is not imported.
+
+### Confirmed findings and remediation
+
+| ID / severity | Concrete cause and correction | Evidence / disposition |
+| --- | --- | --- |
+| AD16-A01 / P1 | Seven implemented controller paths were still default-denied; exact CT33 GET matching now admits authentication, then application validation/role/resource checks; security-level no-store added | All eight real HTTP operations, invalid-role/syntax and unrelated method/path denial; fixed |
+| AD16-A02 / P2 | Map/Home filtered mapped Lessons without proving Course ancestry, accepting foreign targets; added admitted assertion and one Course-owned bulk ancestry query | Hidden/published foreign targets fail, valid hidden same-Course mappings stay excluded, owner evidence path works; fixed |
+| AD16-A03 / P2 | Bulk `DISTINCT ON` hid ties at the newest guidance instant; changed to rank all newest rows and reject duplicate enrollment results | Bulk/single/owner HTTP tie tests and exact-time history tests; fixed |
+| AD16-A04 / P2 | Home called graph/prerequisites per Course; added set-based repository/JPA reads and one page-level composition | Two-Course SQL-count regression and unit no-fan-out assertions; fixed |
+| AD16-A05 / P2 | AD14 inputs lacked an all-type latest-history instant and an applicable execution-context current read; added distinct guarded execution handoff | Skip-later-than-guidance, missing-root and reporting-reuse refusal; fixed; AD13 orchestration remains external |
+| AD16-A06 / P2 | Map could render duplicate/cyclic persisted graph/mappings without the guidance integrity check | Reuse validated decision context for map integrity and reject duplicate mappings; discriminating unit cases; fixed |
+| CO-A01 / P2 | Effective CT22.active-learners producer absent | Added bounded immutable MANDATORY producer and PostgreSQL status/missing tests; fixed |
+| TEST-A01 / P3 | Two caller-allowlist tests compared native Windows paths with slash-based literals | Normalize separators only; exact caller restrictions remain enforced, with explicitly delegated execution-read extension; fixed; native Windows execution not claimed |
+
+### Post-implementation author audit coverage
+
+A fresh source/diff/consumer-chain audit checked the final implementation against
+effective ADR011/012/005/016, actual OpenAPI and both live primary Issues. This
+is author-side remediation, not independent review.
+
+| Audit dimension | Final evidence and conclusion |
+| --- | --- |
+| Requirements / production reachability | Checkpoint and eight-operation matrix above; remaining Course Admin companion explicitly assigned to active PR #312 |
+| Domain / population / admission | ACTIVE/COMPLETED owner scope; ACTIVE published Home population; LEFT/absent/foreign refusals; exact progress arithmetic and names boundary |
+| Module ownership | Adaptive consumes Course/Auth/Assessment application methods only; ancestry stays in Course and mastery/history in Adaptive |
+| Snapshot / transaction / read-only | Actual RR guards, Course-root execution guard, concurrent commit snapshot regression, no assigned write xid and restricted-role reads |
+| Evidence / graph / mappings | AS16-backed score/time without mastery recomputation; all four states; DAG/mapping validation, valid hidden targets excluded and foreign targets fail |
+| History / visibility / paging | Shared validity predicate; no fallback; current tie failure; all-type append-only pages with exact microseconds; Home/progress page equivalence |
+| Bulk / reporting | One query per page-level Adaptive dataset; CT13 explicit/implicit Unknown, exact name/UUID order and zero-population cases |
+| CO15 / privileges / regressions | Existing participant lock order unchanged; manual completion, monotonic skip, commit/rollback and restricted-column reads checked by focused suites |
+| Test oracle / docs / preservation | Fault controls below; portable syntax-aware allowlists; DTO/types/OpenAPI synchronized; latest-main ancestry and contributor history preserved |
+
+### Executed verification
+
+All affected production and test sources compiled (244 production files, 68 test
+files). Exact commands from `backend/`:
+
+```sh
+./mvnw -B -Dit.test='AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,AdaptivePersistenceIntegrationTest,AssessmentPersistenceIntegrationTest,CourseRepositoryIntegrationTest' verify
+# PASS: 1,306 unit; 403 PostgreSQL integration; 0 failures, 0 errors, 0 skips.
+
+./mvnw -B -Dtest='MasteryQueryServiceTest,PlacementDiagnosticServiceTest,EnrollmentServiceTest,LessonProgressServiceTest' -Dit.test='AdaptiveLearningFlowIntegrationTest#ad16*,AuthorizationIntegrationTest' verify
+# PASS after the final caller-test additions and negative-control restoration:
+# 136 unit; 61 integration (22 AD16 + 39 Authorization); 0 failures/errors/skips.
+```
+
+The first run includes 153 AdaptiveLearningFlow, 24 AdaptivePersistence, 11
+CourseRepository, 100 AssessmentPersistence and 115 Enrollment PostgreSQL cases.
+The later targeted run recompiles every affected source and verifies the final
+new ancestry-precondition test, skip-only history case and stricter caller scans.
+Its overlapping AD16/unit cases are repeat verification, not additional unique
+coverage. The final production code is identical between these passing runs.
+
+From `frontend/`: `npm run typecheck` passed, using the existing matching local
+node_modules through a temporary symlink that was removed. No package/lockfile
+changed. OpenAPI JSON parses; all component schemas are unchanged as parsed
+objects relative to main; exactly seven CT33 operation metadata entries change, while
+already-implemented guidance remains implemented. `git diff --check` passed.
+
+**Discriminating control:** temporarily restore the defective bulk `DISTINCT ON`
+query, then execute:
+
+```sh
+./mvnw -B -Dtest=MasteryQueryServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest#ad16BulkAndSingleGuidanceRejectTheSameNewestTieAndHistoryRetainsEveryRow verify
+```
+
+The 10 unit tests passed and the single selected PostgreSQL test failed as
+expected: required integrity status 500, actual 200. A `finally` restoration
+returned corrected source byte-for-byte; the subsequent 136/61 run above passed.
+No control mutation is committed. No test assertion was weakened to obtain green.
+
+**Earlier unsuccessful iterations:** an initial sandbox command
+`./mvnw -B -Dtest='*Course*Test,*Enrollment*Test,*LessonProgress*Test,*PlacementDiagnostic*Test,*AdaptiveDecision*Test,*PracticeDifficulty*Test,*AttemptServiceTest' test`
+was aborted (exit 130). Its overly broad explicit Surefire selector unexpectedly
+selected integration tests despite normal excludes; Docker was inaccessible in the
+sandbox and Mockito attachment was restricted. No completed total is claimed for
+that run. Later commands use exact selections and the needed local execution
+permissions. The first exact focused unit run
+`./mvnw -B -Dtest='MasteryQueryServiceTest,CourseServiceTest,EnrollmentServiceTest,LessonProgressServiceTest,PlacementDiagnosticServiceTest,AdaptiveDecisionEngineTest,PracticeDifficultySelectorTest,AttemptServiceTest,CourseContentRepositoryImplTest,CourseRepositoryImplTest,MasteryUpdateServiceTest' test`
+ran 385 tests, with one new-fixture failure (Set-vs-List Mockito argument mismatch);
+that fixture was corrected. The first focused PostgreSQL command
+`./mvnw -B -Dtest=MasteryQueryServiceTest -Dit.test='AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,AdaptivePersistenceIntegrationTest' verify`
+passed 10 unit and ran 289 integration tests with one error: the synthetic
+restricted role omitted the existing learning_materials SELECT(id, lesson_id,
+publication_status) grant used by Course admission. The fixture now includes that
+column grant; no runtime privileges changed. Both iterations are superseded by
+the passing runs above, not presented as passes.
+
+The two Windows caller tests are identical between initial PR and main: original
+CourseServiceTest blob `9e437f9f2347994f80b96c4cb5cf3b523490e9cd`,
+PlacementDiagnosticServiceTest blob `2a4e3be9e7de36e7b79a0c3d4008d9f6a0435135`.
+Their native-path/slash comparison is therefore pre-existing, not an AD16
+regression. Normalization preserves exact caller restrictions; native Windows
+execution remains NOT_RUN. No hosted CI was queried for acceptance, dispatched,
+rerun or waited upon. Browser/E2E and release/deployment tests were intentionally
+omitted because no rendered UI, lifecycle, release or deployment behavior changed;
+frontend typechecking and real protected HTTP/PostgreSQL tests cover this delta.
+
+After final consumer-chain/source/diff audit and corrected verification, no
+further confirmed, feasible actionable defect remains in the authorized PR #313
+implementation. This statement excludes the explicit active-PR and substantial
+external implementation dependencies listed above and below.
+
+### Remaining gates
+
+AD16 and CO15 local code/test implementation are distinct from live production
+quiz-driven updates: AD13 has not delivered its complete orchestration, and QA04
+whole-flow acceptance is not established. AD08, notification consumers, Admin
+reporting orchestration and frontend screens remain their own substantial Issues.
+CO06's added IN20 admission companion is in PR #312. No temporary production stub
+is used to conceal these dependencies. Independent eligible review, applicable
+CODEOWNER approvals, required CI and up-to-date protected integration remain gates.
+No merge, Issue closure, release, production access, grant application or deployment
+was performed; hosted CI was not dispatched, rerun or waited upon.
+
+## PR #314 AD08 completion and author audit — 29 November 2026
+
+### Authority, baseline and verdict
+
+The Project Leader/Owner explicitly authorized full AD08 completion, bounded
+upstream remediation, delegated technical decisions, main integration and delivery
+to the existing PR branch. OpenAI Codex performed implementation and author-side
+adversarial audit; this is not independent review or personal Leader approval.
+Repository code, comments, decisions, commits and PR text remain English.
+
+Initial PR HEAD: `acefaf94464ef8433182ee04386290108e676449`; remote main:
+`e14b16832875a44f70fa92b95c0c184858f304cc`; merge base:
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513`. Live PR was open/unmerged,
+nonmergeable, with no reviews or review threads. Local main and all occupied
+worktrees were preserved; an isolated clone was used. Main integration commit
+`98316d3` resolved four conflicts by retaining both AD16 `findStatesForLearners`
+and AD08 `existsAnyForSkills` at every repository layer, and both CT33/settings
+security cache rules. No wholesale ours/theirs selection or upstream history rewrite.
+
+The original PR was **not 100% AD08 code complete**: no settings execution budgets,
+no runtime UPDATE grants, incomplete HTTP/error verification and stale API status.
+The completed owned production/test scope is author verified with explicit
+verification limits below. No AD13, FE18 production screen or QA04 completion is
+claimed. All mandatory effective ADR005 §§3–8/13/15/16 obligations remain binding;
+§17 records the bounded execution decision rather than waiving them.
+
+### Requirement-to-code-to-test matrix
+
+`IAV` below means IMPLEMENTED_AND_VERIFIED on the final source; initial labels use
+the assignment's classifications. Evidence names refer to existing test files.
+
+| Obligation | Initial classification | Final classification and implementation | Verification evidence |
+|---|---|---|---|
+| AD08.validate / AC1 explainable refusal | DEFECTIVE | IAV: safe code-owned public readiness detail, all unmet predicate labels/counts | `ad08ExplainableReadinessCorruptGraphAndClosedNumericPolicyReachHttp`; unit refusal oracle checks public detail |
+| AD08.validate / complete current readiness | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: Structure, AD07 graph, AS18 coverage after Course root | `ad08EnablementAndReadinessWritersObserveOneGuardedOrdering`, both orders for graph/question/publication |
+| AC2 success and Course-only persistence | PARTIALLY_IMPLEMENTED | IAV: CO14 expected-state JSONB pair, r19 runtime grant | `ad08CompleteSettingsWriteRunsWithOnlyConsumerRuntimeGrants`; real-backend enablement |
+| AC3 no hard-coded thresholds | IMPLEMENTED_AND_VERIFIED | IAV: explicit closed policy, no defaults, bank n separate from evidence size | policy normalization/lifecycle unit cases and existing pure CT24 arithmetic |
+| AC4 owner Instructor only | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: exact role rule and Course admission before conditional syntax; fresh recheck inside guard | original AD08 role/ownership matrix plus repeated wildcard/concealment test and real-backend Learner denial |
+| AC5 refusal/success/ownership tests | PARTIALLY_IMPLEMENTED | IAV: existing unit/integration suites extended, no new placement | named AD08 cases, PostgreSQL and HTTP qualification below |
+| AD08.settings / disabled legacy null | IMPLEMENTED_AND_VERIFIED | IAV: GET null only while disabled; PUT always explicit policy | legacy GET/hash case; malformed stored policy unit/HTTP tests |
+| Closed request, required/unknown/duplicate fields | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: streaming closed deserializer at all three levels | original invalid body matrix plus nested duplicate/unknown fields, booleans, exponent, overflow and array HTTP cases |
+| Persisted positive bounded integers, no coercion | DEFECTIVE | IAV: reject decimal/floating/string/boolean/overflow stored types | `storedPolicyRejectsCoercionsAndMaximumIntegerFractionsRemainExact` |
+| Exact rationals/GCD/order/equivalent ratios | IMPLEMENTED_AND_VERIFIED | IAV: long cross-products, normalized ratios, `0 < weak < mastered <= 1` | normalization, equivalent-policy lifecycle, maximum-int fractions and reverse/equal refusal |
+| Skills, published lessons, mappings, hidden lesson behavior | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: complete Course skills and published-Lesson predicate; hidden unmapped Lesson ignored | real mapping/coverage success, empty/refusal cases and graph/publication races |
+| Same-Course acyclic graph/ancestry/references | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: real AD07 load validates domain graph and Course ancestry | corrupt persisted cycle fails 500; existing AD07 foreign mapping/graph regressions retained |
+| Coverage zero, distinct/reused/unused questions, unmapped skills | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: exact requested key set and configured n for every skill | real reused Question plus unused Question enablement; unit zero-count unmapped skill refusal |
+| Provider failure versus insufficient readiness | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: safe 500 on corrupt/partial/foreign provider; 409 only for known readiness | exact/extra/missing keys unit oracle; real producer record rejects null/negative count; injected write failure rollback |
+| Initial/changed thresholds before history | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: fresh barriers only on normalized threshold change | configure/edit tests and both history ordering cases |
+| Any submitted history, hidden quizzes/all kinds/malformed history | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: approved `AttemptService.hasSubmittedAttempts`, existence only | actual AS08 submission race; `ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable` for diagnostic/practice/test |
+| Any mastery row, explicit Unknown, all learners | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: Course-wide Adaptive skill existence probe; AD16 bounded projection is not substituted | Unknown-row HTTP freeze; AD06 guarded producer race both orders; persistence existence tests |
+| Toggle/n change/equivalent thresholds/re-enable | IMPLEMENTED_AND_VERIFIED | IAV: no reclassification; every requested true freshly validated; disabling cannot bypass freeze | lifecycle cases, readiness lost after enablement, equivalent fraction+n HTTP case |
+| No replay/recompute/retry/progress revocation | IMPLEMENTED_AND_VERIFIED | IAV for AD08-owned code: only predicates and Course pair replacement | source caller-chain audit and state/rollback checks; AD13 effects excluded |
+| AD08.rest canonical UTF-8 body/SHA-256/identity encoding | IMPLEMENTED_AND_VERIFIED | IAV: canonical compact field order, lowercase UUID, normalized fractions | byte-for-byte GET hash after legacy and normalized PUT; actual server has no compression rule |
+| If-Match / optional If-None-Match / same fresh state | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: strong then weak comparisons under guard, before providers/write | precondition unit no-interaction oracle; real combined conditions after intervening writer |
+| Lists/multiple lines/quoted comma/empty elements/wildcards | DEFECTIVE | IAV: count wildcard occurrences; reject repeated/mixed wildcard | multiple-line/quoted-comma/empty-list and repeated wildcard HTTP cases |
+| 400/403/404/409/412/428 precedence and missing If-Match | DEFECTIVE | IAV: admission before conditional syntax; missing path does not parse stored policy | non-owner malformed headers and owner corrupt policy + missing If-Match -> 428 |
+| N1/R1: no post-write 304/412, no PUT validator, ignored date/range | IMPLEMENTED_AND_VERIFIED | IAV: complete application conditions and validator-free PUT response | final MVC/security tests for combined conditions, dates/ranges and no-op; real-backend stale/matching requests |
+| ABA and no-op failed conditions | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV: current-state hash semantics retained; no-op never bypasses failure | A->B->A HTTP test and precondition no-op unit cases |
+| Authentication/CORS/no-store/safe ProblemDetail | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV for direct AD08/shared security cases | role matrix, CORS preflight/exposed ETag, denied response cache headers, fault sanitization and authorization suite |
+| Same physical READ COMMITTED/root/NOWAIT/fresh expected state | IMPLEMENTED_AND_VERIFIED | IAV: existing CO14 rules preserved | owning integration suite's compatibility, tx identity, stale managed state, root lock and rollback-only cases |
+| Outer rollback/failure/lock lifetime/enrollment | IMPLEMENTED_AND_VERIFIED | IAV: no early commit, no root release until physical completion | existing both-order enrollment/commit/rollback and incompatible outer context tests |
+| Finite statement/transaction budgets/cancellation/cleanup | MISSING | IAV: settings-only PostgreSQL LOCAL limits and monotonic/interruption check | actual 57014, hard timer backend disappearance, independent rollback/root probe, healthy/replaced pool resource, stricter/longer outer timers and before-commit interruption |
+| Uncertain response loss after commit | IMPLEMENTED_BUT_INSUFFICIENTLY_VERIFIED | IAV for owned protocol: no rollback or retry promise | confirmed commit followed by simulated response loss is explicitly distinct from confirmed rollback |
+| CT17-P6 least-privilege runtime settings write | MISSING | IAV: r19 adds only adaptive_enabled/adaptive_settings to existing Course row | exact matrix/denial/upgrade tests, restricted-role Spring write, actual runtime-login backend HTTP write |
+| OpenAPI/frontend contract/technical verification docs | PARTIALLY_IMPLEMENTED | IAV: both operation statuses, existing frontend wire-type file, ADR005 §17, runtime/setup/data-model/adaptive/testing records | JSON parse, frontend typecheck, exact matrix contract check and diff audit |
+| AD13 quiz-to-mastery/progress production integration | OUT_OF_SCOPE | OUT_OF_SCOPE; actual listener/orchestration remains missing upstream | inspected empty `MasteryUpdateService`/listener; boundary tests do not claim integrated effects |
+| Independent review, CI, protected integration, QA/release/deployment | OUT_OF_SCOPE | OUT_OF_SCOPE, retained gates | no approving review, CI wait, merge, shared grant or deployment performed |
+
+### Upstream capability accounting and decisions
+
+- **AD07 #165:** sufficient current graph, Course ancestry and guard participation;
+  no production modification. Real cyclic/cross-Course graph regressions retained.
+- **CO14 #177:** sufficient base guard/conditional storage; necessary settings-only
+  budget subset remediated here, estimated **10–20%** of total producer scope.
+  Files: CourseManagementService, CourseRepository, CourseRepositoryImpl and
+  owning integration tests. Default graph/Assessment entries are unchanged.
+- **AS18 #164:** sufficient owner coverage and execution-only companion, current
+  producer validates complete immutable counts and valid Question definitions.
+  No public lock-inspection API or Assessment production change is added.
+- **CO06 #172, AS05 #156, AS06 #157, AS08 #159:** consumed authoring/question/
+  publication/first-submission root participation is sufficient for AD08. Actual
+  AS08 start/submit is exercised against settings; history probe includes all kinds.
+- **AD06 #42, AD09 #58, CT01/CT03:** sufficient consumed persistence, bounded
+  rational types and authentication/ownership. AD06 existence projection retained;
+  AD16 bulk reads coexist. AD10/AD11/AD14/AD16/CO15 behavior is preserved by the
+  integrated owning-suite regressions, rather than assumed from merged status.
+- **AD13 #169:** listener and mastery orchestration remain absent. Implementing
+  that capability would exceed 30% (central listener, full evidence/mastery/
+  progress/recommendation unit and its verification), so excluded. It prevents
+  whole-flow acceptance, not completion of AD08's owned settings code.
+- **Decisions:** `AD08-BOUNDS-2026-11-29-r1` in ADR005 §17; consumer-specific
+  `CT17-P6-PRIVILEGES-2026-11-29-r19` in deployment.md. Their authority, realistic
+  alternatives, numerical engineering basis, consequences and obligations are
+  recorded there. No immutable reference, architecture or mandatory criterion is
+  weakened. Existing r2/N1/R1 and the runtime ceiling remain effective.
+
+### Confirmed findings and remediation
+
+| ID / severity | Concrete failure/root cause | Correction and disposition |
+|---|---|---|
+| AD08-A01 / P1 | Runtime matrix denied both settings columns, so real deployment login could not persist an otherwise valid request | r19 exact row, allow probe, denial preservation and actual runtime-login HTTP test; VERIFIED_FIXED |
+| AD08-A02 / P1 | NOWAIT bounded row admission only; slow statement or idle transaction could retain the Course lock without a finite settings budget | LOCAL statement/transaction deadlines plus completion/cancellation checks; measured rollback/root release and pool cleanup; VERIFIED_FIXED |
+| AD08-A03 / P2 | Two If-None-Match `*` values were reduced to one boolean and accepted instead of rejected as malformed | Count occurrences across all lines; repeated/mixed cases ->400; VERIFIED_FIXED |
+| AD08-A04 / P2 | Conditional syntax preceded Course admission; missing-If-Match path read/validated stored policy and could return 500 instead of 428 | CT03 assertion before syntax, no policy read for missing condition; VERIFIED_FIXED |
+| AD08-A05 / P2 | Readiness explanation was exception diagnostic only; CT18 correctly sanitized it to a generic conflict, violating explainable refusal | Explicit bounded code-owned 409 public detail; HTTP oracle checks all unmet labels; VERIFIED_FIXED |
+| AD08-A06 / P2 | Stored BigDecimal integral coercion accepted a decimal representation rejected by the closed integer policy | Reject stored decimal/floating coercion; exact boundary tests; VERIFIED_FIXED |
+| AD08-A07 / P2 | API operation status/docs remained not implemented and runtime/config records were missing | AD08-only synchronization, no FE18 activation; VERIFIED_FIXED |
+
+The fresh author audit traced request -> authentication/role -> CT03 admission ->
+closed body/header parsing -> guarded fresh state/conditions -> history/readiness ->
+Course expected-state JSONB write -> physical completion -> canonical response.
+It also rechecked provider integrity, graph ancestry/cycles, reference population,
+shared security/cache/CORS rules, transaction/root compatibility, cancellation,
+least privilege and AD16 projection preservation. No further confirmed actionable
+AD08 finding remains after the corrections. This is not independent review.
+
+### Executed commands, results and limits
+
+All Maven commands below ran from `backend/`, with Java 25.0.4.1 and the checked-in
+Wrapper. Tests used the integrated `98316d3` tree plus the authored AD08 changes;
+production bytes were unchanged between the successful owning-suite run and the
+final focused reruns. Test-only oracle/cleanup/history-fixture edits were rerun
+as specified below. No results are borrowed from a different PR head.
+
+| Command | Actual outcome |
+|---|---|
+| `git fetch origin main feature/ad08-adaptive-settings` | Initial sandbox DNS failure; authorized network fetch succeeded. Fresh pre-delivery fetch still found main `e14b168` and PR `acefaf9`; no concurrent branch update |
+| `./mvnw -q -DskipTests test-compile` | PASS on the initial integrated tree |
+| `./mvnw -q test -Dtest=AdaptiveSettingsServiceTest,MasteryQueryServiceTest,CourseServiceTest` | Sandbox run FAILED: 105 errors because Mockito's JVM attachment was unavailable. The same command with local JVM permissions PASSED: 105 tests, zero failures/errors/skips. These are separate results |
+| `./backend/mvnw -q -f backend/pom.xml -DskipTests test-compile` (root) | FAILED in new test code: missing HttpStatus import and wrong AttemptView accessor; corrected to qualified HttpStatus and attemptId |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest verify` — first attempt | FAILED test compilation with the same two symbols; no successful integration result |
+| Same owning-suite command — second attempt | FAILED: 10 unit tests, one failure because the refusal oracle still inspected diagnostic instead of public detail; corrected the oracle |
+| Same owning-suite command — third attempt | FAILED: 10 unit tests passed; 169 flow tests had one failure and one error; 26 persistence tests passed. The new timer test incorrectly assumed changing a running PostgreSQL timer re-arms it, and the restricted fixture omitted existing learning_materials SELECT columns. Corrected actual timer handling, test installation and restricted grant fixture |
+| Same owning-suite command — fourth attempt | PASS: 11 unit, 178 flow and 26 persistence tests, zero failures/errors/skips |
+| `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest -Dit.test=AuthorizationIntegrationTest verify` | FAILED: 330 unit tests, 12 SMTP subprocess failures. Integration phase did not run. Do not report this whole command as passing |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements+ad08ObservedCancellationBeforeOuterCommitRollsBackButResponseLossAfterCommitDoesNot' verify` | FAILED: 12 unit tests, two errors from constructing an impossible negative-count CoverageSnapshot during Mockito stubbing, leaving unfinished stubbing. Corrected the oracle: real producer record rejects null/negative itself; partial/extra keys are tested at consumer |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest,QuestionBankServiceTest '-Dit.test=AuthorizationIntegrationTest,AdaptiveLearningFlowIntegrationTest#ad08HardTransactionDeadlineReleasesRootWhileCallbackIsBetweenStatements+ad08ObservedCancellationBeforeOuterCommitRollsBackButResponseLossAfterCommitDoesNot' verify` | PASS: 123 unit, 39 authorization and two focused flow tests, zero failures/errors/skips |
+| Three isolated existing `AuthServiceTest$SmtpLoggingProbe` invocations, with DEBUG/LOGIN, DEBUG/NTLM and TRACE/LOGIN, SUCCESS | All exited 0 and emitted smtp-boot-probe-passed. They do not erase the broader 12-failure run or establish its cause |
+| `./mvnw -q '-Dtest=AuthServiceTest$SmtpSubmissionPolicy' '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable' verify` | SMTP group PASS: 88 tests, zero failures/errors/skips. Whole command FAILED: three new history fixtures violated the schema's submitted_at/score pairing check. Fixture corrected to score 0 with deliberately absent captured answers/members; no schema constraint weakened |
+| `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08MalformedSubmittedHistoryInHiddenQuizFreezesEvenInitialPolicyAndDisable' verify` | PASS: 12 unit and three hidden-quiz history cases, zero failures/errors/skips |
+| `docker build -t codemastery-backend:ad08-20261129 backend` (root) | PASS; qualified image `sha256:0202ad25e4e6c1a6972d434f05ca8e4fb8fb673525dfdad10fdaa8311f1af70f` |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` (root; initial and final documentation sync) | PASS: 27 relations exactly match effective r1–r19 rows; malformed matrices rejected |
+| `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` (root) | PASS: matrix, denied operations, idempotency/drift, V008 and V006 predecessor upgrades and application-stop containment |
+| `BACKEND_IMAGE=codemastery-backend:ad08-20261129 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` (root) | PASS: real runtime-login AD08 owner GET, full enablement write, no PUT validator, stale 412 and Learner 403; existing Auth/cookie/Course/Assessment consumers and actual V008->V009 Flyway/runtime upgrade pass; zero permission-denied/42501 backend entries |
+| `npm --prefix frontend run typecheck` (root) | PASS using unchanged installed dependencies linked into the isolated clone; temporary node_modules symlink removed before delivery. No UI/browser/test/build claim |
+| `bash -n infrastructure/vm/deploy.sh infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh infrastructure/vm/tests/test-runtime-real-backend-privileges.sh`; `python3 -m json.tool docs/api/openapi.yaml`; `git diff --check` | PASS |
+
+No full repository suite, unrelated frontend/browser/E2E test, release operation,
+remote CI wait, migration rewrite, shared database grant or deployment was performed.
+The original broad Auth command remains failed even though its relevant independent
+SMTP retry and direct authorization cases passed. The initial subprocess failure's
+cause was not established; it is an explicit author-verification limitation.
+
+Real PostgreSQL proved statement cancellation (57014), timer termination during a
+barrier, confirmed rollback/root release from another connection, and healthy or
+replaced pool resources. These results are local bounded-work qualification, not
+production volume/capacity, final-ingress or network-partition/indeterminate-commit
+qualification. No automatic retry or inferred rollback is promised for response loss.
+Independent CODEOWNER/infrastructure review, required exact-head CI, protected
+integration, AD13 downstream production integration, QA03/QA04, production grants,
+release and deployment acceptance remain separate gates. The appropriate handoff
+is a separate comprehensive independent review, concentrating on settings timer
+lifetime/outer contexts, cancellation/commit boundaries, CT18 precedence, and r19.
+
+
+### Delivery revision and review handoff
+
+Owned implementation and synchronized contracts/configuration: commit
+`ea3afcdc50827d4317ff77fbaad0b0237af7d2a5`, based on integration commit
+`98316d3546f99aa4f0a722a22bb1423eca1751c5`. Every successful final focused
+command above ran the same production sources; only the explicitly described
+additional unit oracles and integration fixture/cleanup edits followed the full
+178-case owning-suite run. Those edits passed the final focused commands. The
+following documentation-only commit adds this evidence record without changing
+production or test source. Attribution was read from the original AD08 commit:
+Author/Committer `thanhtran0311 <thanhtran.3112006@gmail.com>` under the explicit
+consented metadata arrangement; delivery uses authenticated `chi-thanh-nguyen`.
+These are Git metadata/account observations, not proof of legal identity.
+
+Final author verdict: **AD08_CODE_COMPLETE_WITH_EXPLICIT_VERIFICATION_LIMITATIONS**.
+AD08-owned production and automated-test code is complete; 178 owning flow cases
+plus the three new history cases, 26 persistence cases, 39 direct authorization
+cases, focused unit regressions and real runtime-role HTTP/privilege qualification
+have successful evidence. The earlier full Auth regression command remains failed;
+its isolated SMTP group later passed, without establishing the original cause.
+No missing AD08 code is deferred to AD13. Its actual orchestration, independent
+review/CI, protected integration and operational acceptance remain separate.
+
+The PR retains `Refs #166`; no Issue checkbox/state or Project field is changed by
+this assignment. No approving GitHub review is submitted. Exact delivery HEAD and
+push readback belong to PR #314's updated description and final task response;
+remote CI is not awaited.
+
+## PR #312 integration after PR #313 — 28 November 2026
+
+The Project Leader explicitly requested continuation after PR #313 advanced main
+during the preceding read-only review. Incoming PR HEAD is
+`6d94927da8eb6de7a8678ce87f3231bf053d93bf`; refreshed main is
+`e14b16832875a44f70fa92b95c0c184858f304cc`. This normal merge resolves the
+actual conflicts in `SecurityConfig.java`, `CourseServiceTest.java` and this file.
+Both previous documentation histories are retained verbatim.
+
+Security retains the exact IN20 Administrator Course matchers and all eight CT33
+GET matchers, authenticates both groups and applies no-store to both. Reversing
+only the existing IN20 additions reproduces the main SecurityConfig byte-for-byte.
+The caller-allowlist test retains method-level IN20 enforcement and native-path
+normalization via File.separatorChar, preserving both parents' Windows-path
+normalization objective. Native Windows/PowerShell execution remains unqualified.
+Removing the exact upstream AD16 test additions reproduces the preceding PR's
+Adaptive integration suite byte-for-byte, including its TINF teardown.
+All 35 main-only and 22 PR-only files match their respective parents. The seed
+suite, database-independent lifecycle/ledger and Assessment worker implementation
+are unchanged from incoming PR HEAD. OpenAPI contains no duplicate keys and all
+946 local references resolve, preserving IN20 and CT33 contract changes.
+
+Executed locally with disposable fixtures, from backend/:
+
+```bash
+./mvnw -B -o -DskipTests test-compile
+./mvnw -B -o '-Dit.test=AdaptiveLearningFlowIntegrationTest,AuthorizationIntegrationTest,InteractionAdminIntegrationTest' verify
+```
+
+Both commands passed. Actual XML testcase identities: 1,334 unit and 344 selected
+integration cases, all passed with zero failures/errors/skips. The three selected
+suites cover combined CT33/IN20 routing, authentication/syntax/role precedence,
+no-store/default-deny, Course admission, Adaptive reads and transactional Admin
+audit. All 12 started Hikari pools closed. All 343 recorded backend/sample-data/
+PostgreSQL-build input fingerprints remained unchanged after execution.
+`git diff --check` and staged diff checks pass. No assertions, concurrency,
+deadlines, retries, runtime limits, CI or privilege configuration were changed.
+
+This is focused integration-author verification, not a repeat of the two complete
+backend runs or independent review on the new merge. Those previous complete
+results remain bound to 6d94927. The confirmed P2 TINF-FD-01 direct-AS08
+settlement/fencing defect remains open; its implementation is byte-identical and
+is not silently remediated by this conflict-resolution task. Human/CODEOWNER
+acceptance, required CI/protected integration, QA and deployment remain separate.
+No hosted CI dispatch, query, rerun, monitoring or wait is performed.
+AI-assisted integration and verification: OpenAI Codex under Leader authorization.
+Author/committer attribution retains tihh647-ui under the confirmed arrangement;
+authenticated publication uses chi-thanh-nguyen. These are attribution/account
+records, not legal-identity proof.
+
+## PR #312 TINF-FD-01 direct AS08 settlement remediation — 28 November 2026
+
+This entry qualifies the earlier direct-AS08 exclusion in the AS18-IR-03 record.
+It is targeted author-side remediation under the Project Leader's supplied task,
+not independent closure, an approving review, protected integration or release.
+Starting PR HEAD was `dea95249f860103f560e16245d883cdcfdf933f3`; live main and merge
+base were `e14b16832875a44f70fa92b95c0c184858f304cc`. Main was an ancestor (0 behind,
+11 ahead), the PR was open/mergeable with protected gates blocked, and the source
+checkout was clean. Both the integrated PR #310 seed suite and PR #313 Adaptive /
+Course implementation are retained.
+
+Implementation revisions: `4d29bbdb3f59d9b2bb645d95e7a3086f053c6743`,
+`894519b4e4584acf8e3eb5e2887cd165fb4809a0` and final tested code
+`b3361f0f497a328abb7224ab937816c6e42282e6`. The subsequent
+publication commit updates this document only; its backend tree is identical.
+The PR Validation section records the exact final delivered HEAD. This record's
+full backend results bind to the implementation revision and the identical
+backend inputs of that documentation-only successor.
+
+### Cause and ownership design
+
+Direct `AttemptWorkers` constructors were invisible to the outer
+`deleteAttemptFixtures()` owner. A failed close retained `cleanupFailure` and set
+`closed`, but did not establish a shared isolation loss. Outer teardown settled
+only registered AS18 `CoverageWorkerRun` instances, then deleted primary fixtures.
+The isolated original-behavior control reproduced a live worker, one open physical
+transaction, **zero** primary fixture rows and no shared loss after the close
+budget. Its unchanged regression oracle failed at 13 expected rows versus zero.
+
+Every direct constructor now registers immediately after successful executor
+construction, before setup or submission. Invalid executor construction owns
+nothing; later SQL/setup failures still leave a registered owner. AS18 constructs
+its workers through the private managed path and registers only its existing run.
+Submission and close share the owner monitor, preventing a submission from escaping
+tracking across shutdown. Already closed owners are still physically rechecked.
+
+Outer teardown first attempts every direct close, then settles each managed run,
+then checks direct physical-session quiescence. Outer-owned managed settlement
+reaches QUIESCENT without deleting its fixture; the common atomic transaction
+deletes both kinds of fixtures only after the shared gate, then marks runs CLEANED.
+Explicit AS18 run close retains its existing cleanup behavior. This release order
+is necessary:
+a pool can hand an earlier worker PID to a later owner's blocker. Checking that
+PID before the later owner releases its lease would falsely report uncertainty.
+No short-circuit skips another owner's blocker release or worker settlement.
+
+A direct close records its retained failure identity immediately when termination,
+transaction completion or blocker closure is unresolved. Known COMMITTED or
+ROLLED_BACK outcomes keep their established admission rules: cancellation before
+admission requires rollback; admitted commit may finish despite Future cancellation.
+Known post-rollback/close or after-commit diagnostic failures remain visible without
+being classified as unresolved solely because they threw. Physical state is finally
+checked after all release opportunities. Neither `closed`, Future cancellation,
+shutdown initiation nor a close exception authorizes fixture mutation.
+
+The physical gate requires no tracked worker/blocker transaction, lock wait or
+relevant lock, as well as executor termination and qualified transaction callbacks.
+The observer's own transient transaction/relation locks are excluded, but its
+session advisory locks are counted. The candidate gate initially inherited a
+wholesale observer-PID exclusion; its omission was confirmed by borrowing all other
+pool leases: when the observer reused the lock
+owner's PID, excluding that PID wholesale hid a real retained session advisory
+lock. The isolated restored-exclusion control deleted all 13 fixture rows despite
+a terminated worker and confirmed COMMITTED callback; the corrected oracle keeps
+all 13 and refuses subsequent shared admission. Qualification releases this exact
+synthetic lock through its owning session, without terminating or resetting peers.
+A third restored-behavior control enabled
+AS18 fixture deletion before the common gate: all 10 managed fixture rows were
+deleted even though direct physical quiescence was unconfirmed. The corrected
+regression preserves both fixtures, then cleans them after qualified release.
+
+Existing FK-ordered atomic fixture deletion and its transaction/SQL budgets remain
+unchanged. An unresolved owner or existing shared fence withholds mutations.
+A later successful recheck cannot erase a genuine prior loss. The authoritative
+`IntegrationTestLifecycle` identity ledger is unchanged; direct losses retain the
+same object through repeat close and teardown. A refusal reports the existing
+state, preserves secondary release failures and is not registered as another loss.
+Independently unsettled managed runs are retained after the final direct physical
+check, including when the direct loss did not exist during managed settlement.
+Self-audit also exposed the candidate managed-loss registration ordering.
+A fourth restored-order control registered managed losses only before that check;
+its single-direct clearance incorrectly succeeded and the new oracle rejected it.
+No second ledger or independent reset is added.
+
+### Durable regressions and preservation
+
+Six new real PostgreSQL invocations in `AssessmentPersistenceIntegrationTest`:
+
+- `fd01DirectWorkerWithholdsOuterCleanupAndAdmissionUntilRealSettlement` has explicit
+  close, unclosed-owner and interrupted-outer variants. A real transaction ignores
+  interruption beyond the existing 10-second cleanup deadline. Each observes a live
+  worker, one active transaction, pending completion and all 13 primary fixture rows.
+  The unclosed/interrupted variants also own another direct worker/root blocker and
+  an AS18 run/advisory blocker; both peers release despite the first failure, and
+  AS18 has no duplicate direct registration. The primary assertion and suppressed
+  cleanup identity survive. Actual rollback/termination later occur, but admission
+  remains fenced until exact qualification clearance. An independent later identity
+  prevents single-simulation clearance. Only the two introduced identities qualify.
+- `fd01OuterTeardownOwnsUnclosedWorkersAndPartialSetupAndPreservesUnrelatedRows`
+  exercises failed executor construction, a real SQLSTATE 42703 during blocker
+  setup, an unclosed successful transaction, outer-owned release, repeated close /
+  teardown, rejection after close and preservation of an unrelated committed user.
+- `fd01PhysicalSessionLockWithholdsCleanupEvenAfterWorkerAndTransactionCompletion`
+  distinguishes settled worker/transaction state from a retained session lock,
+  including deterministic reuse of the lock-owning connection by the observer and
+  preservation of the accompanying AS18 fixture before the global gate. Its two
+  invocations also combine physical-only direct detection with the established
+  AS18 unconfirmed-quiescence simulation: both exact failure identities remain
+  retained, and single-identity clearance cannot silently discard the managed loss.
+
+The full existing AS08/AS18 qualification assertions are preserved. Known synthetic
+rollback/close and completion exceptions, cancellation/admission races, AS18 bounded
+backend recovery, lifecycle states and withheld/atomic outer cleanup still execute.
+AS18's completion protocol (including its established recovery handling), physical
+checks and recovery budgets are unchanged. A byte comparison against the starting
+HEAD confirms the complete AS08 `inTransaction` body and the AS18 physical-gate /
+recovery bodies are identical. The shared identity-ledger implementation,
+JDBC role restoration/eviction, database-free logging owner, Spring class-owned pool
+disposal, Auth's concurrency level and all production sources are unchanged.
+
+The only implementation file changed is this existing Assessment integration test;
+this documentation is the only other delivered file. No API, migration, Maven,
+CI, runtime, deployment, privilege grant, dependency, deadline or concurrency setting
+changes. There are no retries, skips, assertion weakening or database resets.
+
+### Author-side verification and remaining gates
+
+From `backend/`, the final focused command and complete CI-equivalent backend
+command were:
+
+```bash
+./mvnw -B -o clean -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AssessmentPersistenceIntegrationTest$TimedAttemptRuntime' verify
+./mvnw -B -o clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit testcase identities | Integration testcase identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused AS08/AS18 qualification | not selected | 77 | 0 / 0 / 0 |
+| Final complete, unfiltered backend | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full command finished BUILD SUCCESS in 10 min 10 s (611.9 s including the
+resource-monitor wrapper), completed JaCoCo reporting, and retained all 343 tracked
+backend/sample-data/PostgreSQL-build input fingerprints from start to finish.
+Actual XML `testcase` identities are unique: 1,334 unit and 1,008 integration, with
+zero failure/error/skipped elements. This includes 181 seed cases, 77
+TimedAttemptRuntime cases (six new FD01 invocations), and the 29 pre-existing
+outer Assessment cases. All integrated PR #313 cases execute in this full run.
+
+XML suite-header counters undercount two unchanged suites: AuthServiceTest says
+217 but contains 219 testcase elements; AuthorizationIntegrationTest says 155 but
+contains 159. Summed headers therefore give 1,332 / 1,004, whereas distinct
+actual testcase elements and the Maven execution summary agree at 1,334 / 1,008.
+The inventory above uses actual identities and checks every status element; it
+neither silently drops those six cases nor changes Maven/CI configuration.
+
+All 38 started Hikari pools close, with an observed maximum of three simultaneously
+live pools. Across 216 PostgreSQL samples, the peak is 23 clients including the
+observer, against unchanged max_connections=100; intentional exceptional paths
+reach three idle transactions and two lock waiters. The last pre-exit sample still
+has 10 other clients and one idle transaction, so it is not cited as final
+quiescence. Subsequent shutdown logs and Docker readback establish disposal:
+all 36 observed task-owned containers and 15 unique PostgreSQL tags across the
+qualification/control runs are absent; the final run's recorded database volume
+and session-labelled containers/networks are absent. Existing unrelated resources
+are untouched. Sampling is not a claim to capture every transient peak.
+
+The 27-relation r18 effective privilege-matrix contract passes without grant or
+configuration changes. Existing role-restoration, identity-ledger/JUnit teardown,
+logging, pool-disposal, IN20 and seed ownership assertions execute in the full run.
+No pre-existing test annotation or expected assertion was removed. Production,
+Maven, CI, migrations, runtime and deployment blobs equal the integrated baseline.
+
+
+The first exploratory regression setup acquired the Course root before creating
+its AS18 FK fixture and failed with 55P03. Fixture construction now precedes the
+root blocker. The next qualification exposed premature PID checks while another
+owner legitimately held a reused lease; the release-before-physical-check ordering
+above corrected it. An initial full run on `4d29bbd` was deliberately interrupted
+when self-audit identified the need to defer managed outer fixture deletion. The
+following focused execution passed all 76 tests but failed JaCoCo report generation
+(`Unknown block type 4c`) against that interrupted run's partial execution data.
+A second preliminary full run on `894519b` was interrupted when self-audit found
+that late direct physical detection also had to retain an independently unsettled
+managed identity. The final complete `clean verify` starts with fresh reports and
+coverage data; neither interrupted run nor the report-generation failure is
+counted as complete success. Those failed exploratory runs remain failed evidence,
+not passing qualification. An initial late-loss control also exposed a qualification
+finally assertion masking its primary failed-clearance assertion; the final
+qualification preserves that primary failure and does not clear an empty ledger.
+All four deliberate restored-defect controls fail at their
+fixture-preservation or identity-clearance oracle (one failure each, zero errors/skips).
+
+TINF-FD-01 and the remaining direct-owner portions of TINF-02 / TINF-IR-02 are
+`FIXED_AUTHOR_VERIFIED`. Previously independently fixed TINF-01/03/04/05 and
+TINF-IR-01/03/04, IN20-R01–R07 and IN20-IR-01/02 are preserved; no independent
+closure of this new revision is asserted. Final independent micro-delta review
+should examine constructor ownership, two-stage release/quiescence, known versus
+unresolved completion, observer PID/session locks, repeated closure, mixed owners,
+identity-preserving reports and the four negative controls. Earlier review verdicts
+remain bound to their exact revisions.
+
+The historical JDBC 08P01 response origin remains unestablished; it did not recur
+in this qualification. Native Windows/PowerShell remain unqualified; this test-only
+delta creates no new native script surface. Attribution uses the contributor's
+previously verified `tihh647-ui <tihh647@gmail.com>` author/committer fields under
+the confirmed arrangement, with authenticated `chi-thanh-nguyen` publication.
+These fields establish declared Git attribution/account association, not legal
+identity or proof of personal manual implementation. Known development assistance
+in this task: OpenAI Codex for inspection, implementation and local verification.
+Graphify navigation was attempted but returned no matching nodes; it supplied no
+verification evidence. No hosted CI is dispatched,
+rerun, queried, monitored or awaited after publication. Independent review,
+protected integration, QA, operational/release acceptance and deployment remain
+separate; no merge, Issue closure, approval or protection change is performed.
+
+## PR #312 JDBC lease-retirement CI remediation — 29 November 2026
+
+This is targeted author-side remediation of the hosted CI Backend failure in
+[run 46165475835](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46165475835)
+(job 141041955673). It is not independent closure, an approving review,
+protected integration or release. The starting PR HEAD was
+`0221539274efc5be678240fe1dad3032ba72a0a1`, and live main and the merge base were
+`e14b16832875a44f70fa92b95c0c184858f304cc` (0 behind, 15 ahead). The PR was open
+and mergeable with protected gates blocked, and the source checkout was clean.
+The failed CI checkout `437f128b` has the reviewed HEAD's tree. The CI evidence is
+retained: Unit 1,334/0/0/0; Integration 1,008 with 0 failures, **2 errors** and
+0 skips. Both errors are in
+`FileStorageIntegrationTest.successfulRoleResetCannotBeUndoneWhenTheLeaseCloses`,
+invocations `[2]` committed and `[3]` rolled-back, with:
+
+```text
+java.lang.NullPointerException: Cannot invoke "java.sql.Connection.setAutoCommit(boolean)" because "connection" is null
+  at com.zaxxer.hikari.pool.PoolBase.resetConnectionState(PoolBase.java:223)
+  at com.zaxxer.hikari.pool.PoolEntry.resetConnectionState(PoolEntry.java:106)
+  at com.zaxxer.hikari.pool.ProxyConnection.close(ProxyConnection.java:255)
+  at FileStorageIntegrationTest$CommitFaultConfiguration...lambda$wrap$0(FileStorageIntegrationTest.java:1287)
+```
+
+The CI runner was Ubuntu 24.04 (image 20261122.23.1) with Temurin 25.0.5+2.
+`dependency:list` resolves HikariCP 7.0.2 and PostgreSQL JDBC 42.7.13. The CI line
+numbers match the HikariCP 7.0.2 sources (jar SHA-1 `c2b43c94…` matches its
+published checksum).
+
+### Confirmed root cause and classification
+
+The failure is a **repository-owned lease-lifecycle defect in the test-only
+`CommitFaultConfiguration` JDBC decorator**. It is exposed by a timing-dependent
+gap in HikariCP's handling of an evicted lease that is still owned. It is not
+caused by production code, pool configuration, PostgreSQL or the CI environment.
+It is also unrelated to the separately investigated 08P01 and connection-exhaustion
+mechanisms.
+
+When a role-switched lease closed with auto-commit disabled (the pending,
+committed, rolled-back and lost-acknowledgement cases), the decorator ran
+`RESET ROLE` through the Hikari proxy. That marks Hikari's commit state dirty. The
+decorator then called `HikariDataSource.evictConnection(proxy)` while it still
+owned the lease, and the try-with-resources then called `ProxyConnection.close()`.
+In HikariCP 7.0.2 an owner eviction runs
+`softEvictConnection(owner=true)` → `closeConnection`. That removes the bag entry,
+**sets `PoolEntry.connection` to `null`** (`PoolEntry.close()`) and hands the
+physical close to the asynchronous `connection-closer` executor. The proxy keeps
+its own physical `delegate`. `ProxyConnection.close()` then:
+
+1. calls `delegate.rollback()` because commit state is dirty;
+2. calls `poolEntry.resetConnectionState(...)` because the auto-commit dirty bit
+   differs from the pool default, and that resolves the entry's nulled
+   connection.
+
+Hikari catches only `SQLException` for evicted entries. The race therefore has two
+outcomes:
+
+- **Closer first:** the physical connection is already closed, so the rollback
+  throws 08003. Hikari swallows it because the entry is evicted, and the
+  test passes.
+- **Rollback first:** the rollback succeeds on the still-open physical connection,
+  and `PoolBase.resetConnectionState(null, …)` throws an unchecked
+  `NullPointerException`.
+
+The reported order of operations was the problem: an owner eviction followed by
+the owner's close. The same combination also ran in the reset-failure branch. In
+`datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting` it
+could only attach a hidden suppressed `NullPointerException` to the expected
+`25P02`, because that test asserted only the SQLSTATE.
+
+### Why it appeared on Ubuntu CI and not in earlier local runs
+
+The outcome depends only on whether the closer thread closes the physical session
+before the test thread's rollback round trip completes. Earlier macOS runs reach
+Testcontainers through Docker Desktop port forwarding, and the closer typically
+won. Hosted Ubuntu runs the containers natively, so the rollback could win. The
+mechanism was then established without relying on the platform:
+
+- **Pinned order, original decorator (macOS):** physical closes were held after the
+  role lease was borrowed, which forces the order seen in CI. All 4 parameterized
+  outcomes failed deterministically with the CI stack (`PoolBase:223`,
+  `ProxyConnection:255`).
+- **Unpinned original HEAD on Linux:** the HEAD tree was run unchanged in a
+  disposable Ubuntu 24.04.5 / Temurin 25.0.5 container, through
+  `host.docker.internal`. The race appeared without any harness: 1 of 10 focused
+  iterations failed invocation `[3]` with the identical stack, including
+  decorator line 1287. These are diagnostic repetitions, not retries; all
+  10 logs, including the failure, are retained.
+
+### Remediation design
+
+Only `FileStorageIntegrationTest` changes. The decorator's close now delegates to
+`CommitFaultConfiguration.closeLease`:
+
+- **No role:** a plain Hikari close, unchanged.
+- **Role session, durable reset:** `RESET ROLE` runs in auto-commit mode, so the
+  session is returned at its baseline identity. This is unchanged.
+- **Role session that cannot be qualified:** either `RESET ROLE` failed, or it
+  ran in a transaction that Hikari's close-time rollback would undo. That session
+  is **retired before close** by `retireBeforeClose`:
+  1. it marks the still-attached entry evicted through the public
+     `HikariPoolMXBean.softEvictConnections()`. This is HikariCP's only public
+     mark-on-return for an in-use entry; it also marks the pool's other in-use
+     entries and closes its idle ones;
+  2. it settles any open transaction **only by rollback**. Pending work is
+     discarded, completed or lost-acknowledgement commits are untouched, and
+     nothing commits;
+  3. Hikari's own close then performs its rollback/state reset against a
+     connection that is still attached. Its `recycle` sees the mark and removes
+     the entry instead of requiting it, so the session can never be handed to
+     another borrower.
+
+  `evictConnection` is never used on an owned lease.
+- **Fail-safe paths:** if the mark or the rollback fails, the physical connection
+  is closed directly before Hikari's close. That lets Hikari's own broken-
+  connection path remove the entry rather than recycle a live session. A lease
+  Hikari already declared broken is not rolled back again.
+- **Exceptions and isolation:** the reset failure stays primary, and secondary
+  cleanup failures are suppressed onto it. When retirement cannot be settled, the
+  failure identity goes to the existing shared `IntegrationTestLifecycle`
+  isolation ledger, as before. Logical close stays idempotent under the existing
+  `closed` CAS, and `BORROWED` accounting decrements exactly once in `finally`.
+
+Just swapping the order of calls is not enough. Settling first and then
+calling `evictConnection` before close still nulls the entry before Hikari's
+reset, and a control (below) fails deterministically with the same
+`NullPointerException`. Closing first and evicting afterwards would requite the
+role-contaminated session before eviction and race other borrowers.
+
+The adjacent audit covered both `getConnection` overloads (shared `wrap`), failed
+`SET ROLE` initialization (the lease is closed before accounting, unchanged),
+reset failure, transaction completion, repeated close, accounting and Hikari's
+broken-connection path. No other confirmed defect was found. A theoretical
+unchecked exception from `SET ROLE` statement creation remains outside the
+`SQLException` catch in `wrap`. It was not observed or reproduced, so it is
+recorded rather than changed.
+
+### Regression coverage
+
+- `successfulRoleResetCannotBeUndoneWhenTheLeaseCloses` (same 4 identities)
+  creates its pool over a PostgreSQL `DataSource`. That pool holds every
+  physical close from the role lease onward until the logical close has returned.
+  Every outcome therefore runs under the order that failed in CI, which turns the
+  previously timing-dependent case into a deterministic oracle. A new
+  pg_stat_activity check requires the retired backend to **still exist**, which
+  proves the hold was in effect, in state `idle`, which proves the transaction
+  was settled synchronously by the logical close and not by asynchronous physical
+  disposal. Existing oracles are unchanged: baseline identity and a different
+  PID for the next borrower, row counts 0/1/0/1, idempotent close, zero active
+  leases and balanced `BORROWED`.
+- `datasourceRoleResetFailureReturnsThePhysicalConnectionAndRestoresAccounting`
+  now also requires the `25P02` reset failure to carry **zero suppressed
+  exceptions**, so a hidden secondary disposal failure can no longer pass.
+- `datasourceRoleSetupFailureReturnsThePhysicalConnection` runs unchanged.
+
+Restored-defect controls were run on isolated copies of the final test, each with
+one deliberately reintroduced defect. Each fails at its intended oracle:
+
+| Control | Result |
+| --- | --- |
+| Original evict-then-close decorator | 4/4 parameterized errors: CI `NullPointerException` stack |
+| Retirement without a mark | 5 failures: next borrower's `current_user` is the disposable role |
+| Settle, then `evictConnection`, then close (reordering only) | Deterministic `NullPointerException`; the reset-failure test finds it suppressed onto `25P02` (zero-suppressed oracle). Unsettled retirement records an isolation loss and later tests fail closed |
+| Evict and abandon the lease to asynchronous physical close | 4/4 failures: retired backend `idle in transaction` |
+
+The final file was restored byte-for-byte after the controls (`cmp`).
+
+### Verification
+
+From `backend/`:
+
+```bash
+./mvnw verify -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=FileStorageIntegrationTest#successfulRoleResetCannotBeUndoneWhenTheLeaseCloses+datasourceRole*'
+./mvnw -B clean verify
+# repository root
+bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh
+git diff --check
+```
+
+| Execution | Unit identities | Integration identities | Failures / errors / skips |
+| --- | ---: | ---: | --- |
+| Focused lifecycle, original decorator, pinned order (macOS) | not selected | 6 | 0 / **4** / 0 (reproduction) |
+| Focused lifecycle, final (macOS) | not selected | 6 | 0 / 0 / 0 |
+| Original HEAD, Linux container, 10 iterations | not selected | 6 each | iteration 3: 0 / **1** / 0; others 0 / 0 / 0 |
+| Final, Linux container, 10 iterations | not selected | 6 each | 0 / 0 / 0 every iteration |
+| Final, Linux container, complete `FileStorageIntegrationTest` | not selected | 123 | 0 / 0 / 0 |
+| Final complete, unfiltered `clean verify` (macOS) | 1,334 | 1,008 | 0 / 0 / 0 |
+
+The full run finished BUILD SUCCESS in 7 min 28 s, including JaCoCo reporting.
+Distinct XML `testcase` identities are 1,334 unit and 1,008 integration, with zero
+failure, error or skipped elements. The inventory is unchanged because the
+regressions strengthen existing identities. `FileStorageIntegrationTest` has
+123 cases.
+
+All 38 started Hikari pools logged shutdown completion. Across 110 samples taken
+from PostgreSQL process titles (no `psql` was run inside the shared container),
+the peak was 22 client backends and at most 3 idle transactions on intentional
+exceptional paths, against unchanged `max_connections=100`. The last pre-exit
+sample (11 clients) is not cited as quiescence. All 5 containers created during
+the run were absent on readback. The 27-relation r18 effective privilege-matrix
+contract and `git diff --check` pass.
+
+Interrupted or failed attempts are retained as evidence and not counted. A first
+pinned harness used a `DataSource` without login-timeout support, and held
+Hikari's startup probe close, adding 30 s per case. It was replaced before any
+result was used. A non-clean full run was interrupted on purpose in favour of
+`clean verify`. Two Linux setups failed before any test ran, because Ryuk
+was unreachable through Docker Desktop host networking and through the docker0
+gateway; `host.docker.internal` was then used.
+
+### Preservation and limitations
+
+Production sources, API, migrations, Maven, CI, runtime pool configuration,
+dependencies and deployment are unchanged. There are no retries, skips, sleeps,
+increased timeouts or weakened assertions; the hold's 30-second bound only
+prevents a leaked hold from hanging. TINF-01–05, TINF-IR-01–04, TINF-FD-01 and
+its AS08/AS18 settlement, the shared isolation-loss identity ledger, the
+database-independent logging worker, IN20-R01–R07 / IN20-IR-01/02, the PR #310
+seed lifecycle and the PR #313 Adaptive / Course implementation all execute
+unchanged in the full run.
+
+Limitations:
+
+- The Linux runs used arm64 Docker Desktop, not x86_64 hosted Ubuntu, and reached
+  PostgreSQL through Docker Desktop forwarding. They are causal evidence, not CI
+  qualification.
+- Retiring a session soft-evicts the other connections of the same pool. This is
+  conservative and only reached by role-switched failure paths in this suite.
+- No upstream HikariCP change or dependency upgrade is proposed.
+
+Hosted CI is not dispatched, rerun, queried or awaited after publication.
+Independent review should focus on `closeLease` / `retireBeforeClose`, the
+mark-before-close ordering, rollback-only settlement, the fail-safe physical
+discard, isolation-loss reporting, the pinned-order harness and the four controls.
+Attribution uses the previously verified `tihh647-ui <tihh647@gmail.com>`
+author/committer fields under the confirmed arrangement, with authenticated
+`chi-thanh-nguyen` publication. Known development assistance in this task:
+Anthropic Claude Code (Claude Opus) for investigation, implementation and local
+verification.
+
+
+## PR #314 independent review, main integration and savepoint remediation — 29 November 2026
+
+### Authority, independence and exact revisions
+
+The Project Leader/Owner explicitly authorized current-main integration, an
+independent review of the entire effective AD08 diff, direct in-scope remediation,
+regression tests, documentation, commits and normal push to the existing PR #314.
+OpenAI Codex performed this work. The initial findings below precede production
+remediation. Integration, fixes and new/strengthened oracles authored in this task
+are **author verified**, not independently closed. Earlier author-audit labels and
+failed-run history above are retained as historical reports, not inherited verdicts.
+
+| Reference | Actual revision |
+| --- | --- |
+| Initial PR #314 | `6fa0c20014e9c26a52c07221c25b9bf8af54df51` |
+| Actual main / merged IN20 #312 | `39e957a06b702ab89e66085072733517422da679` |
+| Initial merge base | `e14b16832875a44f70fa92b95c0c184858f304cc` |
+| Normal main integration / pre-remediation review checkpoint | `3ec29161b06e6302574f802e37cbdee27d8a2cff` |
+| Remediation / tested production | `6da7987100f0933dd7cfbb96130cb45cc5541ac9` |
+| PR #311, still open at the pre-delivery refresh | `eeb0c6b778367bc384900ab7ce58d30af72ba656` |
+| Local-only SD04 rehearsal commit / tested tree | `a776ed610caf53bac29f8d555eb7dd308b4d00c5` / `9bdd4ffc49dd156bc267637c412a588ef6ae4c1b` |
+
+The initial PR head is retained locally as `preserve/pr314-initial-20261129`.
+The primary checkout and its occupied worktrees were untouched; work used an
+isolated clone. Live identity, refs, PR descriptions, commits, file inventories,
+reviews/discussion, Issue #166 and upstream #42/#159/#164/#165/#177/#188 were read.
+Root instructions, CONTRIBUTING, CODEOWNERS, effective ADR005 amendments and the
+consumed ADR006/007/011/012/016 provisions governed the review. The complete
+32-file effective PR diff was reviewed against integrated main; obsolete replay
+and re-enable catch-up proposals were not implemented.
+
+### Integration and SD04 distinction
+
+The actual textual conflicts were **SecurityConfig.java and docs/testing.md**.
+The security resolution retains Notification, Attempt, IN20 Admin, AD08 settings
+and CT33 no-store matchers together. Role rules, cookie protection, CORS and exposed
+headers remain. The other four known overlapping paths merged textually without
+conflicts: CourseManagementService, both Adaptive integration suites and OpenAPI.
+Their semantic inspection retained IN20 admission/hiding, CO14 root/expected-state
+rules, Assessment entry points, and the complete shared test lifecycle. A line
+sequence comparison found **zero missing or replaced source segments** from either
+parent's testing history in the integrated testing.md.
+
+PR #311 has eight changed files; its only changed-file intersection with AD08 is
+testing.md. It merged cleanly into the isolated rehearsal, with no textual conflict.
+Its seed SQL, namespace and target-attestation protections, immutable used-Quiz
+handling, deadline checks and atomicity were retained byte-for-byte. No SD04 commit
+or seed/test file is imported into the published AD08 branch. The rehearsal adds
+only a temporary consumer oracle to the existing SampleDataSeedIntegrationTest:
+GET/PUT AD08 with the actual Final policy (weak 1/2, mastered 4/5, n=6), all 20 skills
+and six distinct Questions per skill, followed by actual practice submissions and
+a refused threshold edit. The seed reload and existing consumer/concurrency oracles
+then continue unchanged. These numbers are SD04 fixtures, never production defaults.
+
+The 99 selected combined-tree cases pass. Their exact rehearsal tree is listed
+above; it contains the same remediated production bytes as 6da7987. Later additions
+in 6da7987 are a native-mechanism test and real-runtime HTTP assertions, not different
+production code. **This is rehearsal evidence, not verification of merged SD04 on
+main. Actual post-#311-merge synchronization and focused delta verification remain
+outstanding if #311 stays open.**
+
+### Initial independent findings and remediation
+
+| ID / severity / origin | Pre-remediation evidence and invariant | Correction / disposition |
+| --- | --- | --- |
+| AD08-IR-01 / P1 / pre-existing | At 3ec2916, CourseManagementService.settingsBudget/SettingsBudget (lines 492–525) reuse only the surviving Java synchronization; CourseRepositoryImpl.boundSettingsStatements (lines 290–308) installs LOCAL GUCs. With an older held Course root, SAVEPOINT -> successful settings participation -> ROLLBACK TO restores timeouts to 0/0 while retaining the root. Re-entry invokes its callback without bounds; outer completion can commit. Violates ADR005 §§13.3/17. Two safety cases fail on unchanged production. | 6da7987 binds the installation to a unique LOCAL database marker and verifies identity plus both nonzero bounded GUCs at reuse, callback return and outer precommit. Invalidity is latched; no timer reinstallation or deadline extension. Lost bounds doom the outer unit. **FIXED_AUTHOR_VERIFIED**; independent delta closure required. |
+| AD08-IR-02 / P2 / pre-existing oracle weakness | Original ad08StatementDeadlineCancelsRollsBackReleasesRootAndRestoresConnectionSettings manually set 100ms inside its callback. Its 57014 result alone did not prove production statement-timeout installation. | 6da7987 sets service configuration before entry (150ms/3000ms), observes 150ms/3s through the real guard, never replaces it inside the callback, requires actual 57014, independent rollback/root release, live backend, 0/0 restoration and usable connection. Original production passes this stronger oracle. **FIXED_AUTHOR_VERIFIED**; independent oracle review required. |
+
+Savepoint coverage includes both older-root/no-older-root cases and both re-entry
+and outer-completion paths. Rollback before the root already invalidated HeldRoot;
+rollback after budget establishment preserves both limits and installation identity.
+The strengthened hard-deadline case retains that savepoint, nests settings without
+reinstalling the marker, then proves backend termination, independent rollback and
+released locks while Java waits at a barrier. Original configuration values are
+restored in finally blocks. A separate native PostgreSQL probe installs 250ms,
+rolls back the prior savepoint and successfully executes pg_sleep(0.5) on the same
+backend: rollback disables the active timer, not merely its SHOW value.
+
+This agrees with [PostgreSQL 17 SET semantics](https://www.postgresql.org/docs/17/sql-set.html)
+and [the transaction-timeout assignment hook](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/tcop/postgres.c).
+Raw JDBC savepoint rollback is detected at the next checked settings boundary or
+precommit; no asynchronous interception of arbitrary caller SQL is claimed. The
+approved production callers introduce no savepoint, callback wait or external I/O.
+The hard native timer is separately qualified where the installation remains held.
+Synthetic interruption is not evidence of client-disconnect detection. Confirmed
+rollback, simulated response loss after confirmed commit and indeterminate transport
+outcomes retain their separate meanings; there is no automatic mutation retry.
+
+No additional confirmed actionable AD08 defect was found. No integration-induced
+production defect was identified. The two restored-defect failures above are the
+negative control for the savepoint safety oracle; no defective mutation is committed.
+
+### Independent coverage and regression preservation
+
+| Scope | Independently inspected behavior and actual evidence |
+| --- | --- |
+| AD08.validate / AC1–3 | Closed JSON/numeric policy, exact bounded rationals and GCD, no thresholds/default coercions, all Course skills, same-Course graph/ancestry, published mappings, distinct complete coverage, safe explainable 409 versus provider 500; unit and real owning-suite cases plus SD04 combined consumer |
+| AD08.settings / history / AC2 | Course-only atomic expected-state write; every requested true revalidates; any submitted Attempt (hidden/all kinds/malformed included) or any mastery row (explicit Unknown and learners outside current enrollment included) freezes changed normalized thresholds; both producer/settings orderings; equivalent thresholds, n changes and toggles preserve history/progress |
+| AD08.rest / AC4–5 | Authentication/role, CT03 concealment, canonical UTF-8 bytes and strong SHA-256, parsed multi-line conditions/quoted commas/empty elements/weak tags/wildcards, same guarded snapshot, preconditions before provider effects, no-op/ABA, ignored dates/ranges, no-store errors, no PUT 304 or successful validator, follow-up GET pairing |
+| Actual framework boundary | Resolved Spring MVC **7.0.9** bytecode and matching upstream HttpEntityMethodProcessor source gate automatic ResponseEntity conditional handling to GET/HEAD. Full MVC/security tests verify PUT combined conditions. Real Tomcat **11.0.27** GETs with Accept-Encoding:gzip retain identity bytes and exact ETags; valid full PUT and stale 412 run under the runtime login. Malformed JSON decoding remains ordinary MVC 400 before controller ownership; on a decoded body CT03 precedes conditional syntax and semantic policy checks. No unnecessary precedence redesign |
+| Deadline / CO14 / CO15 | Same physical READ COMMITTED, compatible outer completion, NOWAIT 55P03 only, stricter-limit preservation and longer-active-timer refusal, stale persistence/root guards, rollback-only, actual SQL cancellation and hard termination, pool replacement/usability, local-setting restoration and savepoint fail-closed cases |
+| IN20 | All original production admission/list/hide/audit paths preserved; 14 AdminCourseService and 91 CourseService unit identities; 15 InteractionAdmin integration identities, 39 authorization cases and real runtime audit/Course consumers pass |
+| PR #312 lifecycle | IntegrationTestLifecycle, AbstractIntegrationTest, FileStorage and Assessment lifecycle sources unchanged from main. Six role-lease retirement/setup/reset cases pass with the existing quiescence/fencing oracles. All **11** Hikari pools started during the final regression log completed shutdown |
+| AD06 / AD16 / AD09 / AD10–11–14 | Existence probe coexists with AD16 bulk reads; 26 persistence, 10 MasteryQuery and 20 classifier unit cases, owning flow and combined Final dataset consumers pass. AD13 orchestration remains absent and is not claimed by the available guarded AD06 producer tests |
+| AS05/06 / AS08/AS18 / CO06 | 111 QuestionBank unit cases, 29 Assessment persistence cases, full owning flow, both history/readiness orderings, real runtime producers and SD04 consumer/immutable-history reload pass; no upstream producer or seed refactor |
+| CT17-P6 r19 | Executable/documented matrix still differs from r18 only by UPDATE courses.adaptive_enabled/adaptive_settings. Exact 27-relation contract, positive/negative containment, V006/V008 predecessor upgrades and real backend runtime-login GET/full PUT all pass; no schema, role ownership, DDL, grant option or unrelated privilege broadening |
+
+### Executed commands, counts and retained failures
+
+Maven commands ran from the named checkout's backend directory with Java 25.0.4.1
+and the checked-in Wrapper. Count actual unique XML testcase identities: Auth's XML
+suite attribute reports 217 but contains **219** identities (two outer cases plus
+nested cases), with no failure/error/skip elements. Thus the complete command has
+477 unit identities, not the preliminary 475 obtained from aggregate attributes.
+
+| Checkout / exact command or check | Actual result |
+| --- | --- |
+| Integrated 3ec2916: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest,CourseServiceTest,AdminCourseServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest verify` | PASS: 117 unit + 207 integration (181 flow, 26 persistence), zero failures/errors/skips |
+| 3ec2916 production plus new probes: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08Savepoint*+ad08StatementDeadline*' verify` | FAILED as required: 12 unit pass; 6 integration, **2 failures**, 0 errors/skips. Both older-root lost-budget safety assertions fail; the other four and strengthened production-statement oracle pass. Original production unchanged |
+| Main 39e957a, isolated differential checkout: `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest test` | PASS: **330** unique unit identities; zero failures/errors/skips |
+| Remediated source, first focused check: `./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08*' verify` | PASS: 12 unit + 33 integration; zero failures/errors/skips. The later hard-timer savepoint strengthening is included in the next broader run |
+| 6da7987 production: `./mvnw -q -Dtest=AuthServiceTest,QuestionBankServiceTest,AdaptiveSettingsServiceTest,CourseServiceTest,AdminCourseServiceTest,MasteryQueryServiceTest,MasteryStateClassifierTest '-Dit.test=AdaptiveLearningFlowIntegrationTest,AdaptivePersistenceIntegrationTest,AuthorizationIntegrationTest,AssessmentPersistenceIntegrationTest,InteractionAdminIntegrationTest,FileStorageIntegrationTest#successfulRoleResetCannotBeUndoneWhenTheLeaseCloses+datasourceRole*' verify` | PASS: **477 unit + 302 integration**, zero failures/errors/skips. Integration: 187 flow + 26 Adaptive persistence + 29 Assessment persistence + 39 authorization + 15 InteractionAdmin + 6 role-lifecycle. All 219 Auth identities match the main differential selection |
+| Final additional native oracle: `./mvnw -q -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=AdaptiveLearningFlowIntegrationTest#ad08PostgresSavepointRollbackDisablesTheNativeTransactionTimer' verify` | PASS: 1 integration, no selected units; zero failures/errors/skips. This test-only addition does not change the production qualified above |
+| Rehearsal tree 9bdd4ff: `./mvnw -q -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=SampleDataSeedIntegrationTest#sd04*+validatedSelectorOverridesInheritedDatasetSettings+untrustedTargetsAreRejectedBeforeAnyLockOrWrite' verify` | PASS: **99 integration**, no selected units; zero failures/errors/skips |
+| Root `./backend/mvnw -q -f backend/pom.xml -DskipTests test-compile` | PASS; compilation only, no test claim |
+| Root `docker build -t codemastery-backend:pr314-ir-20261129 backend` | PASS; image `sha256:4397df7c37b6237a0147e7e08b6b25113949f12e67fe8408f35e64ee9bf1b821` |
+| Root `BACKEND_IMAGE=codemastery-backend:pr314-ir-20261129 bash infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` | PASS: actual runtime-login AD08 HTTP/representation checks, existing consumers, zero permission-denied/42501 log entries, real Flyway V008 -> V009 qualification |
+| `bash infrastructure/vm/tests/test-deploy-privilege-matrix-contract.sh` | Initial invocation from the task directory failed because deploy.sh was not at that relative path; correct repository-root retry PASS: all 27 relations r1–r19 and malformed-matrix controls |
+| Root `bash infrastructure/vm/tests/test-postgres-privilege-matrix-containment.sh` | First attempt FAILED, exit **2**, with empty output before any probe result. Startup cause was not established; this attempt is not counted as passing |
+| Root same containment script with `BASH_ENV` pointing to a temporary error-location-only trap | PASS: exact grants/denials/ownership/drift, V008 and V006 upgrades and both application-stop containment outcomes. Expected negative-command diagnostics remain visible. This later success does not turn the first invocation into a pass |
+| Root `npm --prefix frontend run typecheck` | PASS; package-lock matched existing installed dependencies, temporary node_modules link removed. No UI/browser/build claim |
+| Changed shell scripts `bash -n`; OpenAPI parse/local reference traversal; `git diff --check` | PASS; **946** local references resolve. Remediation adds no migration, dependency or privilege change beyond existing r19 |
+
+The historical author's 330-test run with 12 SMTP subprocess failures remains a
+**failed historical command with unresolved cause**. The identical current selection
+now passes on main and the AD08 tree; all 219 Auth testcase identities match. The
+Auth test source is unchanged by AD08. This establishes no reproducible current
+AD08 SMTP regression in this selection, not the origin or erasure of that failure.
+The historical SD04 connection-exhaustion incident is likewise not rewritten as a
+pass: the current 99-case combined check and multi-class regression pass without
+53300 or an isolation fence, with the merged lifecycle preserved and observed pools
+closed. These are focused qualification, not a complete new backend-suite run.
+
+No hosted CI was dispatched, rerun or awaited. No approving review, merge, main
+push, replacement PR, Issue/Project mutation, shared/production database access,
+production grant, infrastructure provisioning or operational-risk acceptance occurred.
+
+### Disposition and independent follow-up
+
+Initial verdict: **CHANGES_REQUIRED** (AD08-IR-01 plus AD08-IR-02 oracle weakness).
+Final technical delivery: **INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**.
+AD08-owned production and automated-test code is present and author verified;
+no confirmed in-scope finding remains unremediated. Code completeness does not
+establish AD13 integration, whole-flow QA, production workload qualification,
+release or deployment acceptance.
+
+A subsequent **focused independent delta review** should cover 3ec2916's security
+matcher union/lifecycle integration and 6da7987's three Course-layer changes,
+SettingsBudget identity/lifetime/failure checks, the savepoint/statement/hard-timer
+and precedence oracles, real-runtime representation assertions and this evidence
+record. It must independently decide closure of AD08-IR-01/02; those findings remain
+FIXED_AUTHOR_VERIFIED here. Unchanged verified AD08 areas do not need a repeated
+comprehensive review unless that delta invalidates their evidence. Also retain
+actual post-#311-merge integration, exact-head required CI, eligible CODEOWNER
+approval, protected integration and downstream QA/operational gates.
+
+New PR-owned Git author and committer fields retain the consented original
+`thanhtran0311 <thanhtran.3112006@gmail.com>` identity read from existing commits.
+Authenticated publication is `chi-thanh-nguyen`. These are Git metadata/account
+observations, not proof of legal identity or a claim that the contributor personally
+performed Codex's review/remediation. Delivery HEAD and remote readback are reported
+in the task response; this final record commit changes documentation only.
+
+
+### Post-publication AD08-IR-03: approved Compose inputs rejected — 29 November 2026
+
+The first published head was `51b4d895f9666e6f2ca43f86f4eb7ac66e8f96b4`.
+Readback confirmed OPEN, MERGEABLE, REVIEW_REQUIRED, 32 files and no reviews.
+Its already-completed [VM deployment script job 141101716831](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46184650019/job/141101716831)
+failed in `test-deploy-preflight-rendered-compose.sh`: **backend contains unapproved
+environment variables**. The other jobs were still running; none was awaited.
+
+**AD08-IR-03 / P1 / pre-existing**, also present at initial `6fa0c20`:
+`infrastructure/docker-compose.yml` forwards the two approved AD08 timeout inputs,
+but `deploy.sh`'s `allowed_environment["backend"]` (lines 480–486 before the fix)
+omits them. Consequently a valid release override always fails rendered-Compose
+preflight. This is an AD08 configuration integration defect, not a reason to broaden
+runtime privileges or bypass policy. The initial independent review missed this
+boundary; the later completed CI failure supplied additional evidence after the
+first publication. The earlier two-finding checkpoint and all its results remain
+historical; it is not retroactively described as having found this defect.
+
+Commit **`aa34a0780d75593e4e36b60272b3d923ed3ed68b`** adds exactly the two names to
+that allowlist, and strengthens the existing preflight suite with actual rendered
+2000/10000 defaults, explicit 250/1250 forwarding, a successful configured policy
+check, and rejection of `ADAPTIVE_SETTINGS_UNAPPROVED_SWITCH`. No host policy,
+privilege, image, workflow or deployment operation is changed. Disposition:
+**FIXED_AUTHOR_VERIFIED**; independent delta review must additionally inspect this
+one-line allowlist change and its 25-line regression addition. Effective PR scope
+is now **33 files**, with the preflight test as the single additional path.
+
+Local verification limits are explicit:
+
+- The unmodified full preflight command on macOS first stops at GNU `stat -c`;
+  with a metadata adapter it correctly stops at **Linux host required**. Neither
+  attempt proves a Linux host qualification or the corrected Compose boundary.
+- Automatic approval review rejected a proposed host-Docker-socket mount into a
+  Linux tooling container because that grants broad host control. The rejected
+  command was not executed, and that socket was not exposed to the container.
+- A temporary **policy-only** harness then invokes the real `parse_args`,
+  `require_inputs`, `validate_origin`, `validate_env_file`, `build_compose_cmd`
+  and `validate_compose` functions using actual host `docker compose config`.
+  Only GNU stat's three metadata formats are adapted; `validate_host` is explicitly
+  outside this harness. It prints **HOST_PLATFORM: NOT_QUALIFIED** and cannot call
+  a deployment path. Against unchanged 51b4d89 policy it reproduces the hosted
+  unapproved-environment rejection. Against aa34a07, the entire existing Compose
+  policy/secret/certificate/override rejection matrix plus the new AD08 cases passes.
+- Exact local command: `PATH="$PWD/../evidence/preflight-stat-adapter:$PATH" bash
+  ../evidence/preflight-compose-policy-only.sh`, from the isolated repository root.
+  The temporary adapter/harness and before/after logs are in the delivered evidence
+  bundle, not the PR. Changed scripts pass `bash -n`; the unchanged 27-relation
+  privilege-matrix contract passes again. These are local Compose-policy results,
+  **not** an unmodified Linux preflight or hosted-CI pass.
+- Java production/test sources, frontend types, runtime image and the qualified
+  r19 matrix are unchanged from the preceding results; their suites are not rerun
+  without cause. The runtime image remains the exact 4397df7 image listed above.
+
+Current overall delivery remains
+**INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**, now covering
+AD08-IR-01/02/03. No confirmed in-scope finding remains unremediated. This update
+supersedes only the earlier no-additional-finding/final-scope statements; all prior
+commands, failure evidence and independence limits remain. Actual #311 integration,
+focused independent delta closure, final-head required CI (including the unmodified
+Linux preflight job), CODEOWNER approval and protected integration remain gates.
+## SD04 completion and author self-audit — 28 November 2026
+
+**Authority and boundary.** The Project Leader's explicit PR #311 completion
+assignment authorizes SD01–SD04 implementation, task-relevant technical decisions,
+targeted disposable verification and publication to the existing PR branch. This
+is author-side verification by Codex (OpenAI), not an independent approving review,
+CODEOWNER acceptance, QA05/QA13 acceptance, protected integration or deployment.
+The original three SD04 contributor commits remain intact. Initial live main:
+`451eb96d0b09a49892c6f7ff8d082d024dcfc513`; original PR HEAD:
+`00020e4e30b0099837357ba041453887dc408b45`; synchronization merge: `74fad60`.
+The main checkout and other contributors' occupied worktrees were preserved;
+implementation and tests use an isolated clone.
+
+### Requirement coverage and initial/final disposition
+
+| Requirement | Effective source | Initial implementation and gap | Completed implementation / regression |
+| --- | --- | --- | --- |
+| SD04.questions | ADR013 §§4.1, 4.3; ADR007 §4; V004 | 120 UUIDv5 Questions already authored; incorrect S02 key, ambiguous assumptions/string-method wording and flattened compound statements; no SD04 execution evidence | Preserve every logical identity and option order; correct the key/wording, use fenced, indented Python blocks; independent 120-answer oracle, actual Python checks, production definition validation and grading |
+| SD04.quizzes | ADR013 §§4.3, 19.6; ADR007 §§5–7 | 82 published Quizzes and 280 memberships already authored; no durable exact-set oracle; duplicate diagnostic and incomplete attempted-Quiz scenarios unchecked | Independently re-derive every Quiz/membership ID and composition/order; freeze attempted membership, preserve identical used definitions, reject a second published placement candidate |
+| SD04.assignments | ADR013 §4.3; ADR010 §8; AssignmentService bounds | Two published L10/L20 Assignments and independent deadline inputs already authored; PostgreSQL could normalize invalid clock spellings; only pre-lock future validation | Strict `T`/clock/precision/offset/date/bound checks, actual instant readback and equality tests, final wall-clock validation after waits/inserts, complete rollback on late expiry |
+| Seed lifecycle | ADR002 CT15-SD r3 T1/T2; ADR013 §4.1; CT23 immutability | Insert-only transactions, attestation and table ordering already present; inherited function namespace could replace identity/attestation functions | Transaction-local `search_path`/`standard_conforming_strings`; explicit built-in selector equality before the transaction; original target, credential, isolation, rollback and concurrency guarantees retained |
+| SD01 | ADR002 CT15.I-data and ADR013 §3 | Final/Interim account scope implemented in #310 | Harden lookup/input interpretation; preserve exact IDs, roles/status, distinct runtime hashes, credential logging protection and actual six-account authentication |
+| SD02 | ADR002 material record; ADR013 §4.2; CT09 | All Course/Chapter/Lesson/material and PDF provisioning scope implemented; a few Lesson statements overgeneralized Python semantics | Correct only output defaults, nested indentation, loop exits, hashable tuple keys, local-name/object lifetime, Boolean operands and string-method result types; preserve all IDs, PDF bytes/API lifecycle and recovery procedure |
+| SD03 | ADR013 §§4.2, 16.1; ADR005 graph/policy; CT36 rule oracles | Complete 20 skills, 24 edges, 20 mappings, three Enrollments and approved load-time policy already implemented | Harden lookup/literal interpretation only; preserve graph, data, rule-level oracles and prohibition on fabricated runtime outcomes |
+| Tests/documentation | ADR013 §§10–13; CT15 | No SD04 regression; README still called `04` empty/unavailable and omitted its inputs/order | Existing seed test extended; all five actual SQL files, complete loading order, two independent deadline inputs, readback, conflict/expiry behavior and bounded consumer evidence documented |
+
+### Decisions and confirmed actionable findings
+
+No effective contract amendment, schema/migration change, dependency, public API or
+production-service addition was necessary. These are implementation choices under
+the delegated authority, preserving the existing contracts:
+
+| ID / priority | Root cause and impact | Remediation and durable evidence |
+| --- | --- | --- |
+| SD-F-NS-01 / P1 | Unqualified safety-function resolution followed inherited `search_path`. A disposable probe substituted `pg_control_system` or `current_database`; both original SD01 runs exited 0 on an invalid target | Pin the local namespace in all five transactions. Pin ordinary string-literal interpretation so an inherited setting cannot turn the exact `seed_target` LIKE pattern into a wildcard. Dataset-selector comparisons, which precede BEGIN in `01`/`02`, explicitly name the built-in equality operator. Shadow-function/operator and lookalike catalog-setting regressions exercise all loaders before data locks |
+| SD04-HISTORY-01 / P1 | Insert-only membership completion had no Attempt predicate. It could silently complete an already-used Quiz and change the definition against which history is interpreted; original probe exited 0 | Reject missing membership when any active/submitted Attempt exists; identical used-Quiz reloads stay a no-op. Course EXCLUSIVE table admission serializes against production Course `FOR UPDATE` guards; Attempt SHARE stabilizes the existence predicate. Tests cover partial unused completion, used rejection, real captured/graded history and production row-guard contention |
+| SD04-TIME-01 / P2 | Deadline validity was checked only before lock acquisition; prolonged loading could commit expired Assignments. Original late-insert probe exited 0 | Validate initially before locks and authoritatively after all inserts with `clock_timestamp`, rejecting equality. A delayed final insert and a held production Course row each force expiry and verify rollback of every assessment row and preserved earlier seeds |
+| SD04-TIME-02 / P2 | Broad clock regex admitted PostgreSQL-normalized 24:00/seconds 60 and non-ISO space delimiters | Reject unsupported spellings before data locks. Both independent inputs cover missing, empty, malformed, offset, date, precision, special/nonfinite, past and out-of-bounds cases; equivalent offsets and six-digit precision persist the same instants |
+| SD04-CONTENT-01 / P2 | S02 medium/1 keyed `total_count = 10` as an assignment to `total`; initial `total` state was unspecified | Name the initial integer state and independent evaluation; key only options 2 and 4. Both fresh/upgrade original-bank probes failed the independent oracle. Preserve its UUID and every consuming Quiz |
+| SD04-CONTENT-02 / P2 | S18 hard/1 mixed valid calls with true expressions; several compound snippets used slash/semicolon descriptions that did not define nesting; local lifetime was overbroad | Ask explicitly which expressions are True, use actual multiline fenced code and clarify local names/returned objects. Compile and execute controlled Python checks of the persisted prompts/options; independently review all options and all 120 masks |
+| SD04-PLACEMENT-01 / P2 | A second published diagnostic could disable/change CT25's single placement selection; original probe accepted it | Reject the conflicting published diagnostic candidate only. Preserve otherwise-valid practice/test rows, hidden diagnostics and foreign Course data. Verify actual placement selection and S01–S10 composition |
+| SD02-CONTENT-01 / P2 | Lesson generalizations included all string methods returning strings, all tuples being usable dictionary keys, local objects necessarily disappearing, identical indentation at nested levels and a while condition needing to become false despite break | Narrow the statements to correct Python semantics without changing identities or the learning path. Python probes include split/bool/find return types, an unhashable tuple and a surviving closure; the final full seed regression also preserves the existing PDF lifecycle and rule-level checks |
+
+The stronger Course table lock is confined to manually loaded disposable seeds,
+not a new production guard or global application lock. It conflicts with ROW SHARE
+from production `SELECT FOR UPDATE`, while allowing ordinary SELECT readers. Lock
+order remains Course, structure, skills, Assessment, Attempt; this serializes
+compatible seed/application writers without changing production contracts.
+
+### Independent question oracle
+
+All 120 prompts, every option and every key were reviewed against Python 3
+semantics and the corresponding twenty SD02 Lessons. The test's `SD04_ANSWERS`
+is independently encoded rather than extracted from SQL masks. The six tokens per
+row are Easy/1, Easy/2, Medium/1, Medium/2, Hard/1, Hard/2; digits are one-based
+correct option positions in the persisted order. A token with several digits
+selects exactly that set. Logical identities and Quiz compositions are preserved.
+
+| Skill | Expected options | Semantic basis |
+| --- | --- | --- |
+| S01 | `2 4 3 34 12 4` | Literal vs evaluated output, standard print separators/endings, fresh names |
+| S02 | `2 2 24 4 2 124` | Identifiers, assignment targets, explicit initial total, rebinding, NameError |
+| S03 | `1 1 124 2 2 134` | Python 3 numeric types, precedence, floor division/remainder/powers |
+| S04 | `2 2 3 124 4 134` | Immutable strings, zero/negative indexing, slices, repetition and length |
+| S05 | `1 3 2 234 13 1` | Input strings, successful/invalid conversions and text concatenation |
+| S06 | `3 2 1 234 124 2` | Boolean truth, comparisons and precedence |
+| S07 | `1 1 134 2 4 124` | Suite indentation, exclusive branch selection, colon and elif rules |
+| S08 | `1 1 1 234 13 3` | Pre-test while, explicit exits, count update and floor-halving trace |
+| S09 | `2 2 123 4 1 134` | Range boundaries/steps, accumulation and complete character traversal |
+| S10 | `2 4 2 234 2 134` | Innermost break, continue and exact printed iterations |
+| S11 | `1 2 124 3 2 123` | Mutable/aliased lists, membership, first remove and new list copies |
+| S12 | `1 1 2 123 4 234` | Counting/max initialization, doubled-copy construction, enumerate/index shifts |
+| S13 | `2 2 2 123 124 2` | Set uniqueness/operations, tuple order/immutability and empty-set syntax |
+| S14 | `1 1 4 123 124 4` | Mapping updates/get/membership, hashable values and items pairs |
+| S15 | `2 2 1 123 134 3` | Definition vs invocation, reusable function bodies and defined-before-call |
+| S16 | `3 1 123 4 3 234` | Nested calls, parameter matching, immediate return, None and print |
+| S17 | `1 1 3 124 134 3` | Local/global rebinding, returned objects, independent locals and UnboundLocalError |
+| S18 | `2 3 134 3 134 2` | Immutable string transformations, split/format/find and explicit expression truth |
+| S19 | `2 1 123 1 4 234` | Specific exceptions, skipped try statements, finally and one matching handler |
+| S20 | `1 4 134 3 124 2` | Context-manager closure, text modes, line breaks and FileNotFoundError |
+
+The separate Python probes use fixed, known test snippets/options in a local
+Python 3 process, with no repository dependency or product execution service.
+Conceptual/pedagogical statements still require human Assessment/Adaptive owner
+review; an executable oracle is not an independent approving review. Difficulty
+labels remain content categories for this beginner Course, not empirical
+calibration or a mastery-weighting change. The original time limits are retained:
+1800/600/300/2400 seconds for placement/mixed/uniform/final respectively.
+
+### Executed verification and reproducibility
+
+The initial synchronized #310 baseline ran:
+
+```sh
+# From backend/
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest
+```
+
+Result at synchronization `74fad60`, before implementation: **181 run, 0 failures,
+0 errors, 0 skips; BUILD SUCCESS**. This is refreshed local evidence; earlier
+independent #310 evidence remains historical and is not transferred to this PR.
+
+Negative controls against original seeds: the first new-test selection ran 20
+cases, with five expected defect failures (two independent-key failures, late
+expiry, diagnostic conflict, attempted membership) and one foreign-skill fixture
+setup error rejected by an existing FK. The fixture now removes its own dependent
+edges/mappings before constructing foreign ancestry; no product FK was weakened.
+The original namespace probe ran two cases, both correctly failing the required
+rejection because the original loader exited 0. Early test compilation and an
+intermediate 71-case run exposed test-setup/diagnostic-prefix mistakes; these were
+corrected, not counted as passing verification. Final executed commands/results
+and tested-source identity are recorded below after final verification.
+
+**Boundaries.** All loading uses actual repository files through psql and
+Flyway-migrated disposable PostgreSQL. The existing owned MinIO/private-consumer
+fixtures are reused without changing their lifecycle, isolation ledger, teardown
+or the closures of #310 IR-02/IR-07/IR-08. Consumers exercise actual REST Question/
+Quiz/Attempt/Assignment paths, AS18 coverage, CT25 placement, CT23 practice profiles,
+AD11's deterministic selector and real production grading for all 120 Questions.
+Twenty actual mixed-practice submissions are captured and graded; all-correct,
+all-incorrect and half-correct masks also use the production grading service.
+The Assignment reader uses its existing fixed Clock seam at ±1 microsecond and
+exact equality. No mocked producer stands in for a missing application flow.
+
+AD13's full quiz-to-mastery orchestration and actual P1–P3 profile journeys remain
+outside this seed/data completion. No AD08/AD13/AD16, QA05/QA13, frontend, deployment
+or operational acceptance implementation is absorbed; no missing upstream slice
+was needed to complete the owned seed scope, so no other-Issue scope percentage
+was used to authorize code. Profile routes remain the independently specified
+rule-level oracles, not manufactured mastery/progress/recommendation rows.
+
+Intermediate targeted verification (before the final selector/history test additions):
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04*+untrustedTargetsAreRejectedBeforeAnyLockOrWrite'
+```
+
+**88 executed testcases, 0 failures/errors/skips; BUILD SUCCESS.** Actual XML
+`testcase` elements match the Failsafe total. Separately executed Python checks:
+**63 passed**; all **120** independently encoded masks and all **484** SD04 UUIDv5
+row identities matched. These checks do not replace the final related-suite run.
+
+Final related-suite verification at **`3dcef258f270cadddb6b3b5cbd4bc33f83f4af25`**:
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=SampleDataSeedIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest,AssessmentPersistenceIntegrationTest \
+  -Dfailsafe.runOrder=reversealphabetical
+```
+
+**723 passed, 0 failures/errors/skips; BUILD SUCCESS**, in one Failsafe JVM.
+Actual order: Assessment **100** → Seed **257** → FileStorage **116** → Enrollment
+**115** → CourseCatalogue **14** → Authorization **121**. Actual XML testcase
+elements and Failsafe completed totals agree; nested-suite headers alone are not
+used to count tests. Environment: macOS host, Temurin Java **25.0.4.1**, Maven
+Wrapper, Docker **29.8.1**, actual PostgreSQL **17.11** (Flyway metadata), migrations
+V001–V009 and the existing digest-pinned MinIO/mc; local Python **3.9.6**.
+
+The six suites were selected for the actual Assessment, credential/authentication,
+Course/Enrollment and protected PDF/storage handoffs and to check isolation after
+the additional private consumer/worker use. Shared integration infrastructure,
+teardown and the isolation-loss ledger remain unchanged. No full unrelated backend,
+frontend build, browser/E2E, release/deployment suite or hosted CI was run or awaited.
+
+**Final audit refinement, SD04-ORACLE-01 (test quality).** The original all-incorrect
+AS04 probe inverted each key, producing multiple selected options for four-option
+single-choice questions. Such selections are outside the valid Attempt domain.
+Use all-false (valid unanswered) masks instead; every valid key has at least one
+true element, so these are independently incorrect. The 0%/50% expectations remain.
+This changes no product/seed behavior. Remove one trailing blank line from `04`;
+all executable SQL remains identical to the 723-case revision. Reverify the refined
+actual-consumer test, which re-executes all five delivered SQL files, below.
+
+AD13 #169 would require the missing listener plus its mastery, atomic progress and
+recommendation orchestration: all four of its core capabilities, far beyond a
+substantiated <20% slice. It is excluded and is not required to load/read/grade this
+owned dataset. AD08 #166's validation/settings/REST implementation and AD16,
+QA05/QA13 acceptance remain separate; no upstream production addition is made.
+
+Final refinement verification at **`9b52fe2b5a05ba3b7033c6a45781e6da8209581b`**:
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers'
+```
+
+**1 passed, 0 failures/errors/skips; BUILD SUCCESS.** This re-executes all five
+final seed files and actual consumer reads/submissions/grading, including the
+refined valid 0%/50% probes. The only executable-source delta from the 723-case
+revision is that test mask; `04` differs only by removing an empty EOF line.
+README and every other seed/production blob are unchanged. The subsequent evidence
+commit changes only this documentation. Separate static rechecks again passed all
+120 independent keys, all 484 UUIDv5 identities and 63 Python semantic checks.
+`git diff --check origin/main` passes over the complete final PR diff.
+
+Negative-control commands (original seed blobs from PR `00020e4` and synchronized
+main `451eb96`, new tests in the isolated working tree):
+
+```sh
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset+sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory+sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow+sd04ConflictsAndMissingPrerequisitesAreAtomic'
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
+  '-Dit.test=SampleDataSeedIntegrationTest#sd04AndUpstreamGuardsIgnoreInheritedFunctionShadowing'
+```
+
+Post-implementation self-audit covered the complete diff against synchronized
+main: SD04 coverage, SD01–SD03 residual scope, every Question/option/key, exact
+compositions/identities/ancestry, transactions/concurrency/deadline races, persisted
+history, cross-module consumers, test-oracle quality, executable documentation,
+authority/upstream bounds and Git attribution/file scope. All confirmed actionable
+findings above, including SD04-ORACLE-01, are **FIXED_AUTHOR_VERIFIED**; none remains
+within the authorized implementation scope. This is not an independent verdict.
+All six containers created by the full related-suite run were observed removed;
+the final consumer run's containers were separately checked after completion.
+No other running work, shared target or production environment was changed.
+
+## PR #311 main integration and independent review — 28 November 2026
+
+**Authority and independence boundary.** The Project Leader assigned this
+integration, comprehensive independent review and direct remediation of confirmed
+in-scope findings for PR #311. The review was performed with AI assistance
+(Claude Code, Anthropic). It independently reviewed the integrated revision
+`7324ac1`. Its own corrections (`40e34d9`, `5aade49`) are **reviewer-authored
+remediation with author-side verification only**: they have not been
+independently reviewed and need a separate focused delta review. This record is
+not CODEOWNER acceptance, QA05/QA13 acceptance, protected integration, release or
+deployment evidence, and it changes none of the earlier records above.
+
+### Main integration
+
+| Item | Value |
+| --- | --- |
+| Initial PR HEAD / main / merge base | `b3d99690` / `e14b1683` (PR #313 merged from `aeed2c24`) / `451eb96d` |
+| Conflicts | `docs/testing.md` only: both PRs appended to the same end-of-file region |
+| Resolution | Normal merge `7324ac1` with both complete sections: main's "AD16 and Course scope author verification" first, then the unchanged "SD04 completion and author self-audit". Main's file is a byte-exact prefix of the result |
+| Preservation | All seven earlier PR commits are ancestors; every file changed by PR #313 except `docs/testing.md` is byte-identical to `e14b168`; the diff against main still touches only the eight PR #311 files; `git diff --check` is clean. PR #312 was not imported |
+
+### Independent findings and remediation
+
+| ID / priority | Finding | Evidence | Remediation / disposition |
+| --- | --- | --- | --- |
+| SD-R-NS-02 / P1 | SD-F-NS-01 was closed only for exact-signature substitution. All five loaders set `search_path = pg_catalog, public`. PostgreSQL resolves an exact-type overload in a later schema before a polymorphic `pg_catalog` candidate, so `public` objects still changed safety and conflict semantics (CT15/ADR013 §4.1: attested target only; stop on any conflicting row) | Disposable PostgreSQL 17.11: with only `public.unnest(text[])` and an unrelated database setting, all five original files loaded the complete Final dataset into an **un-attested** database (6 users, 20 skills, 120 Questions, 3 Enrollments). A `public` `=(boolean[], boolean[])` let an SD04 reload accept a corrupted S01 easy/1 answer key with exit 0 | Transaction path `pg_catalog, pg_temp` in all five files; every application relation was already schema-qualified and no migration defines functions, types or operators. New tests `seedsIgnorePublicOverloadsThatForgeTheCatalogAttestation` and `sd04ConflictChecksIgnorePublicArrayEqualityOverloads` first prove that the overloads win under the old path. Both **failed on the original SQL** (SD01 passed the guard and reached the data lock; the conflict reload exited 0) and pass after the fix. REVIEWER_REMEDIATED_AUTHOR_VERIFIED |
+| SD04-CONTENT-03 / P3 | Four stems did not match every keyed-correct option, so a careful learner could answer "correctly" and be graded wrong (ADR013 §4.3 unambiguous keys): S12 hard/2 and S15 hard/1 asked "Why…" while recommendations or plain facts were keyed; S17 hard/1 asked for "practices" and S19 hard/2 for "good … behavior" while keying language facts | Independent reading of all 120 Questions against their options | Prompt-only rewording to "Which statements … are true?" forms. Options, masks, UUIDs and memberships are unchanged; the independent oracle and identity checks still pass. REVIEWER_REMEDIATED_AUTHOR_VERIFIED |
+| SD-R-IT-01 / P2, inherited | The default single-JVM backend integration run fails with PostgreSQL `too many clients` in `SampleDataSeedIntegrationTest`, followed by the suite's fail-closed isolation refusal in `InteractionReportIntakeIntegrationTest` | `./mvnw -B clean verify` at `40e34d9`: 1,307 unit tests passed; 1,014 integration cases, 6 failures, 121 errors. A connection sampler that reads PostgreSQL backend process titles (it opens no SQL session) showed about **90 of 100** connections held by earlier suites' cached Spring contexts (one idle Hikari pool each) **before** the seed suite starts. Pristine `main` `e14b168` fails the same way (seed 181 cases: 2 failures, 43 errors; follow-on suite 32 errors; peak 100/100) | Not introduced or worsened by PR #311. The fix belongs to the shared integration infrastructure outside the PR's file scope and affects every suite, so it was **not** changed here. Candidate follow-up: bound idle connections that cached test contexts retain. Reported as an explicit limitation |
+
+A first sampler variant, which ran `psql` inside the shared container, contaminated
+one diagnostic rerun: the harness correctly treated it as an unattributed psql
+process. That rerun (1,016 cases, 1 failure, 249 errors) is discarded as evidence,
+not hidden.
+
+### Previous findings, independently re-verified
+
+| ID | Disposition | Independent basis |
+| --- | --- | --- |
+| SD-F-NS-01 | VERIFIED_FIXED for the reported exact-signature substitution; residual overload path was SD-R-NS-02 (above) | Existing tests pass; independent probes |
+| SD04-HISTORY-01 | VERIFIED_FIXED | Disposable probes: submitted or active Attempt + missing membership refused and unchanged; identical used reload is a no-op; an unused partial Quiz completes; extra membership refused. A real-AttemptService race in both orders (below). Negative control: removing the Attempt predicate fails both the existing used-Quiz test and the application-first race |
+| SD04-TIME-01 | VERIFIED_FIXED | A held Course `FOR UPDATE` outlived a 2.5 s deadline: exit 3 and 0/0/0/0 assessment rows. Negative control: removing the final `clock_timestamp` check makes `sd04ExpiryDuringTheLastInsert…` exit 0 |
+| SD04-TIME-02 | VERIFIED_FIXED | Probes: 24:00, :60, space delimiter, missing offset, +16:00, year 0000, Feb 30, 7 fractional digits, `infinity`, past, quote injection and non-ASCII digits are refused before locks. +15:59, `z`, the 9999 upper bound and microseconds persist exactly; `TimeZone`/`DateStyle` inherited through `PGOPTIONS` do not change the instants |
+| SD04-CONTENT-01 / -02 | VERIFIED_FIXED | Independent answers for all 120 Questions match `SD04_ANSWERS`; 105 separate controlled Python 3 checks (Python 3.9.6, `python3 -I`) pass |
+| SD04-PLACEMENT-01 | VERIFIED_FIXED | A competing published diagnostic is refused; a hidden diagnostic and another Course's published diagnostic are preserved |
+| SD02-CONTENT-01 | VERIFIED_FIXED | All seven corrected Lesson statements are accurate Python semantics; identities are unchanged |
+| SD04-ORACLE-01 | VERIFIED_FIXED | All-false masks equal the valid initial/unanswered Attempt state, and every Question keys at least one true option, so the 0% and 50% grading probes use valid, always-incorrect inputs |
+
+All 484 UUIDv5 identities, 120 Questions (20 skills × 2/2/2), 82 published
+Quizzes, 280 contiguous memberships, the approved placement/mixed/uniform/final
+compositions, uniform titles, positive limits, Course/Lesson ancestry (L10 =
+chapter 3 lesson 3, L20 = chapter 6 lesson 3) and kind/answer-shape rules were
+re-derived by a separate parser from the approved logical keys, not from the test.
+
+### Added verification
+
+- `ad16ReadsServeTheUnassessedFinalDatasetThroughApprovedOperations`: PR #313's
+  CT33 reads over the loaded, still unassessed Final dataset. Learner and owner
+  Mastery Maps show twenty `unknown` skills with no evidence, ADR013 §4.2
+  prerequisites and Lk↔Sk mappings, so the persisted graph passes the
+  Course-owned ancestry checks. Guidance warnings are exactly each skill's direct
+  prerequisites (ADR011 §7), and placement is offered with `quiz/placement`.
+  Every Lesson's practice recommendation is `quiz/practice/Sk/easy` (ADR013
+  §19.6). The Home row has a null recommendation; the owner list shows three
+  active learners with 0/20 completed and 20 Unknown; history and attempts are
+  empty. No body exposes answer keys, and no mastery, recommendation, progress,
+  attempt, submission or notification row exists. Negative control: one deleted
+  S20→S19 edge fails it.
+- `sd04SerializesWithTheRealAttemptStartInBothOrders`: the real
+  `AttemptService.start` on a partial, unused Quiz, coordinated by observed
+  `pg_locks` waits rather than sleeps. **Seed-first:** the start queues at the
+  Course guard and then captures the completed six-question Quiz.
+  **Application-first:** the start captures the five persisted questions, and the
+  waiting seed then refuses to complete the used Quiz. No order deadlocks. The
+  production guard is READ COMMITTED and takes the Course row lock before any
+  Quiz/Attempt write, so SD04's Course → structure → skills → Assessment →
+  Attempts order cannot invert it. Negative control: downgrading SD04's Course
+  lock to `SHARE` fails the seed-first case.
+
+### Commands and results
+
+| Revision | Command (from `backend/`) | Result |
+| --- | --- | --- |
+| `7324ac1` + new tests | `-Dit.test=SampleDataSeedIntegrationTest#seedsIgnorePublicOverloads…+sd04ConflictChecksIgnorePublicArrayEquality…` | Negative control: **2 failures** (expected) on the original SQL |
+| `40e34d9` | `./mvnw -B clean verify` | Unit **1,307 passed**; integration **failed**: 1,014 run, 6 failures, 121 errors (SD-R-IT-01) |
+| `40e34d9` + race test | `./mvnw -B -Dtest=NoSuchUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true verify` | **Failed**: 1,017 run, 4 failures, 124 errors; same exhaustion; process-title sampler peak 100 |
+| `e14b168` (main) | same integration-only command | **Failed**: 935 run, 2 failures, 75 errors; peak 100 (attribution) |
+| `5aade49` | `… -Dit.test=SampleDataSeedIntegrationTest,AssessmentPersistenceIntegrationTest,AdaptivePersistenceIntegrationTest,AdaptiveLearningFlowIntegrationTest,EnrollmentIntegrationTest,CourseCatalogueIntegrationTest,FileStorageIntegrationTest,AuthorizationIntegrationTest -Dfailsafe.runOrder=reversealphabetical verify` | **906 passed, 0 failures/errors/skips, BUILD SUCCESS**, one JVM. Order/counts: AssessmentPersistence 100 → AdaptivePersistence 24 → Seed 262 → FileStorage 116 → Enrollment 115 → CourseCatalogue 14 → Authorization 121 → AdaptiveLearningFlow 154. Peak 90 connections; every Testcontainers container of the run was reaped |
+| temporary defects | targeted Seed methods | Negative controls B, C, D, E and G all detected (C: S12 hard/2 mask flip fails the independent oracle). G's stuck worker made the harness withhold later results in that run, so D was rerun on its own |
+
+The seed suite now has 262 cases (257 + 5 added). Reverse-alphabetical order
+places the seed suite after two cached contexts and before five suites, which must
+then pass on the resources it releases. This partitioned evidence does not
+replace the failing default full run above. Environment: macOS, Docker 29.8.1,
+OpenJDK 25.0.4.1, PostgreSQL 17.11 (repository hardened image), the pinned
+MinIO/mc images. Frontend, browser, release and deployment suites were not run:
+no such code changed. Hosted CI was not awaited.
+
+
+### Actual post-#311 integration and focused qualification — 29 November 2026
+
+The final pre-push refresh observed PR #311 **MERGED**, at 03:11:57 ICT,
+with actual main **`f83e3da0028fcdd83e3667dbf22ce4919021f5f6`**. Its tree
+`34c79f92806cb26ed6f3d3260f6d298e2b582a32` is identical to reviewed/rehearsed
+PR #311 head `eeb0c6b778367bc384900ab7ce58d30af72ba656`. This is an external merge
+observed during the assignment; this task did not merge #311.
+
+Normal integration commit **`952eb55563602df0606bc5da90a255f91e09773b`** merges that
+actual main into the continuing PR #314 branch. Only testing.md conflicts; both
+complete parent histories are retained, with zero missing/replaced line segments.
+SD04 enters through the actual main parent, preserving its original squash
+integration and all six sample-data paths. No unmerged #311 branch commits are
+imported. The effective AD08 diff against f83e3da contains **no sample-data change**.
+
+Commit **`d817c027c951b46826bda43f235cf32da0f6b360`** retains the 19-line AD08/SD04
+consumer oracle in the now-merged SampleDataSeedIntegrationTest. This file is
+byte-identical to the successful earlier rehearsal's consumer-test source; it is
+an AD08 regression addition, not reintroduction of the 865-line merged SD04 delta.
+The resulting actual tested tree is **`385293ad24c32a6236de1ecf01417600a42b5bec`**.
+
+Actual post-merge verification, from backend/:
+
+```bash
+./mvnw -q -Dtest=AdaptiveSettingsServiceTest '-Dit.test=SampleDataSeedIntegrationTest#sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers+sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset+sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory+sd04ConcurrentLoadersSerializeAndPreserveRows' verify
+```
+
+**PASS: 12 unit + 8 integration identities; zero failures, errors or skips.** This
+covers actual Final AD08 GET/PUT/readiness, first real submitted history and threshold
+freeze, fresh and Interim upgrades, used-Quiz immutable reload and serialized seed
+loaders. The 99-case rehearsal remains separately identified; it is not relabelled
+as a 99-case execution on actual merged main. All backend production/resource bytes
+remain identical to qualified 6da7987, so the unchanged broad Java/SMTP, hard-timer
+and runtime-role results are retained without another unrelated suite run.
+
+The effective final PR scope is **34 files**: the original 32 AD08 files plus the
+preflight regression file and this 19-line consumer addition. Current merge base
+is f83e3da. **Actual post-#311 synchronization and focused verification are complete**;
+this supersedes the earlier conditional/outstanding gate statements. The final
+record commit changes documentation only; exact delivery head is in remote readback
+and the task response.
+
+Current verdict remains **INDEPENDENT_REVIEW_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**;
+AD08-IR-01/02/03 are FIXED_AUTHOR_VERIFIED, with no confirmed unremediated owned code
+finding. Independent delta scope additionally includes 952eb55's documentation
+conflict resolution and d817c02's consumer oracle. Required final-head CI (including
+unmodified Linux preflight), eligible CODEOWNER approval, focused independent
+closure, protected integration, AD13/downstream QA and operational acceptance remain.
+No PR #314 merge, approving review, main push or production operation is performed.

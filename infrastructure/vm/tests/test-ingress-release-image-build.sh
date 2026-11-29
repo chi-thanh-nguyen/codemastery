@@ -19,10 +19,18 @@ build_image() {
 build_image --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test \
   -t "$FRONTEND_RELEASE_IMAGE" frontend
 build_image -t "$FRONTEND_LOCAL_IMAGE" frontend
-build_image -t "$BACKEND_IMAGE" backend
+if [[ -n "${CODEMASTERY_MAVEN_LAYER_CACHE:-}" ]]; then
+  build_image --cache-from "type=local,src=$CODEMASTERY_MAVEN_LAYER_CACHE" -t "$BACKEND_IMAGE" backend
+else
+  build_image -t "$BACKEND_IMAGE" backend
+fi
 bash infrastructure/vm/tests/test-java-truststore.sh "$BACKEND_IMAGE"
 docker image inspect --format 'release frontend: user {{.Config.User}}, healthcheck {{json .Config.Healthcheck.Test}}' \
   "$FRONTEND_RELEASE_IMAGE"
+# The release's fontconfig dependency must use the reviewed security revision,
+# rather than the vulnerable libexpat inherited from the pinned base.
+docker run --rm --entrypoint sh "$FRONTEND_RELEASE_IMAGE" -ec '
+  apk info -v | grep -Fxq "libexpat-2.11.0-r0"'
 # The runtime user (UID 101) cannot change the Nginx configuration; only
 # the cache directory (and /tmp, for the pid file) stays writable.
 for image in "$FRONTEND_RELEASE_IMAGE" "$FRONTEND_LOCAL_IMAGE"; do

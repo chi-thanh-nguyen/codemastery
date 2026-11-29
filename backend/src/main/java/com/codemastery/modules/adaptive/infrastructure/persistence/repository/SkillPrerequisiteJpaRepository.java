@@ -14,6 +14,8 @@ public interface SkillPrerequisiteJpaRepository extends Repository<SkillPrerequi
 
     List<SkillPrerequisiteEntity> findByCourseId(UUID courseId);
 
+    List<SkillPrerequisiteEntity> findByCourseIdIn(java.util.Collection<UUID> courseIds);
+
     Optional<SkillPrerequisiteEntity> findByCourseIdAndSkillIdAndPrerequisiteSkillId(
             UUID courseId, UUID skillId, UUID prerequisiteSkillId);
 

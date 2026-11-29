@@ -320,6 +320,7 @@ validate_env_file() {
   for k in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DB_NAME DB_USER DB_PASSWORD \
            MINIO_ROOT_USER MINIO_ROOT_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY \
            JWT_SECRET CORS_ALLOWED_ORIGINS \
+           APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE \
            SPRING_FLYWAY_URL SPRING_FLYWAY_USER SPRING_FLYWAY_PASSWORD; do
     need "${k}"
   done
@@ -330,6 +331,16 @@ validate_env_file() {
 
   [[ "$(env_get JWT_SECRET)" =~ ^[0-9A-Fa-f]{64}$ ]] \
     || fail "JWT_SECRET must be exactly 64 hexadecimal characters."
+
+  [[ "$(env_get APP_QUIZ_AUTO_SUBMIT_ENABLED)" =~ ^(true|false)$ ]] \
+    || fail "APP_QUIZ_AUTO_SUBMIT_ENABLED must be explicit true or false."
+  for k in APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE; do
+    python3 - "$(env_get "$k")" <<'PYQUIZ' || fail "$k must be an integer in 1..2147483647."
+import re, sys
+value = sys.argv[1]
+sys.exit(0 if re.fullmatch(r"[0-9]+", value) and 1 <= int(value) <= 2147483647 else 1)
+PYQUIZ
+  done
 
   # distinct bootstrap, migrator and runtime identities and credentials.
   local pg_user db_user fw_user
@@ -471,6 +482,8 @@ allowed_environment = {
                 "STORAGE_ENDPOINT", "STORAGE_PATH_STYLE_ACCESS", "STORAGE_BUCKET",
                 "STORAGE_REGION", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
                 "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS",
+                "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
+                "ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS", "ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS",
                 "SERVER_PORT", "SERVER_FORWARD_HEADERS_STRATEGY", "SPRING_PROFILES_ACTIVE"},
     "frontend": set(),
 }
@@ -1342,7 +1355,18 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-22-r5 AD07 skill-graph rows and the
 # CT17-P6-PRIVILEGES-2026-11-22-r6 AS05 question-bank rows and the
 # CT17-P6-PRIVILEGES-2026-11-22-r7 AS06 quiz-composition rows and the
-# CT17-P6-PRIVILEGES-2026-11-23-r8 AD06 mastery/history-write rows (all within the ADR012 §19.2 ceiling):
+# CT17-P6-PRIVILEGES-2026-11-23-r8 AD06 mastery/history-write rows and the
+# CT17-P6-PRIVILEGES-2026-11-24-r10 IN10 audit-log rows and the
+# CT17-P6-PRIVILEGES-2026-11-24-r11 CO15 mastery-skip row and the
+# CT17-P6-PRIVILEGES-2026-11-25-r12 CO06 authoring and AS09 owner-assignment rows and the
+# CT17-P6-PRIVILEGES-2026-11-25-r13 IN07 notifications row and the
+# CT17-P6-PRIVILEGES-2026-11-26-r14 CO09 material-write row and
+# CT17-P6-PRIVILEGES-2026-11-26-r15 AS08 timed-attempt rows and
+# CT17-P6-PRIVILEGES-2026-11-27-r16 AS09 submission row and
+# CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows and
+# CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads and
+# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes
+# (all within the ADR012 §19.2 ceiling):
 # the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
 # cannot silently widen a table-level grant. Nothing is granted to future objects.
@@ -1351,28 +1375,28 @@ SQL
 # '+'), reviewed columns ('*' = Flyway-managed, not pinned); '-' means none.
 RUNTIME_PRIVILEGE_MATRIX='
 users                    SELECT,INSERT  UPDATE(password_hash)                    id,email,password_hash,display_name,role,account_status
-courses                  SELECT         UPDATE(id)                               id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
-chapters                 SELECT         -                                        id,course_id,title,position
-lessons                  SELECT         -                                        id,chapter_id,title,content_markdown,position,publication_status
-learning_materials       -              SELECT(id,lesson_id,publication_status)  id,lesson_id,title,material_type,publication_status,text_content,object_key,original_filename,external_video_url
+courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
+chapters                 SELECT,INSERT  UPDATE(title,position)                   id,course_id,title,position
+lessons                  SELECT,INSERT  UPDATE(title,content_markdown,position,publication_status) id,chapter_id,title,content_markdown,position,publication_status
+learning_materials       SELECT,INSERT  UPDATE(title,publication_status,text_content,external_video_url,object_key,original_filename)                                        id,lesson_id,title,material_type,publication_status,text_content,object_key,original_filename,external_video_url
 enrollments              SELECT,INSERT  UPDATE(status,resume_lesson_id,last_visited_at) id,user_id,course_id,status,resume_lesson_id,last_visited_at
-lesson_progress          SELECT,INSERT  UPDATE(completed)                        id,enrollment_id,lesson_id,completed,mastery_skipped
+lesson_progress          SELECT,INSERT  UPDATE(completed,mastery_skipped)         id,enrollment_id,lesson_id,completed,mastery_skipped
 skills                   SELECT,INSERT,DELETE UPDATE(name,description)           id,course_id,name,description
 skill_prerequisites      SELECT,INSERT,DELETE -                                  id,course_id,skill_id,prerequisite_skill_id
 lesson_skills            SELECT,INSERT,DELETE -                                  id,lesson_id,skill_id
 quizzes                  SELECT,INSERT,DELETE UPDATE(title,kind,time_limit_seconds,publication_status) id,course_id,title,kind,time_limit_seconds,publication_status
 questions                SELECT,INSERT,DELETE UPDATE(skill_id,prompt,kind,difficulty,options,correct_options) id,skill_id,prompt,kind,difficulty,options,correct_options
 quiz_questions           SELECT,INSERT,DELETE -                                  id,quiz_id,question_id,position
-attempts                 -              SELECT(id,quiz_id)                       id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage
-attempt_answers          -              SELECT(id,question_id)                   id,attempt_id,question_id,position,selected_options,is_correct
-assignments              -              -                                        id,course_id,lesson_id,title,instructions,deadline_at,publication_status
-submissions              -              -                                        id,assignment_id,user_id,object_key,original_filename,submitted_at,grade_percentage,feedback,graded_at
+attempts                 SELECT,INSERT  UPDATE(submitted_at,score_percentage)                       id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage
+attempt_answers          SELECT,INSERT  UPDATE(selected_options,is_correct)                   id,attempt_id,question_id,position,selected_options,is_correct
+assignments              SELECT,INSERT  UPDATE(lesson_id,title,instructions,deadline_at,publication_status) id,course_id,lesson_id,title,instructions,deadline_at,publication_status
+submissions              SELECT,INSERT  UPDATE(object_key,original_filename,submitted_at,grade_percentage,feedback,graded_at)       id,assignment_id,user_id,object_key,original_filename,submitted_at,grade_percentage,feedback,graded_at
 learner_skill_masteries  INSERT         SELECT(user_id,skill_id,state)+UPDATE(state) id,user_id,skill_id,state
-path_recommendations     INSERT         -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
-discussion_posts         -              -                                        id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden
-notifications            -              -                                        id,user_id,message,is_read,created_at
-content_reports          -              -                                        id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at,resolved_at
-audit_logs               -              -                                        id,actor_id,action,target_type,target_reference,occurred_at
+path_recommendations     SELECT,INSERT  -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
+discussion_posts         SELECT,INSERT  UPDATE(is_hidden)                                        id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden
+notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at
+content_reports          SELECT,INSERT  UPDATE(status,resolved_at)                                        id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at,resolved_at
+audit_logs               SELECT,INSERT  -                                        id,actor_id,action,target_type,target_reference,occurred_at
 password_reset_tokens    SELECT,INSERT,DELETE -                                  id,user_id,token_digest,issued_at,expires_at
 refresh_sessions         SELECT,INSERT,DELETE UPDATE(revoked_at)                 id,user_id,created_at,expires_at,revoked_at
 refresh_tokens           SELECT,INSERT,DELETE UPDATE(consumed_at)                id,session_id,token_digest,issued_at,expires_at,consumed_at
@@ -1382,8 +1406,10 @@ flyway_schema_history    -              -                                       
 # Reviewed columns that a NEW migration adds to an already reviewed table (CT17-P6 r4:
 # V009 adds enrollments.last_visited_at). The matrix above stays the single exact policy.
 # Only pre-migration provisioning may defer such a column, and only while the database
-# is exactly that migration's predecessor: the column is absent and the Flyway history
-# holds exactly the successful versioned migrations 1..(version-1), each once. Grants on
+# is a predecessor of that migration: the column is absent and the Flyway history holds
+# exactly the successful versioned migrations 1..k, each once, for some k < version
+# (CT17-P6 r9, ADR017; r4 required k = version-1, which refused a multi-version update
+# such as the deployed V006 preview to V009). Grants on
 # the deferred column are then applied by harden_after_migration, and the complete
 # verification requires the whole matrix. Any other state defers nothing, so
 # provisioning fails closed. Fields: relation, column, version of the adding migration.
@@ -1440,15 +1466,19 @@ SQL
     )" || fail "Could not inspect the migration state before provisioning."
     if [[ "${state}" == "history" ]]; then
       # Flyway records V009 as '009'; compare numerically and reject anything else.
+      # CT17-P6 r9 (ADR017): any exact successful prefix 1..k with k < version is a
+      # predecessor of the adding migration (r4 accepted only k = version - 1).
       state="$(psql_admin 2>/dev/null <<SQL
-SELECT CASE WHEN count(*) = ${version} - 1
-             AND count(*) = count(*) FILTER (WHERE success AND version ~ '^[0-9]{1,4}\$')
-             AND count(DISTINCT version) = count(*)
+WITH s AS (SELECT count(*)::int AS n,
+                  count(*) FILTER (WHERE success AND version ~ '^[0-9]{1,4}\$') AS ok,
+                  count(DISTINCT version) AS d
+             FROM public.flyway_schema_history)
+SELECT CASE WHEN s.n BETWEEN 1 AND ${version} - 1 AND s.ok = s.n AND s.d = s.n
              AND ARRAY(SELECT (h.version)::int FROM public.flyway_schema_history h
                        WHERE h.version ~ '^[0-9]{1,4}\$' ORDER BY 1)
-                 = ARRAY(SELECT generate_series(1, ${version} - 1))
+                 = ARRAY(SELECT generate_series(1, s.n))
             THEN 'predecessor' ELSE 'drift' END
-  FROM public.flyway_schema_history;
+  FROM s;
 SQL
       )" || fail "Could not inspect the Flyway history before provisioning."
     fi
@@ -1585,10 +1615,10 @@ verify_runtime_privileges() {  # present (before migration) | complete (after mi
     || fail "Could not verify runtime privileges against the approved matrix; ingress remains closed."
   if [[ -n "${violations}" ]]; then
     printf '%s\n' "${violations}" | head -n 25 | sed 's/^/  violation: /' >&2
-    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition and r8 mastery/history-write rows); reconcile explicitly. Ingress remains closed."
+    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows); reconcile explicitly. Ingress remains closed."
   fi
   if [[ "${mode}" == "complete" ]]; then
-    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition and r8 mastery/history-write rows) verified (every public relation reviewed)"
+    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows) verified (every public relation reviewed)"
   fi
   log "  ok: runtime privileges equal the approved matrix (${mode} schema)"
 }
@@ -1624,24 +1654,45 @@ SQL
   expect_denied  "runtime role rewriting reset-capability expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.password_reset_tokens SET expires_at = expires_at WHERE false;'
   expect_denied  "runtime role extending refresh-session lifetime" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_sessions SET expires_at = expires_at, user_id = user_id WHERE false;'
   expect_denied  "runtime role rewriting refresh-token digests or expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_tokens SET token_digest = token_digest, expires_at = expires_at WHERE false;'
-  expect_denied  "runtime role changing Course publication" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET publication_status = publication_status WHERE false;'
+  expect_denied  "runtime role re-owning a Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET instructor_id = instructor_id WHERE false;'
+  expect_allowed "runtime role writing Course adaptive settings" "${app}" "${app_pw}" <<<'UPDATE public.courses SET adaptive_enabled = adaptive_enabled, adaptive_settings = adaptive_settings WHERE false;'
+  expect_denied  "runtime role deleting Course structure" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.lessons WHERE false;'
+  expect_denied  "runtime role moving Chapters or Lessons" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lessons SET chapter_id = chapter_id WHERE false;'
   expect_denied  "runtime role deleting memberships" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.enrollments WHERE false;'
   expect_denied  "runtime role re-owning memberships" 42501 "${app}" "${app_pw}" <<<'UPDATE public.enrollments SET user_id = user_id, course_id = course_id WHERE false;'
-  expect_denied  "runtime role updating mastery-skip flags" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lesson_progress SET mastery_skipped = mastery_skipped WHERE false;'
+  expect_denied  "runtime role re-keying or re-targeting lesson progress" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lesson_progress SET id = id, enrollment_id = enrollment_id, lesson_id = lesson_id WHERE false;'
   expect_denied  "runtime role erasing lesson progress" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.lesson_progress WHERE false;'
   expect_denied  "runtime role moving a skill to another Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.skills SET course_id = course_id WHERE false;'
   expect_denied  "runtime role rewriting prerequisite edges in place" 42501 "${app}" "${app_pw}" <<<'UPDATE public.skill_prerequisites SET skill_id = skill_id WHERE false;'
   expect_denied  "runtime role rewriting Lesson mappings in place" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lesson_skills SET lesson_id = lesson_id WHERE false;'
   expect_denied  "runtime role moving a quiz to another Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.quizzes SET course_id = course_id WHERE false;'
   expect_denied  "runtime role rewriting quiz membership in place" 42501 "${app}" "${app_pw}" <<<'UPDATE public.quiz_questions SET position = position WHERE false;'
-  expect_denied  "runtime role reading attempt owners, timing or scores" 42501 "${app}" "${app_pw}" <<<'SELECT user_id, started_at, score_percentage FROM public.attempts WHERE false;'
+  expect_allowed "runtime role reading attempt owners, timing or scores" "${app}" "${app_pw}" <<<'SELECT user_id, started_at, score_percentage FROM public.attempts WHERE false;'
+  expect_denied  "runtime role rewriting captured attempt identity or timing" 42501 "${app}" "${app_pw}" <<<'UPDATE public.attempts SET user_id=user_id, quiz_id=quiz_id, started_at=started_at, expires_at=expires_at, attempt_number=attempt_number WHERE false;'
+  expect_denied  "runtime role deleting attempts" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.attempts WHERE false;'
+  expect_denied  "runtime role rewriting captured answer membership" 42501 "${app}" "${app_pw}" <<<'UPDATE public.attempt_answers SET attempt_id=attempt_id, question_id=question_id, position=position WHERE false;'
+  expect_denied  "runtime role deleting captured answers" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.attempt_answers WHERE false;'
   expect_denied  "runtime role re-keying or re-targeting mastery rows" 42501 "${app}" "${app_pw}" <<<'UPDATE public.learner_skill_masteries SET id = id, user_id = user_id, skill_id = skill_id WHERE false;'
   expect_denied  "runtime role deleting mastery rows" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.learner_skill_masteries WHERE false;'
   expect_denied  "runtime role rewriting recommendation history" 42501 "${app}" "${app_pw}" <<<'UPDATE public.path_recommendations SET reason = reason WHERE false;'
   expect_denied  "runtime role erasing recommendation history" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.path_recommendations WHERE false;'
   expect_denied  "runtime role re-keying questions" 42501 "${app}" "${app_pw}" <<<'UPDATE public.questions SET id = id WHERE false;'
-  expect_denied  "runtime role reading captured answer selections" 42501 "${app}" "${app_pw}" <<<'SELECT selected_options FROM public.attempt_answers WHERE false;'
-  expect_denied  "runtime role reading protected material payloads" 42501 "${app}" "${app_pw}" <<<'SELECT object_key FROM public.learning_materials WHERE false;'
+  expect_denied  "runtime role moving an Assignment to another Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.assignments SET course_id = course_id WHERE false;'
+  expect_denied  "runtime role deleting Assignments" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.assignments WHERE false;'
+  expect_allowed "runtime role reading submission files and grades" "${app}" "${app_pw}" <<<'SELECT object_key, feedback, grade_percentage FROM public.submissions WHERE false;'
+  expect_allowed "runtime role creating submissions" "${app}" "${app_pw}" <<<'INSERT INTO public.submissions SELECT * FROM public.submissions WHERE false;'
+  expect_allowed "runtime role replacing and grading submissions" "${app}" "${app_pw}" <<<'UPDATE public.submissions SET object_key=object_key, original_filename=original_filename, submitted_at=submitted_at, grade_percentage=grade_percentage, feedback=feedback, graded_at=graded_at WHERE false;'
+  expect_denied "runtime role changing submission identities" 42501 "${app}" "${app_pw}" <<<'UPDATE public.submissions SET id=id, assignment_id=assignment_id, user_id=user_id WHERE false;'
+  expect_denied "runtime role deleting submissions" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.submissions WHERE false;'
+  expect_allowed "runtime role reading captured answer selections" "${app}" "${app_pw}" <<<'SELECT selected_options FROM public.attempt_answers WHERE false;'
+  expect_denied  "runtime role re-keying or re-typing learning materials" 42501 "${app}" "${app_pw}" <<<'UPDATE public.learning_materials SET id = id, lesson_id = lesson_id, material_type = material_type WHERE false;'
+  expect_denied  "runtime role deleting learning materials" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.learning_materials WHERE false;'
+  expect_allowed "runtime role reading notifications" "${app}" "${app_pw}" <<<'SELECT id, user_id, message, is_read, created_at FROM public.notifications WHERE false;'
+  expect_allowed "runtime role marking notifications read" "${app}" "${app_pw}" <<<'UPDATE public.notifications SET is_read = true WHERE false;'
+  expect_denied  "runtime role rewriting immutable notification columns" 42501 "${app}" "${app_pw}" <<<'UPDATE public.notifications SET id = id, user_id = user_id, message = message, created_at = created_at WHERE false;'
+  expect_denied  "runtime role erasing notifications" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.notifications WHERE false;'
+  expect_denied  "runtime role truncating notifications" 42501 "${app}" "${app_pw}" <<<'TRUNCATE public.notifications;'
+  expect_denied  "runtime role rewriting audit records" 42501 "${app}" "${app_pw}" <<<'UPDATE public.audit_logs SET action = action, occurred_at = occurred_at WHERE false;'
   expect_denied  "runtime role erasing audit records" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.audit_logs WHERE false;'
   expect_allowed "runtime role locking a published Course root (CT22 membership)" "${app}" "${app_pw}" <<'SQL'
 BEGIN;

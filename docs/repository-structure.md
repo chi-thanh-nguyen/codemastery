@@ -419,6 +419,27 @@ artifact upload is introduced: the workflow reuses `actions/checkout@v7` and
 `actions/setup-node@v7`. The immutable canonical tree remains unchanged; this is an
 explicit addition, not a reinterpretation of its original inventory.
 
+## Bounded FE15 Instructor authoring test inventory addition — 25 November 2026
+
+Under the Project Leader and repository Owner @chi-thanh-nguyen's explicit authorization
+in “CodeMastery — Consolidate FE15 PRs & Complete All Required Upstream Integration”
+(25 November 2026, Asia/Ho_Chi_Minh), four frontend Vitest files added on consolidated
+[PR #273](https://github.com/chi-thanh-nguyen/codemastery/pull/273) within existing
+`frontend/src/features/instructor/` subtrees are recorded in the approved tree:
+
+| File | Responsibility |
+| --- | --- |
+| `frontend/src/features/instructor/course-management/api/assessmentAuthoringApi.test.ts` | Strict decoder, URL encoding, query clamping and write-payload tests for `CT23` question/quiz and `CT10` owner assignment API clients |
+| `frontend/src/features/instructor/course-management/hooks/assessmentHooks.test.tsx` | Lifecycle, session-generation reset, single-flight guard and cancellation tests for Instructor assessment hooks |
+| `frontend/src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx` | Component and workflow tests for `AssessmentsPage` (`Questions`, `Quizzes`, `Assignments`), `QuestionEditorSheet`, `QuizEditor`, `AssignmentEditor`, `CourseEditorShell` and `CourseSkillsSection` |
+| `frontend/src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts` | Strict decoder and mutation client tests for `CT05` `getOwnedSkillGraph` and skill/prerequisite/mapping operations |
+
+The existing `/frontend/src/features/instructor/` CODEOWNERS rule (@heizseung and
+@chi-thanh-nguyen) covers all four files and is unchanged. No new directory, production
+file path, backend test file or dependency is added; the immutable canonical
+`final-repository-tree.docx` remains unchanged. See
+[the FE15 verification record](testing.md#fe15-consolidation-and-instructor-upstream-integration-verification--25-november-2026).
+
 ```text
 codemastery/
 
@@ -1174,6 +1195,8 @@ codemastery/
 
 │       │       ├── application.yml
 
+│       │       ├── logback-spring.xml
+
 │       │       └── db/
 
 │       │           └── migration/
@@ -1614,6 +1637,8 @@ codemastery/
 
 │       │   │   │   │   ├── assessmentAuthoringApi.ts
 
+│       │   │   │   │   ├── assessmentAuthoringApi.test.ts
+
 │       │   │   │   │   └── instructorCourseApi.ts
 
 │       │   │   │   ├── components/
@@ -1630,6 +1655,8 @@ codemastery/
 
 │       │   │   │   ├── hooks/
 
+│       │   │   │   │   ├── assessmentHooks.test.tsx
+
 │       │   │   │   │   ├── useAssessmentEditor.ts
 
 │       │   │   │   │   ├── useCourseEditor.ts
@@ -1637,6 +1664,8 @@ codemastery/
 │       │   │   │   │   └── useQuestionBank.ts
 
 │       │   │   │   ├── pages/
+
+│       │   │   │   │   ├── assessmentAuthoring.test.tsx
 
 │       │   │   │   │   ├── AssignmentEditorPage.tsx
 
@@ -1660,7 +1689,9 @@ codemastery/
 
 │       │   │   │   ├── api/
 
-│       │   │   │   │   └── skillGraphApi.ts
+│       │   │   │   │   ├── skillGraphApi.ts
+
+│       │   │   │   │   └── skillGraphApi.test.ts
 
 │       │   │   │   ├── components/
 
@@ -2129,6 +2160,60 @@ ADR006 and is not reconciled by this record. The immutable canonical tree remain
 unchanged; this is an explicit addition, not a reinterpretation of its original
 inventory.
 
+## Bounded Phase 5 deployment additions — 23 November 2026
+
+On 2026-11-23 (Asia/Ho_Chi_Minh), Project Leader and repository Owner @chi-thanh-nguyen
+authorized, in the instruction “CodeMastery — Full Phase 5 Implementation: Automated
+SSH-Based Azure VM Deployment”, the Phase 5 implementation in one pull request, including
+focused supporting scripts and modules rather than an ever-larger `deploy.sh`.
+[ADR017](decisions/017-ssh-continuous-deployment.md) records the decisions. This record
+adds exactly these files and two directories under the existing `infrastructure/vm/`:
+
+| Path | Responsibility |
+| --- | --- |
+| `.github/workflows/deploy.yml` | Workflow `Deploy`: jobs `Deploy tooling` (pull requests), `Deployment request` and `Deployment operation` (manual dispatch from `main`, protected `production` environment) |
+| `infrastructure/vm/cd/vm-transport.sh` | SSH client path with the committed host-key pin; uploads and remote operations |
+| `infrastructure/vm/cd/deploy-release.sh` | Release download, verification, upload and VM operation driver (workflow and local operator) |
+| `infrastructure/vm/cd/cd.py` | Runner-side dispatch/environment authentication, context, outside checks, report |
+| `infrastructure/vm/cd/bootstrap.sh`, `infrastructure/vm/cd/bootstrap-remote.sh` | One-time VM setup (check mode is read-only) |
+| `infrastructure/vm/cd/nsg-gate.sh` | Optional temporary NSG rule for the runner |
+| `infrastructure/vm/cd/known_hosts` | The VM's ED25519 host-key pin |
+| `infrastructure/vm/host/codemastery-ops`, `infrastructure/vm/host/codemastery-ssh-gate` | Root entry point and forced command installed on the VM |
+| `infrastructure/vm/host/ops.py`, `infrastructure/vm/host/recovery.py` | VM operations; recovery capture and workstation publication (stdlib Python) |
+| `infrastructure/vm/host/authorize.py` | Fixed operator-installed GitHub OIDC command verifier, outside uploaded tooling; added under the Leader's explicit PR #274 review/remediation authorization (ADR017 §11) |
+| `infrastructure/vm/host/systemd/codemastery-capture.service`, `.timer`, `codemastery-tls-renew.service`, `.timer` | Timers installed disabled |
+| `infrastructure/vm/host/launchd/app.codemastery.recovery-publisher.plist` | Workstation publisher template |
+| `infrastructure/vm/tests/test_phase5_units.py`, `test-phase5-ssh-gates.sh`, `test-phase5-recovery-roundtrip.sh` | Tests (one new job in `ci-vm.yml`: `VM continuous deployment and recovery`) |
+| `docs/decisions/017-ssh-continuous-deployment.md` | ADR017 |
+
+`infrastructure/vm/deploy.sh` changes one predicate (CT17-P6 r9) and
+`test-postgres-privilege-matrix-containment.sh` gains its case. The existing
+`/.github/workflows/`, `/infrastructure/` and `/docs/decisions/` CODEOWNERS rules cover
+every addition and are unchanged. No existing job, check name, ruleset, application
+dependency, module or directory outside these paths changes. The tree below is not
+redrawn for these files; this table is the explicit addition. The immutable canonical tree
+remains unchanged.
+
+## Bounded VM test file renames — 26 November 2026
+
+On 2026-11-26 (Asia/Ho_Chi_Minh), Project Leader and repository Owner @chi-thanh-nguyen
+explicitly authorized, in the instruction “PR #293 — Test File Naming Standardization”,
+renaming three of the test files added by the Phase 5 record above. The new names state
+what each file tests rather than the delivery phase that added it:
+
+| Former path (Phase 5 record) | Current path | What it tests |
+| --- | --- | --- |
+| `infrastructure/vm/tests/test-phase5-recovery-roundtrip.sh` | `infrastructure/vm/tests/test-recovery-roundtrip.sh` | Recovery capture, publication, isolated restore and fault injection |
+| `infrastructure/vm/tests/test-phase5-ssh-gates.sh` | `infrastructure/vm/tests/test-ssh-deployment-gates.sh` | SSH transport, forced-command gate and VM-side upload and tooling gates |
+| `infrastructure/vm/tests/test_phase5_units.py` | `infrastructure/vm/tests/test_deployment_recovery_units.py` | Unit tests of the SSH deployment and recovery tooling |
+
+Contents, assertions and the `PHASE5_*_PASS` completion markers are unchanged. The
+invocations in `ci-vm.yml` and `deploy.yml` and the `deploy.yml` pull-request path filter
+use the new paths. Job names, step names, required checks, permissions and the existing
+`/infrastructure/` CODEOWNERS rule are unchanged. The Phase 5 record above and dated
+verification records keep the former names as historical evidence. This record is the
+explicit rename and adds no file. The immutable canonical tree remains unchanged.
+
 ## ADR014 hybrid-authentication file additions — 16 November 2026
 
 `STRUCT-AUTH-SESSION-2026-11-16-r1` is **DELEGATED_APPROVED** under the Project
@@ -2285,3 +2370,152 @@ CODEOWNERS is unchanged: the existing Adaptive test rule (@thanhtran0311, @chi-t
 covers the unit test; like the other `integration/repository/` suites, the integration test
 matches no rule. No production file, dependency, directory or other test path is approved.
 The canonical tree above is unchanged; this is an explicit addition.
+
+### IN10 test placement — 24 November 2026
+
+`CT14-IN10-PLACEMENT-2026-11-24-r1` is
+**[LEADER_APPROVED](decisions/README.md#approval-status-labels)**: the Project Leader
+approved it on 24 November 2026 (Asia/Ho_Chi_Minh), in response to the placement question
+raised during the instruction "CodeMastery — PR #276: Complete IN10 Implementation, Resolve
+Bounded Upstream Gaps, and Perform Comprehensive Code Review". ADR008 §5 records the audit unit
+and integration test inventories as a gap, and ADR012 §19.3 approves only the shared
+`InteractionAdminIntegrationTest.java` (audit atomicity among B7-O01–O03 and O06–O11) and
+`AuthorizationIntegrationTest.java` (authorization matrices). Exactly these five test files are
+added; four go into existing directories, and `AuditLogServiceTest.java` adds `application/service/`
+under the existing Admin test package (`modules/admin/`):
+
+| File | Responsibility |
+| --- | --- |
+| `backend/src/test/java/com/codemastery/modules/admin/application/service/AuditLogServiceTest.java` | Unit tests of `AuditLogService` (Mockito, fixed `Clock`): recorded row content, microsecond truncation, Administrator-only recording and reading, ADR012 §12 stage order (invalid values before the role, both before any lookup), filter and paging hand-off, actor names including a missing account |
+| `backend/src/test/java/com/codemastery/modules/admin/AuditActionTest.java` | Unit tests of `AuditAction`: the closed nine-code CT31 catalogue with its target types; exact-match code lookup |
+| `backend/src/test/java/com/codemastery/modules/admin/AuditLogMapperTest.java` | Unit tests of `AuditLogMapper`: field-for-field domain/entity mapping |
+| `backend/src/test/java/com/codemastery/modules/admin/AdminRequestsTest.java` | Unit tests of the CT31.read query parsing in `AdminRequests`: known single-valued parameters, UUID text, RFC 3339 date-time grammar, digit-only paging |
+| `backend/src/test/java/com/codemastery/integration/repository/AuditLogRepositoryIntegrationTest.java` | Real-PostgreSQL IN10 persistence and read: insert and read-back, fixed ordering, AND filters with inclusive/exclusive time bounds, totals beyond the last page, no overwrite of an identifier, execution under a transaction-scoped role holding exactly the CT17-P6 r10 `audit_logs` row, the row `record` writes, and the read over HTTP (filters, paging, actor names); extends `AbstractIntegrationTest` |
+
+The IN10 audit-atomicity cases (B7-O07, recording side) are added to the already approved
+`InteractionAdminIntegrationTest.java`, which this addition creates with only that part of its
+§19.3 scope; IN11, IN20 and IN21 add the remaining B7 cases. The CT31.read authorization,
+precedence and no-store matrix is added to `AuthorizationIntegrationTest.java`, and the
+CT01.user-summaries unit tests to the existing `AuthServiceTest.java`. CODEOWNERS is unchanged:
+the existing Admin test rule (@tihh647-ui, @chi-thanh-nguyen) covers the four unit tests; like
+the other `integration/repository/` suites, the repository suite matches no rule. No production
+file, dependency, directory or other test path is approved. The canonical tree above is unchanged;
+this is an explicit addition.
+
+### IN07 test placement — 25 November 2026
+
+`CT14-IN07-PLACEMENT-2026-11-25-r1` is
+**[LEADER_APPROVED](decisions/README.md#approval-status-labels)** under the
+Project Leader's bounded placement instruction for PR #292. It covers exactly
+the two IN07 files introduced in that PR:
+
+| File | Responsibility |
+| --- | --- |
+| `backend/src/test/java/com/codemastery/modules/interaction/NotificationServiceTest.java` | CT11 unit contracts for identifiers, ordering, time, transaction guard and owner-scoped operations |
+| `backend/src/test/java/com/codemastery/integration/repository/NotificationRepositoryIntegrationTest.java` | Disposable PostgreSQL verification of IN07 creation, atomicity, concurrency, paging and mark-read, including creation under the r13 notification privileges |
+
+The HTTP authorization and error cases extend the existing
+`AuthorizationIntegrationTest.java`. The canonical tree and CODEOWNERS stay
+unchanged. This record approves no other paths.
+
+## FE28 focused frontend test placement — 26 November 2026
+
+`CT14-FE28-PLACEMENT-2026-11-26-r1` is **DELEGATED_APPROVED** within the
+Project Leader's explicit “CodeMastery — FE28 PR Consolidation, Complete
+Implementation, Targeted Verification and Self-Audit” instruction, §§6–7E.
+This additive placement decision covers exactly these co-located Vitest suites:
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/notificationApi.test.ts` | CT11 runtime decoding, four authenticated bindings, request/response identity and cancellation |
+| `frontend/src/features/interaction/hooks/useNotifications.test.tsx` | Notification state, session replacement, stale reads, mutation serialization and reconciliation |
+| `frontend/src/features/interaction/pages/NotificationsPage.test.tsx` | S15 page/row/bell presentation, accessible states, explicit actions and preview fidelity |
+
+Existing `frontend/src/routes/index.test.tsx` and
+`frontend/src/shared/components/presentation.browser.cjs` receive focused route,
+shell and rendered regressions. No new production file, provider, state library,
+E2E suite or backend test placement is introduced. Co-location preserves feature
+ownership and follows existing frontend tests; a parallel test tree or omnibus
+shared suite would obscure that ownership. This grants no other CT14 expansion,
+independent acceptance, protected integration or deployment approval. Execution
+results and limitations are recorded in `docs/testing.md`.
+
+
+## Bounded FE14 supporting test placement — 26 November 2026
+
+Under the Project Leader's FE14 task Sections 1, 6 and 7 (explicit supporting-file and focused-test
+authorization), the following tests are added within existing directories. No architecture-level
+module or immutable original tree is changed; this is a task-scoped placement record, not a general
+CT14 amendment or CODEOWNER acceptance:
+
+- `frontend/src/features/instructor/course-management/api/instructorCourseApi.test.ts`: FE14 operation/decoder/transport contract tests.
+- `frontend/src/features/instructor/course-management/pages/fe14Authoring.test.tsx`: production routing, authoring and reconciliation/session regressions.
+- `frontend/src/shared/components/MarkdownRenderer.test.tsx`: bounded FE08 Markdown/security and CT37 URL-admission regressions.
+- `e2e/tests/instructor-authoring.spec.ts`: FE14 browser-to-real-REST authoring, mapping and material journeys.
+
+The existing frontend and e2e CODEOWNERS rules apply unchanged. See the FE14 decision record in
+`docs/setup.md` and the executed evidence in `docs/testing.md`.
+
+## Bounded FE11 verification inventory — 27 November 2026
+
+The Leader's “FE11 — Comprehensive Code-Completeness Audit, Authorized Implementation
+Completion, Bounded Upstream Remediation and Final Self-Audit” §§3.1/3.4/9/11
+explicitly authorizes the necessary focused tests in existing frontend/E2E locations:
+
+- `frontend/src/features/assessment/api/assignmentApi.test.ts` — consumed Assignment
+  decoders, multipart serialization/statuses and protected-file/quiz-summary seam.
+- `frontend/src/features/assessment/pages/assignment.test.tsx` — S10/S13 presentation,
+  authoritative mutation/reconciliation, session/route/concurrency regressions.
+- `e2e/tests/learner-assignment.spec.ts` — real disposable PostgreSQL/MinIO/REST,
+  Learner submission/replacement/download and Instructor grading journey.
+
+Existing assessment API/hook/page/type modules, route modules, membership action
+and shared transport are extended only for FE11 and its bounded FE10 summary seam.
+No directory/module/dependency, immutable original, CI or ownership rule changes.
+The existing frontend and E2E CODEOWNERS apply. Authority, exclusions and remaining
+FE08/FE10 handoffs are recorded in `docs/setup.md`; executed evidence is in
+`docs/testing.md`. This inventory record does not confer independent acceptance.
+
+### IN20 test placement — 28 November 2026
+
+**`CT14-IN20-PLACEMENT-2026-11-28-r1` — DELEGATED_APPROVED.** The Project Leader's
+instruction “CodeMastery — PR #312: IN20 Full Implementation Completion, Bounded
+Upstream Remediation and Comprehensive Final Self-Audit” explicitly delegates the
+smallest justified structural addition and resolution of all three original test paths.
+Exactly one addition is selected:
+
+- `backend/src/test/java/com/codemastery/modules/admin/application/service/AdminCourseServiceTest.java`:
+  Mockito service tests of IN20 orchestration, role and resource admission, page-local
+  Auth IDs, former/missing names and actual-change-only audit calls. It uses IN10's
+  existing `application/service/` test directory. Mixing Course orchestration into
+  `UserManagementServiceTest` or `AuditLogServiceTest` would obscure their responsibilities.
+
+The original `AdminCourseRequestsTest.java` is consolidated into the approved
+`modules/admin/AdminRequestsTest.java`; the original `AdminCourseIntegrationTest.java`
+is consolidated and strengthened in ADR012 §19.3's `InteractionAdminIntegrationTest`.
+No meaningful case is dropped: the real hide, no-op, denial, missing, rollback and
+list cases remain, with committed reads, actual audit INSERT fault, root contention,
+snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
+`AuthorizationIntegrationTest`. No additional integration suite or directory is added.
+The existing Admin CODEOWNERS rule covers the one unit-test addition; protected review
+and independent acceptance remain separate. Immutable reference artifacts are unchanged.
+
+FE08 task-authorized regression additions (PR #286):
+`frontend/src/features/learning/pages/learning.test.tsx`,
+`frontend/src/features/mastery/api/masteryApi.test.ts` and
+`e2e/tests/learner-learning.spec.ts`. These colocate lifecycle, decoder and real
+learning-flow checks with their existing owning suites; no production directory
+or module is added.
+### IN21 test placement — 29 November 2026
+
+**`CT14-IN21-PLACEMENT-2026-11-29-r1` — DELEGATED_APPROVED.** The Project Leader's
+PR #316 completion instruction §§3.1/3.3/6 authorizes the necessary focused tests.
+Retain the original PR's two additions in existing Admin test directories:
+`modules/admin/application/service/ContentModerationServiceTest.java` for orchestration,
+projection and failure rules, and `modules/admin/AdminModerationRequestsTest.java` for
+strict CT32 request parsing. Paths are relative to `backend/src/test/java/com/codemastery/`.
+IN06 lookup tests extend its existing `ContentReportServiceTest`; real PostgreSQL,
+rollback, concurrency and runtime-role cases extend `InteractionAdminIntegrationTest`,
+and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
+No additional suite/directory, dependency or immutable original changes; existing
+CODEOWNERS apply. Author verification does not confer independent acceptance.

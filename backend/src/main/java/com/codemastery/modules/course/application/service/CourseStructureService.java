@@ -16,7 +16,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -108,6 +110,61 @@ public class CourseStructureService {
         return new StructureSnapshot(courseId, visible);
     }
 
+    /**
+     * CT33-MAPPING-ANCESTRY-2026-11-28-r1 (ADR011 §22): assertion-only companion for
+     * MasteryQueryService's admitted guidance snapshot. Hidden same-Course Lessons are valid
+     * mapping targets, but no hidden identity or content is returned. Persisted missing/foreign
+     * targets are integrity failures, not client resource errors. Only this Course-owned
+     * participant reads Lesson → Chapter → Course ancestry.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public void requireLearnerMappedLessonsInCourse(UUID courseId, Set<UUID> lessonIds) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Isolation.REPEATABLE_READ.value())) {
+            throw new IllegalStateException("Mapping ancestry requires the caller's read-only REPEATABLE READ snapshot");
+        }
+        if (courseId == null || lessonIds == null || lessonIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("Course and mapped Lesson identifiers are required");
+        }
+        Set<UUID> requested = Set.copyOf(lessonIds);
+        access.requireLearnerCourseAccess(courseId);
+        for (UUID lessonId : requested) {
+            if (!courseId.equals(content.findLessonCourseId(lessonId).orElse(null))) {
+                throw new IllegalStateException("Persisted Lesson mapping is outside the Course");
+            }
+        }
+    }
+
+    /**
+     * CT33-ADMITTED-MAPPING-2026-11-28-r1: assertion-only participant for MasteryQueryService.
+     * The sole caller has already admitted every Course/learner in this same snapshot through
+     * readLearnerState, readOwnedLearnerState or listMyAdaptiveEnrollments. No actor is selected
+     * here and no hidden identity is returned. Inputs are persisted Adaptive mappings only.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public void requireAdmittedMappedLessonsInCourses(Map<UUID, Set<UUID>> mappedLessons) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Isolation.REPEATABLE_READ.value())) {
+            throw new IllegalStateException("Mapping ancestry requires the caller's read-only REPEATABLE READ snapshot");
+        }
+        Map<UUID, Set<UUID>> requested = new HashMap<>();
+        mappedLessons.forEach((course, lessons) -> requested.put(Objects.requireNonNull(course), Set.copyOf(lessons)));
+        Set<UUID> targets = new HashSet<>();
+        requested.values().forEach(targets::addAll);
+        Map<UUID, UUID> ancestry = content.findLessonCourseIds(targets);
+        requested.forEach((course, lessons) -> {
+            for (UUID lesson : lessons) {
+                if (!course.equals(ancestry.get(lesson))) {
+                    throw new IllegalStateException("Persisted Lesson mapping is outside the Course");
+                }
+            }
+        });
+    }
+
     /** CT03 owner admission plus Chapter ancestry, for callers that reject a body after admission. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public void requireOwnedChapter(UUID courseId, UUID chapterId) {
@@ -181,6 +238,9 @@ public class CourseStructureService {
             if (lesson.publicationStatus() != publicationStatus) {
                 content.updateLessonPublicationStatus(lesson.chapterId(), lessonId, publicationStatus);
                 enrollments.reconcileCompletion(courseId);
+                if (publicationStatus == PublishStatus.PUBLISHED) {
+                    management.publishLessonPublished(courseId, lessonId);
+                }
             }
             return ownedLesson(courseId, lessonId);
         });
