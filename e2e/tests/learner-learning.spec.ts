@@ -94,8 +94,22 @@ for(const viewport of [{width:360,height:740},{width:390,height:844}]){
         for(const [i,part] of geometry.parts.entries()){bounds(part.rect,geometry.bar);expect(part.hit,`${part.name} is not covered`).toBe(true);for(const other of geometry.parts.slice(i+1))expect(intersects(part.rect,other.rect),`${part.name} overlaps ${other.name}`).toBe(false);}
         for(const line of geometry.lines)bounds(line,geometry.bar);
         expect(geometry.padding).toBeGreaterThanOrEqual(geometry.bar.height+16);
-        const finalParagraph=page.getByText('Final reachable lesson paragraph.',{exact:true});await finalParagraph.evaluate(el=>el.scrollIntoView({block:'start'}));await expect(finalParagraph).toBeVisible();
+        // Q&A extends the document below the reading. Start alignment can round a
+        // fractional text position just above zero; center it without relaxing bounds.
+        const finalParagraph=page.getByText('Final reachable lesson paragraph.',{exact:true});await finalParagraph.evaluate(el=>el.scrollIntoView({block:'center'}));await expect(finalParagraph).toBeVisible();
         const finalRect=(await finalParagraph.boundingBox())!,barRect=(await actions.boundingBox())!;expect(finalRect.y).toBeGreaterThanOrEqual(0);expect(finalRect.y+finalRect.height).toBeLessThanOrEqual(barRect.y);
+        const finalGeometry=()=>finalParagraph.evaluate(el=>{const r=el.getBoundingClientRect();return{y:r.y,height:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};});
+        const uncovered=(r:Awaited<ReturnType<typeof finalGeometry>>)=>r.y>=0&&r.y+r.height<=barRect.y&&r.hit;
+        expect(uncovered(await finalGeometry()),'final reading is visible and uncovered').toBe(true);
+        // Negative controls keep the reachability oracle sensitive to actual
+        // clipping and action-bar coverage. Transforms do not change layout/padding.
+        for(const y of [-1,barRect.y+1]){
+            const originalStyle=await finalParagraph.getAttribute('style');
+            try{
+                await finalParagraph.evaluate((el,y)=>{el.style.transform=`translateY(${y-el.getBoundingClientRect().y}px)`;},y);
+                expect(uncovered(await finalGeometry()),'detect clipped or covered final reading').toBe(false);
+            }finally{await finalParagraph.evaluate((el,style)=>{if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);},originalStyle);}
+        }
         await page.screenshot({path:info.outputPath(`recovery-${viewport.width}.png`),fullPage:true});
         // Reach each control by keyboard, then use Enter for GET-only recovery.
         await previous.focus();await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();await page.keyboard.press('Tab');await expect(previous).toBeFocused();await page.keyboard.press('Tab');await expect(next).toBeFocused();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();

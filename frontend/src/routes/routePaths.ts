@@ -79,6 +79,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
                 { id: 'course-content-index', index: true },
                 { id: 'course-content', path: ROUTE_PATHS.TEACH_COURSE_CONTENT },
                 { id: 'course-skills', path: ROUTE_PATHS.TEACH_COURSE_SKILLS },
+                { id: 'course-qa', path: ROUTE_PATHS.TEACH_QA },
                 { id: 'course-assessments', path: ROUTE_PATHS.TEACH_COURSE_ASSESSMENTS },
                 { id: 'course-settings', path: ROUTE_PATHS.TEACH_COURSE_SETTINGS },
             ] },

@@ -10,6 +10,9 @@ import {AuthContext} from '../../../app/providers/AuthProvider';
 import type {AuthContextValue} from '../../../app/providers/AuthProvider';
 import {ApiError} from '../../../shared/types/apiTypes';
 import * as api from '../api/learningApi';
+import {LiveDiscussion} from '../../interaction/components/DiscussionPanel';
+import {LessonReportAction} from '../../interaction/components/ReportContentDialog';
+import * as discussion from '../../interaction/api/discussionApi';
 import {LiveLessonPage} from './LessonPage';
 import {LiveCourseLearningPage} from './CourseLearningPage';
 import {useCourseLearning} from '../hooks/useCourseLearning';
@@ -17,6 +20,7 @@ import type {LearningReaders} from '../hooks/useCourseLearning';
 import {ExternalVideo,videoTarget} from '../components/LessonContent';
 import type {CourseProgress,CourseResume,LearnerLesson} from '../types/learningTypes';
 vi.mock('../api/learningApi',async original=>({...await original<typeof import('../api/learningApi')>(),getCourseProgress:vi.fn(),getCourseResume:vi.fn(),getLearnerLesson:vi.fn(),completeCourseLesson:vi.fn(),recordCourseVisit:vi.fn(),b5DownloadMaterialFile:vi.fn()}));
+vi.mock('../../interaction/api/discussionApi',async original=>({...await original<object>(),listLessonDiscussion:vi.fn(),createLessonDiscussionPost:vi.fn(),reportLesson:vi.fn(),reportDiscussionPost:vi.fn()}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 const c='00000000-0000-4000-8000-000000000001',a='00000000-0000-4000-8000-000000000002',b='00000000-0000-4000-8000-000000000003';
 const progress:CourseProgress={courseId:c,title:'Course',membershipStatus:'active',completedLessons:0,totalLessons:2,progressPercentage:0,isComplete:false,nextLessonId:a,lessons:[{lessonId:a,completed:false,masterySkipped:false},{lessonId:b,completed:false,masterySkipped:false}]};
@@ -26,6 +30,7 @@ const lesson:LearnerLesson={id:a,courseId:c,chapterId:c,title:'First',contentMar
 let host:HTMLDivElement,root:Root,auth:AuthContextValue,readers:LearningReaders,generation:number,hook:ReturnType<typeof useCourseLearning>;
 const deferred=<T,>()=>{let resolve!:(x:T)=>void;const promise=new Promise<T>(yes=>{resolve=yes;});return{promise,resolve};};
 beforeEach(()=>{
+    vi.mocked(discussion.listLessonDiscussion).mockResolvedValue({content:[],page:0,size:20,totalElements:0,totalPages:0});
     generation=1;host=document.createElement('div');document.body.append(host);root=createRoot(host);
     auth={user:{id:c,displayName:'Learner',role:'Learner'},generation:1,isAuthenticated:true,restoring:false,isCurrent:g=>g===generation,login:vi.fn(),register:vi.fn(),logout:vi.fn(),rememberProfile:vi.fn(),startPath:'/home',consumeReturn:()=>'/home'};
     readers={readCourse:vi.fn().mockResolvedValue(course),readProjection:vi.fn().mockResolvedValue({adaptiveEnabled:true,skills:[{id:c,name:'Loops',state:'learning',relatedLessonIds:[a]},{id:b,name:'Basics',state:'unknown',relatedLessonIds:[]}],lessons:[{lessonId:a,unmasteredPrerequisiteSkillIds:[b]},{lessonId:b,unmasteredPrerequisiteSkillIds:[]}]})};
@@ -196,4 +201,21 @@ it.each(['route','session'] as const)('S8 cancels post-ack reconciliation after 
     await act(async()=>{p.resolve(allDone);r.resolve({courseId:c,resumeLessonId:a,nextLessonId:null});});
     expect(button('Mark as complete')).toBeTruthy();expect(host.textContent).not.toContain('Counted as complete');expect(host.textContent).not.toContain("Couldn't refresh progress");
     expect(api.completeCourseLesson).toHaveBeenCalledOnce();expect(api.getCourseProgress).toHaveBeenCalledTimes(replacement==='route'?5:4);expect(api.getCourseResume).toHaveBeenCalledTimes(replacement==='route'?5:4);
+});
+
+it('FE13 mounts decoded Q&A and Report lesson aside only after FE08 admits and renders Lesson content', async () => {
+    const pending = deferred<LearnerLesson>(); vi.mocked(api.getLearnerLesson).mockReturnValue(pending.promise);
+    await mount(<LiveLessonPage courseId={c} lessonId={a} readers={readers} discussion={admitted => <LiveDiscussion courseId={c} lessonId={admitted.id} lessonTitle={admitted.title}/>} reportAction={<LessonReportAction courseId={c} lessonId={a}/>}/>);
+    expect(discussion.listLessonDiscussion).not.toHaveBeenCalled();
+    await act(async()=>pending.resolve(lesson));
+    expect(host.textContent).toContain('Questions'); expect(host.textContent).toContain('Ask the first question about this lesson.');
+    expect(host.querySelector('aside')?.textContent).toContain('Report lesson'); expect(host.textContent).toContain('Actual text');
+    expect(button('Mark as complete').disabled).toBe(false); expect(api.recordCourseVisit).toHaveBeenCalledOnce();
+});
+it('FE13 discussion failure is isolated from valid FE08 content, visit, completion and protected download', async () => {
+    vi.mocked(discussion.listLessonDiscussion).mockRejectedValue(new ApiError('http','Q&A unavailable',404));
+    await mount(<LiveLessonPage courseId={c} lessonId={a} readers={readers} discussion={<LiveDiscussion courseId={c} lessonId={a} lessonTitle="First"/>}/>);
+    expect(host.textContent).toContain('Q&A unavailable'); expect(host.textContent).toContain('Actual text');
+    expect(button('Mark as complete').disabled).toBe(false); await click('Download Slides'); expect(api.b5DownloadMaterialFile).toHaveBeenCalledOnce();
+    expect(api.recordCourseVisit).toHaveBeenCalledOnce();
 });
