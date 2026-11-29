@@ -1474,6 +1474,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         final List<Long> adaptiveTransactions = new ArrayList<>();
         Long producerTransaction;
         String consumerRole;
+        org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter importedContentProbeAdapter;
         boolean failAfterInsert;
         final java.util.concurrent.atomic.AtomicInteger insertFaults = new java.util.concurrent.atomic.AtomicInteger();
         Runnable beforeWitness = () -> { };
@@ -1523,8 +1524,27 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             catch (NoSuchMethodException failure) { throw new AssertionError(failure); }
         }
 
+        private org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter importedContentProbeRegistration() {
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application,
+                    new ContentPublishedEvent(course, hiddenLesson, submittedAt, List.of(learner)));
+            Object bus = application.getBean(org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(matching);
+            var probes = matching.stream().filter(member -> member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                    && ContentProbe.class.getName().equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName"))).toList();
+            assertEquals(1, probes.size(), "one imported ContentProbe registration before test mutations");
+            Object member = probes.getFirst();
+            assertEquals(org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class, member.getClass());
+            assertEquals(subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class),
+                    org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod"));
+            assertEquals(ContentProbe.class, org.springframework.aop.support.AopUtils.getTargetClass(contentProbe));
+            assertSame(contentProbe, application.getBean(ContentProbe.class.getName()));
+            return (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) member;
+        }
+
         private org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter runtimeSubscription(Object payload) {
-            var event = new org.springframework.context.PayloadApplicationEvent<>(this, payload);
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
             Object bus = application.getBean(org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
             java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
                     "getApplicationListeners", event, event.getResolvableType());
@@ -1533,6 +1553,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(null, org.springframework.test.util.ReflectionTestUtils.getField(bus, "taskExecutor"));
             assertEquals(null, org.springframework.test.util.ReflectionTestUtils.getField(bus, "errorHandler"));
             var production = new ArrayList<Object>();
+            int importedProbeMatches = 0;
             for (Object member : matching) {
                 if (member.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
                         && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
@@ -1541,12 +1562,13 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     assertNotNull(delegates);
                     for (Object delegate : delegates) {
                         var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
-                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(getClass()),
+                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(event.getSource().getClass()),
                                 "Security delegate must not consume the notification event");
                     }
-                } else if (member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
-                        && ContentProbe.class.getName().equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName"))) {
-                    // Only this exact imported CO12 test probe is exempt; other beans/registrations count.
+                } else if (member == importedContentProbeAdapter) {
+                    // Exempt only the captured framework registration; duplicates and replacements count.
+                    importedProbeMatches++;
+                    assertEquals(org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class, member.getClass());
                     assertEquals(subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class),
                             org.springframework.test.util.ReflectionTestUtils.getField(member, "targetMethod"));
                     assertEquals(ContentProbe.class, org.springframework.aop.support.AopUtils.getTargetClass(
@@ -1554,6 +1576,8 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     assertSame(contentProbe, application.getBean(ContentProbe.class.getName()));
                 } else production.add(member);
             }
+            assertEquals(payload instanceof ContentPublishedEvent ? 1 : 0, importedProbeMatches,
+                    "exact imported ContentProbe registration must remain present only for content");
             assertEquals(payload instanceof QuizSubmittedEvent ? 2 : 1, production.size(),
                     "complete production subscriber set for " + payload.getClass().getSimpleName());
             if (payload instanceof QuizSubmittedEvent) {
@@ -1646,6 +1670,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 }
                 return call.callRealMethod();
             }).when(target(notificationRows)).insertNew(any());
+            importedContentProbeAdapter = importedContentProbeRegistration();
         }
 
         @AfterEach void notificationCleanup() {
@@ -2094,7 +2119,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(Set.of(ContentPublishedEvent.class, AssignmentGradedEvent.class, QuizSubmittedEvent.class,
                     RecommendationCreatedEvent.class), events.stream().map(Object::getClass).collect(java.util.stream.Collectors.toSet()));
             for (Object event : events) runtimeSubscription(event).onApplicationEvent(
-                    new org.springframework.context.PayloadApplicationEvent<>(this, event));
+                    new org.springframework.context.PayloadApplicationEvent<>(application, event));
             assertEquals(events, delivered); assertEquals(rows, notificationCount());
         }
 
@@ -2120,6 +2145,153 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 assertTrue(failure.getMessage().contains("complete production subscriber set"));
             } finally { bus.removeApplicationListener(added); }
             runtimeSubscription(payload);
+        }
+
+        private Object cardinalityPayload(String kind) {
+            return switch (kind) {
+                case "content" -> new ContentPublishedEvent(course, hiddenLesson, submittedAt, List.of(learner));
+                case "grade" -> new AssignmentGradedEvent(submission, assignment, course, lesson,
+                        learner, "Original lab", true, false, submittedAt);
+                case "quiz" -> new QuizSubmittedEvent(UUID.randomUUID(), learner, course, UUID.randomUUID(),
+                        "practice", 1, submittedAt, submittedAt.plusSeconds(60), submittedAt,
+                        List.of(new QuizSubmittedEvent.AnswerEvidence(q1, 1, skill, true)));
+                case "recommendation" -> new RecommendationCreatedEvent(course, learner, enrollment, submittedAt,
+                        List.of(new RecommendationCreatedEvent.CreatedRecommendation(UUID.randomUUID(), "skip", lesson, "Fixture")));
+                default -> throw new IllegalArgumentException(kind);
+            };
+        }
+
+        private void assertIntentionalCardinalityCallbackFailure(Runnable producer, String reason) {
+            assertTrue(callbackFailures.isEmpty());
+            producer.run();
+            assertEquals(1, callbackFailures.size(), "the real after-commit callback must reject the registration");
+            Throwable original = callbackFailures.getFirst();
+            assertTrue(original instanceof AssertionError);
+            assertTrue(original.getMessage().contains(reason), original::getMessage);
+            var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertCallbackWitnesses);
+            assertSame(original, reported.getFailures().getFirst());
+            callbackFailures.clear(); // Retire only this exact, independently asserted intentional failure.
+        }
+
+        @ParameterizedTest @ValueSource(strings={"content", "grade", "quiz", "recommendation"})
+        void runtimeCardinalityRejectsSourceRestrictedConsumersOfActualProducerEvents(String kind) {
+            Object payload = cardinalityPayload(kind);
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.GenericApplicationListener() {
+                @Override public boolean supportsEventType(org.springframework.core.ResolvableType type) {
+                    return org.springframework.core.ResolvableType.forClassWithGenerics(
+                            org.springframework.context.PayloadApplicationEvent.class, payload.getClass()).isAssignableFrom(type);
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource()); seen.incrementAndGet();
+                }
+            };
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            try {
+                bus.addApplicationListener(added);
+                java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                        "getApplicationListeners", event, event.getResolvableType());
+                assertTrue(matching.contains(added), "the added consumer matches the production envelope");
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains("complete production subscriber set"));
+                assertIntentionalCardinalityCallbackFailure(() -> {
+                    if (kind.equals("content")) publish();
+                    else if (kind.equals("grade")) grade();
+                    else {
+                        UUID quiz = quiz("practice", q1, q2); UUID attempt = start(quiz);
+                        attempts.submit(course, quiz, attempt, answers(true, q1, q2));
+                    }
+                }, "complete production subscriber set");
+                assertEquals(1, seen.get(), "the real producer must invoke this source-restricted consumer");
+            } finally { bus.removeApplicationListener(added); }
+            runtimeSubscription(payload);
+            java.util.Collection<?> restored = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertFalse(restored.contains(added), "removal must invalidate the multicaster cache");
+        }
+
+        @Test void runtimeCardinalityRejectsSourceRestrictedSecurityDelegate() {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var infrastructure = application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                    .values().iterator().next();
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var added = new org.springframework.context.event.SmartApplicationListener() {
+                @Override public boolean supportsEventType(Class<? extends org.springframework.context.ApplicationEvent> type) {
+                    return type == org.springframework.context.PayloadApplicationEvent.class;
+                }
+                @Override public boolean supportsSourceType(Class<?> source) {
+                    return source != null && org.springframework.context.ApplicationContext.class.isAssignableFrom(source);
+                }
+                @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent event) {
+                    assertSame(application, event.getSource()); seen.incrementAndGet();
+                }
+            };
+            try {
+                infrastructure.addListener(added);
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains("Security delegate must not consume"));
+                assertIntentionalCardinalityCallbackFailure(this::publish, "Security delegate must not consume");
+                assertEquals(1, seen.get(), "the real security delegate must consume the production event");
+            } finally {
+                var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils.getField(infrastructure, "listeners");
+                assertNotNull(delegates); assertTrue(delegates.remove(added));
+            }
+            runtimeSubscription(payload);
+        }
+
+        @ParameterizedTest @ValueSource(strings={"duplicate", "subclass", "replacement"})
+        void runtimeCardinalityRejectsAdditionalOrReplacedContentProbeAdapters(String shape) {
+            Object payload = cardinalityPayload("content");
+            runtimeSubscription(payload);
+            var bus = (org.springframework.context.event.SimpleApplicationEventMulticaster) application.getBean(
+                    org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            var event = new org.springframework.context.PayloadApplicationEvent<>(application, payload);
+            java.util.Collection<?> matching = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(matching);
+            var original = (org.springframework.context.ApplicationListener<?>) matching.stream().filter(member ->
+                    member instanceof org.springframework.context.event.ApplicationListenerMethodAdapter
+                            && ContentProbe.class.getName().equals(org.springframework.test.util.ReflectionTestUtils.getField(member, "beanName")))
+                    .findFirst().orElseThrow();
+            var seen = new java.util.concurrent.atomic.AtomicInteger();
+            var method = subscriberMethod(ContentProbe.class, "delivered", ContentPublishedEvent.class);
+            org.springframework.context.event.ApplicationListenerMethodAdapter added = shape.equals("subclass")
+                    ? new org.springframework.context.event.ApplicationListenerMethodAdapter(ContentProbe.class.getName(), ContentProbe.class, method) {
+                        @Override public void onApplicationEvent(org.springframework.context.ApplicationEvent received) { seen.incrementAndGet(); }
+                    }
+                    : new org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter(
+                            ContentProbe.class.getName(), ContentProbe.class, method);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(added, "init", application, null);
+            long before = target(contentProbe).events.stream().filter(e -> e.lessonId().equals(hiddenLesson)).count();
+            String reason = shape.equals("replacement") ? "exact imported ContentProbe registration" : "complete production subscriber set";
+            try {
+                if (shape.equals("replacement")) bus.removeApplicationListener(original);
+                bus.addApplicationListener(added);
+                java.util.Collection<?> withAdded = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                        "getApplicationListeners", event, event.getResolvableType());
+                assertNotNull(withAdded); assertTrue(withAdded.contains(added));
+                var rejected = assertThrows(AssertionError.class, () -> runtimeSubscription(payload));
+                assertTrue(rejected.getMessage().contains(reason), rejected::getMessage);
+                assertIntentionalCardinalityCallbackFailure(this::publish, reason);
+                if (shape.equals("subclass")) assertEquals(1, seen.get());
+                else assertEquals(before + (shape.equals("duplicate") ? 2 : 1),
+                        target(contentProbe).events.stream().filter(e -> e.lessonId().equals(hiddenLesson)).count(),
+                        "the initialized adapter must invoke the actual ContentProbe method");
+            } finally {
+                bus.removeApplicationListener(added);
+                if (shape.equals("replacement")) bus.addApplicationListener(original);
+            }
+            runtimeSubscription(payload);
+            java.util.Collection<?> restored = org.springframework.test.util.ReflectionTestUtils.invokeMethod(bus,
+                    "getApplicationListeners", event, event.getResolvableType());
+            assertNotNull(restored); assertTrue(restored.contains(original)); assertFalse(restored.contains(added));
         }
 
         @ParameterizedTest @ValueSource(strings={"assertion", "runtime"})
