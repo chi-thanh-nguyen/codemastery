@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, IconButton, Menu, MenuItem, TextField, Typography } from '@mui/material';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
@@ -12,7 +12,8 @@ import { ApiError } from '../../../../shared/types/apiTypes';
 import { SkillGraphCanvas } from '../components/SkillGraphCanvas';
 import { SkillForm } from '../components/SkillForm';
 import { LessonSkillMappingTable } from '../components/LessonSkillMappingTable';
-import { AdaptiveSettingsPanel } from '../components/AdaptiveSettingsPanel';
+import { AdaptiveSettingsPanel, ProductionAdaptiveSettingsPanel } from '../components/AdaptiveSettingsPanel';
+import { useAuth } from '../../../auth/hooks/useAuth';
 import type { EditableSkill, GraphSkill, MappingLesson, ReadinessCheck } from '../types/skillGraphTypes';
 import { useSkillGraphMutations } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraph } from '../api/skillGraphApi';
@@ -23,17 +24,23 @@ import { PublicationPill, errorMessage } from '../../course-management/pages/Que
 /*
  * S20 Skill graph editor (DESIGN.md r12, D12-3; CT05 representation/mutation/mapping/bindings).
  * `CourseSkillsSection` powers `/teach/courses/:courseId/skills` inside the Course Editor shell,
- * sharing `getOwnedCourse` and `getOwnedSkillGraph` with S18 and S19. Adaptive-settings editing
- * (`getCourseAdaptiveSettings` / `replaceCourseAdaptiveSettings`) stays deferred until AD08 (#166)
- * delivers the backend endpoint.
+ * sharing `getOwnedCourse` and `getOwnedSkillGraph` with S18 and S19. Settings consume AD08
+ * through the conditional GET/PUT lifecycle without computed client readiness.
  */
 
-type ProductionSkillTab = 'graph' | 'mapping';
+type ProductionSkillTab = 'graph' | 'mapping' | 'adaptive';
 
 export function CourseSkillsSection() {
+    const auth = useAuth(), ctx = useCourseEditorContext()!;
+    return <CourseSkillsEditor key={`${auth.generation}|${ctx.courseId}`} />;
+}
+function CourseSkillsEditor() {
     const { courseId, course, skillGraph, notifySkillsChanged, graphMutations, writesBlocked } = useCourseEditorContext()!;
     const mutations = useSkillGraphMutations(courseId, graphMutations, writesBlocked);
     const [tab, setTab] = useState<ProductionSkillTab>('graph');
+    const [settingsDirty, setSettingsDirty] = useState(false);
+    const settingsDirtyChanged = useCallback((dirty: boolean) => setSettingsDirty(dirty), []);
+    const [leaveTab, setLeaveTab] = useState<ProductionSkillTab | null>(null);
     // The open aside form: `skillId` null adds a skill. The key changes only for a deliberate new opening, so a
     // partially saved draft (for example a created skill whose prerequisite was refused) stays on screen.
     const [form, setForm] = useState<{ key: number; skillId: string | null } | null>(null);
@@ -68,13 +75,6 @@ export function CourseSkillsSection() {
         ? editableSkills.find((skill) => skill.id === form.skillId) ?? (created?.id === form.skillId ? created : null)
         : null;
     const selectedId = form?.skillId ?? null;
-
-    if (skillGraph.loading && !graph) {
-        return <LoadingView message="Loading skills…" variant="block" />;
-    }
-    if (skillGraph.error && !graph) {
-        return <ErrorView title="Skills couldn't be loaded." message={errorMessage(skillGraph.error)} onRetry={skillGraph.reload} />;
-    }
 
     const nameOf = (skillId: string) => editableSkills.find((skill) => skill.id === skillId)?.name ?? 'the selected skill';
 
@@ -146,24 +146,26 @@ export function CourseSkillsSection() {
                     await step.run();
                     saved.push(step.label);
                 } catch (error) {
-                    if (isCancelled(error)) return;
+                    if (isCancelled(error)) throw error;
                     const notAttempted = steps.length - index - 1;
                     const what = outcomeUnknown(error)
                         ? `We couldn't confirm whether this change was saved: ${step.label}.`
+                        : error instanceof ApiError && error.problem && !['The request conflicts with existing information.', 'Please check the supplied information.'].includes(error.problem.detail) && failureStatus(error) !== 404
+                            ? error.message
                         : failureStatus(error) === 404
                             ? `${step.refusal(404)} A skill it needs is no longer available.`
                             : step.refusal(failureStatus(error));
                     setFormError([
-                        saved.length ? `Saved: ${saved.join('; ')}.` : 'Nothing was saved.',
+                        saved.length ? `Saved: ${saved.join('; ')}.` : outcomeUnknown(error) ? 'No earlier change was acknowledged.' : 'Nothing was saved.',
                         what,
                         notAttempted ? `${notAttempted} other ${notAttempted === 1 ? 'change was' : 'changes were'} not attempted.` : '',
                         'Your edits are still here.',
                     ].filter(Boolean).join(' '));
-                    notifySkillsChanged();
+                    notifySkillsChanged(false);
                     return;
                 }
             }
-            notifySkillsChanged();
+            notifySkillsChanged(false);
             if (!draft.id) {
                 setNotice('Skill added.');
                 // Every requested edge committed: the opened form starts from the saved state until the re-read lands.
@@ -174,11 +176,11 @@ export function CourseSkillsSection() {
             }
         } catch (error) {
             // Only the creation itself reaches here: nothing was saved, or its outcome is unknown.
-            if (isCancelled(error)) return;
+            if (isCancelled(error)) throw error;
             setFormError(outcomeUnknown(error)
                 ? "We couldn't confirm whether the skill was added. Check the skill list before adding it again."
                 : error instanceof ApiError ? error.message : 'Something went wrong on our side. Try again in a moment.');
-            notifySkillsChanged();
+            notifySkillsChanged(false);
         }
     }
 
@@ -189,11 +191,11 @@ export function CourseSkillsSection() {
         try {
             await mutations.deleteSkill(skill.id);
             setForm(null);
-            notifySkillsChanged();
+            notifySkillsChanged(false);
             setNotice('Skill deleted.');
         } catch (error) {
             if (isCancelled(error)) return;
-            if (outcomeUnknown(error)) notifySkillsChanged();
+            if (outcomeUnknown(error)) notifySkillsChanged(false);
             setFormError(error instanceof ApiError
                 ? (failureStatus(error) === 409
                     ? `This skill can't be deleted while it is used by prerequisites, lessons, questions or learner mastery. ${error.message}`
@@ -203,22 +205,25 @@ export function CourseSkillsSection() {
     }
 
     const showForm = form !== null && (form.skillId === null || formSkill !== null);
-    return <Box sx={{ display: 'grid', gap: 2.5 }}>
+    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', minWidth: 0, gap: 2.5 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Typography component="h2" variant="h2">Skills</Typography>
-            {tab === 'graph' && <Button variant="contained" disabled={mutations.busy}
+            {tab === 'graph' && <Button variant="contained" disabled={mutations.busy || !graph || skillGraph.loading || !!skillGraph.error}
                 onClick={() => openForm(null)}
                 startIcon={<PresentationIcon name="plus" />}>Add skill</Button>}
         </Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <SegmentedControl label="Skill editor sections" value={tab}
-                onChange={(next) => { setTab(next); setFormError(null); setNotice(null); }}
-                options={[{ value: 'graph', label: 'Skill graph' }, { value: 'mapping', label: 'Lesson mapping' }]} />
+                onChange={(next) => { if (mutations.busy && form !== null && tab === 'graph') return; if (settingsDirty && next !== tab) { setLeaveTab(next); return; } setTab(next); setFormError(null); setNotice(null); }}
+                options={[{ value: 'graph', label: 'Skill graph' }, { value: 'mapping', label: 'Lesson mapping' }, { value: 'adaptive', label: 'Adaptive mode' }]} />
         </Box>
         {notice && <Typography role="status" sx={{ color: 'text.secondary' }}>{notice}</Typography>}
         {/* U2: a failed re-read with an unknown outcome keeps the last graph and the open skill draft (D12-3 page alert). */}
-        {skillGraph.error ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skillGraph.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert> : null}
-        {tab === 'graph' && (editableSkills.length === 0 && !showForm
+        {tab !== 'adaptive' && skillGraph.error && graph ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skillGraph.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert> : null}
+        {tab !== 'adaptive' && !graph && (skillGraph.loading
+            ? <LoadingView message="Loading skills…" variant="block" />
+            : <ErrorView title="Skills couldn't be loaded." message={errorMessage(skillGraph.error)} onRetry={skillGraph.reload} />)}
+        {tab === 'graph' && graph && (editableSkills.length === 0 && !showForm
             ? <EmptyView icon="graph" headingLevel="h3" title="No skills yet"
                 message="Add the skills this course teaches, then link prerequisites."
                 action={<Button variant="outlined" onClick={() => openForm(null)}>Add skill</Button>} />
@@ -245,7 +250,7 @@ export function CourseSkillsSection() {
                             skills={editableSkills}
                             busy={mutations.busy}
                             serverError={formError}
-                            onSave={(draft) => void saveSkill(draft)}
+                            onSave={(draft) => void mutations.runSequence(() => saveSkill(draft)).catch(() => {})}
                             onCancel={() => { setForm(null); setFormError(null); }}
                             onDelete={formSkill ? () => setConfirmDelete(formSkill) : undefined} />
                     </Tile>
@@ -258,6 +263,9 @@ export function CourseSkillsSection() {
             skills={editableSkills}
             mutations={mutations}
             onCourseReload={course.reload} />}
+        {tab === 'adaptive' && <ProductionAdaptiveSettingsPanel courseId={courseId} onDirty={settingsDirtyChanged} />}
+        <ConfirmDialog open={leaveTab !== null} title="Leave without saving?" message="Your unsaved settings will be discarded." confirmLabel="Leave"
+            onCancel={() => setLeaveTab(null)} onConfirm={() => { setTab(leaveTab!); setLeaveTab(null); }} />
         <ConfirmDialog open={confirmDelete !== null} isDestructive title="Delete this skill?"
             message="This can't be undone." confirmLabel="Delete skill"
             onCancel={() => setConfirmDelete(null)}
@@ -317,6 +325,7 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
     onCourseReload: () => void;
 }) {
     const rereadLessons = useRef(new Set<string>());
+    const rowFlight = useRef(false);
     const [savingLessonId, setSavingLessonId] = useState<string | null>(null);
     const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
     const [menuTarget, setMenuTarget] = useState<{ lessonId: string; anchor: HTMLElement } | null>(null);
@@ -372,6 +381,8 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
     }
 
     async function mutateMapping(lessonId: string, skillId: string, mode: 'map' | 'unmap') {
+        if (rowFlight.current) return;
+        rowFlight.current = true;
         setMenuTarget(null);
         setSavingLessonId(lessonId);
         setRowErrors((current) => { const next = { ...current }; delete next[lessonId]; return next; });
@@ -383,6 +394,7 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
             if (isCancelled(error)) return;
             if (outcomeUnknown(error)) {
                 setPendingFocus({ lessonId, graph });
+                setRowErrors(current => ({ ...current, [lessonId]: "We couldn't confirm whether this mapping change was saved. Review the refreshed mappings before another deliberate change." }));
             } else {
                 setPendingFocus({ lessonId, graph: null });
                 setRowErrors((current) => ({
@@ -391,6 +403,7 @@ function ProductionLessonMapping({ courseChapters, graph, skills, mutations, onC
                 }));
             }
         } finally {
+            rowFlight.current = false;
             setSavingLessonId(null);
         }
     }

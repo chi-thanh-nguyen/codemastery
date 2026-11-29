@@ -110,8 +110,41 @@ const reasons: Record<number, string> = {
     405: 'Method Not Allowed', 413: 'Content Too Large', 409: 'Conflict', 412: 'Precondition Failed', 415: 'Unsupported Media Type', 428: 'Precondition Required',
     500: 'Internal Server Error', 503: 'Service Unavailable',
 };
-function httpFailure(status: number, value: unknown, media: string, path: string): ApiError {
-    const message = messages[status] ?? 'The request could not be completed.';
+/** FE18-N7-2026-11-29-r1: closed grammar, not a general server-detail escape hatch. */
+function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string): string | null {
+    if (options.auth !== 'authenticated') return null;
+    const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+    const course = `/api/courses/${uuid}`;
+    const matches = (suffix: string) => new RegExp(`^${course}${suffix}$`).test(path);
+    if (matches('/adaptive-settings') && options.method === 'PUT' && status === 409) {
+        if ([
+            'Adaptive thresholds cannot be changed after attempts have been submitted.',
+            'Adaptive thresholds cannot be changed when mastery records already exist.',
+            'Course configuration is busy. Reload settings before trying again.',
+        ].includes(detail)) return detail;
+        const prefix = 'Adaptive mode cannot be enabled: ';
+        if (!detail.startsWith(prefix) || !detail.endsWith('.') || detail.length > 400) return null;
+        const parts = detail.slice(prefix.length, -1).split('; ');
+        const patterns = [/^Course has no skills$/, /^Course has no published lessons$/, /^([1-9][0-9]{0,18}) published lesson\(s\) have no skill mapping$/, /^([1-9][0-9]{0,18}) skill\(s\) have fewer than ([1-9][0-9]{0,9}) question\(s\)$/];
+        let previous = -1;
+        for (const part of parts) {
+            const index = patterns.findIndex(pattern => pattern.test(part));
+            if (index <= previous) return null;
+            const values = patterns[index].exec(part)!;
+            if (values[1] && BigInt(values[1]) > 9223372036854775807n || values[2] && BigInt(values[2]) > 2147483647n) return null;
+            previous = index;
+        }
+        return parts.length ? detail : null;
+    }
+    if (matches(`/skills/${uuid}/prerequisites/${uuid}`) && ['PUT', 'DELETE'].includes(options.method)) {
+        if (status === 400 && detail === 'A skill cannot be its own prerequisite.') return detail;
+        if (status === 409 && options.method === 'PUT' && detail === 'This prerequisite would create a cycle.') return detail;
+    }
+    if (matches(`/skills/${uuid}`) && options.method === 'DELETE' && status === 409 && detail === 'A referenced skill cannot be deleted.') return detail;
+    return null;
+}
+function httpFailure(status: number, value: unknown, media: string, path: string, options: AnyRequestOptions): ApiError {
+    let message = messages[status] ?? 'The request could not be completed.';
     let problem: ProblemDetail | undefined;
     const fields: Record<string, string> = {};
     if (media === 'application/problem+json' && isRecord(value) && value.type === 'about:blank' &&
@@ -119,7 +152,9 @@ function httpFailure(status: number, value: unknown, media: string, path: string
         value.instance === path &&
         (value.errors === undefined || Array.isArray(value.errors) && value.errors.every((entry) =>
             isRecord(entry) && ['field', 'code', 'message'].every((key) => typeof entry[key] === 'string')))) {
-        // Server text and arbitrary extensions never become UI/log diagnostics.
+        // FE18-N7: admit only operation/status-specific code-owned public text.
+        // Arbitrary extensions, field messages and diagnostics retain the existing isolation.
+        message = admittedAuthoringDetail(path, options, status, value.detail) ?? message;
         const errors = Array.isArray(value.errors) ? value.errors as Record<string, string>[] : [];
         const safeErrors = errors.filter((entry) => ['email', 'password', 'displayName'].includes(entry.field))
             .sort((a, b) => a.field.localeCompare(b.field) || a.code.localeCompare(b.code))
@@ -184,7 +219,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         // Do not await an untrusted error stream before invalidating current 401.
         if (response.status === 401 && session) {
             access!.invalidate(session.generation);
-            throw httpFailure(401, undefined, '', url.pathname);
+            throw httpFailure(401, undefined, '', url.pathname, options);
         }
         if (multipart && response.status >= 500) throw unknownUpload(response.status);
         if (mode === 'binary' && response.ok) {
@@ -210,15 +245,15 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         }
         const media = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
         if (response.ok && (!acceptsStatus(response.status) || media !== 'application/json')) throw multipart ? unknownUpload(response.status) : protocolError();
-        if (!response.ok && media !== 'application/problem+json') throw httpFailure(response.status, undefined, media, url.pathname);
+        if (!response.ok && media !== 'application/problem+json') throw httpFailure(response.status, undefined, media, url.pathname, options);
         let value: unknown;
         try { value = await response.json(); } catch {
             requireCurrent();
-            if (!response.ok) throw httpFailure(response.status, undefined, media, url.pathname);
+            if (!response.ok) throw httpFailure(response.status, undefined, media, url.pathname, options);
             throw multipart ? unknownUpload(response.status) : protocolError();
         }
         requireCurrent();
-        if (!response.ok) throw httpFailure(response.status, value, media, url.pathname);
+        if (!response.ok) throw httpFailure(response.status, value, media, url.pathname, options);
         if (!acceptsStatus(response.status) || media !== 'application/json') throw multipart ? unknownUpload(response.status) : protocolError();
         let decoded: unknown;
         try {

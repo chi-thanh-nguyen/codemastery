@@ -3577,7 +3577,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         // B1-O15: NOWAIT returns 409 ConfigurationBusy when Course root is held elsewhere
         holdRootElsewhere(SECOND);
         MvcResult busy = putSettings(secondPath, owner, settingsBody(false, 1, 2, 3, 4, 3), etagSecond, null);
-        assertProblem(busy, 409, null);
+        assertProblem(busy, 409, "Course configuration is busy. Reload settings before trying again.");
         assertEquals("no-store", busy.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
 
         // CORS preflight & ETag exposure (ADR005 §§13.5, 16.1)
@@ -3971,6 +3971,24 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?),(?,?,?,?)",
                 UUID.randomUUID(),COURSE,s1,s2,UUID.randomUUID(),COURSE,s2,s1);
         assertProblem(putSettings(path,owner,settingsBody(true,1,2,3,4,1),tag,null),500,"An unexpected error occurred.");
+    }
+
+    @Test void fe18GraphPublicRefusalsRemainBoundedAndNeverChangeTheGraph() throws Exception {
+        String owner = bearer(OWNER), base = "/api/courses/" + COURSE;
+        UUID a = skillRow(COURSE, "Private A"), b = skillRow(COURSE, "Private B");
+        edgeRow(COURSE, a, b);
+        UUID questioned = skillRow(COURSE, "Private question skill"); questionRow(questioned);
+        String before = graphState();
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + b + "/prerequisites/" + a, null), owner),
+                409, "This prerequisite would create a cycle.");
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner),
+                400, "A skill cannot be its own prerequisite.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + questioned, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertEquals(before, graphState(),
+                "Existing graph rows must be preserved");
     }
 
     @Test void ad08RefusesAnExistingLongerTransactionTimerAndPreservesAStricterOne() {

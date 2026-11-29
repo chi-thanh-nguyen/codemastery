@@ -317,3 +317,33 @@ it('CO09-R01: a lost successful upload response body is unknown, with no automat
     await expect(createHttpClient('https://api.test', access)('/materials', { ...operation(), method: 'POST', auth: 'authenticated', expectedStatus: 201, bodyFormat: 'multipart', body: new FormData() })).rejects.toMatchObject({ kind: 'unknown-outcome', status: 201 });
     expect(fetcher).toHaveBeenCalledTimes(1); expect(access.invalidate).not.toHaveBeenCalled();
 });
+
+const authoringCourse = '00000000-0000-4000-8000-000000000001';
+const settingsPath = `/courses/${authoringCourse}/adaptive-settings`;
+const public409 = 'Adaptive mode cannot be enabled: Course has no skills; Course has no published lessons.';
+describe('FE18 N7 bounded authoring public details', () => {
+    const failure = async (detail: string, path = settingsPath, method: 'GET' | 'PUT' | 'DELETE' = 'PUT', extra = {}, status = 409) => {
+        fetcher.mockResolvedValue(json({ type: 'about:blank', title: status === 400 ? 'Bad Request' : 'Conflict', status, instance: `/api${path}`, detail, ...extra }, status, 'application/problem+json'));
+        return createHttpClient('https://api.test', sessionAccess().access)(path, operation({ method, auth: 'authenticated' })).catch(e => e);
+    };
+    it.each([public409, 'Adaptive mode cannot be enabled: 2 published lesson(s) have no skill mapping; 3 skill(s) have fewer than 4 question(s).', 'Adaptive thresholds cannot be changed after attempts have been submitted.', 'Adaptive thresholds cannot be changed when mastery records already exist.', 'Course configuration is busy. Reload settings before trying again.'])('admits actual AD08 grammar %s', async detail => {
+        const error = await failure(detail); expect(error.message).toBe(detail); expect(error.problem.detail).toBe(detail);
+    });
+    it.each(['SQL password=PRIVATE', `${public409} PRIVATE`, public409.replace('no skills', '<script>'), 'Adaptive mode cannot be enabled: 0 skill(s) have fewer than 2 question(s).', 'Adaptive mode cannot be enabled: 1 skill(s) have fewer than 2147483648 question(s).', 'Adaptive mode cannot be enabled: Course has no skills; Course has no skills.', 'Adaptive mode cannot be enabled: Course has no published lessons; Course has no skills.', 'Adaptive mode cannot be enabled: .'])('isolates unadmitted detail %s', async detail => {
+        expect((await failure(detail)).message).toBe('The request conflicts with existing information.');
+    });
+    it('isolates unrelated consumers, methods, status and extensions', async () => {
+        for (const [path, method] of [[settingsPath, 'GET'], ['/courses', 'PUT'], [`/courses/${authoringCourse}/quizzes`, 'PUT']] as const) expect((await failure(public409, path, method)).message).toBe('The request conflicts with existing information.');
+        expect((await failure(public409, settingsPath, 'PUT', {}, 400)).message).toBe('Please check the supplied information.');
+        const error = await failure(public409, settingsPath, 'PUT', { stack: 'PRIVATE', sql: 'PRIVATE', errors: [{ field: 'threshold', code: 'Unsafe', message: 'PRIVATE' }] });
+        expect(error.message).toBe(public409); expect(JSON.stringify(error)).not.toContain('PRIVATE'); expect(error.fields).toEqual({});
+        expect((await failure(public409, settingsPath, 'PUT', { instance: '/wrong' })).message).toBe('The request conflicts with existing information.');
+    });
+    it('admits only the relevant graph cycle/self-edge/delete operations', async () => {
+        const skillPath = `/courses/${authoringCourse}/skills/${authoringCourse}`, edgePath = `${skillPath}/prerequisites/${authoringCourse}`;
+        expect((await failure('This prerequisite would create a cycle.', edgePath)).message).toBe('This prerequisite would create a cycle.');
+        expect((await failure('A skill cannot be its own prerequisite.', edgePath, 'PUT', {}, 400)).message).toBe('A skill cannot be its own prerequisite.');
+        expect((await failure('A referenced skill cannot be deleted.', skillPath, 'DELETE')).message).toBe('A referenced skill cannot be deleted.');
+        expect((await failure('This prerequisite would create a cycle.', skillPath)).message).toBe('The request conflicts with existing information.');
+    });
+});

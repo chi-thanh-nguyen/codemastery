@@ -20,7 +20,7 @@ import { QuizEditor, difficultySummary, timeLimitSeconds } from './QuizEditorPag
 import { AssignmentEditor } from './AssignmentEditorPage';
 import type { SkillSource } from '../components/QuestionForm';
 import { AppRouter } from '../../../../routes';
-import { addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
+import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings, addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import type { OwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
 import { instantMicros, localInputToRfc3339, resolveDeadlineIso, sameAssignment, sameInstant, toLocalDateTimeInput } from './AssignmentEditorPage';
 
@@ -51,7 +51,7 @@ vi.mock('../api/instructorCourseApi', async (original) => ({
     setOwnedCoursePublication: vi.fn(),
 }));
 vi.mock('../../skill-graph-editor/api/skillGraphApi', async (original) => ({
-    ...await original<object>(), getOwnedSkillGraph: vi.fn(), createCourseSkill: vi.fn(), updateCourseSkill: vi.fn(), addCoursePrerequisite: vi.fn(),
+    ...await original<object>(), getCourseAdaptiveSettings: vi.fn(), replaceCourseAdaptiveSettings: vi.fn(), getOwnedSkillGraph: vi.fn(), createCourseSkill: vi.fn(), updateCourseSkill: vi.fn(), addCoursePrerequisite: vi.fn(),
     removeCoursePrerequisite: vi.fn(), mapCourseLessonSkill: vi.fn(), unmapCourseLessonSkill: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -2400,4 +2400,48 @@ describe('FE16-R-B01 causally eligible refusal recovery', () => {
         expect(sharedProbe.course.assignmentWritesBlocked?.()).toBe(false);
         expect(createAssignment).not.toHaveBeenCalled();
     });
+});
+
+
+describe('FE18 production route and shell navigation', () => {
+    const settingsBody = () => ({ courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 2 } });
+    it('protects the adaptive draft on inner tabs and Course tabs without a mutation', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: settingsBody(), etag: '"route"' });
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode');
+        await type('Minimum questions per skill', '3');
+        await click('Lesson mapping'); expect(text()).toContain('Leave without saving?');
+        await click('Cancel'); expect(field('Minimum questions per skill').value).toBe('3');
+        await click('Content'); expect(text()).toContain('Leave without saving?');
+        await click('Stay'); expect(field('Minimum questions per skill').value).toBe('3');
+        expect(replaceCourseAdaptiveSettings).not.toHaveBeenCalled();
+    }, 20000);
+    it('keeps a mapping row pending after two synchronous clicks and sends one mutation', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        let finish!: () => void;
+        vi.mocked(mapCourseLessonSkill).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Lesson mapping');
+        const row = [...document.querySelectorAll('li')].find(el => el.textContent?.includes('For Loops'))!;
+        await click('Add skill', row);
+        const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === 'Loops')!;
+        await act(async () => { option.click(); option.click(); }); await flush();
+        expect(mapCourseLessonSkill).toHaveBeenCalledTimes(1); expect(row.textContent).toContain('Saving…');
+        await act(async () => finish()); await flush();
+        expect(mapCourseLessonSkill).toHaveBeenCalledTimes(1);
+    }, 20000);
+    it('retains sent settings ownership when a draft is deliberately left and remounted', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        vi.mocked(getCourseAdaptiveSettings).mockResolvedValue({ body: settingsBody(), etag: '"route"' });
+        let finish!: (body: ReturnType<typeof settingsBody>) => void;
+        vi.mocked(replaceCourseAdaptiveSettings).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await mountApp(`/teach/courses/${courseId}/skills`); await click('Adaptive mode'); await type('Minimum questions per skill', '3'); await click('Save settings');
+        await click('Content'); await click('Leave'); await click('Skills'); await click('Adaptive mode');
+        expect(text()).toContain('Loading settings…');
+        expect(find('Save settings').hasAttribute('disabled')).toBe(true); expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
+        const readsBeforeSettlement = vi.mocked(getCourseAdaptiveSettings).mock.calls.length;
+        await act(async () => finish(settingsBody())); await settle();
+        expect(vi.mocked(getCourseAdaptiveSettings).mock.calls.length).toBeGreaterThan(readsBeforeSettlement);
+        expect(field('Minimum questions per skill').value).toBe('2');
+        expect(replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1); expect(text()).not.toContain('Settings saved.');
+    }, 20000);
 });

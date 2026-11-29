@@ -93,7 +93,7 @@ export interface SharedCourseContextState {
     settingsAcknowledgment: SettingsAcknowledgment | null;
     acknowledgeSettings: (metadata: OwnedCourseWrite) => void;
     /** Marks that S20 changed skills in this document, and triggers a fresh graph read. */
-    notifySkillsChanged: () => void;
+    notifySkillsChanged: (reread?: boolean) => void;
     /** Re-reads the skill graph if an earlier S20 skill mutation has not been freshly read yet (D12-3). */
     refreshSkillsIfStale: () => void;
     /** Registers whether the active tab currently holds unsaved changes for shell tab/back navigation. */
@@ -155,11 +155,11 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         if (graph && !graphLoading && !graphError && !(skillsRefreshIdentity === identity && !graphReloadStarted.current)) skillsStaleRef.current = false;
     }, [graph, graphLoading, graphError, skillsRefreshIdentity, identity]);
 
-    const notifySkillsChanged = useCallback(() => {
+    const notifySkillsChanged = useCallback((reread = true) => {
         skillsStaleRef.current = true;
         graphReloadStarted.current = false;
         setSkillsRefreshIdentity(identity);
-        reloadGraph();
+        if (reread) reloadGraph();
     }, [reloadGraph, identity]);
 
     const refreshSkillsIfStale = useCallback(() => {

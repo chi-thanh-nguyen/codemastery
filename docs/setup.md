@@ -3408,3 +3408,31 @@ the backend. ADR005 §17 records the engineering basis, compatible outer-transac
 rules, PostgreSQL cancellation and pool cleanup obligations. These are failure
 bounds, not a production capacity guarantee or mastery policy defaults. Changing
 values requires workload qualification; timeout failures are never retried implicitly.
+
+## FE18 production graph, mapping and settings — 29 November 2026
+
+Refs #203; ADR005 §18 (`FE18-N7-2026-11-29-r1`,
+`FE18-SETTINGS-2026-11-29-r1`). The full FE18 instruction explicitly authorizes
+implementation and these bounded supporting decisions. OpenAI Codex performed
+the implementation and author-side audit under the task's agreed Git metadata;
+that arrangement proves neither legal identity nor independent acceptance.
+
+The delivered Course Skills route has Skill graph, Lesson mapping and Adaptive
+mode sections. Production uses the existing shared Course context, graph owner,
+HTTP client and theme. Adaptive mode uses AD08's GET/PUT, exact rational inputs,
+paired strong GET ETags and deliberate reconciliation; no frontend readiness
+computation or default policy. Dirty settings participate in Course and inner-tab
+navigation guards. The shell retains sent operations across child remounts, and
+settings begun during a retained write are re-read after it settles. Multi-step
+skill edits remain independent commits with explicit partial-outcome messages.
+
+N7 admits only ADR005 §18's operation/status-specific safe text. Mapping and
+unspecified validation details use safe fallbacks. Existing A14 support is reused:
+GET-only decoded metadata, If-Match, explicit no-content 204 and 412/428, with
+approved-origin CORS allowing If-Match and exposing ETag. No environment variable,
+origin, deployment configuration or dependency changes are needed.
+
+`/preview` remains fixture-only; its obsolete computed-readiness gate was replaced
+with static guidance and an available switch. No preview imports or fixtures
+enter the production route. Author verification commands/results and remaining
+gates are in testing.md; implementation is not independent QA or release approval.

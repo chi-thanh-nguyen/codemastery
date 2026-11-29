@@ -1203,7 +1203,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: reference 409 has code-owned public detail \"A referenced skill cannot be deleted.\", including Question/mastery FK refusals without database diagnostics.",
         "security": [
           {
             "bearerAuth": []
@@ -1259,7 +1259,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1269,7 +1269,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: code-owned public detail is \"A skill cannot be its own prerequisite.\" for self-edge 400 and \"This prerequisite would create a cycle.\" for cycle 409; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1334,7 +1334,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1342,7 +1342,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: self-edge 400 has code-owned public detail \"A skill cannot be its own prerequisite.\"; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1404,7 +1404,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1476,7 +1476,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1546,7 +1546,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1624,7 +1624,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate. Malformed conditional headers follow Course ownership/concealment; missing If-Match requires no stored-policy validation. Repeated wildcard values are malformed. Settings-only finite PostgreSQL deadlines and precommit cancellation checks follow ADR005 section 17.",
+        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate. Malformed conditional headers follow Course ownership/concealment; missing If-Match requires no stored-policy validation. Repeated wildcard values are malformed. Settings-only finite PostgreSQL deadlines and precommit cancellation checks follow ADR005 section 17. FE18-N7-2026-11-29-r1 (ADR005 section 18): frontend admission is limited to the code-owned threshold-freeze messages, the fixed configuration-busy message, and the bounded ordered readiness condition/count grammar. No arbitrary detail, diagnostic, extension or field message is exposed.",
         "security": [
           {
             "bearerAuth": []

@@ -72,11 +72,13 @@ export function useSkillGraphMutations(courseId: string, mappingOwner?: Authorin
     const auth = useAuth(), generation = auth.generation, isCurrent = auth.isCurrent;
     const alive = useRef(false), work = useRef<AbortController | null>(null);
     const [busy, setBusy] = useState(false);
+    const sequence = useRef<SkillGraphRequestOptions | null>(null);
     useEffect(() => {
         alive.current = true;
         return () => { alive.current = false; work.current?.abort(); work.current = null; };
     }, []);
     const run = useCallback(<T,>(operation: (options: SkillGraphRequestOptions) => Promise<T>): Promise<T> => {
+        if (sequence.current) return alive.current && isCurrent(generation) ? operation(sequence.current) : Promise.reject(cancelled());
         if (work.current || !alive.current || blocked?.()) return Promise.reject(cancelled());
         const controller = new AbortController();
         work.current = controller;
@@ -87,15 +89,21 @@ export function useSkillGraphMutations(courseId: string, mappingOwner?: Authorin
                 (error: unknown) => { throw current() ? error : cancelled(); })
             .finally(() => { if (work.current === controller) { work.current = null; if (alive.current) setBusy(false); } });
     }, [generation, isCurrent, blocked]);
+    // All independent HTTP commits of a form save share one admission. The owner retains
+    // sent work and refresh obligations across child unmounts; this does not make it atomic.
+    const runSequence = (operation: () => Promise<void>) => mapping.run(async options => {
+        sequence.current = options;
+        try { await operation(); } finally { sequence.current = null; }
+    });
 
     const actions = useMemo(() => ({
         createSkill: (payload: SkillWritePayload) => run((options) => createCourseSkill(courseId, payload, options)),
         updateSkill: (skillId: string, payload: SkillWritePayload) => run((options) => updateCourseSkill(courseId, skillId, payload, options)),
-        deleteSkill: (skillId: string) => run((options) => deleteCourseSkill(courseId, skillId, options)),
+        deleteSkill: (skillId: string) => mapping.run((options) => deleteCourseSkill(courseId, skillId, options)),
         addPrerequisite: (skillId: string, prerequisiteSkillId: string) => run((options) => addCoursePrerequisite(courseId, skillId, prerequisiteSkillId, options)),
         removePrerequisite: (skillId: string, prerequisiteSkillId: string) => run((options) => removeCoursePrerequisite(courseId, skillId, prerequisiteSkillId, options)),
         mapLesson: (lessonId: string, skillId: string) => mapping.run((options) => mapCourseLessonSkill(courseId, lessonId, skillId, options)),
         unmapLesson: (lessonId: string, skillId: string) => mapping.run((options) => unmapCourseLessonSkill(courseId, lessonId, skillId, options)),
     }), [courseId, run, mapping.run]);
-    return { busy: busy || mapping.busy, run, ...actions };
+    return { busy: busy || mapping.busy, run, runSequence, ...actions };
 }
