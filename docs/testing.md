@@ -19617,7 +19617,7 @@ cases), so resource declaration order was corrected; the scheduling negative
 control exposed an assertion of live pool size rather than configured core size,
 so the oracle now checks core capacity before proving actual scheduling isolation.
 
-The full unrelated integration corpus, frontend unit/build/browser/E2E suites,
+The full unrelated integration corpus, frontend unit/browser/E2E suites,
 alternate MinIO server candidates, offline archive/containerd, recovery/SSH,
 CA-store, packet-filter and real VM deployment suites are omitted: no relevant
 behavior/schema/image definition or control changed. Targeted PostgreSQL/MinIO,
@@ -19653,3 +19653,46 @@ No actionable in-scope finding remains after remediation. The initial PR had
 zero available review-thread nodes; no unrelated discussion or thread state is
 changed. The PR placeholder is replaced by actual results, while the original
 AI disclosure and historical test limitations remain identifiable.
+
+### Final publication and supplementary ingress evidence
+
+The implementation commit is `cdb8bad30d4eac57b72bd0f2ed8609815be137dd`.
+Its exact-head command below passed **1,503 unit and 35 integration testcase
+identities**, zero failures/errors/skips, with JaCoCo success. Counting actual XML
+`testcase` elements agrees with Maven; an existing Auth suite's root `tests`
+attribute undercounts its own child elements by two.
+
+```sh
+cd backend
+./mvnw -o verify '-Dit.test=InteractionAdminIntegrationTest#deadlineReminder*,NotificationRepositoryIntegrationTest,FileStorageIntegrationTest#as09NotificationProducerDiscoveryAndSharedLockAdmission+as09NotificationStateRefreshesPreloadedEntityAndHoldsCallerSharedLock+as09RestrictedRuntimeConsumerUsesTheExecutableMatrix'
+```
+
+The final backend source additionally built successfully as Linux/amd64 image
+`sha256:844c434d30f3d6d05142d4930d9efc0eca05d866df7f14827771bfd8b8256d76`.
+The Linux/amd64 operator harness reports `INGRESS_PREFLIGHT_TESTS_PASS` from
+`test-ingress-dp01-preflight.sh` with its CI image variables, preserving image
+policy and rejection of the local frontend image. An earlier incomplete invocation
+omitted those CI variables; that is not counted as a pass.
+
+A supplementary HTTPS execution initially used an old cached frontend fixture
+(`sha256:bd4b2d29234e82daedea2ff1cb4ae84634d68f28efec84331eb3767a7c2aa676`)
+and failed the cross-site Fetch Metadata case (expected 403, got 401). Inspection
+confirmed that its baked Nginx lacked Cookie/Fetch Metadata forwarding already
+present in current `frontend/Dockerfile`; no Auth or Nginx source was modified.
+Building the unchanged frontend source with
+`docker build --platform linux/amd64 --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test -t codemastery-frontend:in08-ingress-fixture frontend`
+produced `sha256:b67db20cf4ec3fb05b77f8f612129ca80fa8b2cd9114e6d2ce25095f67fd8881`.
+With this current-source fixture, the command below passed **83 checks** and
+reported `INGRESS_BACKEND_TESTS_PASS`, including startup with the new CT38 inputs,
+CORS, refresh/CSRF/logout, HTTP admission, and dependency-health behavior:
+
+```sh
+FRONTEND_RELEASE_IMAGE=codemastery-frontend:in08-ingress-fixture BACKEND_IMAGE=codemastery-backend:in08-amd64-author-verification bash infrastructure/vm/tests/test-ingress-real-backend.sh
+```
+
+That artifact build executes frontend compilation as fixture preparation; no
+frontend source change or frontend unit/browser acceptance is claimed. All test
+containers are removed. These additions are documentation-only; production code,
+tests, configuration and build inputs remain byte-identical to the verified
+implementation commit. The PR records the exact final published HEAD and any
+exact-head rerun separately; no earlier run is relabelled as a new execution.
