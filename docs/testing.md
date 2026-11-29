@@ -17987,6 +17987,15 @@ FE21/FE22 reviews and their verdicts above/below remain unchanged.
 
 ### Baseline, scope and preservation
 
+**Final live refresh:** during publication, PR #318 merged into main as
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`. The actual protected main was then
+integrated by a normal clean merge, rather than importing the unmerged sibling.
+Its resulting tree is byte-identical to the previously verified final two-branch
+merge-tree composition. Thus the composed production build, targeted FE18 checks
+and rendered compatibility evidence apply to the actually integrated sources;
+no redundant backend/historical-suite rerun is claimed. The previous initial
+baseline and rehearsal descriptions below remain chronological evidence.
+
 Initial main `ea0d0b33b67196e091c2de48ad1181be41a1df0e`, FE22
 `99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; inspected FE18 advanced from
 `ec99c097` to `4d062c05e268a371bebce3e58b8a08a08a27ae11` (Graph notice scope).

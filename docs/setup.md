@@ -3548,8 +3548,9 @@ The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206
 navigation is Courses → Reports → Catalogue in one group. Shared segments retain
 36px visible pills inside real 44px targets and preserve intrinsic widths while
 their track scrolls. Mobile brand compaction follows measured remaining space,
-retaining the home name; FE18's separately owned utility amendment composes without
-importing that feature. The decoder replaces Sonar typescript:S6324's scalar regex
+retaining the home name; FE18's separately owned utility amendment composes cleanly.
+During publication FE18 merged into main as `d7518c4`; that actual protected main
+was integrated, with the rehearsed source tree preserved. The decoder replaces Sonar typescript:S6324's scalar regex
 with equivalent iteration. See the dated testing record for actual pane geometry,
 Unicode parity, untouched independent evidence and blocked Chromium/WebKit reruns.
 This is author-side remediation, not completed presentation acceptance or Done.
