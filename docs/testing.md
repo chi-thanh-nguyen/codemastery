@@ -1,5 +1,144 @@
 # Testing
 
+
+## FE21 course administration author verification — 29 November 2026
+
+Refs #206, PR #317. Code revision `123c83a0c939dd643efa11a94bd8fb414caae6a2`
+is built directly on remote main `7a2639dd66cd28d61cad75ab7cadf1401de85e94`.
+The subsequent delivery commit changes documentation only. This is OpenAI Codex's
+author-side implementation/self-audit under the Leader's explicit FE21 instruction,
+not independent review, whole-Issue acceptance, protected integration or deployment.
+
+### Contract and dependency closure
+
+The implementation consumes `CT12-COURSE-2026-11-15-r2`,
+`CT12-REST-2026-11-15-r1`, `CT01-USER-SUMMARIES-2026-11-15-r2`,
+`CT12-COURSE-ADMISSION-2026-11-28-r1`, CT31 (ADR012 §§3.4, 7, 10.2, 10.3, 12,
+21, 22), CT16 HTTP/final-state/accessibility/routes, ADR014 session lifecycle and
+its integrated corrections, and DESIGN r13 S24/F13. IN20's controller, service,
+Course-root mutation and same-transaction audit are already on main through
+PR #312 (`39e957a06b702ab89e66085072733517422da679`). FE08 is integrated through
+PR #286 at the main baseline; FE32 guards/navigation and FE34 themes are present.
+No required upstream feature is supplemented or left dependent on unmerged code.
+OpenAPI already defines the exact two operations; no normative amendment is made.
+
+### Executed checks
+
+Node 24.21.0, npm 11.19.0, locked Vitest 5.0.5, Chromium 153.0.8010.12 and WebKit
+26.6. `npm ci --offline --no-audit --no-fund` in `frontend/` passed without a
+manifest/lockfile change. Commands below run from the isolated checkout root
+unless stated otherwise; generated evidence stays outside the delivered tree.
+
+```sh
+npm --prefix frontend test -- src/features/admin/course-management src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx src/shared/components/presentation.test.tsx src/shared/api/httpClient.test.ts src/app/providers/AuthProvider.test.tsx src/features/instructor/skill-graph-editor src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/grading/pages/grading.test.tsx --maxWorkers=1 --testTimeout=15000 --reporter=json --outputFile=../evidence/unit-final.json
+npm --prefix frontend test -- src/shared/components/presentation.browser.test.ts
+npm --prefix frontend test -- src/features/admin/course-management --maxWorkers=1 --testTimeout=15000
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend run test:browser -- --fe21 --engine chromium,webkit --playwright /Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test --out <external-evidence-directory>
+npm --prefix frontend run test:browser -- --fe21 --case 'read error' --engine chromium,webkit --playwright /Users/nguyenchithanh/CodeProjects/codemastery/e2e/node_modules/@playwright/test --out <external-evidence-directory>
+git diff --check
+```
+
+| Check | Actual result |
+|---|---|
+| Bounded main consumer selection | PASS 856/856 across 11 files: route 215, preview 44, HTTP 121, shared presentation 88, AuthProvider 182, FE21 API 55/hook 26/page 12, grading 67, FE14 authoring 35, skill-graph API 11 |
+| Browser lifecycle regression, executed separately outside the socket-restricted sandbox | PASS 8/8 |
+| Final FE21 delta after self-audit Search refresh/oracle improvements | PASS 94/94 (API 55, hook 27, page 12); other passing checks remain applicable. This adds one distinct test, so the applicable union is 865 distinct unit/component/transport/lifecycle tests, not the sum of repeated runs |
+| Typecheck and production build | PASS; existing Vite >500 kB chunk advisory retained |
+| FE21 controlled browser matrix | PASS 24/24 Chromium and 24/24 WebKit; five required widths × Light/Dark/System, responsive rows, exact confirmation/Cancel focus/return, API controls, no-op/unknown/pending outcomes, guards and moderation preview isolation |
+| Final browser delta for repeated Search/read-error/retry | PASS 1/1 on each engine; read refresh, empty states, 320 px and 200% CSS zoom |
+| Impeccable detector | PASS, no findings for the changed UI targets; not a conformance claim |
+| Diff whitespace/inventory | PASS; no README placeholder, backend, dependency, CI, immutable-original or sibling implementation delta |
+
+The first broad default-worker run produced timeouts/overlapping `act` callbacks
+and socket-test failures in the restrictive sandbox. It was stopped, not counted
+as passing and not labelled flaky. The bounded rerun above passed all selected
+checks; the eight socket/lifecycle cases passed separately with local socket access.
+jsdom's document-navigation notices remain visible. Initial typecheck/test-oracle
+errors were corrected before the passing final checks (ES2022-compatible text
+validation, typed route fixture and selecting the actual action button rather than
+its tooltip wrapper). The first WebKit browser run exposed the real exit-focus
+defect below and a harness precondition defect: the preview-navigation test had
+not waited for the initial restore/read to settle. Its final precondition waits
+for the production screen before asserting preview-only network isolation. No
+application error is suppressed.
+
+These browser results use controlled `page.route` REST doubles. No real backend
+E2E run, complete backend suite, all-project E2E run, Firefox run, screen-reader,
+physical-device or native browser-zoom acceptance is claimed. Backend code and
+contracts are unchanged; the focused frontend/transport/guard checks establish
+this change's behavior, while real integrated QA remains a separate gate. CSS
+zoom and narrow-viewport evidence do not replace those acceptance activities.
+Hosted CI is not awaited or manually rerun.
+
+### Separate final self-audit and remediation
+
+The entire diff from the verified main was inspected for scope/ACs, contracts and
+decoding, routes/roles, session/operation/cancellation ownership, mutation ambiguity,
+search/filter/paging, UX/accessibility/themes, preview isolation, parallel patches,
+prior integrated behavior, test oracles, structure/docs, maintainability and history.
+
+| Finding | Severity / ownership | Remediation and final disposition |
+|---|---|---|
+| WebKit clears focus when MUI removes the exited dialog portal after the row trigger disappears | P2, FE21 composition | Defer fallback until the next animation frame after portal exit; focus Search only if focus remains on body and the feature still exists. Chromium/WebKit reproduction and full matrix PASS; resolved |
+| Cancel followed by stale confirmation before React commits could admit the cancelled target | P2, FE21 hook | Synchronous target reference revokes the confirmation immediately; synchronous write gate still owns duplicates. Regression PASS; resolved |
+| Repeating an explicit Search with unchanged criteria retained the previous snapshot | P3, FE21 hook | Explicit submission now refreshes the approved GET even for identical criteria; new regression and both-engine retry delta PASS; resolved |
+| Generic connection copy did not distinguish invalid criteria from an unusable response | P3, FE21 page | Safe validation/400 and protocol-specific recovery text; no raw diagnostics. Final component/transport checks PASS; resolved |
+| Same insertion point for FE21 and unpublished FE13 imports | P3, FE21 synchronization | Localized import position avoids conflict; sibling frontend patches apply cleanly in the isolated rehearsal; resolved |
+| Test identity used only digits, weakening the case-insensitive UUID oracle | P3, test oracle | Use an ID containing a hexadecimal letter and verify uppercase request/lowercase response binding. API delta PASS; resolved |
+
+No known actionable in-scope implementation finding remains. No additional
+upstream feature, normative decision or contract correction was necessary. Optional
+shared dialog props are ordinary supporting FE21 changes, preserving existing
+callers' defaults; they do not complete a neighboring Issue. Independent review
+may still identify new findings.
+
+### Parallel frontend synchronization
+
+Freshly inspected remote FE13: Issue #198, PR #271, `feature/interaction-qa-ui`,
+`c982ac00ba4b1c24c1d6ff29caddc31db75eb0b2`. Its published effective patch changes
+six Q&A-owned files, with no FE21-owned overlap. A newer accessible local checkout
+has HEAD `c513c0532ed9beafaba23ae024979b582a82f850` plus unpublished changes. Its
+frontend snapshot adds Learner Lesson discussion/report slots and Instructor
+`course-qa` binding beneath the existing editor frame. Shared overlap is limited
+to additive `routes/index.tsx` and `routePaths.ts` integration; FE21 preserves
+FE08's lifecycle and the Instructor Course context.
+
+FE18: Issue #203, integrated partial PR #273 (`d8c6588a02bbfbc09cfd2f2fe0d4323f1be9a018`,
+original head `2593ba2fef491d75d9f56653a70b87b006fffd7c`) plus current main's graph
+and mapping source. No continuation PR/remote branch was found at inspection.
+An accessible local `feat/fe18-graph-settings` checkout starts at main
+`7a2639dd66cd28d61cad75ab7cadf1401de85e94` with unpublished graph/settings changes.
+It extends the existing Course context and the shared HTTP client's operation-
+specific authoring error grammar. FE21 does not change that transport, context,
+graph, settings or associated OpenAPI/backend behavior.
+
+The snapshots are identified by a SHA-256 of the sorted path→file-SHA-256 map:
+FE13 `f024e88c64fe4288407c68bf8710643457f02b4516dfe26b79bf4e84996b476e` (15 frontend files),
+FE18 `95929dcf1f4167ba19f7b6cbc40ad4e3be7995f68ab934afadb2a257b2692cbb` (11).
+Their tracked patches apply cleanly, in order, to a disposable FE21 clone; new
+snapshot files are copied there only. Combined frontend typecheck PASS and
+392/392 selected FE21, FE13 API/hook/component, FE18 settings and route tests PASS.
+The final FE21 Search/oracle delta is then rechecked in the same rehearsal
+(82/82 API/hook tests and typecheck PASS). No sibling code enters PR #317.
+This proves only the captured frontend composition, not their backend correctness,
+unpublished future edits or whole-Issue completion. Local dirty files and all
+sibling branches/processes are left untouched.
+
+FE22: Issue #207, actual PR #318, `207-fe22-moderation-ui`,
+`84bb7e1a5beb67e4b6e86728788e03a028a67329`; its available patch is README-only.
+No production FE22 implementation or local continuation was found. The existing
+moderation preview is preserved; a route-model regression proves Reports can be
+added to the single Administrator group with Courses → Reports → Catalogue order
+and no inherited access, while production Reports stays inactive. Compatibility
+with unobserved future FE22 implementation is not claimed.
+
+Remaining gates: exact-head hosted CI, independent eligible CODEOWNER review,
+real integration/QA acceptance and protected integration. No approving review,
+merge, deployment, Issue closure or Project-field write is performed.
+
+
 ## FE16-R-B01 causal refusal recovery — 27 November 2026
 
 Refs #201, PR #270. Reviewed baseline `d4867a38c82b9d4f071ee78e5cb90db29261181f`,
