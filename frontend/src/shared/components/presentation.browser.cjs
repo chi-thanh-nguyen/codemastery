@@ -2499,6 +2499,7 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
             const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
             try {
                 const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
                 await page.goto(new URL('/courses?role=Administrator&name=short&navigation=none', flag('fixture-url')).href);
                 const home = page.getByRole('link', { name: 'CodeMastery home', exact: true }); await home.waitFor();
                 await page.evaluate(() => document.fonts.ready);

@@ -18790,3 +18790,31 @@ This follow-up changes only the existing test and this verification record. The
 run. No browser matrix, backend/E2E suite or exhaustive prior matrix was rerun for
 this test-only delta. Thread resolution remains with the Leader/reviewer; the
 agent does not mark the outdated thread resolved or post a review approval.
+
+
+### CR-14 / 4730721774 — no-navigation fixture page errors
+
+CodeRabbit review `6102164370`, published while the CR-03 follow-up was being
+prepared, reviewed `7674cee` through `9d26ad4` and added one actionable inline
+finding, `4730721774`. This was a valid P2 verification-integrity gap introduced in
+the new no-navigation fixture scenarios: their pages did not register `pageerror`,
+so an exception after rendering could leave geometry green and the aggregate blind.
+Disposition: **CONFIRMED_FIXED_AUTHOR_VERIFIED**. Each fixture page now attaches the
+same named `pageerror` listener as the other targeted scenarios, before navigation;
+the existing runner-wide aggregate gate remains responsible for failure.
+
+The new subprocess orchestration regression selects one no-navigation case with a
+controlled Playwright stub: synthetic geometry passes, but `goto` emits an uncaught
+fixture exception. Before correction the subprocess incorrectly exited 0 (the new
+test failed); after correction it exits 1 with the exact named page error and an
+`uncaught page errors` aggregate failure. Launch/page/context/browser cleanup is
+asserted. This is deterministic orchestration evidence, not a real browser claim.
+
+`npm --prefix frontend test -- src/shared/components/presentation.browser.test.ts -t 'no-navigation fixture page' --maxWorkers=2`
+passes **1/1**, 12 deliberately unselected (13 in that file). The four clean
+no-navigation cases were also rerun in Chromium 153.0.8010.12 and WebKit 26.6:
+**4/4 per engine**, no page errors. `node --check`, typecheck and `git diff --check`
+pass. No production UI, AuthProvider, shared transport, backend or dependency was
+changed by this finding's correction. Unrelated browser matrices and full suites
+were deliberately not rerun. Earlier exact-source browser/build receipts remain
+bounded to their recorded revisions and unchanged production inputs.
