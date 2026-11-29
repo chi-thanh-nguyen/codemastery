@@ -73,3 +73,44 @@ it('sends CT05 skill, prerequisite and lesson-mapping mutations with 201, 200 an
     await unmapCourseLessonSkill(courseId, lessonId, loops.id);
     expect(fetcher.mock.calls[6][1].method).toBe('DELETE');
 });
+
+import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings } from './skillGraphApi';
+const settings = { courseId, adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 2 } };
+const settingsResponse = (value: unknown = settings, tag: string | null = '"a"') => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json', ...(tag === null ? {} : { ETag: tag }) } });
+it('pairs one decoded GET with its verbatim tag and sends one conditional PUT without If-None-Match', async () => {
+    fetcher.mockResolvedValueOnce(settingsResponse()).mockResolvedValueOnce(settingsResponse(settings, null));
+    const pair = await getCourseAdaptiveSettings(courseId);
+    expect(pair).toEqual({ body: settings, etag: '"a"' });
+    await replaceCourseAdaptiveSettings(courseId, { adaptiveEnabled: settings.adaptiveEnabled, policy: settings.policy }, pair.etag);
+    const init = fetcher.mock.calls[1][1];
+    expect(init.headers.get('If-Match')).toBe('"a"'); expect(init.headers.has('If-None-Match')).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it('accepts only the disabled null-policy representation without inventing defaults', async () => {
+    fetcher.mockResolvedValue(settingsResponse({ ...settings, policy: null }));
+    expect((await getCourseAdaptiveSettings(courseId)).body.policy).toBeNull();
+    fetcher.mockResolvedValue(settingsResponse({ ...settings, adaptiveEnabled: true, policy: null }));
+    await expect(getCourseAdaptiveSettings(courseId)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it.each([null, '', 'W/"weak"', '*', 'a', '"a", "b"', '"a b"'])('rejects unusable GET ETag %s', async tag => {
+    fetcher.mockResolvedValue(settingsResponse(settings, tag));
+    await expect(getCourseAdaptiveSettings(courseId)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it.each([
+    { ...settings, courseId: lessonId }, { ...settings, etag: '"a"' }, { ...settings, policy: undefined },
+    ...[0, -1, 1.1, '1', 2147483648, null].map(n => ({ ...settings, policy: { ...settings.policy, minimumQuestionsPerSkill: n } })),
+    ...[{ numerator: 2, denominator: 6 }, { numerator: 0, denominator: 3 }, { numerator: 4, denominator: 3 }, { numerator: 1, denominator: 0 }, { numerator: 1, denominator: 3, extra: true }].map(weak => ({ ...settings, policy: { ...settings.policy, weak } })),
+    { ...settings, policy: { ...settings.policy, weak: settings.policy.mastered } },
+])('rejects malformed or noncanonical settings %#', async body => {
+    fetcher.mockResolvedValue(settingsResponse(body)); await expect(getCourseAdaptiveSettings(courseId)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it('compares near-equal bounded ratios exactly beyond safe floating cross-products', async () => {
+    const policy = { weak: { numerator: 2147483645, denominator: 2147483646 }, mastered: { numerator: 2147483646, denominator: 2147483647 }, minimumQuestionsPerSkill: 1 };
+    fetcher.mockResolvedValue(settingsResponse({ ...settings, policy }));
+    expect((await getCourseAdaptiveSettings(courseId)).body.policy).toEqual(policy);
+    fetcher.mockResolvedValue(settingsResponse({ ...settings, policy: { ...policy, weak: policy.mastered, mastered: policy.weak } }));
+    await expect(getCourseAdaptiveSettings(courseId)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it('does not dispatch a PUT with an invalid validator', async () => {
+    await expect(replaceCourseAdaptiveSettings(courseId, { adaptiveEnabled: false, policy: settings.policy }, 'W/"a"')).rejects.toMatchObject({ kind: 'protocol' }); expect(fetcher).not.toHaveBeenCalled();
+});

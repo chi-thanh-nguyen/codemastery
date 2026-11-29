@@ -11528,6 +11528,620 @@ Bash 3.2 command path without a cache and tests argument boundaries directly fro
 the committed production shell, with Docker replaced only by an argument recorder.
 
 
+## FE18 IR-08 targeted notice-scope remediation — 29 November 2026
+
+Refs #203 / PR #318. This record supplements the historical comprehensive review
+below. The subsequent Focused Final Delta Independent Review at
+`ec99c097bf3a51c40f3488fbcd815aaa8cc0fffa` returned **REQUEST_CHANGES**:
+IR-01, IR-02, IR-04, IR-05 and IR-06 were independently `VERIFIED_FIXED`;
+IR-03 was `PARTIALLY_FIXED` solely because of the new P2 **FE18-IR-08**.
+That finding and those historical dispositions are preserved.
+
+### Scope and correction
+
+The refreshed initial main is `ea0d0b33b67196e091c2de48ad1181be41a1df0e`;
+the initial target HEAD is the reviewed `ec99c097` above and already contains
+that main, including FE13 #271, FE14 and FE21 #317. FE22 #319 remains separate
+at `99b4801f51b0b869b2f24b1ca61451c0e2592dc9`; its report-route/header delta
+does not affect this correction. No FE22 source is imported.
+
+`CourseEditorFrame` rendered `skillSaveResult` whenever `tab !== 'skills'`.
+This caused graph-specific acknowledged/refused/unknown results to appear on
+Content, Assessments, Q&A and general Settings. The only production change removes
+that two-line rendering. `CourseSkillsEditor` retains its existing Graph-only
+presentation and status/alert roles. `useSharedCourseState` retains the ledger,
+settlement, course/session identity, mutation owner and reconciliation floors.
+`CourseRefreshAlert` remains byte-identical. No result is cleared on navigation;
+deliberate Graph dismissal still clears it. No Settings, backend, HTTP, permission,
+dependency or test-runner configuration changes are made.
+
+### Regression matrix and executed verification
+
+The parametrized routed test in `assessmentAuthoring.test.tsx` uses a deferred
+first prerequisite request after an acknowledged create, with a second prerequisite
+still unsent. Each of nine destinations is mounted before settlement: Content,
+Assessments, Q&A, general Settings, Lesson mapping, Adaptive mode, and the Lesson,
+Quiz and Assignment editors. API doubles supply data; the real AppRouter,
+Course/session owner and production views run. This is component evidence, not a
+new real-browser/backend qualification.
+
+| Sent prerequisite settlement | Outside Graph | Returning to Graph |
+| --- | --- | --- |
+| Acknowledged | No graph-specific result; shared pending ends | One exact retained status: created skill and acknowledged prerequisite, one unattempted step |
+| Confirmed 409 refusal | No graph-specific result | One exact retained alert: acknowledged create, cycle refusal and one unattempted step |
+| Network/unknown | No graph-specific result; existing shared uncertainty/inspection remains on CourseRefreshAlert consumers | One exact retained unknown-outcome alert; acknowledged create and unattempted step remain distinct |
+
+All 27 cases assert owner currentness and a non-aborted sent request after view
+departure, no next prerequisite, one create, no update/removal, reconciled graph,
+one Course read, and two graph reads (three for Assessments, whose initial Question
+fixture requires its existing missing-skill lookup). Graph return preserves these
+counts, never duplicates a notice, and deliberate dismissal survives another
+Content/Graph round trip. The existing Content reproduction now also mounts real
+Q&A and checks absence before returning to Graph. Two additional deferred cases
+reject stale ledger callbacks and late settlements after course/session replacement.
+The existing Graph-versus-Adaptive refusal test and lifecycle assertions remain.
+
+Commands below ran from `frontend/`, using Node 24.21.0, npm 11.19.0 and the
+unchanged lockfile. Counts overlap and must not be summed.
+
+| Command / checkout | Actual result |
+| --- | --- |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE18 retained graph sequence\|FE18-IR-08\|FE18 scopes a retained graph' --maxWorkers=1` | 29 passed before the two additional identity cases; 208 intentionally unselected |
+| `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx src/features/instructor/course-management/pages/adaptiveSettings.test.tsx -t FE18 --maxWorkers=1` | 70 passed in two files; 189 intentionally unselected; includes all 27 scope cases and both identity cases |
+| Final scope oracles copied into an isolated original `ec99c097` checkout; `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx -t 'FE18 retained graph sequence\|FE18-IR-08 retained graph notice isolation' --maxWorkers=1` | Expected exit 1: 13 failures at the graph-result absence oracle (four outer tabs × three outcomes, plus the Content reproduction); 15 passes, 211 unselected |
+| Original independent review's unchanged `finalDeltaIndependent.test.tsx`; `npm test -- src/features/instructor/course-management/pages/finalDeltaIndependent.test.tsx -t 'independent graph partial\|independent Q&A' --maxWorkers=1`, original then corrected production | Original: expected exit 1, all three leak probes failed. Corrected: all three passed; 14 unselected in each. Temporary probe not committed |
+| `npm run build` | Typecheck and production build passed; existing large-chunk advisory remains |
+| `git diff --check` | Passed |
+
+Retained setup attempts: the first Q&A selector did not resolve despite the correct
+route; the corrected oracle inspects actual region labels and loaded discussion
+content. The first expanded matrix correctly exposed the existing Assessments
+missing-skill read and Assignment shared uncertainty message; final assertions
+preserve both. Final validation ran with the temporary independent probe removed.
+No global timeout, retry, isolation or cancellation/drain setting was altered.
+
+### Evidence preservation, self-audit and remaining gates
+
+The complete production delta is presentation-only. Relative to `ec99c097`, the
+backend/N7 producers and oracles, `useCourseEditor.ts`, `useAdaptiveSettings.ts`,
+`useSkillGraph.ts`, `SkillGraphEditorPage.tsx`, transport, routes, FE13 Q&A,
+FE14 Lesson authoring and FE21 implementation are unchanged. Existing test bodies
+outside the two corrected retained-result oracles are unchanged; the file adds
+only a discussion read double and new scoped/identity assertions. The prior
+independent closures of IR-01/02/04/05/06 and IR-03's ownership/form-identity portion
+remain applicable to that unchanged scope. Historical PostgreSQL, Linux, browser,
+responsive and four-feature integration results are reused only within that scope;
+they were not rerun or represented as new evidence.
+
+Full backend, full E2E, responsive geometry and unrelated frontend suites are
+unnecessary for removing one render site and were skipped under explicit task
+authorization. New hosted CI was not awaited. Self-audit checked that no graph
+result is discarded to hide it, shared safety remains, original-leak negative
+controls fail, no sibling source enters the PR, and history/attribution are retained.
+
+**FE18_IR08_TARGETED_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**:
+IR-08 and IR-03's residual presentation condition are `FIXED_AUTHOR_VERIFIED`.
+OpenAI Codex authored this correction and verification; this is not
+`VERIFIED_FIXED_INDEPENDENTLY` and does not approve readiness. A **Focused Final
+Micro-delta Independent Review** must inspect these two presentation dispositions.
+Required exact-head hosted checks, CODEOWNER approval, protected integration,
+QA and deployment remain separate. No approval, merge, Issue closure, Project
+write, protection change or deployment is included. The introducing commit and
+PR evidence identify publication; final remote SHAs are recorded in the delivery
+receipt rather than predicted here.
+
+## FE18 comprehensive independent review and remediation — 29 November 2026
+
+Refs #203. OpenAI Codex performed this review, the resulting implementation, and
+the author-side verification. Git identity fields are attribution metadata, not
+proof of legal identity, human authorship, independent acceptance or approval.
+
+### A. Initial independent review verdict
+
+**REQUEST_CHANGES** at `7f3dbde46107691d99cb6119e141bf1b5873dbbc`.
+The original checkout remained unmodified. Four findings were recorded before
+remediation (one P1, two P2, one P3), with the hosted Frontend incident separately
+under investigation. Original-source follow-up established its P2 root cause and
+one further P2 mapping defect: six FE18 findings in total, **one P1, four P2,
+one P3**. The graph finding was extended with a second original-source navigation
+counterexample. An additional P2 belongs exclusively to FE22 and is a handoff.
+
+The independent review includes inherited graph/mapping, A14, Course ownership,
+conditional Settings, N7 producers/transport, and the complete original PR diff.
+Prior author reports were hypotheses and historical evidence. Their local browser
+artifacts and original author-session delegation prompt were unavailable; none
+was represented as independently reproduced. The current task explicitly
+ratifies the bounded technical decisions and implementation/publication authority.
+That authority does not establish independent acceptance.
+
+### B. Final remediation verdict
+
+**FE18_INDEPENDENT_REVIEW_AND_REMEDIATION_COMPLETE_AUTHOR_VERIFIED**.
+All six confirmed FE18 findings are `FIXED_AUTHOR_VERIFIED`. The same session
+repaired them, so none is `VERIFIED_FIXED_INDEPENDENTLY`. The final-delta audit
+also caught and repaired a new notice-scope defect in the intermediate remediation
+before publication. FE22's original Unicode decoder defect was handed off; its owner
+published a correction during this task, and the affected current combination
+was then qualified with positive real-browser Unicode journeys. This verdict establishes bounded local implementation
+and regression evidence, not CODEOWNER approval, protected integration, whole-Issue
+Done, QA acceptance or release authorization.
+
+### C. Git baseline and publication
+
+| Reference | Exact revision |
+| --- | --- |
+| Initial main, target base and merge base | `7a2639dd66cd28d61cad75ab7cadf1401de85e94` |
+| Independently reviewed PR #318 | `7f3dbde46107691d99cb6119e141bf1b5873dbbc` |
+| Preserved original implementation | `6ed435ad9ac5f356ce8167eb2bd9f889e3360e86` |
+| Backend oracle remediation | `2e9c146a906092b9327d6bbbec4f1178185357a1` |
+| Course-owned Settings/graph results, mapping lifecycle and test cleanup | `bbf8009d7847879609a1a64f860286e8698a1e09` |
+| N7 adversarial coverage and complete label matching | `f0b1e15c571a36ef2ac4328e43855cedb290c71f` |
+| Intermediate graph notice scoped away from Adaptive | `502347c70c768968290099812ec6be7a22ac05e2` |
+| Correct live roles for retained graph outcomes; final code revision | `450140697dcc4d24a6aadf94e8bc298b09efcc71` |
+
+The original two commits remain ancestors; remediation appends Conventional
+Commits. Work used an isolated clone/worktrees, preserving the original repository,
+its dirty/occupied branches, and unrelated processes. No sibling implementation is
+merged into #318. The misleading retained branch names do not determine ownership:
+##318 is FE18 on `207-fe22-moderation-ui`; #319 is FE22 on
+`203-fe18-graphmapping-editor-and-settings-ui`.
+
+Original Git objects and authenticated GitHub access were checked live. Every new
+task-owned target commit uses author and committer
+`heizseung <thangle12012006@gmail.com>`; the authenticated pusher is
+`chi-thanh-nguyen`. No global configuration, credentials, signature or account
+identity was changed. A documentation-only publication commit follows the code
+revision above; its SHA is available in the PR commit list and delivery receipt.
+Final remote refresh, fast-forward push and PR-body readback are recorded in the
+delivery receipt rather than predicting their outcome here.
+
+### D. Comprehensive FE18 acceptance matrix
+
+The rows follow all fourteen criteria in live Issue #203, including its separate
+design/presentation list. The Issue's existing checked boxes were not used as
+proof, and no Issue/Project status or checkbox was changed. File symbols below
+identify production paths; test inventory I supplies execution scope/revisions.
+
+| # | Authoritative requirement | Production implementation and evidence | Original finding / final disposition |
+| --- | --- | --- | --- |
+| 1 | CT05/CT40: refuse a cycle, show reason | `SkillGraphService.addPrerequisite` and cycle test; `httpClient.ts:admittedAuthoringDetail`; `SkillGraphEditorPage.tsx:save`; real HTTP/browser cycle and unchanged graph | IR-01 oracle and IR-03 form ownership; author verified |
+| 2 | CT06 §7.2: 409 text, no client readiness | `AdaptiveSettingsController`, `AdaptiveSettingsPanel.tsx` static guidance; bounded readiness grammar; real refused enablement and exact displayed detail | Correct producer/consumer retained; adversarial coverage strengthened |
+| 3 | English text; desktop/mobile reflow | Graph, mapping and Settings UI; final real-browser widths 360/768/1024/1280/1440 × Light/Dark/System, both engines; supplemental header geometry | Implemented/locally exercised; physical-device and formal accessibility acceptance outstanding |
+| 4 | Eleven approved REST operations, shared CT16 transport; backend authorization | API inventory below; authenticated transport and backend Course/role checks; real owner/nonowner/admin access and concealment | Independently reviewed unchanged boundaries; no route guard used as backend authority |
+| 5 | Shared loading/empty/error presentation | `SkillGraphEditorPage`, `LessonSkillMappingTable`, `AdaptiveSettingsPanel`; component suites plus real refusal journeys | IR-02/03/06 repaired; final persisted success uses status, failures alert |
+| 6 | D11-2 paired current GET body/strong ETag, one deliberate If-Match PUT and mandatory GET | `skillGraphApi.ts:decodeSettings/getCourseAdaptiveSettings/replaceCourseAdaptiveSettings`; `useAdaptiveSettings.ts:read/save`; lazy Course-owned model at `useCourseEditor.ts:289` | IR-02 repaired, including PUT settlement while Settings absent |
+| 7 | 400/409 retention; 412/428/unknown re-read and deliberate comparison; no replay | `useAdaptiveSettings.ts` state/review model and `AdaptiveSettingsPanel` field-by-field review; deferred remount/status/session tests, actual 412 browser response | IR-02 repaired; no automatic PUT replay or invented canonical values |
+| 8 | D12-3 complete canonical Lessons, 204 graph re-read, unmapped labels | Course context inventory, `SkillGraphEditorPage.tsx:ProductionLessonMapping`; hidden/published canonical rows and skill-ID joins; exact one mapping write/read, row focus recovery | IR-06 repaired: Saving → Refreshing mappings → eligible read completion |
+| 9 | X2: offer Delete for every skill, confirmation, server reference refusal | Graph controls do not infer deletability from counts; service/repository FK translation and transaction rollback assertions; referenced deletion browser refusal | IR-01 oracle strengthened; production no cascade or eligibility weakening |
+| 10 | A14: metadata after status/decode/generation checks, 412/428, approved CORS | Shared GET-only metadata seam retained; Spring CORS If-Match/ETag; cross-origin approved/disallowed checks and final same-origin reverse-proxy browser run | Both topologies actually exercised; response validators never taken from PUT |
+| 11 | Accessible prerequisite selection, available switch, static guidance and backend refusal | `SkillForm` multi-select, graph chips/canvas; panel static copy and switch; keyboard confirmation and focus checks; cycle/self-edge tests | Retained functionality plus IR-03 admission guard; no drag-only action or computed eligibility |
+| 12 | DESIGN r12 S20/shared responsive and UX checks | Live decoded S20 views; both engines/five required widths/three preferences; notice, dirty-navigation, unknown/comparison/focus tests | Local rendered evidence only; screen-reader, physical-device and formal WCAG remain unverified |
+| 13 | Semantic theme roles; shared FE34 foundation | Panel/graph/mapping use semantic roles and shared theme, no screen-local scheme/default-policy logic; rendered Light/Dark/System journeys | Unchanged foundation reviewed and reused; no theme dependency added |
+| 14 | Fixtures isolated; CT16 production route activation | AppRouter → Instructor guard → CourseEditorProvider → existing Skills route; production consumes decoded owner data; preview entry separate; combined route/preview tests | No sample imports in production, no sibling activation imported into target |
+| CP | `FE18.graph` | Skill CRUD/prerequisites/mapping real REST, partial result ledger and reconciliation | Implemented, findings author verified; independent delta review outstanding |
+| CP | `FE18.settings` | AD08 exact rational/conditional state machine and shared lifecycle | Implemented, findings author verified; independent delta review outstanding |
+
+All eleven consumers are actual bindings, not preview declarations:
+
+| Operation | Consumer / producer evidence |
+| --- | --- |
+| `getOwnedCourse` | `instructorCourseApi.ts` → shared Course owner/canonical Lesson tree → Instructor Course endpoint |
+| `getOwnedSkillGraph` | `skillGraphApi.ts:73` → `useOwnedSkillGraph` → AD07 owned graph read |
+| `createCourseSkill` | `skillGraphApi.ts:79` → guarded multi-step editor → AD07 create |
+| `updateCourseSkill` | `skillGraphApi.ts:85` → skill-ID-bound form → AD07 update |
+| `deleteCourseSkill` | `skillGraphApi.ts:91` → confirmation → AD07 delete/FK refusal |
+| `addCoursePrerequisite` | `skillGraphApi.ts:96` → multi-select sequence → AD07 idempotent PUT |
+| `removeCoursePrerequisite` | `skillGraphApi.ts:102` → sequence → AD07 idempotent DELETE |
+| `mapCourseLessonSkill` | `skillGraphApi.ts:108` → mapping row → AD07 idempotent 204 PUT |
+| `unmapCourseLessonSkill` | `skillGraphApi.ts:114` → mapping chip → AD07 idempotent 204 DELETE |
+| `getCourseAdaptiveSettings` | `skillGraphApi.ts:148` → Course-owned lazy lifecycle → AD08 GET + strong ETag |
+| `replaceCourseAdaptiveSettings` | `skillGraphApi.ts:154` → one deliberate submission → AD08 conditional PUT, no response validator reused |
+
+### E. Independent findings and remediation matrix
+
+Original locations below are at `7f3dbde`; remediation locations refer to final
+code and stable symbols. Original probes kept the production source unchanged.
+
+| Finding / original location | Root cause, reproduction and impact | Correction / commit / verification | Disposition |
+| --- | --- | --- | --- |
+| **FE18-IR-01 P2**, `backend/src/test/java/com/codemastery/integration/AdaptiveLearningFlowIntegrationTest.java:1299` | Obsolete generic cycle oracle contradicts effective bounded N7 producer. Full real original class 188 pass/1 fail; hosted 46213822259 same failure. | `2e9c146`: exact cycle, self-edge PUT/DELETE, reference refusal and FK wording; common ProblemDetail type/title/status/instance assertions strengthened. Real PostgreSQL/Spring 189/189 integration +12 Settings units. No broad generic-string replacement. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-02 P1**, `frontend/src/features/instructor/skill-graph-editor/hooks/useAdaptiveSettings.ts:41-67,90-113` | Child owns model/flight while Course owner retains sent HTTP. Remount loses acknowledged refresh failure; PUT settling while absent causes no mandatory GET (one call instead of two). Original routed oracle wrongly expected loss of saved notice. | `bbf8009`: lazy complete lifecycle under Course/session owner; current generation fences, exact-controller finally, preserved ack/refusal/unknown/comparison; ordinary unsent draft deliberately discarded. Deferred statuses 400/409/412/428/500/unknown, remount, external-write and late-aborted-read tests. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-03 P2**, `frontend/src/features/instructor/skill-graph-editor/pages/SkillGraphEditorPage.tsx:48,141-147,236-245` | Chips/canvas replace form during create; late callback binds new skill ID to another form. Separate original-source probe loses acknowledged create + later edge refusal after leaving. This can misdirect a later edit and misrepresent partial writes. | `bbf8009`: synchronous sequence selection guard, distinct owner/view currentness, Course-owned result ledger, stop later unsent steps after departure, suppress obsolete form callbacks. Acknowledged/refused/unknown/unattempted outcomes and created identity retained without false atomicity or duplicate create. Final notice corrections in `502347c`/`4501406`. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-04 P3**, `frontend/src/features/instructor/course-management/pages/adaptiveSettings.test.tsx:24` | `replace('*','')` only removes the first required marker. CodeQL alert9 reports High, but this is a test-only accessible-label helper, with no demonstrated production injection. | `f0b1e15`: complete `replaceAll` normalization; associated-label and behavior assertions retained. Target Settings suite + full frontend evidence; no suppression, dismissal or scan exclusion. Hosted CodeQL rerun remains required. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-05 P2**, `frontend/src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx:1604-1643` and test act/timer helpers | Hosted first two D1-R2 long journeys exceed 5000ms; their unresolved `act()` work overlaps later roots, producing missing-control cascade. Linux two-CPU reproduction crosses the same budget first in five FE16 long journeys (5.2–6.8s), then cascades. | `bbf8009`: test-scoped act/timers honor Vitest context.signal and drain on timeout before another root. Local 15s only on the two measured parametrized long journeys (4 D1-R2,6 FE16 cases); default global timeout/isolation, assertions and no-retry policy retained. Negative abort regression + Linux 212/212 and full frontend pass. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-06 P2**, `frontend/src/features/instructor/skill-graph-editor/pages/SkillGraphEditorPage.tsx:398-410` | Mapping clears row Saving in finally after 204 while mandatory graph GET still pending. Original-source deferred read sees no status with controls still blocked. | `bbf8009`: row ownership survives through eligible read floor; Refreshing mappings status, exact one mutation/read, failed-refresh title focus, successful-refresh Add focus; retry only GET. Deferred confirmed/unknown and failed refresh tests. | `FIXED_AUTHOR_VERIFIED` |
+| **FE18-IR-07 P2**, **FE22-only** `frontend/src/features/admin/content-reports/api/adminReportApi.ts:32` at `3b388c668584175daebffbb1ba62b791b6670143` | `.trim()` rejects U+FEFF reason accepted by Java/CT30 and latest FE13 text predicate. Real same-origin producer POST201 and queue GET200 contain exact U+FEFF; FE22 displays Reports couldn't be loaded for the entire page in Chromium and WebKit. | Original handoff to PR #319: match the producer predicate and add decoder regressions. During final refresh its owner published `99b4801`; source delta reviewed and real queue/detail/UI dismissal now pass for exact FEFF in both engines. Original negative evidence retained; no fix imported into #318 or sibling mutation. | `OUT_OF_SCOPE_OWNER_HANDOFF` |
+
+The first lifecycle and mapping probe attempts had incorrect harness selectors;
+their red logs were retained. Only corrected original-source probes support the
+findings. A trailing line-terminator admission hypothesis was disproved by direct
+source probes and adversarial tests: `NOT_A_DEFECT_WITH_JUSTIFICATION`. Header
+chained `:has()` versus single-selector A/B runs showed no material gain (14/14,
+15.8s versus 16.2s), so no speculative CSS performance fix was introduced.
+
+### F. CI failure resolution
+
+#### Backend
+
+Completed hosted run [46213822259](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46213822259)
+failed one of 1187 Failsafe tests because of the stale cycle oracle. The producer
+is correct under ADR005 §18. The complete affected real integration class was
+reproduced red and then passed with stronger operation-bound public-detail and
+envelope assertions. The unrelated backend suites were not rerun in full: no
+backend production change was made during remediation, and the selected class
+covers AD07/AD08, authorization, conditional ordering, transaction/FK behavior and
+the exact failure; Settings service units were also run. Broader protected hosted
+checks remain necessary.
+
+#### Frontend
+
+Full hosted logs from [46213822261](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46213822261)
+were inspected. Its first failures are two 5000ms D1-R2 timeouts; overlapping-act
+warnings precede the missing Course/Assignment/Deadline/Adaptive/mapping controls.
+Those 93 failures are not 93 independent production defects. The first timeout
+passes in isolation. The original full authoring file passes 192/192 in 108.62s
+on macOS Node24; the original default full suite passes 1763/1763 in 136.75s outside
+the socket-restricted sandbox. These successes alone do not resolve the incident.
+
+A clean Linux Node22.23.5/npm10.9.9 container with two CPUs/four GiB reproduces
+150 pass/42 failures in the original full file (183.69s). Its five primary FE16
+journeys exceed five seconds and leak continuations into later tests. Resource and
+timing conditions determine which long journey first crosses the same budget.
+This is measured timeout plus incomplete cancellation/drain, not an unexplained
+flaky classification. Header selector A/B did not explain the failure.
+
+The smallest correction is test-lifecycle cleanup plus bounded local budgets for
+the measured long journeys. No production HTTP delay, global timeout, retry,
+disabled assertion, changed Vitest isolation or coverage reduction was added.
+Linux remediated full file passes 212/212 in 122.33s. The final small notice delta
+has separate final-source coverage, as recorded in I. A prior intermediate full
+run had one preview timeout under load; it remains a red run and is not silently
+counted as passed.
+
+#### CodeQL and Sonar
+
+Completed CodeQL run [46213819224](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46213819224)
+and PR annotations identify alert9 at the test helper. The helper was repaired
+without suppression. No local CodeQL CLI scan was available, so a successful new
+hosted CodeQL conclusion is not claimed. The separate preexisting main alert2 in
+`e2e/fixtures/lifecycle.test.mjs` is unchanged and outside this FE18 finding.
+Existing Sonar evidence at the original head reports zero new issues/pass; E2E
+and CI VM also passed there. None qualifies the new head. **Future hosted CI was
+not awaited after publication**, as instructed.
+
+### G. N7, A14, security and lifecycle audit
+
+The three existing delegated decisions are technically scoped and consistent:
+
+| Decision | Necessity, boundary and review result |
+| --- | --- |
+| `FE18-N7-2026-11-29-r1`, ADR005 §18 | Resolves the old N7 public-message gap using code-owned detail, not arbitrary server text. Only authenticated exact UUID Course routes and admitted method/status pairs, expected ProblemDetail about:blank/type/title/status/instance/media are eligible. Graph self-edge PUT/DELETE400, add-edge cycle409, referenced DELETE409, and Settings PUT409 have separate admission. Other operations retain safe generic fallbacks. |
+| `FE18-SETTINGS-2026-11-29-r1` | Full S20 consumes existing AD08/A14; no default policy/readiness computation. Positive int32 fractions reduced with gcd, exact BigInt threshold cross-products, exact course/shape and permitted disabled-null policy. One strong quoted entity-tag accepted verbatim; weak/list/wildcard/missing/malformed tags rejected. GET-only metadata reaches consumer only after status, decoding, cancellation and session-generation checks. |
+| `FE18-HEADER-2026-11-29-r1`, DESIGN amendment | Bounded compact lockup for narrow signed-in headers preserves accessible naming and the account hit target instead of shrinking controls. Does not change route privileges, utility meaning or theme state. Supplemental six-shell geometry/theme checks complement real FE18 responsive journeys. |
+
+The current task is the verifiable delegated authority. Previous implementation
+provenance and effective contract clauses were checked; original author-local
+artifacts remain unavailable. The remediation needs **no new normative decision**:
+D11-2 already requires retained acknowledgment and fresh snapshots; D12-3 already
+requires causally current graph reconciliation. Keeping full owner state and row
+pending status implements those clauses. Retaining only transport or suppressing
+late results would lose known outcomes; replaying writes would violate deliberate
+submission. No ADR, schema, authorization, dependency, deployment or API expansion
+was introduced to make tests pass.
+
+N7 readiness admits an ordered nonempty subset of four code-owned conditions,
+without duplicates; counts are positive int64 and minimum positive int32, bounded
+to 400 characters. Tests cover maxima and overflows, zero/negative/leading zero,
+missing/unexpected/reordered/repeated clauses, extra whitespace/line terminators,
+wrong media/envelope/route/method/status, cross-operation messages and unauthenticated
+requests. Arbitrary extension values, SQL/trace/constraint/user data and raw field
+messages are never forwarded; allowed auth fields remain sanitized. Aborted body
+consumption and replaced sessions suppress otherwise admitted detail.
+
+Producer text is generated from fixed literals and aggregate counts, not names,
+SQL diagnostics or attacker-controlled descriptions. Referenced deletion covers
+edges, Lesson mappings, Questions and mastery with real FK rollback/no cascade;
+repository exception translation does not weaken constraints or root locking.
+Unrelated global fallback and FE03/FE13/FE21/FE22 consumers retain their boundary.
+
+All thirteen S20 states and relevant edges were traced: Loading/Load failed,
+Ready/Saving,400/409,412/428,Saved refreshing/Saved refresh failed,Unknown outcome,
+No access and Session ended. Only a successful current-generation GET establishes
+the body/tag pair.400/409 retain it; acknowledgment,412,428,unknown,authorization
+refusal/course/session change invalidate it. Current and submitted values remain
+separate, reconciliation is field-by-field and deliberate, and another writer's
+GET result never silently replaces intent or triggers a PUT. An acknowledged PUT
+cannot become generic failure when its mandatory GET fails. Shared mutation
+acquisition is synchronous; an old finally checks exact controller ownership.
+
+Settings activation is lazy under Course/session scope. Child departure retains
+sent outcomes but explicitly discards an ordinary unsent draft after Leave. Old
+course/session callbacks cannot publish or release newer work. Graph sequence
+ownership is distinct from visible form lifetime: consume an already-sent result,
+stop unsent later steps, preserve partial acknowledgments, suppress stale form
+identity changes and reconcile reads through the surviving owner. Mapping holds
+row status through the successful-read floor and preserves keyboard focus on both
+refresh success and failure.
+
+A14 has actual same-origin reverse-proxy and approved-origin cross-origin browser
+evidence. The production API base remained unchanged; the review-only proxy used
+`/api` and a private disposable backend port. CORS allow/expose behavior and
+disallowed-origin rejection were exercised. Instructor route admission and Course
+ownership are independent; hiding a Course conceals learner Q&A (404) while owner
+Q&A and Settings stay available, and Administrator receives403 for owner Settings.
+No production secrets, accounts or deployed data were used.
+
+### H. Current parallel integration
+
+| Feature | Qualified PR / branch | Exact remote source |
+| --- | --- | --- |
+| FE13 | #271 / `feature/interaction-qa-ui` | `22231ac79f5a4182655698ac478d84957cbfd58e` |
+| FE18 | #318 / `207-fe22-moderation-ui` | Original `7f3dbde` plus final remediation through `450140697dcc4d24a6aadf94e8bc298b09efcc71` |
+| FE21 | #317 / `12-ep07-frontend-integration` | `96605b7c09de80f2d433491ab501edc149e1e5ef` |
+| FE22 | #319 / `203-fe18-graphmapping-editor-and-settings-ui` | `99b4801f51b0b869b2f24b1ca61451c0e2592dc9` (refreshed from `3b388c6`) |
+| Integration main | isolated rehearsal only | `7a2639dd66cd28d61cad75ab7cadf1401de85e94` |
+| Final local composition | never pushed to any PR | `9524151dd6ff2c5e78d7c86939b2f8e5f06d853f` |
+
+Latest FE13 was refreshed from182c2a9 and reviewed for retained reply recovery
+drafts and Java-compatible text predicates. Latest FE21 was refreshed fromfae726b
+and reviewed for generation fences, retained confirmation admission and idempotent
+future FE22 composition tests. FE22 implementation was included directly; the
+earlier author 513/627-test combinations were not reused as current qualification.
+
+Overlaps are actual composition concerns: FE13 Q&A and FE18 Skills share the Course
+shell/provider; FE21/FE22 share Administrator registry/navigation and ConfirmDialog;
+all use transport/session, header, preview fixtures and append-only testing docs.
+Trial conflicts were resolved in routes/index, routePaths, route tests,
+repository-structure/testing append records and FE18 setup records. One coherent
+Administrator group retains **Courses and Reports**, unique route IDs and correct
+role admission; Course retains Q&A and Skills. Both sides' assertions and document
+content were kept. A mistaken scratch conflict resolution was discarded by
+restarting from the last good composition, never published or used as evidence.
+One earlier combined route oracle expected Courses only; it was updated for the
+actual two-feature group and rerun without removing either feature's tests.
+
+The final same-origin run builds the actual four-feature source with only a
+temporary Vite reverse proxy and additional integration assertions. Six browser
+cases pass, no skips, across Chromium and WebKit: FE18 graph/mapping/Settings,
+FE13 learner/Instructor Q&A/report/notification, and report→FE22 dismissal→FE21
+Course hide. It checks exact report identity/content, keyboard confirmation,
+both navigation entries, FEFF negative control, hide concealment/owner retention,
+unchanged Settings ETag and one shared Course/graph/Settings read when moving
+Q&A→Skills→Adaptive. Temporary Administrator promotion touches only a generated
+account in the run-labeled owned PostgreSQL container. No sibling branch, external
+application message or production resource was modified.
+
+#### FE22 advance during final publication refresh
+
+FE22 advanced to `99b4801f51b0b869b2f24b1ca61451c0e2592dc9` before publication.
+Its actual nine-file delta was inspected: code-point-compatible reason decoding,
+confirmation lifetime/selection-instance/snapshot ownership, safe focus recovery,
+a broader phone account lockup and two reason-schema pattern corrections.
+Those changes remain owned by #319. Source review confirms no new request/session
+policy. The broad <600px account lockup includes FE18's narrower utility case;
+trial resolution retains that behavior and both documentation records. This is
+ordinary shared-file conflict resolution, not an FE18 contract amendment.
+
+New local composition is `9524151dd6ff2c5e78d7c86939b2f8e5f06d853f`.
+The affected FE22, shared presentation, two-admin routes, preview and FE21 selection
+passes **556/556 in seven files**,18.42s, default test settings; typecheck/build
+pass. The real same-origin handoff is repeated **2/2 Chromium/WebKit**,45.9s,
+now requiring producer POST201, queue GET200, visible exact U+FEFF detail and a
+successful UI/keyboard dismissal, plus the unchanged FE21 hide and owner Settings
+checks. All seven owned resources were verified absent. Earlier six-case evidence
+is reused only for unchanged FE18/Q&A behavior; the old FEFF failure is historical,
+not an unresolved current-combination defect. Supplemental latest-combined header
+geometry/theme results are recorded below. No sibling source enters the target.
+
+Recommended integration order is **FE21 then FE22** to reconcile their ordinary
+Administrator route/test append overlaps. FE13 and FE18 can land in either order
+with normal Course-shell/document conflict resolution. There is no new mandatory
+FE18 API merge dependency. The FE22 Unicode defect needs its owner's correction
+and qualification. The owner subsequently published that correction; see the refresh below. FE18 does not claim complete sibling acceptance. A later
+sibling-head change requires delta inspection and only affected compatibility
+checks. Source composition is clean locally; ordinary target/sibling conflicts
+against each other are not a reason to import those features into #318.
+
+### I. Executed tests and evidence inventory
+
+Commands below run from the named checkout subdirectory. Local frontend uses
+macOS arm64 Node24.21.0 with locked dependencies and Vitest5.0.5; Linux comparison
+uses Node22.23.5/npm10.9.9, two CPUs/four GiB. Backend uses Java25/Spring Boot4.1.1,
+real Docker PostgreSQL17/Testcontainers and repository security configuration.
+These are overlapping selections, not additive distinct coverage counts.
+
+| Command / exact source scope | Outcome / retained evidence |
+| --- | --- |
+| Original backend Maven selection: `AdaptiveLearningFlowIntegrationTest`, full class | Original class188 pass/1 fail; `backend-initial.log`, matching hosted cycle detail. |
+| After `2e9c146`: `./mvnw -Dtest=AdaptiveSettingsServiceTest -Dit.test=AdaptiveLearningFlowIntegrationTest verify` | **12 unit +189 integration pass**, `backend-remediated.log`; production backend unchanged after this run, so later frontend-only commits reuse it. |
+| Original `npm test -- .../assessmentAuthoring.test.tsx -t <first D1-R2 title>` | Isolated earliest case passes; `frontend-initial-isolated.log`; not incident closure. |
+| Original `npm test -- .../assessmentAuthoring.test.tsx` | **192/192 pass**,108.62s; `frontend-initial-file.log`. |
+| Original `npm test` | Sandbox socket/preview failures retained (`frontend-initial-full.log`); same source outside sandbox **1763/1763 pass**,33files136.75s (`frontend-initial-full-unsandboxed.log`). |
+| Linux original full authoring file, default configuration | **150 pass/42 fail**,183.69s; `linux-original-authoring.log`, measured primary timeouts plus act cascade. |
+| Linux remediated full authoring file at `f0b1e15` | **212/212 pass**,122.33s; `linux-remediated-authoring-final.log`. First copied-node_modules attempt failed before tests because `.bin` symlinks were dereferenced; corrected symlink copy, original red log kept. |
+| Independent original-source lifecycle, selection, mapping and partial-navigation probes in scratch worktree | Corrected probes reproduce IR-02/03/06; `initial-lifecycle-probes-corrected.log`, `initial-mapping-indicator-probe-corrected.log`, `initial-graph-navigation-probe.log`. Initial wrong-selector failures remain separate. |
+| Original and scratch single-`:has` variants, D1-R2 selection | Both14 pass,15.8/16.2s; header performance hypothesis not supported. |
+| Remediated focused Settings suite; expanded FE18/N7/settings/routed selection |20 pass then90 pass across3files; `remediation-settings-first.log`, `remediation-fe18-expanded.log`; intentionally unselected tests explicitly recorded by Vitest. |
+| Graph/mapping and owner ledger selections |24 then28 pass; `remediation-graph-mapping-focused.log`, `remediation-ledger-corrected-oracle.log`; first changed message oracle was corrected to require both acknowledged and unattempted intent. |
+| Test lifecycle/budget selection |36 pass18.78s, including abort/drain negative control; `remediation-timeout-scope-focused.log`. |
+| Intermediate remediated default `npm test` before final ledger |1819 pass/1 preview timeout of1820; `frontend-final-full.log`; retained red, no blanket timeout or retry added. |
+| Default `npm test` at `f0b1e15` source start |**1824/1824 pass**,33files147.39s; `frontend-final-current-full.log`. Later notice/role delta is separately covered on final source; counts are not summed. |
+| Final `4501406`: `npm test -- .../assessmentAuthoring.test.tsx -t FE18` |**24 pass/189 intentionally unselected**, `fe18-final-focused.log`; build/typecheck pass in `fe18-final-build.log`. |
+| Final `4501406`: full `assessmentAuthoring.test.tsx` | **213/213 pass**,236.48s under concurrent local load, no skips; `fe18-final-authoring-file.log`. |
+| Four-feature risk-based selection at `13f61b32587acf569edc054b585cae763021157a`: `npm test -- src/features/admin src/features/interaction src/features/instructor/course-management src/features/instructor/skill-graph-editor src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx src/preview src/routes/index.test.tsx` | **1289/1289 pass**,21files160.26s; `combined-final-regression.log`; final typecheck/build pass. No skips or changed runner configuration. |
+| `npm run build` / `npm run typecheck` at successive remediation/composition sources |Pass; final target `fe18-final-build.log`; composition `combined-current-build.log`, final refresh receipt. Existing >500kB bundle advisory retained, no dependency/code splitting scope expansion. |
+| `npm --prefix e2e test -- --project=chromium-desktop --project=webkit-desktop --workers=1 --grep 'FE18 graph'`, standard approved cross-origin fixture |**2/2 pass**, `e2e-fe18-cross-origin.log`; earlier code source, unchanged HTTP/CORS/decoders/backend. Final owner/notice source separately qualified same-origin. |
+| Original combined feature selection then corrected two-admin-route expectations |446 pass/1 route expectation failure, then218/218 route tests pass; `combined-original-feature-tests.log`, `combined-original-routes-corrected.log`. Obsolete single-feature expectation was not treated as a product bug. |
+| Final four-PR same-origin `npm --prefix e2e test -- --project=chromium-desktop --project=webkit-desktop --workers=1 --grep 'FE18 graph|FE18 current four-PR|FE13 learner'` |First run2pass/4fail: real intermediate graph-notice bleed plus harness role spelling error (`administrator` vs schema `admin`). Final run **6/6 pass**,2.5m; `e2e-current-combined-same-origin-final.log`. Temporary report receipt field corrected to actual `id`. No weakened strict alert oracle. |
+| Impeccable detector on final Skill graph subtree, Course frame and AppHeader |**Exit0, zero deterministic findings** (`fe18-ui-detector.json`); source scan does not substitute for rendered/a11y acceptance. |
+
+#### Final presentation and refresh evidence
+
+- Final target header: `node work/header-review.cjs` gives210 valid rows and42
+  failed landing-logo harness assertions; the logo there is text, not a link.
+  The source-corrected landing-only `HEADER_SHELL=landing node work/header-review.cjs`
+  passes42/42. Together the unaffected five shells and corrected landing cover
+  **252 distinct rows**: six shells × seven widths320/360/390/768/1024/1280/1440 ×
+  three preferences × two engines. An initial attempt also lacked the required
+  build API base and treated AuthLayout as AppHeader; it was stopped and retained
+  as harness evidence. Final runs build with `/api` and controlled API responses;
+  these qualify presentation, not backend integration. Geometry includes clipped
+  or covered controls,44px utility targets, accessible logo and account/theme use.
+- `npm test -- src/features/admin/content-reports src/shared/components/presentation.test.tsx src/routes/index.test.tsx src/app/preview/PreviewApp.test.tsx src/features/admin/course-management`
+  on latest composition:556/556; `combined-final-fe22-refresh-tests.log`.
+- Latest-composition `npm run build`: PASS, `combined-final-fe22-refresh-build.log`.
+- Latest real handoff: `npm --prefix work/runtime/e2e test -- --project=chromium-desktop --project=webkit-desktop --workers=1 --grep 'FE18 current four-PR'`,
+  2/2 PASS, `e2e-final-fe22-refresh.log`. Review-only proxy and extra assertions are
+  inventoried separately and never published to feature branches.
+- Latest-combined shared header: `HEADER_ROOT=combined-current/frontend HEADER_OUT=evidence/header-latest-combined HEADER_SOURCE=9524151 node work/header-review.cjs` passes **252/252 rows**, no failures, covering FE22's broader phone lockup together with FE18's account/utility correction.
+- Duplicate-safe OpenAPI parses for target and latest composition resolve all946 local references; final diff credential-pattern and whitespace checks pass. The first static-audit invocation had a Python indentation error before scanning and was corrected; it supplies no passing evidence.
+- Target S20 Light360 and Dark1280 screenshots from the real same-origin run,
+  plus narrow header/drawer screenshots, were visually inspected. Full-page
+  captures can place the sticky header at the capture's retained scroll offset;
+  they do not establish a viewport-position defect or formal visual acceptance.
+
+Complete hosted Backend, Frontend and CodeQL logs were retained, along with live
+PR/Issue/review/thread/relationship/ruleset/check/security snapshots. A saved
+initial-review record remains distinct from this author-side remediation report.
+Browser artifacts contain synthetic disposable data only. Exact source/hash
+manifest and a selected portable evidence bundle accompany the delivery receipt.
+
+No unrelated backend suites or unchanged successful scopes were repeated merely
+to increase counts. No physical-device, screen-reader, formal WCAG, local CodeQL
+engine, deployed environment, performance SLA or release/recovery qualification
+was performed. **Future hosted CI was not awaited.**
+
+### J. Preserved independent evidence and remaining review scope
+
+Independent unchanged evidence remains applicable to reviewed API/decoder
+boundaries, producer text generation, backend ownership/transaction safeguards,
+A14/session admission, rational validation, preview/route separation and original
+header correction where source/dependencies are unchanged. The original findings,
+failed logs and disproved hypotheses remain recorded without replacing them with
+the final green results.
+
+Another independent reviewer must inspect the complete `7f3dbde..4501406` code
+delta, particularly Course-owned lazy Settings hook and barriers, owner-versus-view
+sequence settlement, retained partial result wording/scope, mapping read floors
+and focus, test act/timer cancellation and targeted budgets, strengthened backend
+oracles, label normalization and N7 negative cases. The session's own final audit
+is author-side evidence only.
+
+The inspected main rules require strict current-base checks for Backend, Frontend,
+E2E, CodeQL and the six named VM checks (PostgreSQL/containment, containerd image
+store, deployment script, runtime privileges, HTTPS ingress and MinIO initializer),
+CodeQL high-or-higher/errors-and-warnings scanning, one approval with CODEOWNER
+review, resolved threads, linear history and squash integration. These were not
+changed or bypassed.
+
+Remaining gates: required hosted checks on the published exact head, CODEOWNER
+review and unresolved-review/thread policy, normal protected integration against
+the then-current main, independent acceptance of FE22 owner remediation and refreshed combination if it changes,
+independent QA/acceptance for Issue203 and A14 ownership, accessibility/device
+acceptance where required, and separate release/deployment authorization. No
+approving review, merge, Issue closure, Project update, protection change or
+deployment was performed. `Refs #203` remains; no FE22 #207 closing relationship
+is reintroduced.
+
+## FE18 graph, mapping and conditional settings author verification — 29 November 2026
+
+Refs #203, existing PR #318. Baseline remote main is
+`7a2639dd66cd28d61cad75ab7cadf1401de85e94`; production/test revision is
+`6ed435ad9ac5f356ce8167eb2bd9f889e3360e86`. The delivery follow-up changes
+only documentation. This is author-side verification under the explicit full
+FE18 completion/delegated-reconciliation instruction, not independent acceptance.
+
+### Executed checks and their limits
+
+Commands run from `frontend/`, except where stated:
+
+- `npm test -- src/features/instructor/skill-graph-editor/api/skillGraphApi.test.ts src/shared/api/httpClient.test.ts src/features/instructor/course-management/pages/adaptiveSettings.test.tsx src/shared/components/presentation.test.tsx src/app/preview/PreviewApp.test.tsx --maxWorkers=1 --testTimeout=20000 --reporter=verbose`: **324/324** in five files. The subsequent current Settings delta file passed **20/20** (includes one additional initial-load/no-op-admission case); do not add overlapping counts.
+- `npm test -- src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx --maxWorkers=1 --testTimeout=20000 --reporter=verbose`: **190 passed, one new remount case failed**. All 189 retained cases passed. The new case exposed inner-tab admission blocking a remounted pending Settings view. After remediation, `-t 'FE18 production|N6:'` passed **4/4**, including the new synchronous mapping-row case, pending remount/fresh-GET barrier, dirty navigation and retained row focus. This is full-run evidence plus focused final delta, not a claim of a later full-file green rerun.
+- `npm test -- src/features/instructor/course-management/pages/fe14Authoring.test.tsx src/features/instructor/course-management/hooks/assessmentHooks.test.tsx --maxWorkers=1 --testTimeout=20000`: **75/75**.
+- After the shared-header change, `npm test -- src/shared/components/presentation.test.tsx -t 'Theme|theme|header|account|brand' --maxWorkers=1 --testTimeout=20000`: **34/34** selected (54 intentionally unselected).
+- `npm run build`: **PASS**, including typecheck. The existing Vite large-chunk advisory remains; no dependency/bundle redesign was attempted.
+- From `backend/`, `./mvnw -B -q -Dtest=AdaptiveSettingsServiceTest test`: **12/12**.
+- From `backend/`, `./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=AdaptiveLearningFlowIntegrationTest#fe18*+ad08CanonicalizesPutOmitsPutValidatorsAndPairsFollowUpGetEtag+ad08ThresholdHistoryBarrierNowaitContentionAndCorsHeaders+ad08ExplainableReadinessCorruptGraphAndClosedNumericPolicyReachHttp+referencedSkillsConflictWithoutCascadeAndAnUnreferencedSkillIsDeleted+mappingsOfPublishedAndHiddenLessonsOfTheCourseAreReadAndAForeignLessonMappingFailsClosed'`: **6/6**, real PostgreSQL/Spring/security/serialization. A separate invocation selecting `ad08AdaptiveSettingsAdmitsOnlyOwningInstructorAndEnforces428PrecedenceAndSyntax` passed **1/1**. Preserve these separate invocation counts; the latter replaces the local Failsafe report file.
+- From `e2e/`, `npm test -- --project=chromium-desktop --project=webkit-desktop --workers=1 --grep 'FE18 graph'`: **2/2 at code commit 6ed435a**, real production frontend/REST/PostgreSQL, no intercepted responses. Both engines exercise accessible prerequisite selection, actual cycle detail and unchanged graph, published/hidden Lesson inventory, idempotent map/unmap with graph refresh, null-policy blank form, conditional canonical save/fresh GET, actual readiness detail through the shared client, external-writer 412 comparison/deliberate reconciliation, real readiness-success enablement, and all **360/768/1024/1280/1440 widths × Light/Dark/System**. The fixture verified every owned resource absent afterwards.
+- A14: real same-origin MVC GET/conditional PUT and transport same-origin addressing/metadata tests; approved-origin CORS preflight/ETag exposure and actual cross-origin browser conditional writes passed. A separate browser journey behind a same-origin reverse proxy was **NOT_RUN**; do not conflate unit/MVC evidence with that deployment topology.
+- OpenAPI duplicate-safe JSON parse and **946** internal references: **PASS**. Semantic delta is four bounded-error descriptions and five consumed no-content implementation-status annotations; DTOs/paths/permissions unchanged. `git diff --check`: **PASS**. Impeccable context and source detector ran (no detector findings); Graphify was queried for navigation and source verified independently.
+
+Settings regression oracles cover malformed/missing/weak/list validators, exact
+rational/int32 boundaries, one GET body/tag pair, If-Match without If-None-Match,
+400/409 snapshot retention, 412/428/unknown invalidation and field comparison,
+no automatic replay, canonical acknowledged save with failed refresh, synchronous
+double submission, deliberate reload, Course/session changes and late results.
+The shell owns sent mutations across child unmounts; remount cannot reuse a
+pre-settlement GET. N7 tests reject malicious text/counts, wrong operation/status/
+instance, arbitrary extensions and untrusted fields while preserving other clients.
+
+### Failures, remediation and audit disposition
+
+The initial sandbox run could not write Vite cache through a dependency symlink;
+a local ignored dependency copy resolved the environment issue. Early harness
+mistakes (AuthContext import, normalized header whitespace, fixture owner-course
+path and navigation-label assumptions) were corrected rather than counted as passes.
+A long aggregate frontend run was interrupted during concurrent resource contention;
+final bounded selections above are the actual evidence. Earlier red E2E runs and
+the full-file remount failure remain part of the audit trail.
+
+| Finding | Severity | Remediation / final disposition |
+| --- | --- | --- |
+| Missing production Adaptive Settings bindings/UI/lifecycle | P1 | Delivered in 6ed435a; decoder, lifecycle, browser and backend evidence above; FIXED_AUTHOR_VERIFIED |
+| Safe backend S20 refusals discarded, plus diagnostic-only graph/FK and busy failures | P2 | ADR005 §18 closed operation/status grammar and fixed producer details; real HTTP and malicious-payload tests; FIXED_AUTHOR_VERIFIED |
+| Skill form sequence lacked the composing operation owner; duplicate graph refresh | P2 | One shared admission across independent commits, mark-only stale notification; retained authoring regressions; FIXED_AUTHOR_VERIFIED |
+| Unknown first-step outcome could say nothing was saved | P2 | Distinguish absent acknowledgment from proven refusal; no fabricated rollback; FIXED_AUTHOR_VERIFIED |
+| Remounted pending Settings view / pre-settlement snapshot | P1 | Allow read-only tab entry, invalidate early read and refresh after owner settlement; final routed regression passes; FIXED_AUTHOR_VERIFIED |
+| Duplicate mapping click could prematurely clear row pending state | P2 | Synchronous row-flight admission before UI changes; double-click regression; FIXED_AUTHOR_VERIFIED |
+| Narrow Settings intrinsic sizing and complete signed-in header overflow | P2 | Zero-minimum form tracks; FE18-HEADER-2026-11-29-r1 compact lockup and preserved account target; both browsers' unchanged reflow assertion passes; FIXED_AUTHOR_VERIFIED |
+
+The final source/diff audit found no remaining confirmed actionable FE18 defect.
+It rechecked all eleven operations, S20/D11-2/D12-3/X2, graph partial commits,
+canonical hidden/unmapped Lesson rows, snapshot/session/admission boundaries,
+N7 isolation, production/preview separation and scope. AD13 orchestration,
+diagnostics, learner Mastery Map and Instructor insights were not imported.
+
+### Parallel integration and ownership handoff
+
+A disposable combined frontend state uses FE18's final source, FE13 local revision
+`10c01ede6832d5955a054563aa73cdb80a0a8a5f` and FE21 revision
+`6da6e31ffaed5f3a4993bf51c38f641c0b9a6825`, all compared against the same
+7a2639d main. Three-way frontend patch application was clean. Typecheck and the
+combined routes/Admin/Interaction/HTTP selection passed **513/513 in eight files**.
+This is local combined source verification, not a combined deployed/real-backend
+journey or permission to import those features into FE18.
+
+Ownership is kept explicit: FE13 owns Q&A, its `lessonId` and Instructor Q&A route;
+FE21 owns Administrator course routes/composition; FE18 owns the existing Skills
+route and bounded HTTP/header changes. FE18 does not edit the route registry or
+ConfirmDialog. The older FE13 remote HEAD inspected was c982ac00; the local newer
+snapshot is identified separately and is not called published evidence. The Leader
+specified FE22 is planned on #317; the inspected #317 delivers FE21 and contains
+no FE22 implementation. There is no separate FE22 code revision to qualify yet.
+
+A full-tree merge preview initially found an append collision in
+repository-structure.md with FE13. FE18's own placement record was moved beside
+the FE14 authoring inventory without importing FE13 content; delivery previews
+must recheck current remote revisions. Preserve both features' documentation
+records when integrating. No feature merge order is required by FE18's API; use
+sequential protected integration and rerun affected combined checks after changes.
+
+### Acceptance and remaining gates
+
+FE18.graph and FE18.settings are implemented; retained graph/mapping behavior,
+new settings behavior and bounded remediations are distinguished above. Every
+Issue #203 implementation criterion has a production location and evidence.
+This record changes no Issue checkbox, workflow status, Approval or Readiness.
+
+Code completeness and author-side evidence do not constitute independent review,
+required hosted CI, protected integration, QA acceptance, release or deployment.
+Hosted CI was **not awaited** and no CI success is claimed. Physical devices,
+VoiceOver/NVDA, formal WCAG conformance, a complete keyboard-only manual audit,
+and the separate same-origin browser topology remain **NOT_RUN**. FE22 combined
+runtime verification remains unavailable. The appropriate delivery verdict is
+`FE18_CODE_COMPLETE_WITH_EXPLICIT_VERIFICATION_LIMITATIONS`; whole-Issue
+acceptance/closure and protected merge gates remain outstanding.
+
 ## FE14 author verification and self-audit — 26 November 2026
 
 Refs #199; PR #279 is repurposed from its old FE28-only change under the Leader's explicit task.
