@@ -19818,3 +19818,160 @@ switched to the remediation-author role. Original contributor author/committer
 the explicit Leader/contributor consent; authenticated pusher is separately checked
 as chi-thanh-nguyen. These self-declared metadata fields do not establish legal
 identity, human implementation, a signature or independent approval of these fixes.
+
+
+## IN15 targeted CodeRabbit remediation — 29 November 2026
+
+### Scope, authority and preserved evidence
+
+This is author-side remediation of the six unresolved CodeRabbit threads on PR
+#320, incoming HEAD `4e373fc73b58a6734d95d19377aa41a382fc41e7`, main
+`41db49afbb00fb1058d40650caa984e65e982f4d` (already an ancestor). Root local
+CLAUDE.md, tracked AGENTS.md/CONTRIBUTING.md and effective ADR012 §§8, 9 and 15
+(B7-O02/O13/O14/O15) were inspected. No contract amendment is needed.
+
+The independent final-delta receipt at `c5939fcf1c46d10a7de717ee77070979c107e5a4`
+records **APPROVE_AFTER_GATES** and **VERIFIED_FIXED** for IN15-IR-01/IR-02.
+Its retained archive has SHA-256
+`f67246a45e7c0b4634642d8805963a749cf1ea5fcd42d77ac9bc2773231aa3e4`.
+That historical independent disposition is preserved; it does not independently
+approve the new corrections below. The preceding Phase A/author records remain
+verbatim, including the earlier verdict and exact execution limits.
+
+Only `InteractionAdminIntegrationTest.java` and this appended record change.
+Production/build files, runtime fixture script, CT26-CT29 contracts, original
+AD13 source/live registration controls, V11/V12 and the shared lifecycle remain
+unchanged. The runtime script is byte-identical to the independently reviewed
+IR01 revision. IR02's catch-Throwable ledger, original-cause retention,
+independent cleanup/witness aggregation and both swallowed-failure controls are
+preserved. No runtime image rebuild or full-scope review was repeated.
+
+### Exact runtime subscriber cardinality — CR01, confirmed P2
+
+Thread `discussion_r4731212775`: filtering to `notificationEventListener` before
+counting concealed an additional bean. The oracle now counts the entire matching
+runtime set, including generic listeners; only the exact imported CO12 ContentProbe
+and verified non-consuming security infrastructure are exempt. It requires one
+production member for CT26/CT27/CT29 and exactly two for CT28. Existing Interaction
+adapter/method/phase/fallback/REQUIRES_NEW assertions remain, and Adaptive's exact
+plain synchronous method has no transaction attribute. Default multicaster executor
+and error-handler absence are checked. Six real-multicaster negative controls
+(other-bean method adapters and generic consumers for each single-subscriber event)
+are rejected, removed in finally and followed by a successful baseline check.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Rollback fault reachability — CR02, confirmed P2
+
+Thread `discussion_r4731212779`: a matching exception type or HTTP 500 could arise
+before the intended fault. All three direct producer rollback injections now require
+the exact injected Throwable instance. The HTTP Adaptive-failure test records the
+fault only after real `appendSelected` returns and requires that witness, retaining
+safe 500, active Attempt, no committed adaptive rows and zero Interaction invocation.
+An external earlier-Adaptive-failure probe returns the same safe 500 and is rejected
+by the new reachability assertion. All affected positive rollback cases pass.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Insert fault and B7-O14 logging — CR03, confirmed P2
+
+Thread `discussion_r4731212781`: callback entry did not prove insertion or failure.
+The insertion spy now increments a witness only after its actual first SQL insert,
+immediately before throwing. CT26 partial delivery and CT27 grade isolation require
+one fault; B7-O14(b) requires both quiz and recommendation faults. The latter also
+requires exactly one production WARN containing `Notification subscription failed`
+and `event=QuizSubmittedEvent`, no synthetic sensitive text and no Throwable payload
+on the application logger. Existing 200/committed Attempt/mastery/progress/history
+and zero-notification assertions remain. External silent-skip probes for grade and
+quiz/recommendation handlers are rejected by the new assertions.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Exact PostgreSQL lock ownership — CR04, confirmed P2
+
+Thread `discussion_r4731212784`: the database-wide waiter count could observe an
+unrelated transaction. The existing historical independent exact-PID probe remains
+valid at its original revision. The committed five-writer test now captures both
+PIDs from their actual transaction-bound connections and requires the notification
+PID in `pg_blocking_pids(writerPid)` before release. The observer PID is explicitly
+rejected as owner. Hide, rename, rebind, deadline and grade all pass; writer futures,
+bounded shutdown, original-message and row-count assertions remain. Only Assignment
+is locked; approved unlocked Course/Lesson/membership snapshot guarantees remain.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Pool-exhaustion log attribution — CR05, confirmed P2
+
+Thread `discussion_r4731212787`: ContentProbe can independently produce a Spring
+callback error when the pool is exhausted. The oracle now requires an ERROR whose
+cause chain includes SQLTransientConnectionException and the exact production
+listener/proxy `onContentPublished` stack frame. Bounded producer success, no body
+entry, lost notification, two-connection delivery and pool restoration remain.
+An external probe removes only production-attributed entries while retaining the
+competing ContentProbe error; the new assertion correctly rejects that log set.
+This remains local bounded qualification, not production pool sizing.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Deferred trigger cleanup and shared isolation — CR06, confirmed P2
+
+Thread `discussion_r4731212789`: inline drops could skip function cleanup and bypass
+the shared isolation fence; trigger creation could fail after the function existed.
+Trigger creation now sits inside the cleanup-protected try; both IF EXISTS drops
+run through `cleanupSharedPostgresql`. An external real PostgreSQL missing-table
+creation fault (42P01) leaves no function. A real trigger-drop failure (42P01) still
+attempts function deletion (2BP01 dependency failure), retains the first and
+suppressed causes and refuses later test admission. The disposable probe physically
+removes its objects before clearing only its known simulated isolation loss. No
+production reset, fence bypass or catastrophic-failure guarantee is introduced.
+The normal deferred commit failure and same-thread/pool reuse control pass.
+
+The embedded generic SQL-injection hint is **not actionable**: DDL identifiers are
+a fixed prefix plus fixture UUID hex, with no untrusted input. SQL value parameters
+do not replace SQL identifiers. No identifier or schema contract was changed.
+
+Disposition: **FIXED_AUTHOR_VERIFIED**; focused independent delta review remains.
+
+### Executed targeted verification and limits
+
+From `backend/`, on the final Java bytes:
+
+```bash
+./mvnw -o -B -Dtest=QuizSubmittedEventListenerTest '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#ct26ActualProducerRollbackNeverCallsTheProductionListener+ct26PartialMultiRecipientFailureRollsBackOnlyNotificationsAndLogsNoContent+ct27FailureCannotUndoTheActualGrade+b7o14*+b7o15LockedAdmissionBlocksRealAssessmentWritersUntilNotificationCommit+b7o13OneConnectionLosesNotificationAfterBoundedAcquisitionTimeoutAndTwoConnectionsDeliver+deferredPostgresqlNotificationCommitFailureCannotUndoPublicationOrLeakResources+actualGradeAndQuizRecommendationEventsAreDiscardedOnProducerRollback+actualAdaptersNeverFallbackOutsideATransaction+swallowedAfterCommitAssertionCannotProduceAFalsePassingWitness+runtimeCardinalityRejectsOtherBeansAndGenericConsumers' verify
+```
+
+**PASS: 36 unit + 23 PostgreSQL**, zero failures/errors/skips. This is a method-
+selected IN15 execution, including six committed subscriber controls; it is not
+another full-scope/backend run. All three B7-O14 outcomes and physical producer/
+consumer transaction separation pass. The unchanged AD13 unit suite retains its
+registration-form negative controls and exact approved two-subscriber semantics.
+
+Six additional disposable PostgreSQL adversarial probes pass in a separate run:
+
+```bash
+./mvnw -o -B -Dtest=NoUnitProbe -Dsurefire.failIfNoSpecifiedTests=false '-Dit.test=InteractionAdminIntegrationTest$NotificationSubscriptions#externalProbe*' verify
+```
+
+The six cases are earlier Adaptive failure, silent grade skip, silent quiz plus
+recommendation skip, probe-only pool logs, trigger creation failure and trigger
+drop failure with shared isolation refusal. Temporary probe source is restored
+byte-for-byte to the targeted-run Java snapshot before publication. Raw XML,
+commands, patches and logs are retained in the task evidence archive. No exploratory
+validation failures occurred. `git diff --check` passes. Environment remains
+Temurin 25.0.4.1, Maven Wrapper 3.9.16, Spring Boot 4.1.1, JUnit 6.0.3,
+Docker Desktop 29.8.1 and disposable repository-built PostgreSQL 17.11.
+
+All six findings are addressed; no additional confirmed P0-P2 documentation defect
+was found in the affected evidence. This append-only record and PR update identify
+the current author-side status without replacing earlier independent conclusions.
+Independent review of this two-file delta remains required. Existing final-head
+CI, eligible CODEOWNER/module/LD-11 review, QA06, protected integration, measured
+production pool/concurrency qualification and release/deployment gates remain.
+No hosted CI was awaited or dispatched; no approval, merge, Issue closure, Project
+mutation or deployment was performed.
+
+OpenAI Codex verified and authored these corrections under the explicit Leader
+instruction. Consented original-contributor author/committer metadata is
+`tihh647-ui <tihh647@gmail.com>`; authenticated publication uses `chi-thanh-nguyen`.
+Git metadata does not establish human implementation, legal identity or independent
+approval of this remediation.
