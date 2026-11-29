@@ -68,6 +68,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { id: 'profile', path: ROUTE_PATHS.PROFILE, handle: { protected: true } },
     { id: 'administrator', handle: { roles: ['Administrator'] }, children: [
         { id: 'admin-courses', path: ROUTE_PATHS.ADMIN_COURSES },
+        { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS },
     ] },
     { id: 'instructor', handle: { roles: ['Instructor'] }, children: [
         { id: 'teaching', path: ROUTE_PATHS.TEACH },
