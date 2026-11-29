@@ -95,7 +95,8 @@ public class SkillRepositoryImpl implements SkillRepository {
         } catch (DataIntegrityViolationException | PersistenceException conflict) {
 
             if (isForeignKeyViolation(conflict)) {
-                throw new BusinessRuleException(HttpStatus.CONFLICT, "A referenced skill cannot be deleted.");
+                throw BusinessRuleException.withPublicDetail(HttpStatus.CONFLICT, "Referenced skill foreign key",
+                        "A referenced skill cannot be deleted.");
             }
             throw conflict;
         }

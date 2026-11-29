@@ -1296,8 +1296,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             noContent(call(new Operation(HttpMethod.PUT, ab, null), owner));
         }
         assertEquals(List.of(a + "->" + b), edgesElsewhere(COURSE));
-        assertProblem(call(new Operation(HttpMethod.PUT, ba, null), owner), 409, "The request conflicts with an existing resource.");
-        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, null);
+        assertProblem(call(new Operation(HttpMethod.PUT, ba, null), owner), 409, "This prerequisite would create a cycle.");
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, "A skill cannot be its own prerequisite.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a + "/prerequisites/" + a, null), owner), 400, "A skill cannot be its own prerequisite.");
         assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + foreignSkill, null), owner), 404, null);
         assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + UUID.randomUUID() + "/prerequisites/" + a, null), owner), 404, null);
         assertEquals(List.of(a + "->" + b), edgesElsewhere(COURSE));
@@ -1319,7 +1320,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         assertEquals(b.toString(), read.get("prerequisites").get(0).get("prerequisiteSkillId").asString());
         assertEquals(lesson.toString(), read.get("mappings").get(0).get("lessonId").asString());
 
-        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner), 409, null);
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner), 409, "A referenced skill cannot be deleted.");
         assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + UUID.randomUUID(), null), owner), 404, null);
         assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + foreignSkill, null), owner), 404, null);
         for (int repeat = 0; repeat < 2; repeat++) {
@@ -1440,6 +1441,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             BusinessRuleException refused = assertThrows(BusinessRuleException.class,
                     () -> as(OWNER, Role.INSTRUCTOR, () -> { graph.deleteSkill(COURSE, referenced); return null; }));
             assertEquals(409, refused.getStatus().value());
+            assertEquals("A referenced skill cannot be deleted.", refused.getPublicDetail());
             assertFalse(rootLockedElsewhere(COURSE), "the refused unit rolled back and released the root");
         }
         assertEquals(before, graphState());
@@ -1895,6 +1897,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 + MediaType.parseMediaType(result.getResponse().getContentType()).getSubtype());
         JsonNode problem = JSON.readTree(result.getResponse().getContentAsString());
         assertEquals(result.getResponse().getStatus(), problem.get("status").asInt());
+        assertEquals("about:blank", problem.get("type").asString());
+        assertEquals(org.springframework.http.HttpStatus.valueOf(result.getResponse().getStatus()).getReasonPhrase(),
+                problem.get("title").asString());
+        assertEquals(result.getRequest().getRequestURI(), problem.get("instance").asString());
     }
 
     private static void assertProblem(MvcResult result, int status, String detail) throws Exception {
@@ -3577,7 +3583,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         // B1-O15: NOWAIT returns 409 ConfigurationBusy when Course root is held elsewhere
         holdRootElsewhere(SECOND);
         MvcResult busy = putSettings(secondPath, owner, settingsBody(false, 1, 2, 3, 4, 3), etagSecond, null);
-        assertProblem(busy, 409, null);
+        assertProblem(busy, 409, "Course configuration is busy. Reload settings before trying again.");
         assertEquals("no-store", busy.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
 
         // CORS preflight & ETag exposure (ADR005 §§13.5, 16.1)
@@ -3971,6 +3977,24 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("INSERT INTO public.skill_prerequisites(id,course_id,skill_id,prerequisite_skill_id) VALUES (?,?,?,?),(?,?,?,?)",
                 UUID.randomUUID(),COURSE,s1,s2,UUID.randomUUID(),COURSE,s2,s1);
         assertProblem(putSettings(path,owner,settingsBody(true,1,2,3,4,1),tag,null),500,"An unexpected error occurred.");
+    }
+
+    @Test void fe18GraphPublicRefusalsRemainBoundedAndNeverChangeTheGraph() throws Exception {
+        String owner = bearer(OWNER), base = "/api/courses/" + COURSE;
+        UUID a = skillRow(COURSE, "Private A"), b = skillRow(COURSE, "Private B");
+        edgeRow(COURSE, a, b);
+        UUID questioned = skillRow(COURSE, "Private question skill"); questionRow(questioned);
+        String before = graphState();
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + b + "/prerequisites/" + a, null), owner),
+                409, "This prerequisite would create a cycle.");
+        assertProblem(call(new Operation(HttpMethod.PUT, base + "/skills/" + a + "/prerequisites/" + a, null), owner),
+                400, "A skill cannot be its own prerequisite.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + a, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertProblem(call(new Operation(HttpMethod.DELETE, base + "/skills/" + questioned, null), owner),
+                409, "A referenced skill cannot be deleted.");
+        assertEquals(before, graphState(),
+                "Existing graph rows must be preserved");
     }
 
     @Test void ad08RefusesAnExistingLongerTransactionTimerAndPreservesAStricterOne() {

@@ -5,8 +5,7 @@ import { isRecord, protocolError } from '../../../../shared/types/apiTypes';
  * CT05 owner skill-graph client (ADR005; OpenAPI `getOwnedSkillGraph`, `createCourseSkill`,
  * `updateCourseSkill`, `deleteCourseSkill`, `addCoursePrerequisite`, `removeCoursePrerequisite`,
  * `mapCourseLessonSkill`, `unmapCourseLessonSkill`; implemented by AD07 #165).
- * Adaptive-settings read/write (`getCourseAdaptiveSettings`, `replaceCourseAdaptiveSettings`)
- * stay deferred until AD08 (#166) delivers the backend endpoint.
+ * Settings consume AD08 through the same session-owned transport (ADR005 §§13–17).
  */
 export interface SkillGraphSkill { id: string; name: string; description: string | null }
 export interface SkillGraphPrerequisite { skillId: string; prerequisiteSkillId: string }
@@ -115,4 +114,45 @@ export function mapCourseLessonSkill(courseId: string, lessonId: string, skillId
 export function unmapCourseLessonSkill(courseId: string, lessonId: string, skillId: string, options: SkillGraphRequestOptions = {}): Promise<void> {
     return request(`${courseBase(courseId)}/lessons/${encodeURIComponent(lessonId)}/skills/${encodeURIComponent(skillId)}`,
         { ...options, method: 'DELETE', auth: 'authenticated', expectedStatus: 204, responseMode: 'no-content' });
+}
+
+
+import type { AdaptiveSettings, AdaptiveSettingsPolicy, AdaptiveSettingsWrite } from '../types/skillGraphTypes';
+import type { ResponseWithMetadata } from '../../../../shared/api/httpClient';
+
+const int32 = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2147483647;
+function gcd(a: number, b: number): number { while (b) { const next = a % b; a = b; b = next; } return a; }
+function rational(value: unknown) {
+    const r = exact(value, ['numerator', 'denominator']);
+    if (!int32(r.numerator) || !int32(r.denominator) || r.numerator > r.denominator || gcd(r.numerator, r.denominator) !== 1) throw protocolError();
+    return { numerator: r.numerator, denominator: r.denominator };
+}
+function decodeSettings(courseId: string) {
+    return (value: unknown): AdaptiveSettings => {
+        const row = exact(value, ['courseId', 'adaptiveEnabled', 'policy']);
+        if (!id(row.courseId) || !same(row.courseId, courseId) || typeof row.adaptiveEnabled !== 'boolean') throw protocolError();
+        let policy: AdaptiveSettingsPolicy | null = null;
+        if (row.policy !== null) {
+            const p = exact(row.policy, ['weak', 'mastered', 'minimumQuestionsPerSkill']);
+            const weak = rational(p.weak), mastered = rational(p.mastered);
+            if (!int32(p.minimumQuestionsPerSkill) || BigInt(weak.numerator) * BigInt(mastered.denominator) >= BigInt(mastered.numerator) * BigInt(weak.denominator)) throw protocolError();
+            policy = { weak, mastered, minimumQuestionsPerSkill: p.minimumQuestionsPerSkill };
+        } else if (row.adaptiveEnabled) throw protocolError();
+        return { courseId: row.courseId, adaptiveEnabled: row.adaptiveEnabled, policy };
+    };
+}
+/** A single strong entity-tag, verbatim; never a list, wildcard, weak or repaired tag. */
+export function isStrongSettingsETag(value: unknown): value is string {
+    return typeof value === 'string' && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(value);
+}
+export async function getCourseAdaptiveSettings(courseId: string, options: SkillGraphRequestOptions = {}): Promise<ResponseWithMetadata<AdaptiveSettings> & { etag: string }> {
+    const pair = await request(`${courseBase(courseId)}/adaptive-settings`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        responseMode: 'json-with-metadata', decode: decodeSettings(courseId) });
+    if (!isStrongSettingsETag(pair.etag)) throw protocolError();
+    return { body: pair.body, etag: pair.etag };
+}
+export function replaceCourseAdaptiveSettings(courseId: string, payload: AdaptiveSettingsWrite, etag: string, options: SkillGraphRequestOptions = {}): Promise<AdaptiveSettings> {
+    if (!isStrongSettingsETag(etag)) return Promise.reject(protocolError());
+    return request(`${courseBase(courseId)}/adaptive-settings`, { ...options, method: 'PUT', auth: 'authenticated', expectedStatus: 200,
+        headers: { 'If-Match': etag }, body: payload, decode: value => { const decoded = decodeSettings(courseId)(value); if (decoded.policy === null) throw protocolError(); return decoded; } });
 }
