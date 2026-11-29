@@ -1,4 +1,8 @@
 import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
+
+import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
+import { LessonReportAction } from '../features/interaction/components/ReportContentDialog';
+import { LiveLessonQaPage } from '../features/instructor/course-management/pages/LessonQaPage';
 import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
 import { LiveLessonPage } from '../features/learning/pages/LessonPage';
 import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
@@ -41,6 +45,7 @@ import { QuizEditor } from '../features/instructor/course-management/pages/QuizE
 import { AssignmentEditor } from '../features/instructor/course-management/pages/AssignmentEditorPage';
 import { useCourseEditorContext } from '../features/instructor/course-management/hooks/useCourseEditor';
 import { CourseSkillsSection } from '../features/instructor/skill-graph-editor/pages/SkillGraphEditorPage';
+import { ProductionAdminCoursesPage } from '../features/admin/course-management/pages/AdminCoursesPage';
 
 import { NotificationBell } from '../features/interaction/components/NotificationBell';
 import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
@@ -200,7 +205,9 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
         },
     }),[learnerId]);
     const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
-    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
+    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}
+        discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
 }
 /** Consume only after commit, so a render (including StrictMode) cannot discard the one-use return. */
 function StartPage() {
@@ -283,6 +290,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
         'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
+        'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,
         teaching: <TeachingHomePage key={auth.generation} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
@@ -293,6 +301,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-content-index': <CourseContentTab />,
         'course-content': <CourseContentTab />,
         'course-skills': <CourseSkillsSection />,
+        'course-qa': <LiveLessonQaPage />,
         'course-assessments': <CourseAssessmentsTab />,
         'course-settings': <CourseSettingsTab />,
         'course-lesson': <ProductionLessonEditorPage />,

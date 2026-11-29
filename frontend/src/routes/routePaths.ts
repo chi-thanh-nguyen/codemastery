@@ -67,6 +67,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { id: 'notifications', path: ROUTE_PATHS.NOTIFICATIONS, handle: { roles: ['Learner', 'Instructor'] } },
     { id: 'profile', path: ROUTE_PATHS.PROFILE, handle: { protected: true } },
     { id: 'administrator', handle: { roles: ['Administrator'] }, children: [
+        { id: 'admin-courses', path: ROUTE_PATHS.ADMIN_COURSES },
         { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS },
     ] },
     { id: 'instructor', handle: { roles: ['Instructor'] }, children: [
@@ -79,6 +80,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
                 { id: 'course-content-index', index: true },
                 { id: 'course-content', path: ROUTE_PATHS.TEACH_COURSE_CONTENT },
                 { id: 'course-skills', path: ROUTE_PATHS.TEACH_COURSE_SKILLS },
+                { id: 'course-qa', path: ROUTE_PATHS.TEACH_QA },
                 { id: 'course-assessments', path: ROUTE_PATHS.TEACH_COURSE_ASSESSMENTS },
                 { id: 'course-settings', path: ROUTE_PATHS.TEACH_COURSE_SETTINGS },
             ] },

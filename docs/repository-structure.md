@@ -1,5 +1,32 @@
 # CodeMastery Repository Structure
 
+
+## FE21 focused verification placement — 29 November 2026
+
+The Project Leader's explicit instruction “CodeMastery — PR #317: FE21 Full
+Production Implementation, Parallel Frontend Synchronization, Bounded Upstream
+Remediation, Delegated Technical Decisions and Comprehensive Final Self-Audit”
+§§1, 3, 7 and 9 authorizes these four additions in existing feature directories:
+
+- `frontend/src/features/admin/course-management/api/adminCourseApi.test.ts`: exact
+  CT12 wire decoding, serialization and actual shared-client transport tests.
+- `frontend/src/features/admin/course-management/hooks/useAdminCourses.test.tsx`:
+  feature lifecycle, session/operation identity, cancellation, single-flight hide
+  and authoritative read reconciliation.
+- `frontend/src/features/admin/course-management/pages/AdminCoursesPage.test.tsx`:
+  S24 presentation, confirmation, server controls, denial and preview isolation.
+- `frontend/src/features/admin/course-management/pages/AdminCoursesPage.browser.cjs`:
+  controlled-response visual/keyboard/theme checks, entered only by the existing
+  `npm run test:browser -- --fe21` owned-build harness. It adds no lifecycle owner.
+
+Existing route and shared presentation tests are extended or reused. Supporting
+changes in `routes/`, `app/preview/`, `shared/components/ConfirmDialog.tsx` and
+`shared/components/presentation.browser.cjs` are authorized only for FE21 integration.
+Existing frontend CODEOWNERS apply unchanged. No architecture-level directory,
+production dependency, backend seam or normative contract is added. This inventory
+records task authorization and placement; it is not independent acceptance.
+
+
 **Status:** Approved
 **Source:** `docs/references/originals/final-repository-tree.docx`
 
@@ -1817,7 +1844,8 @@ codemastery/
 
 │       │       │   ├── api/
 
-│       │       │   │   └── adminCourseApi.ts
+│       │       │   │   ├── adminCourseApi.ts
+│       │       │   │   └── adminCourseApi.test.ts
 
 │       │       │   ├── components/
 
@@ -1825,11 +1853,14 @@ codemastery/
 
 │       │       │   ├── hooks/
 
-│       │       │   │   └── useAdminCourses.ts
+│       │       │   │   ├── useAdminCourses.ts
+│       │       │   │   └── useAdminCourses.test.tsx
 
 │       │       │   ├── pages/
 
-│       │       │   │   └── AdminCoursesPage.tsx
+│       │       │   │   ├── AdminCoursesPage.tsx
+│       │       │   │   ├── AdminCoursesPage.test.tsx
+│       │       │   │   └── AdminCoursesPage.browser.cjs
 
 │       │       │   └── types/
 
@@ -2530,3 +2561,18 @@ files and the established `frontend/src/routes/index.test.tsx`; no architecture
 module or parallel test framework is added. The production entry is
 `ProductionContentReportQueuePage`; `ContentReportQueuePage` retains the supplied-
 props preview entry. Wire models remain distinct from `ReportRow` presentation.
+
+
+### FE13 regression-test placement — 29 November 2026
+
+The Project Leader's FE13 completion instruction explicitly authorizes these
+focused tests beside their owning implementations; no production module moves.
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/discussionApi.test.ts` | CT30 closed runtime DTOs, identity, parent/order/pagination invariants and authenticated bindings |
+| `frontend/src/features/interaction/hooks/useDiscussion.test.tsx` | Controlled async session/resource/request ownership, synchronous mutations and offset reconciliation |
+| `frontend/src/features/interaction/components/discussion.test.tsx` | Plain-text presentation, composers, report failure/receipt lifecycle and stale target isolation |
+| `e2e/tests/lesson-discussion.spec.ts` | Lifecycle-managed real REST/PostgreSQL Learner and Instructor Q&A/report browser journey |
+
+Existing FE08/FE14 and route suites cover the production composition seams.
