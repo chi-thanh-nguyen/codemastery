@@ -5,8 +5,14 @@ import com.codemastery.modules.adaptive.application.mastery.MasteryUpdateService
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence;
 import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.WildcardTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 import java.lang.reflect.Method;
@@ -25,6 +31,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -122,6 +130,52 @@ class QuizSubmittedEventListenerTest {
                 """));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "ApplicationListener, true",
+            "ApplicationListener<ApplicationEvent>, true",
+            "ApplicationListener<PayloadApplicationEvent>, true",
+            "ApplicationListener<PayloadApplicationEvent<QuizSubmittedEvent>>, true",
+            "ApplicationListener<PayloadApplicationEvent<Object>>, true",
+            "ApplicationListener<PayloadApplicationEvent<?>>, true",
+            "ApplicationListener<PayloadApplicationEvent<? extends QuizSubmittedEvent>>, true",
+            "org.springframework.context.ApplicationListener<org.springframework.context.PayloadApplicationEvent<com.codemastery.modules.assessment.application.event.QuizSubmittedEvent>>, true",
+            "ApplicationListener<PayloadApplicationEvent<AssignmentGradedEvent>>, false",
+            "ApplicationListener<PayloadApplicationEvent<OtherQuizSubmittedEvent>>, false",
+            "ApplicationListener<PayloadApplicationEvent<ApplicationEvent>>, false",
+            "ApplicationListener<AssignmentGradedEvent>, false"
+    })
+    void subscriberScanDiscriminatesEachListenerType(String type, boolean expected) throws Exception {
+        // Parse each declaration separately: a shared class marker in a Set must not hide false positives.
+        assertEquals(expected ? Set.of("class:ApplicationListener") : Set.of(),
+                subscribers("class Probe implements " + type + " {}"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "@EventListener | true",
+            "@EventListener(classes = {}) | true",
+            "@EventListener(value = {}) | true",
+            "@TransactionalEventListener | true",
+            "@EventListener(classes = AssignmentGradedEvent.class) | false",
+            "@EventListener(value = {AssignmentGradedEvent.class}) | false",
+            "@EventListener(AssignmentGradedEvent.class) | false",
+            "@EventListener(classes = QuizSubmittedEvent.class) | true",
+            "@EventListener(value = QuizSubmittedEvent.class) | true",
+            "@EventListener(com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class) | true",
+            "@EventListener({AssignmentGradedEvent.class, QuizSubmittedEvent.class}) | true",
+            "@EventListener(classes = OtherQuizSubmittedEvent.class) | false",
+            "@org.springframework.transaction.event.TransactionalEventListener(classes = AssignmentGradedEvent.class) | false",
+            "@TransactionalEventListener(value = AssignmentGradedEvent.class) | false",
+            "@TransactionalEventListener(classes = QuizSubmittedEvent.class) | true",
+            "@TransactionalEventListener(QuizSubmittedEvent.class) | true"
+    })
+    void subscriberScanUsesExplicitSelectorsBeforeObjectParameter(String annotation, boolean expected) throws Exception {
+        Set<String> found = subscribers("class Probe { " + annotation + " void handle(Object event) {} }");
+        String kind = annotation.contains("TransactionalEventListener") ? "TransactionalEventListener" : "EventListener";
+        assertEquals(expected ? Set.of("handle@" + kind) : Set.of(), found);
+    }
+
     /** Conservative source tripwire, complemented by the actual multicaster oracle (including composed
      * annotations and runtime registrations). This parser alone is not proof of the subscriber set. */
     private static Set<String> subscribers(String source) throws java.io.IOException {
@@ -136,24 +190,35 @@ class QuizSubmittedEventListenerTest {
             Set<String> found = new HashSet<>();
             var scanner = new TreeScanner<Void, Void>() {
                 @Override public Void visitClass(ClassTree node, Void unused) {
-                    node.getImplementsClause().stream().map(Object::toString)
-                            .filter(type -> type.contains("ApplicationListener") && (type.contains("QuizSubmittedEvent")
-                                    || type.contains("ApplicationEvent") || type.contains("Object") || !type.contains("<")))
+                    node.getImplementsClause().stream()
+                            .filter(type -> type instanceof ParameterizedTypeTree listener
+                                    ? simpleName(listener.getType()).equals("ApplicationListener")
+                                            && listener.getTypeArguments().stream().anyMatch(QuizSubmittedEventListenerTest::acceptsQuiz)
+                                    : simpleName(type).equals("ApplicationListener"))
                             .forEach(type -> found.add("class:ApplicationListener"));
                     return super.visitClass(node, unused);
                 }
                 @Override public Void visitMethod(MethodTree node, Void unused) {
                     boolean takesEvent = node.getParameters().stream()
-                            .anyMatch(parameter -> parameter.getType().toString().endsWith("QuizSubmittedEvent")
-                                    || parameter.getType().toString().equals("Object")
-                                    || parameter.getType().toString().endsWith("ApplicationEvent"));
+                            .anyMatch(parameter -> acceptsQuiz(parameter.getType()));
                     for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
                         String name = annotation.getAnnotationType().toString();
                         String simple = name.substring(name.lastIndexOf('.') + 1);
-                        boolean declaresEvent = annotation.getArguments().stream()
-                                .anyMatch(argument -> argument.toString().contains("QuizSubmittedEvent.class"));
-                        if ((takesEvent || declaresEvent)
-                                && (simple.equals("EventListener") || simple.equals("TransactionalEventListener"))) {
+                        if (!simple.equals("EventListener") && !simple.equals("TransactionalEventListener")) continue;
+                        var selectors = new java.util.ArrayList<Tree>();
+                        for (var argument : annotation.getArguments()) {
+                            Tree selector = argument;
+                            if (argument instanceof AssignmentTree assignment) {
+                                if (!Set.of("classes", "value").contains(assignment.getVariable().toString())) continue;
+                                selector = assignment.getExpression();
+                            }
+                            if (selector instanceof NewArrayTree array) selectors.addAll(array.getInitializers());
+                            else selectors.add(selector);
+                        }
+                        boolean matches = selectors.isEmpty() ? takesEvent : selectors.stream().anyMatch(selector ->
+                                selector instanceof MemberSelectTree literal && literal.getIdentifier().contentEquals("class")
+                                        && acceptsQuiz(literal.getExpression()));
+                        if (matches) {
                             found.add(node.getName() + "@" + simple);
                         }
                     }
@@ -165,6 +230,24 @@ class QuizSubmittedEventListenerTest {
                     () -> "Cannot parse Java source for subscriber scan: " + diagnostics.getDiagnostics());
             return found;
         }
+    }
+
+    private static String simpleName(Tree type) {
+        String name = type.toString();
+        return name.substring(name.lastIndexOf('.') + 1);
+    }
+
+    private static boolean acceptsQuiz(Tree type) {
+        if (type instanceof ParameterizedTypeTree wrapper) {
+            return simpleName(wrapper.getType()).equals("PayloadApplicationEvent")
+                    && wrapper.getTypeArguments().stream().anyMatch(QuizSubmittedEventListenerTest::acceptsQuizPayload);
+        }
+        return Set.of("QuizSubmittedEvent", "ApplicationEvent", "PayloadApplicationEvent", "Object").contains(simpleName(type));
+    }
+
+    private static boolean acceptsQuizPayload(Tree type) {
+        if (type instanceof WildcardTree wildcard) return wildcard.getBound() == null || acceptsQuizPayload(wildcard.getBound());
+        return Set.of("QuizSubmittedEvent", "Object").contains(simpleName(type));
     }
 
     private static QuizSubmittedEvent sampleEvent() {

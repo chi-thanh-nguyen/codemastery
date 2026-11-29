@@ -4124,6 +4124,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
         private UUID executingAttempt;
         private Long publisherTransaction;
         private boolean expectCompletionAtFault;
+        private String historyAttemptState;
 
         private MockMvc http;
         private String learner;
@@ -4154,6 +4155,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             learner = bearer(LEARNER);
 
             faultWitnesses.clear();
+            historyAttemptState = null;
             org.mockito.Mockito.doAnswer(call -> {
                 var event = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent) call.getArgument(0);
                 executingAttempt = event.attemptId();
@@ -4178,7 +4180,10 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                     org.mockito.ArgumentMatchers.any());
             org.mockito.Mockito.doAnswer(call -> {
                 Object result = call.callRealMethod();
-                if (ad13Fault == Ad13Fault.HISTORY) witnessWrites(Ad13Fault.HISTORY);
+                if (ad13Fault == Ad13Fault.HISTORY) {
+                    witnessWrites(Ad13Fault.HISTORY);
+                    historyAttemptState = attemptState(executingAttempt);
+                }
                 ad13Trip(Ad13Fault.HISTORY);
                 return result;
             }).when(spied(history)).appendSelected(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
@@ -4567,6 +4572,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
             String all = answers(practiceQuestions(), true, true, true, true);
             ad13Fault = Ad13Fault.valueOf(stage);
             assertProblem(submit(practice, attempt, learner, all), 500, null);
+            assertEquals(List.of(stage), faultWitnesses, "the selected recovery fault must actually execute");
             String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
             String tag = call(new Operation(HttpMethod.GET, path, null), owner).getResponse().getHeader(HttpHeaders.ETAG);
             assertEquals(200, putSettings(path, owner, settingsBody(false, 1, 2, 4, 5, 2), tag, null).getResponse().getStatus());
@@ -4579,7 +4585,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
             ad13Fault = Ad13Fault.MASTERY_WRITE;
             UUID next = start(practice, learner);
+            faultWitnesses.clear();
             assertProblem(submit(practice, next, learner, answers(practiceQuestions(), false, false, false, false)), 500, null);
+            assertEquals(List.of(Ad13Fault.MASTERY_WRITE.name()), faultWitnesses, "a fresh mastery-write fault must block submission");
             assertEquals("false", submitted(next));
             assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
         }
@@ -4618,6 +4626,9 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 }
                 ad13Fault = Ad13Fault.HISTORY;
                 assertProblem(submit(practice, attempt, learner, m), 500, null);
+                assertEquals(List.of(Ad13Fault.HISTORY.name()), faultWitnesses);
+                assertEquals("100.00/true/RRRR/graded", historyAttemptState,
+                        "A's POST must persist and grade its own answers inside the transaction before rollback");
                 assertEquals(otherSaveBeforePost ? "RRWW" : "RRRR", masks(attempt));
                 assertEquals("|0", recommendations(enrollment));
                 if (!otherSaveBeforePost) {
@@ -4841,7 +4852,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
         private int count(String sql, UUID parameter) { return jdbc.queryForObject(sql, Integer.class, parameter); }
 
-        /** Committed masks per captured position: R = the key [true,false], W = [false,true]. */
+        /** Masks visible to the current connection (including uncommitted hook reads): R = key, W = wrong. */
         private String masks(UUID attempt) {
             return jdbc.queryForObject("SELECT string_agg(CASE WHEN selected_options = ARRAY[true,false] THEN 'R' "
                     + "WHEN selected_options = ARRAY[false,true] THEN 'W' ELSE '?' END, '' ORDER BY position) "
