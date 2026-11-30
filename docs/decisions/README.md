@@ -78,17 +78,17 @@ are separate decisions. No new status taxonomy or approval ceremony is introduce
 
 ## Legacy ADR discovery
 
-ADR001–ADR012 retain their historical identifiers, but their numbered files are
+ADR001–ADR013 retain their historical identifiers, but their numbered files are
 retired from the current tree. Their complete originals below are pinned to main
 commit `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`; their blobs are identical to
 transferred PR #315 commit `954731146bebbcaee4328c0ce94e162fcd7e1bfc`. Topic sections
 retain the original IDs, revisions, authority and precise source ranges.
 OpenAPI links current contract/amendment owners and immutable original approval
-sources according to each reference's purpose. Only
-[ADR013](013-batch-08-contract-approvals.md) retains a numbered compatibility entry
-for its unchanged OpenAPI reference; ADR013 and later records are outside the
-ADR001–ADR012 retirement scope. GitHub does not redirect deleted-file bookmarks;
-external references require their owners to adopt a topic link or pinned original.
+sources according to each reference's purpose. No numbered compatibility entries
+remain. Other historical records retain their discovery entries below; this
+retirement grants no new approval or supersession. GitHub does not redirect
+deleted-file bookmarks; external references require their owners to adopt a topic
+link or pinned original.
 
 | Legacy record | Current owning topics | Complete original |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ external references require their owners to adopt a topic link or pinned origina
 | <a id="adr010"></a>ADR010 | [assessment](assessment.md), [architecture](architecture.md), [authentication](authentication.md), [runtime-and-storage](runtime-and-storage.md), [frontend](frontend.md), [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) |
 | <a id="adr011"></a>ADR011 | [adaptive-learning](adaptive-learning.md), [course](course.md), [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md) |
 | <a id="adr012"></a>ADR012 | [interaction-and-administration](interaction-and-administration.md), [runtime-and-storage](runtime-and-storage.md), [verification-and-evaluation](verification-and-evaluation.md), [authentication](authentication.md), [assessment](assessment.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) |
-| <a id="adr013"></a>ADR013 | [verification-and-evaluation](verification-and-evaluation.md), [adaptive-learning](adaptive-learning.md), [assessment](assessment.md), [frontend](frontend.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md) |
+| <a id="adr013"></a>ADR013 | [verification and evaluation: Batch 8 dispositions](verification-and-evaluation.md#adr013-inventory-dependency-order-and-dispositions), [adaptive learning: E02 practice recommendation](adaptive-learning.md#adr013-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest), [assessment: practice profiles](assessment.md#adr013-193-ct23-practice-profiles-2026-11-15-r1--assessment-read), [frontend: recommended-practice composition](frontend.md#adr013-195-frontend-binding-part-of-ct07-practice-recommendation-r1) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md) |
 | <a id="adr014"></a>ADR014 | [authentication](authentication.md), [architecture](architecture.md), [frontend](frontend.md), [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md) |
 | <a id="adr015"></a>ADR015 | [release-and-deployment](release-and-deployment.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md) |
 | <a id="adr016"></a>ADR016 | [adaptive-learning](adaptive-learning.md), [runtime-and-storage](runtime-and-storage.md), [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/016-ad06-mastery-history-persistence.md) |

@@ -1084,6 +1084,19 @@ secure location. Selected:
   by an active Administrator through ADR012 CT12.user (audited). CT34's direct role
   promotion stays limited to the disposable E2E database. *(Corrected, F8-04.)*
 
+<a id="adr013-demonstration-seeding-limitation"></a>
+
+**Deployment-target execution limit.** The conditional deployment-target intention
+in original ADR013 §§3/4.1 does not supersede the
+[T1 disposable-target guard](#adr002-t1--ct15target-guard-trusted-disposable-target-verification)
+or define another loader. The existing SQL requires the cluster-bound
+`disposable:<system identifier>` attestation; T1 forbids setting it on a shared,
+staging or production database. Leader permission to seed a non-disposable target
+alone cannot make that load executable. Such a load remains blocked pending a
+separately authorized compatible procedure; do not bypass T1 or describe it as an
+available deployment step. Credential custody and demonstration-seeding permission
+remain separate Leader/operator gates.
+
 Excluded: actual credential values, their custody and rotation/lock after grading
 (operator and Leader actions), production seeding authorization and any new loader
 or script.
@@ -1106,6 +1119,9 @@ mastery, attempt, progress or recommendation row, and keep demo data out of Flyw
 migrations. Content is original English text written by the team; the only external
 file is the already-licensed `sample-data/materials/sample-slides.pdf`. Values that
 are load-time inputs are named below; nothing else varies.
+The original Leader-authorized-target option is subject to the
+[deployment-target execution limit](#adr013-demonstration-seeding-limitation);
+permission alone supplies no non-disposable loading procedure.
 
 <a id="adr013-42-ct15f-adaptive-sd03--partially-approved"></a>
 

@@ -861,7 +861,6 @@ codemastery/
 │   │   └── openapi.yaml
 │   ├── decisions/
 │   │   ├── README.md
-│   │   ├── 013-batch-08-contract-approvals.md
 │   │   ├── architecture.md
 │   │   ├── governance.md
 │   │   ├── authentication.md
@@ -891,10 +890,10 @@ codemastery/
 The Leader's PR #309 consolidation instruction authorizes the flat topic tree
 shown above, consolidating the normative content of ADR001–ADR017 and three
 extracted records into eleven topic records and one index. The Leader's subsequent
-ADR001–ADR012 retirement instruction removes their numbered compatibility files
-and migrates OpenAPI documentation-reference values to precise current owners or
-immutable approval sources. Only ADR013 retains a numbered compatibility entry
-for its unchanged OpenAPI reference; it links its original and current owners
+ADR001–ADR013 retirement instructions remove their numbered compatibility files
+and migrate OpenAPI documentation-reference values to precise current owners or
+immutable approval sources. No numbered compatibility entry remains; the topic
+records and index retain the original identifiers, authority and scoped successors
 without duplicating contracts.
 Stable guide paths remain. `release.md`,
 `deployment.md` and `recovery.md` separate artifact, runtime and state recovery

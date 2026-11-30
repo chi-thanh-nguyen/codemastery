@@ -6545,7 +6545,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-approval-reference": "../decisions/013-batch-08-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#194-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest"
       }
     },
     "/api/me/recommendations": {
