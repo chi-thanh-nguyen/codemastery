@@ -68,7 +68,7 @@ These cross-topic transitions are useful entry points, not substitute contracts:
 | CT15 / CT36 | Final demonstration policy and deterministic scenarios differ from production defaults or real-student evaluation. E02's limited academic acceptance does not accept operational/security risk. |
 | Release ADR015 | A1 replaces PR-per-candidate admission with authenticated dispatch plus protected-environment approval; A2 replaces all-historical-check success with the latest authenticated evaluation. All unaffected artifact, finding, publication and deployment gates remain. |
 | SSH/recovery ADR017 | PR #274 refinements bind commands to OIDC, preserve interrupted holds, require full PostgreSQL/MinIO restore receipts and verify containment/TLS recovery. They refine only the named earlier decisions. |
-| CT17 exposure | [Issue #70](https://github.com/chi-thanh-nguyen/codemastery/issues/70#issuecomment-7229517414) authorizes only its explicit network boundary. [CT17-PFV-2026-11-28-r1](../deployment.md#ct17-packet-filter-verification--28-november-2026) is author-performed verification with PF-1 open; `PACKET_FILTER_VERIFICATION` remains unset. |
+| CT17 exposure | [Issue #70](https://github.com/chi-thanh-nguyen/codemastery/issues/70#issuecomment-7229517414) authorizes only its explicit network boundary. [CT17-PFV-2026-11-28-r1](../deployment.md#ct17-packet-filter-verification--28-november-2026) is author-performed verification with PF-1 open; `PACKET_FILTER_VERIFICATION` must remain unset until PF-1 is dispositioned and the record integrated. |
 
 Pending contract checkpoints remain in Contract Issues CT01–CT40 and Project #3.
 The current record, not a historical checkpoint row or merged prose, controls

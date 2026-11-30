@@ -255,7 +255,7 @@ namespace UUID) of the UTF-8 string
   context in the same transaction as its insert and creates nothing (counted, logged
   at debug level) unless the Course is `published` and, when the message names a
   Lesson, that Lesson is `published`; Assignment-based creators additionally admit
-  only on `lockNotificationState` (§3.3), which must be the first row lock of their
+  only on `lockNotificationState` ([§3.3](assessment.md#adr012-33-ct10reminder-read--ld-07-option-a)), which must be the first row lock of their
   transaction. The guarantee is exactly this: **Assessment-owned Assignment state**
   (publication, bound Lesson, title, deadline, submissions) is the state at the
   locked admission read and cannot change before the insert commits; **Course and
@@ -303,12 +303,12 @@ creation is idempotent (§4.1). Each run:
 
 1. Samples `now` from the scheduler's injected UTC `Clock` (truncated to microseconds)
    and sets `windowEnd = now + lead-minutes`.
-2. Pages through `findReminderCandidates(now, windowEnd, cursor, batch-size)` (§3.3)
+2. Pages through `findReminderCandidates(now, windowEnd, cursor, batch-size)` ([§3.3](assessment.md#adr012-33-ct10reminder-read--ld-07-option-a))
    with the keyset cursor until a page is shorter than the batch size. Batch size
    bounds each query, not the run.
 3. For each candidate's `assignmentId`, in its **own** read-write READ COMMITTED
    transaction (r2), in this order:
-   1. **Admission:** `lockNotificationState(assignmentId)` (§3.3) as the first row
+   1. **Admission:** `lockNotificationState(assignmentId)` ([§3.3](assessment.md#adr012-33-ct10reminder-read--ld-07-option-a)) as the first row
       lock; skip on empty (no longer published). Every later step uses
       only this locked state, never the discovery row.
    2. Sample `checkedAt = clock.instant()` (truncated to microseconds) **after** the
@@ -383,7 +383,7 @@ never selects another Lesson. Administrators act on reports only through CT32.
   `FOR UPDATE`, so a reply never lands on a question hidden by a committed decision.
 - **Read model.** Questions newest first (`created_at` desc, `id` desc), paged with
   existing defaults; each embeds all its visible replies oldest first (`created_at`,
-  `id` asc). Each post shows `authorDisplayName` and `authorRole` from §3.4 (null if
+  `id` asc). Each post shows `authorDisplayName` and `authorRole` from [§3.4](authentication.md#adr012-34-ct01user-summaries) (null if
   the user is missing; the role is mapped to the API vocabulary `Learner`,
   `Instructor`, `Administrator` as in §10.1), `mine`, content and time. Hidden posts never appear in any
   Q&A read, for any role.
@@ -484,7 +484,7 @@ and cannot deadlock on report rows.
 `targetReference` (UUID text), `occurredFrom` (inclusive) and `occurredTo`
 (exclusive; RFC 3339, at most microsecond precision, `occurredFrom < occurredTo`
 when both are given), plus existing paging. Order `occurred_at` desc, then `id` desc.
-Rows carry `actorDisplayName` from §3.4. Invalid filter values are 400. Read-only
+Rows carry `actorDisplayName` from [§3.4](authentication.md#adr012-34-ct01user-summaries). Invalid filter values are 400. Read-only
 REPEATABLE READ; no export. Bindings: existing `AdminReportingController`,
 `ReportingResponses`, `AuditLogService`, `AuditLogRepository`.
 
@@ -603,7 +603,7 @@ carried. It is not `QuizSubmittedEvent` and never reaches Adaptive (ADR010 §9).
 never uses them for admission or message text, because the Assignment can be hidden,
 renamed or rebound between the grade commit and the listener. In the listener's own
 `REQUIRES_NEW` transaction, in this order: (1) `lockNotificationState(assignmentId)`
-(§3.3) as the first row lock; skip on empty (not published); (2) skip unless the event's
+([§3.3](assessment.md#adr012-33-ct10reminder-read--ld-07-option-a)) as the first row lock; skip on empty (not published); (2) skip unless the event's
 `learnerId` is in the locked `submittedLearnerIds` (the Submission still exists, as it
 always does: no deletion is approved); (3) read §3.1's context with the **locked**
 `lessonId`; skip unless the Course is published and, when bound, that Lesson is
@@ -767,7 +767,7 @@ public record LessonChange(UUID courseId, UUID lessonId, String publicationStatu
   scope (ADR001 §11) is IDs from published-course results, and this page includes
   hidden Courses. Admin `AdminCourseService`, after its own active-`admin` check,
   collects the distinct `instructorId` values of the page (at most 100) and calls
-  §3.4's `userSummaries` once; `instructorDisplayName` in the REST row is the
+  [§3.4's](authentication.md#adr012-34-ct01user-summaries) `userSummaries` once; `instructorDisplayName` in the REST row is the
   returned `displayName`, or null when the account is missing. A former Instructor
   whose role later changed keeps their name (rows are owned Courses, not a role
   directory). The hide response's single row (`CourseChange.course`) is named the
@@ -834,7 +834,7 @@ public record ModerationDecision(String decision, List<UUID> resolvedReportIds,
 ```
 
 The queue filters by one status (default `open`), ordered `created_at` ascending,
-then `id`, with existing paging. Admin adds reporter and author names (§3.4) and
+then `id`, with existing paging. Admin adds reporter and author names ([§3.4](authentication.md#adr012-34-ct01user-summaries)) and
 Course/Lesson titles (§3.1; for post targets through the post's Lesson). Post content
 is shown verbatim as plain text; hidden posts stay visible here only.
 
@@ -1016,7 +1016,7 @@ Issue's scope.
 
 **Still required:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
 CO12, CO16, AS09 (event), AS12 (unchanged), AS17, AD14 (event), AD16 (reporting),
-FE13/FE20–FE23/FE28 implementation and tests; QA06 execution of §15 (including B7-O14–O18, §21); runtime database
+FE13/FE20–FE23/FE28 implementation and tests; QA06 execution of [§15](verification-and-evaluation.md#adr012-acceptance-oracles--specified-not_run) (including B7-O14–O18, §21); runtime database
 grants within the §19.2 ceiling, added per consumer as dated CT17-P6 matrix
 revisions: the four deferred Interaction/Admin tables, `users` UPDATE (role,
 account_status) for CT12.user (r2 currently denies both), `courses`/`lessons`

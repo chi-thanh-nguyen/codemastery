@@ -136,7 +136,7 @@ As a Learner, update skill mastery after quizzes and receive guidance to skip kn
 - A submitted skill-tagged quiz updates assessed skills and their map.
 - Lessons covering only Mastered skills become skippable/test-out.
 - A Weak skill with an unmastered prerequisite produces an explained prerequisite remedial recommendation first.
-  - Refinement ([ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing)): only a direct prerequisite with a published Lesson is a remedial target; otherwise routing continues with the canonical next Lesson.
+  - Refinement ([ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing)): only a direct prerequisite with a published Lesson is a remedial target. Weak skills are searched in order, and the first one with such a candidate decides; if none has one, routing continues with the canonical next Lesson, and with no incomplete Lesson it gives no guidance.
 - An advanced Lesson warns about an unmastered prerequisite without blocking access.
 - Strong-foundation and Loops-gap seeded profiles in the same Course receive different next-Lesson recommendations.
 

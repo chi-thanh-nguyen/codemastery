@@ -2445,7 +2445,7 @@ Original record: [ADR016 §7 clauses](https://github.com/chi-thanh-nguyen/codema
 
 Original record: [ADR001 §13](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md#L881-L904).
 
-> **Historical proposal, superseded within Batch 1 scope on 8 November 2026.** [ADR005](adaptive-learning.md) is the normative delegated approval for CT40, CT05 and CT06.production/enablement, including U08/U09 and exact existing locations. The original proposal below remains verbatim as history; its unresolved bindings are replaced by ADR005, whose PR integration and implementation remain separate.
+> **Historical proposal, superseded within Batch 1 scope on 8 November 2026.** [ADR005](adaptive-learning.md) is the normative delegated approval for CT40, CT05 and CT06.production/enablement, including U08/U09 and exact existing locations. The text below is an adapted summary of the original proposal, kept as history; the linked original governs its exact wording. Its unresolved bindings are replaced by ADR005, whose PR integration and implementation remain separate.
 
 The detailed [CT06 reconciliation and proposal](../adaptive-learning.md#19-ct06-reconciliation-and-completion-proposal)
 records Codex's scoped technical selection, prepared/revalidated 2026-10-19
