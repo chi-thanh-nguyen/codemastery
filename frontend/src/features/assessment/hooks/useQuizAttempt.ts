@@ -30,8 +30,10 @@ class AttemptRecord {
     expiry: ReturnType<typeof setTimeout> | undefined;
     submission = false;
     valid = true;
+    readonly lifetime?: AbortSignal;
     constructor(readonly course: string, readonly quiz: string, readonly id: string, readonly generation: number, readonly auth: AuthContextValue, readonly key: string) {
-        auth.sessionSignal?.addEventListener('abort', this.discard, { once: true });
+        this.lifetime = auth.sessionSignal;
+        this.lifetime?.addEventListener('abort', this.discard, { once: true });
     }
     current = () => this.valid && this.auth.isCurrent(this.generation);
     owns = (owner: symbol) => this.current() && this.owner === owner;
@@ -45,7 +47,8 @@ class AttemptRecord {
     discard = () => {
         this.valid = false; this.reading++; this.cancelDebounce(); clearTimeout(this.expiry);
         this.confirmed = {}; this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access', loading: false, submitting: false });
-        records.delete(this.key);
+        if (records.get(this.key) === this) records.delete(this.key);
+        this.lifetime?.removeEventListener('abort', this.discard);
     };
     expired() { return this.state.attempt?.status === 'overdue' || !!this.state.attempt && Date.now() >= Date.parse(this.state.attempt.expiresAt); }
     timeUp() { this.cancelDebounce(); this.publish({ saveState: 'Time is up' }); }
@@ -61,6 +64,8 @@ class AttemptRecord {
         this.confirmed = fromAttempt(a); this.publish({ attempt: a }); this.armExpiry();
     }
     finish(result: B3AttemptResult) {
+        // Terminal state belongs to this view only: a later mount must read again, including access.
+        if (records.get(this.key) === this) records.delete(this.key);
         this.cancelDebounce(); clearTimeout(this.expiry);
         const discardedNotice = this.state.dirty;
         this.confirmed = {}; this.publish({ submittedResult: result, localAnswers: {}, dirty: false, differingIds: [], discardedNotice, loading: false });
@@ -200,7 +205,8 @@ export function useQuizAttempt(courseId?: string, quizId?: string, attemptId?: s
             if (![courseId, quizId, attemptId].every(validQuizId)) record.publish({ loading: false, loadErrorStatus: 400, loadErrorMessage: 'Invalid attempt link.' });
             else void record.read(owner, true);
         } else record.publish({ loading: false });
-        return () => { record.flush(owner); record.cancelDebounce(); if (record.owner === owner) record.owner = null; record.reading++; };
+        return () => { record.flush(owner); record.cancelDebounce(); if (record.owner === owner) record.owner = null; record.reading++; if (record.state.submittedResult) record.discard(); };
     }, [record, owner]);
-    return { ...state, setAnswer: (question: string, mask: boolean[]) => record.setAnswer(owner, question, mask), flushSavePoint: () => record.flush(owner), checkAgain: () => record.read(owner), retryLoad: () => record.read(owner, true), reconcileUseLocal: () => record.choose(owner, true, state), reconcileUseServer: () => record.choose(owner, false, state), submit: () => record.submit(owner) };
+    const visible = record.owner === owner ? state : { ...state, loading: true, attempt: null, submittedResult: null, localAnswers: {} };
+    return { ...visible, setAnswer: (question: string, mask: boolean[]) => record.setAnswer(owner, question, mask), flushSavePoint: () => record.flush(owner), checkAgain: () => record.read(owner), retryLoad: () => record.read(owner, true), reconcileUseLocal: () => record.choose(owner, true, state), reconcileUseServer: () => record.choose(owner, false, state), submit: () => record.submit(owner) };
 }

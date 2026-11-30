@@ -167,6 +167,13 @@ test('FE10 CLI production lifecycle, full-set save, results and responsive theme
             await page.getByRole('heading',{name:'Question review',exact:true}).waitFor();
             if(writes.filter(w=>w.path.endsWith('/submission')).length!==1)fail('Unknown submission replayed');
             await page.unroute(submitMatcher);
+            const terminalResultMatcher=u=>u.pathname.endsWith('/attempts/'+attempt+'/result');let firstTerminalRead=true;
+            await page.route(terminalResultMatcher,route=>{if(firstTerminalRead){firstTerminalRead=false;return route.fulfill({status:409,contentType:'application/problem+json',body:'{}'});}return route.continue();});
+            await page.getByRole('button',{name:'Attempt history',exact:true}).click();await page.getByRole('button',{name:'View result',exact:true}).first().click();
+            await page.getByRole('heading',{name:'Result not ready yet',exact:true}).waitFor();
+            const terminalRead=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/attempts/'+attempt));
+            await page.getByRole('link',{name:'Back to attempt',exact:true}).click();await terminalRead;
+            await page.getByRole('heading',{name:'Question review',exact:true}).waitFor();await page.unroute(terminalResultMatcher);
             await page.goto(base+course+'/attempts/'+attempt);
             await page.getByRole('heading',{name:"We can't show this result from this link"}).waitFor();
             if(errors.length)fail(errors.join('; '));

@@ -20336,7 +20336,7 @@ no checkbox in Issue #195 is completed merely from source presence.
 | Explicit start/reopen — D12-1 | Production routes absent; 200 outcome rejected | Start action reserved synchronously; 200 notice, 201 new attempt, 409/unknown history reconciliation; all reopening reads exact identity | Deferred/state/page tests; real start, 200-existing response, Back/Forward/reload without another start |
 | Query identities — G3/G6, CT16.routes | Recommended names not technically recorded under available authority | Delegated decision in setup; every result link uses `quizId`, attempt links use `attemptId`; missing attempt identity reads page 0 size 1 | Link/route tests, malformed result handled before dispatch, real reload/direct invalid-link state. No personal owner confirmation claimed |
 | Complete summaries vs hints — G2, D10-2, D11-3 | No shared course document cache | Current-document complete summary, validated navigation provenance, optional practice difficulty hint, one bounded sequential lookup per course, cancellation and session cleanup | Complete/partial/stale navigation, first-page bound and no-result lookup tests; real S10→intro cache use. Mutable offset lookup is not proof of absence |
-| D11-1 state machine | alive-only ownership and recursive save continuation risked losing unmounted outcomes | Document-owned record, one save in flight, sequence/owner/session checks, one-second debounce, full-set saves and defined leave/navigation save points | 33 hook tests; delayed successful browser response plus newer local edit; no mutation replay after network failure |
+| D11-1 state machine | alive-only ownership and recursive save continuation risked losing unmounted outcomes | Document-owned record, one save in flight, sequence/owner/session checks, one-second debounce, full-set saves and defined leave/navigation save points | 34 hook tests; delayed successful browser response plus newer local edit; no mutation replay after network failure |
 | Failed/unknown save reconciliation — ADR011 §5, D11-1 | Uncertain ownership and stale UI callbacks | Suspend saving/Submit, authoritative read, editable local answers, explicit local/server choice tied to the presented snapshot | Deterministic checking/edit/reconciliation/stale-choice tests; browser abort→Reconcile→explicit Save my answers |
 | Mandatory final save — ADR011 §5 | Conditionally skipped when already Saved | Submit reserves before render, waits for any save, always performs a distinct final full-set save, POSTs the same set after valid 200 | Saved/Pending/Saving, duplicate-admission, failed final save, denied final save, expiry/session boundary tests; browser asserts exactly PUT then POST with identical bodies |
 | Submission uncertainty — ADR007 §9, ADR011 §5 | Generic failure invited unsafe retry | Known atomic HTTP 500 is a deliberate retry; other uncertainty reads before further mutation | Browser loses response after a real server commit: read returns the stored result, exactly one POST. No frontend cross-tab durability guarantee |
@@ -20371,6 +20371,7 @@ not close an independent review finding on another reviewer's behalf.
 | FE10-A15 | P2 | A late start response could navigate after the intro had been left; unknown start could reopen admission before history settled | Mount/current-session ownership plus synchronous history-reconciliation reservation; page/state regression passes |
 | FE10-A16 | P3 | OpenAPI AS08 implementation metadata still said AS12/AD13 unavailable | Descriptions/status metadata reconciled against current producers; public contracts unchanged |
 | FE10-A17 | P2 | During author iteration, a denied final save could be relabelled Check failed by the final-save wrapper | Preserve No access and do not issue another read or POST; 401/403/404 final-save tests pass |
+| FE10-A18 | P2 | A terminal attempt retained in the document map could skip its exact read on a later mount | Terminal records are removed from the reusable map; terminal private state is purged on unmount, and an unadmitted view exposes only loading. Repeated submitted mounts and the real browser exact-attempt GET oracle pass |
 
 GitHub review/inline-comment APIs and the 100-thread snapshot returned no review
 findings for the incoming head. SonarCloud's unresolved-issue API returned 0;
@@ -20394,8 +20395,8 @@ git diff --check
 ```
 
 The broad frontend selection passed **1062 tests / 12 files**. After the final
-lifecycle/provenance refinements, the focused selection passed **347 tests / 4
-files** (70 API, 33 hook, 21 page and 223 route tests). These overlap and must not
+lifecycle/provenance refinements, the focused selection passed **348 tests / 4
+files** (70 API, 34 hook, 21 page and 223 route tests). These overlap and must not
 be added. Final typecheck/production build passed; Vite's existing >500kB chunk
 warning remains, with no dependency change. Shared presentation tests print
 jsdom's unsupported document-navigation diagnostic; real navigation was checked
@@ -20427,7 +20428,7 @@ or production infrastructure. Vite serves the marked production build against
 the run's real backend/PostgreSQL/MinIO. The CLI runs while the normal lifecycle
 coordinator owns the checkout; the session is closed and its scratch scripts are
 removed before teardown. The final FE10/FE11 selection passed **2/2** and CT34
-verified all seven owned resources absent.
+verified all seven owned resources absent. After A18, the FE10-only CLI case was rerun (1/1) with an explicit same-document terminal re-entry GET oracle; it also verified complete cleanup.
 
 Real-backend browser coverage: production S10 and explicit start; single-choice,
 multiple-choice and True/False; debounced and question-navigation saves; reload,
