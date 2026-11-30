@@ -40,8 +40,9 @@ Complete Contract Approval & Integration Preparation”**. That instruction dele
 technical selection, approval, necessary prerequisite slices and traceable amendments.
 It does not represent personal technical review by the Leader or the module owners.
 No implementation, deployment, release, residual-risk acceptance, protection bypass
-or merge is authorized. The approval applies to these recorded bytes; **the PR is
-pending integration into `main`**. `DELEGATED_APPROVED` has the meaning in the
+or merge was authorized by that approval. The PR was pending integration at the
+8 November preparation; the [9 November confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L3-L7)
+records the later integration. Approval still applies only to the named scopes. `DELEGATED_APPROVED` has the meaning in the
 [decision index](README.md#approval-status-labels), not GitHub review approval.
 
 Inspected baseline: `main` **b51f03ffe7300b607bcdb6962b07018f6bf69460**; PR
@@ -450,9 +451,13 @@ new capability requirements do not export JPA repositories/entities.
 | Mastery | `modules/adaptive/application/mastery/AdaptiveSettingsService.java` validates/orchestrates U08/U09; `MasteryCalculator.java`/`MasteryStateClassifier.java` pure arithmetic. `MasteryUpdateService.java` later implements history/reclassification under CT08/CT22. |
 | API | `modules/adaptive/api/controller/SkillController.java`, `AdaptiveSettingsController.java`; `api/dto/SkillRequests.java`, `SkillResponse.java`, `SkillGraphResponse.java`, `AdaptiveSettingsRequest.java`, `AdaptiveSettingsResponse.java`. |
 
-The normative wire schemas/operations are in [OpenAPI](../api/openapi.yaml), marked
-**APPROVED_NOT_IMPLEMENTED** per new operation. This status does not reclassify
-the six existing implemented paths. Every selected operation requires current
+[OpenAPI](../api/openapi.yaml) owns the normative wire representations.
+`APPROVED_NOT_IMPLEMENTED` was the status of the new operations at the 8 November
+2026 Batch 1 approval, not a current implementation verdict. The current
+[SkillController](../../backend/src/main/java/com/codemastery/modules/adaptive/api/controller/SkillController.java)
+and [AdaptiveSettingsController](../../backend/src/main/java/com/codemastery/modules/adaptive/api/controller/AdaptiveSettingsController.java)
+bind these operations. Their presence does not establish independent acceptance.
+Every selected operation requires current
 authentication and **owning Instructor**, including reads. No Administrator
 inheritance, anonymous authoring, learner graph-authoring read or answer-key exposure.
 Future CT33 owns its distinct learner/instructor mastery view.
@@ -696,8 +701,10 @@ Unavailable/inconsistent provider → 500. Adaptive separately checks existence 
 **any** `LearnerSkillMastery` row for its own Course skills. Both are existence
 probes, not full history loading, counting or per-learner recomputation. They run
 after the Course guard is acquired and only when thresholds change. This read is
-approved only as the prerequisite to this lifecycle decision; CT04 start/submission/
-results and actorless evidence APIs remain unapproved. No new Question/Course field.
+approved only as the prerequisite to this lifecycle decision. At the 8 November
+approval it did not approve CT04 start/submission/results or actorless evidence APIs;
+those require their separately scoped [Batch 3](assessment.md#adr007-1-authority-baseline-and-provenance)
+and [Batch 6](#adr011-ct08execution) contracts. No new Question/Course field.
 
 CT04/CT08 must serialize **first submitted evidence and first mastery-row creation**
 with this same Course-root mutex, before lower-level writes. If submission commits
@@ -1006,8 +1013,10 @@ four prerequisite approval histories, five HARD edges, CT24 arithmetic, latest-
 attempt policy and CT36 small-sample obligation are preserved. CT05.bindings r1
 keeps its five 204 outcomes; its direct frontend consumer now requires the bounded
 CT16 extension below. No implementation, deployment, release, risk acceptance,
-GitHub approval, ruleset change, bypass or merge is authorized. PR #228 remains
-pending protected integration; none of these new revisions is integrated into main.
+GitHub approval, ruleset change, bypass or merge was authorized by this correction.
+PR #228 was pending protected integration during the 9 November correction;
+[its subsequent integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L3-L7)
+updates that historical state without waiving current review or implementation gates.
 
 <a id="adr005-settings-put-validator-correction"></a>
 
@@ -1141,7 +1150,7 @@ All seventeen checkpoints are **DELEGATED_APPROVED** in the stated scopes.
 | CP-058 | CT25.binding / #141 | `CT25-BINDING-2026-11-12-r1` | §11 | CP-053, CP-049; CP-027, CP-024 (both apply) |
 | CP-059 | CT33.results / #149 | `CT33-RESULTS-2026-11-12-r1` | §12 | CP-026 |
 | CP-060 | CT08.failure / #49 | `CT08-FAILURE-2026-11-12-r1` | §5 | CP-057 |
-| CP-061 | CT33.insights / #149 | `CT33-INSIGHTS-2026-11-12-r1` | §14 | CP-059; ADR010 §3.1 (pending integration) |
+| CP-061 | CT33.insights / #149 | `CT33-INSIGHTS-2026-11-12-r1` | §14 | CP-059; ADR010 §3.1 (pending integration at the 12 November baseline) |
 | CP-062 | CT08.verification-plan / #49 | `CT08-VERIFICATION-PLAN-2026-11-12-r1` | §16 | CP-060 |
 | CP-063 | CT33.rest / #149 | `CT33-REST-2026-11-12-r1` | §15 | CP-056, CP-061; CP-054 (applies) |
 
@@ -1766,8 +1775,13 @@ No other learner data, no export and no cross-Course aggregation.
 
 Original record: [ADR011 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md#L724-L803).
 
-OpenAPI's Batch 6 paths are normative and **APPROVED_NOT_IMPLEMENTED**. All are
-authenticated GETs in one REPEATABLE READ read-only snapshot with `Cache-Control:
+[OpenAPI](../api/openapi.yaml) owns the normative Batch 6 representations.
+`APPROVED_NOT_IMPLEMENTED` describes their 12 November 2026 approval-time state.
+The current [MasteryController](../../backend/src/main/java/com/codemastery/modules/adaptive/api/controller/MasteryController.java),
+[RecommendationController](../../backend/src/main/java/com/codemastery/modules/adaptive/api/controller/RecommendationController.java)
+and [LearnerInsightsController](../../backend/src/main/java/com/codemastery/modules/adaptive/api/controller/LearnerInsightsController.java)
+bind the reads below; implementation and independent acceptance remain separate.
+All are authenticated GETs in one REPEATABLE READ read-only snapshot with `Cache-Control:
 no-store`, existing paging defaults and bounds, and CT18.minimum errors (400 malformed
 UUID or page, 401, 403, 404, 500). Bindings: existing `MasteryController`,
 `RecommendationController`, `LearnerInsightsController` and their DTO files
@@ -2435,17 +2449,18 @@ Original record: [ADR001](https://github.com/chi-thanh-nguyen/codemastery/blob/9
 
 The detailed [CT06 reconciliation and proposal](../adaptive-learning.md#19-ct06-reconciliation-and-completion-proposal)
 records Codex's scoped technical selection, prepared/revalidated 2026-10-19
-under Leader delegation;
-new clauses remain pending owner review, explicit Leader sign-off and protected
-integration. Effective ADR002 CT06.prototype/CT24.calculation remain unchanged.
+under selection/proposal delegation. Its new clauses then required owner review,
+explicit Leader sign-off and protected integration; [Batch 1](#adr005-amendments-prerequisites-and-compatibility)
+later resolved only the named U08/U09 and production/readiness contracts. Effective ADR002 CT06.prototype/CT24.calculation remain unchanged.
 
 Course owns `adaptive_enabled`, `adaptive_settings`, content publication and
 Instructor ownership; Adaptive owns skills, mappings, graph/mastery validation;
 Assessment owns questions, tagged evidence and the coverage population. U08
-Course-settings read/write and U09 CT40.coverage remain unresolved concrete
-bindings. Existing `AdaptiveSettingsService.java` supplies location/responsibility,
+Course-settings read/write and U09 CT40.coverage were unresolved concrete
+bindings in that proposal; their later approved scope is in the
+[Course configuration guard](course.md#course-configuration-transaction-guard) and [Assessment coverage](#adr005-assessment-coverage). Existing `AdaptiveSettingsService.java` supplies location/responsibility,
 not permission to call Course/Assessment repositories, entities or internal
-adapters. CT06 selects no new Java interface/signature, structural lookup, event,
+adapters. That proposal selected no new Java interface/signature, structural lookup, event,
 transaction propagation or persistence field. CT40 retains its structural/skill/
 coverage boundaries, CT24 callable shapes, CT08 execution and CT22 Course progress
 participation. Consumed CT01 identity and CT03 ownership assertions do not approve
@@ -2548,16 +2563,20 @@ Late auto-finalization uses logical expiry time in that tuple, not delivery orde
 An event alone is not authoritative latest-history proof; the actual history/read,
 duplicate/replay orchestration stays a Batch 6 execution obligation.
 
-Only evidence-shape authoring/conforming doubles for AS12/AD13 is unlocked by this
-slice. **No** Spring listener phase, sync/async execution, propagation, publication
-commit coupling, delivery guarantee, replay mechanism, Course progress callable,
-notification subscription or diagnostic initialization is approved. AS12 producer,
-AD13 orchestration, CO15 participant and QA04 real rollback proof remain distinct.
-CT08.execution/failure/verification-plan and CT22.atomic remain pending in Batch 6;
-CT28 remains Batch 7. The architectural requirement that mastery and related
-LessonProgress succeed/fail together is unchanged and cannot be satisfied by this
-schema or a mocked callback. Do not wire partial real integration while those gates
-remain unresolved. ADR001 §9's remaining deferrals stay effective.
+The 9 November 2026 evidence-only approval unlocked evidence-shape authoring and
+conforming doubles for AS12/AD13. It did not approve listener phase, execution,
+propagation, publication coupling, delivery guarantees, replay, Course progress
+callables, notification subscription or diagnostic initialization. The later
+[Batch 6 execution](#adr011-ct08execution), [failure](#adr011-ct08failure),
+[verification-plan](verification-and-evaluation.md#adr011-ct08verification-plan)
+and [CT22.atomic](course.md#adr011-3-ct22atomic--course-participation-and-execution-reads)
+approvals resolve only their named scopes; Batch 7 separately governs
+[Interaction subscriptions](interaction-and-administration.md#adr012-notification-events-and-subscriptions).
+The payload contract itself grants none of those approvals and supplies no replay
+mechanism. AS12 production, AD13 orchestration, CO15 participation and QA04 real
+rollback proof remain distinct. Mastery and related LessonProgress must succeed
+or fail together; a schema or mocked callback cannot establish that guarantee.
+Other ADR001 §9 deferrals remain effective unless explicitly superseded.
 
 <a id="adr007-16-as08-ancestry-assertion-companion--26-november-2026"></a>
 

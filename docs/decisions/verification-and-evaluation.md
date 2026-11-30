@@ -4,6 +4,12 @@ This reference owns the binding decisions, rationale and approval provenance for
 
 Test placement and isolation, deterministic oracles, evidence boundaries, datasets, browser fixtures, CI allocation and academic evaluation. The testing guide owns commands; a specified case is not an executed or independently accepted result.
 
+Within retained original slices, `specified, NOT_RUN` labels and scaffold
+observations describe the linked source baseline, not current suite results.
+[Testing](../testing.md) owns later revision-bound execution evidence. Unresolved
+approval, acceptance and operational gates remain effective unless an explicit
+scoped successor resolves them.
+
 ## Decision and revision map
 
 | Source | Revision and disposition | Effective scope |
@@ -197,8 +203,12 @@ Approval, Dependency Reconciliation & GitHub Synchronization”**. This is
 **Codex's delegated technical approval under this explicit Project Leader
 instruction**, not personal Leader approval, module-owner review or a GitHub
 APPROVE review. Only the six decisions marked **DELEGATED_APPROVED** below are
-approved. Two mandatory CT17 checkpoints remain **PENDING_LEADER_INPUT**.
-Batch 4 is therefore **partially approved**. No prior effective contract is amended.
+approved by this 9 November record. At that date two CT17 checkpoints were
+**PENDING_LEADER_INPUT**, so Batch 4 was **partially approved**. The subsequent
+[CT17 r2 disposition](release-and-deployment.md#adr009-authority-and-exact-revised-disposition)
+completes only CP-033/034's named technical scope; resource provisioning,
+measurement, risk acceptance and operations remain separate. No prior effective
+contract is amended by this earlier record.
 
 The instruction authorizes technical selection, compatible necessary prerequisites,
 documentation and bounded Issue/Project synchronization, and one open PR. It excludes
@@ -245,6 +255,11 @@ assessment guard/quiz-expiry approvals authorize broader work here.
 ## Inventory and dependency disposition
 
 Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L59-L79).
+
+This is the original 9 November inventory. The pending CP-033/034 rows describe
+that date; the [r2 successors](release-and-deployment.md#adr009-authority-and-exact-revised-disposition)
+replace those whole-checkpoint dispositions, while CP-030 has its own
+[fixture r2 amendment](#adr008-f1f2-fixture-amendment--10-november-2026).
 
 | CP | Slice / owning Issue | Exact revision | Disposition and scope |
 | --- | --- | --- | --- |
@@ -429,14 +444,14 @@ API, fixture dataset or dependency is created/authorized for implementation here
 | Behavior and owning contract | Existing placement | Evidence responsibility and remaining gate |
 | --- | --- | --- |
 | Course progress/resume and authoring, ADR006 | `modules/course/LessonProgressServiceTest.java`; `modules/course/application/service/EnrollmentServiceTest.java` only for its membership responsibility; `integration/EnrollmentIntegrationTest.java`, `integration/CourseCatalogueIntegrationTest.java`, `integration/repository/CourseRepositoryIntegrationTest.java` for their matching read/mapping/constraint responsibilities | Course/QA02: authorization, ordering, hidden/missing equivalence, idempotency and real persistence/races. Do not put unrelated authoring tests in Enrollment suites. Dedicated authoring unit placement is a recorded gap if these responsibilities cannot contain it. |
-| CT23 question/quiz authoring and publication; CT04 start/save/submit/results, ADR007 | `modules/assessment/AttemptServiceTest.java`, `modules/assessment/QuizGradingServiceTest.java`; `integration/AuthorizationIntegrationTest.java` for real endpoint authorization/no denied effects; `integration/AdaptiveLearningFlowIntegrationTest.java` for Assessment participation in the actual adaptive flow | Assessment owns B3-O01–O13 and reviewed grading values. QA01/QA03 record real security/PG/flow evidence. A dedicated QuestionBank/Quiz authoring unit or standalone Assessment integration suite is a placement gap; no unrelated submission test absorbs it. |
-| File submission/deadline/replacement/manual grading, CT10 | `modules/assessment/SubmissionServiceTest.java`; real access-denial cases in `integration/AuthorizationIntegrationTest.java` | Assessment/QA10; CT09/CT10 policies and isolated storage configuration still pending. Dedicated storage success/rollback/recovery integration placement remains a gap requiring a bounded structural decision. Manual grading never triggers real-time mastery. |
+| CT23 question/quiz authoring and publication; CT04 start/save/submit/results, ADR007 | `modules/assessment/AttemptServiceTest.java`, `modules/assessment/QuizGradingServiceTest.java`; `integration/AuthorizationIntegrationTest.java` for real endpoint authorization/no denied effects; `integration/AdaptiveLearningFlowIntegrationTest.java` for Assessment participation in the actual adaptive flow | Assessment owns B3-O01–O13 and reviewed grading values. QA01/QA03 record real security/PG/flow evidence. The 9 November dedicated authoring-unit gaps are refined only by the later [AS05 placement](#as05-question-bank-unit-placement) and [AS06 allocation](#as06-compositionpublication-placement-confirmation). No unrelated submission suite absorbs these responsibilities, and no general standalone Assessment suite is approved by this row. |
+| File submission/deadline/replacement/manual grading, CT10 | `modules/assessment/SubmissionServiceTest.java`; real access-denial cases in `integration/AuthorizationIntegrationTest.java` | Assessment/QA10; the 9 November allocation awaited CT09/CT10 and dedicated storage placement. [Batch 5](#adr010-14-errors-acceptance-obligations-and-retained-gates) supplies the bounded policy/oracles; [the later integration allocation](#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites) approves the exact storage suite. Real isolated configuration/qualification remain required. Manual grading never triggers real-time mastery. |
 | Graph/settings/pure mastery, ADR005 including §§13/15/16 | `modules/adaptive/skillgraph/SkillGraphTest.java`; `modules/adaptive/mastery/AdaptiveSettingsServiceTest.java`, `MasteryCalculatorTest.java`, `MasteryStateClassifierTest.java`; existing two Adaptive integration suites for actual guard/locking/HTTP/transaction obligations | Adaptive/QA03/QA04 preserve B1-O01–O19 and N1-01–06, exact rational policy, DAG isolation, threshold-history race, conditional HTTP and no-content framing. Pure arithmetic does not establish production aggregation or concurrency. |
-| Production evidence update/atomic execution, CT08/CT22.atomic | `modules/adaptive/mastery/MasteryUpdateServiceTest.java`; `modules/adaptive/listener/QuizSubmittedEventListenerTest.java`; `integration/AdaptiveLearningFlowIntegrationTest.java`, `integration/MasteryProgressTransactionIntegrationTest.java` | QA03/QA04: real successful commit, induced rollback on either side, duplicate/failure/replay according to future effective CT08 contracts. CT08.evidence approval alone does not supply execution/failure or Course atomic participation. |
-| Diagnostic/routing/difficulty/reasons, CT25/CT07/CT24.decision | `modules/adaptive/mastery/PlacementDiagnosticServiceTest.java`; `modules/adaptive/decision/AdaptiveDecisionEngineTest.java`, `NextLessonResolverTest.java`, `PracticeDifficultySelectorTest.java`; existing Adaptive flow integration suite | Adaptive/QA03: await owning callable/oracle revisions; preserve canonical order, no prerequisite hard block and course isolation. No new thresholds or decision policy here. |
-| Notifications/reminders, CT11/CT26–CT30; Admin users, CT12/CT31 | `modules/interaction/DeadlineReminderSchedulerTest.java`, `NotificationEventListenerTest.java`; `modules/admin/UserManagementServiceTest.java`; real authorization cases in `integration/AuthorizationIntegrationTest.java` | Interaction/Admin/QA06: actual event creation/delivery, deadline boundaries, authorization and audit cardinality need their owning contracts. Dedicated Q&A/reporting/audit unit/integration inventories not present remain gaps; no broad reassignment into a misleading existing suite. |
+| Production evidence update/atomic execution, CT08/CT22.atomic | `modules/adaptive/mastery/MasteryUpdateServiceTest.java`; `modules/adaptive/listener/QuizSubmittedEventListenerTest.java`; `integration/AdaptiveLearningFlowIntegrationTest.java`, `integration/MasteryProgressTransactionIntegrationTest.java` | QA03/QA04: real successful commit and induced rollback on either side under the later [CT08 execution/failure contracts](adaptive-learning.md#adr011-ct08execution), with their no-automatic-replay boundary. CT08.evidence alone supplies neither execution/failure nor Course atomic participation. |
+| Diagnostic/routing/difficulty/reasons, CT25/CT07/CT24.decision | `modules/adaptive/mastery/PlacementDiagnosticServiceTest.java`; `modules/adaptive/decision/AdaptiveDecisionEngineTest.java`, `NextLessonResolverTest.java`, `PracticeDifficultySelectorTest.java`; existing Adaptive flow integration suite | Adaptive/QA03: the 9 November allocation awaited owning callables/oracles; [Batch 6](adaptive-learning.md#adr011-inventory-dependency-order-and-dispositions) later supplies their exact revisions. Preserve canonical order, no prerequisite hard block and course isolation. This placement approves no threshold or decision policy. |
+| Notifications/reminders, CT11/CT26–CT30; Admin users, CT12/CT31 | `modules/interaction/DeadlineReminderSchedulerTest.java`, `NotificationEventListenerTest.java`; `modules/admin/UserManagementServiceTest.java`; real authorization cases in `integration/AuthorizationIntegrationTest.java` | Interaction/Admin/QA06: actual event creation/delivery, deadline boundaries, authorization and audit cardinality need their owning contracts. Dedicated Q&A/reporting/audit placement gaps in this 9 November inventory require their own scoped additions; the later [Interaction/Admin integration allocation](#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites) resolves only its named suite/cases. No broad reassignment into a misleading existing suite. |
 | Deterministic profiles and evaluation, CT15/CT36 | `modules/adaptive/evaluation/AdaptiveProfileScenarioTest.java`; existing `support/ScenarioLoader.java`, `support/fixtures/SkillGraphFixtures.java`; versioned existing `backend/src/test/resources/adaptive-scenarios/` locations | Adaptive/QA05: two contrasting profiles and independent measures after CT36/CT07/runtime approvals. Helpers/scaffold names are not approved datasets or oracles; do not infer a passed target. |
-| Frontend and actual learner/adaptive journeys | Existing feature/component suites in the approved structure; `e2e/tests/learner-flow.spec.ts`, `e2e/tests/adaptive-flow.spec.ts` | Frontend/QA08; CT34 runner/lifecycle here, CT19/CT35 cases/data and CT20.F allocation remain pending. Presentation doubles do not prove REST/PG/security. New feature test locations still require explicit structural approval. |
+| Frontend and actual learner/adaptive journeys | Existing feature/component suites in the approved structure; `e2e/tests/learner-flow.spec.ts`, `e2e/tests/adaptive-flow.spec.ts` | Frontend/QA08; CT34 owns runner/lifecycle. The 9 November allocation awaited [CT19 cases/data](#adr013-ct19--learner-e2e-suite-f20), [CT35](#adr013-ct35--adaptive-e2e-suite-f21) and [CT20.F](#adr013-ct20f--final-coverage-allocation-u33u34), whose later records define their approved scopes. Presentation doubles do not prove REST/PG/security. New feature test locations still require explicit structural approval. |
 
 Retain `AbstractIntegrationTest`'s shared per-JVM disposable PostgreSQL container,
 dynamic datasource, Flyway/validate, no persistent reuse and scheduler-disabled
@@ -1594,12 +1609,15 @@ Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L655-L663).
 
-After §16.1, all 100 roadmap checkpoints carry a technical approval record: CP-001–063
-are integrated on `main` (ADR004–ADR011), CP-064–090 are in open PR #244 and CP-091–100
-in open PR #245. This is technical approval only: 37 of the 100 are not integrated,
-the practice-difficulty consumption decision reopened by §18.4 was decided by the Leader and specified in §19 (outside the 100),
-none of ADR005–ADR013 has an approving GitHub review, and no checkpoint implies
-implementation, test evidence, deployment or risk acceptance.
+The 15 November 2026 §16.1 reconciliation recorded technical approval for all
+100 roadmap checkpoints: CP-001–063 were integrated on `main` (ADR004–ADR011),
+CP-064–090 were in then-open PR #244 and CP-091–100 in then-open PR #245.
+Its count of 37 unintegrated checkpoints is historical. Technical approval alone
+establishes no implementation, test, deployment or risk acceptance;
+the practice-difficulty consumption decision reopened by §18.4 was subsequently
+decided by the Leader and specified in §19 (outside the 100). The original report's
+missing-review observation also belongs to that snapshot.
+Current review and integration require exact-revision evidence.
 
 <a id="adr013-ct15-f-assessment-2026-11-15-r2--sd04-per-difficulty-practice-quizzes"></a>
 
@@ -1932,13 +1950,13 @@ implementation exists on inspected main. Preserve FE01 D1–D4, Boot-managed
 JUnit/Mockito, ADR002 CT14.interim/NC-EVIDENCE-MODE and all existing approved paths.
 No whole CT14.coverage/Final approval or activation of the entire #87 proposal.
 
-Behavior depends on **CT16-2026-10-24-r1** in unmerged [Draft PR #102](https://github.com/chi-thanh-nguyen/codemastery/pull/102),
-exact **802ee19e38f22b35267bb51dfe04c8ee56b64acb**, including its canonical catalogue
-path correction. CT16 completeness certification preserves that behavior; no new
-behavioral prerequisite is invented. This CT14 PR is independently based on main,
-with an explicit integration dependency on #102. Do not treat its pending text as
-an effective main contract. Revalidate after that reviewed revision integrates;
-separate explicit implementation authority is still required. Existing consumed
+At the 24 October approval, behavior depended on **CT16-2026-10-24-r1** in
+then-unmerged [Draft PR #102](https://github.com/chi-thanh-nguyen/codemastery/pull/102),
+exact **802ee19e38f22b35267bb51dfe04c8ee56b64acb**, including its catalogue path
+correction. That original integration dependency is historical; [ADR004](governance.md#adr004-status-and-authority)
+later governs the exact named merged records. CT16 completeness supplies no new
+behavioral prerequisite or implementation authority. Actual consumer compatibility
+and exact-head review remain separate. Existing consumed
 CT01 protected-integration provenance is retained, not waived by this test contract.
 
 <a id="testing-exact-six-file-inventory-and-nonduplicated-case-allocation"></a>
@@ -2047,9 +2065,9 @@ Minimum's testing decisions. It does not certify executed coverage or approve
 all CT14, CT19/CT34/CT35, Final evaluation or deployment. No source/test/dependency
 is created or executed, and no implementation is authorized.
 
-Current #98/#101 have no corresponding automated behavior suites; that is missing
-implementation/evidence, not a reason to weaken CT01/CT16. Their scope discrepancies
-must be remediated separately; CT22 remains excluded. Every new determination
+At the 24 October inspection, #98/#101 lacked corresponding automated behavior
+suites. That missing evidence did not weaken CT01/CT16 or authorize their scope
+discrepancies. CT22 remained outside this test-contract approval. Every new determination
 stays LEADER_APPROVED, with #102's dependency explicit.
 The sole-Leader-CODEOWNER PR-authorship conflict, eligible independent human
 review, last-push approval, checks and exact-revision integration remain unresolved;
@@ -2159,8 +2177,11 @@ skipITs. Frontend uses existing **npm ci**, **npm test**, **npm run build** from
 frontend/. npm test is the existing Vitest script; this is not selection of CT34's
 Playwright runner, a new script/library or optional browser-harness dependencies.
 
-This approves adding the existing frontend test execution to its existing job;
-current ci.yml still performs install/build only and is unchanged by this task.
+The 25 October approval selected frontend test execution in the existing CI job;
+its `ci.yml` install/build-only observation describes that date. The current
+[frontend workflow](../../.github/workflows/ci-frontend.yml) executes `npm test`
+before `npm run build`. Workflow implementation and exact-head CI results remain
+separate from this technical approval.
 Preserve Backend/Frontend/CodeQL required contexts and security protections. Do
 not make a skipped, empty, failed or wrong-head suite green by ignoring its exit
 status. Record the resolved implementation head and actual checked-out revision;
@@ -3097,8 +3118,10 @@ matrix does not grant these new Course writes: a later authorized privilege scop
 is a deployment gate, not permission to run against a live database now.
 
 Project Approval is checkpoint completeness, Readiness is slice eligibility, and
-Status is workflow. Contract records stay pending protected integration. A defined
-local implementation slice can be Bounded while whole-Issue Admin/file/event/atomic
+Status is workflow. The original 9 November Batch 2 handoff kept its records
+pending protected integration; the [Batch 2 authority record](course.md#adr006-1-authority-baseline-and-exact-scope)
+identifies the scope and later integration context. A defined local implementation
+slice can be Bounded while whole-Issue Admin/file/event/atomic
 or producer gates remain blocked; no consumer is made Ready merely by this record.
 All original Issue content is retained except evidenced checkbox completion and
 dated appended history. Codex authored these decisions and documentation with AI
@@ -3111,7 +3134,9 @@ reported in the PR; no implementation/integration results are claimed here.
 
 Original record: [ADR007](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L508-L559).
 
-These are **specified, NOT_RUN** against Batch 3 implementation. Existing approved
+At the 9 November 2026 approval, these oracles were **specified, NOT_RUN**.
+Actual later execution must be established from revision-bound [testing evidence](../testing.md),
+not inferred from this oracle inventory. Existing approved
 Assessment AttemptServiceTest/QuizGradingServiceTest and integration suites may be
 used within their authorized scopes; no new test file, CT14 global allocation,
 CT34 runner, E2E case or framework is approved here. Additional placement expansion
@@ -3131,7 +3156,7 @@ requires its own scoped approval. QA04's transaction suite remains CT08-owned.
 | B3-O10 | Restart/multiple workers, hidden/LEFT/locked after start, failed earliest due candidate and multi-page passes preserve expiry grading and allow later candidates; config missing/invalid fails startup, disabled cannot accept late answers. |
 | B3-O11 | Own result/history and owner Instructor result; current membership/visibility enforced; no key on active/result/history paths; count/order/filter agree under concurrent writes. |
 | B3-O12 | Event rejects malformed constructors; producer detects omitted row/null correctness/foreign skill; complete auto/manual evidence preserves CT06 total ordering and unassessed skills. No claim that schema tests prove replay/atomic mastery. |
-| B3-O13 | First submission versus settings threshold change shares same Course root; threshold writer either precedes evidence or sees the barrier and rejects. Expiry never uses Instructor credentials. Real CT08/CT22 effects remain untested/unapproved. |
+| B3-O13 | First submission versus settings threshold change shares same Course root; threshold writer either precedes evidence or sees the barrier and rejects. Expiry never uses Instructor credentials. This 9 November Batch 3 oracle neither approved nor executed CT08/CT22 effects; later [Batch 6 verification](#adr011-ct08verification-plan) governs their exact obligations. |
 
 No previously effective approval is amended or superseded. ADR005 threshold
 freeze, validator semantics, evidence policy, coverage and owner guard are retained;
@@ -3145,8 +3170,10 @@ process-local expiry timers or full event execution are rejected as unnecessary 
 outside scope. No proposal to reopen earlier approvals is justified.
 
 All ten technical checkpoint decisions are complete in this record. CT23/CT04
-whole-Issue independent boundary review remains unverified; CT08 is **partial at
-Issue level**, evidence only. Original consumer approvals, AS01/AS04 artifacts,
+whole-Issue independent boundary review is not established by this record.
+The Batch 3 CT08 approval was **partial at Issue level**, evidence only; the later
+[execution and failure approvals](adaptive-learning.md#adr011-ct08execution)
+retain their separate authority and verification gates. Original consumer approvals, AS01/AS04 artifacts,
 actual bank/lifecycle/graded producers, configuration values, scheduler/deadline/
 privilege qualification, deterministic and PostgreSQL tests, frontend delivery,
 CT08/CT22 atomic integration, protected review/CI/main integration and separate
@@ -3167,18 +3194,11 @@ The project retains PostgreSQL 17 and existing Spring dependencies; no upgrade i
 
 Original record: [ADR007](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L560-L574).
 
-The dated preparation or remediation is retained in the original revision. Its decision-bearing corrections are incorporated in the owning clauses above; no runtime execution, independent human acceptance or broader approval follows. Executed local documentation checks: `git diff --check` passed. A temporary
-read-only Python audit parsed OpenAPI with duplicate-key rejection, resolved all
-513 internal references, checked 19 unique new secured operations/path parameters,
-verified all pre-existing OpenAPI values and lines remained in order, resolved 19
-new relative links/anchors, and matched all ten CP identifiers and thirteen HARD
-edges against the corrected register. Nine documentation/specification files only
-are changed. Learner response-schema closure contains no answer-key field.
-These checks passed; they are not external OpenAPI conformance certification or
-runtime behavior tests. No validator package was installed; no Batch 3 unit,
-PostgreSQL, scheduler, frontend, E2E or atomic event test was run. No independent
-GitHub/CODEOWNER approval or CI success is claimed here. Clock alignment and
-scheduler/transaction timing across real instances remain qualification gates.
+The 9 November preparation checked documentation and specification structure;
+it executed no Batch 3 application, database, scheduler, browser or atomic-event
+verification and supplied no independent approval. The complete dated check
+results remain at the original above. Clock alignment and real-instance scheduler
+and transaction timing remain qualification gates.
 
 <a id="adr010-14-errors-acceptance-obligations-and-retained-gates"></a>
 
@@ -3228,8 +3248,9 @@ is 409 at stage 7.
 
 The following oracles are **specified, NOT_RUN**. Placement follows ADR008 §5:
 `SubmissionServiceTest`, `AuthorizationIntegrationTest` and existing Course suites;
-the dedicated storage success/rollback integration placement remains the recorded
-gap that needs a bounded structural decision.
+the dedicated storage success/rollback placement was then a gap, later resolved
+only for the exact [approved integration suites](#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites).
+Real storage qualification and execution evidence remain separate.
 
 | Oracle | Required result |
 | --- | --- |
@@ -3276,11 +3297,9 @@ publicly exposed. No deployment, exposure or risk acceptance is implied.
 
 Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L683-L690).
 
-The dated preparation or remediation is retained in the original revision. Its decision-bearing corrections are incorporated in the owning clauses above; no runtime execution, independent human acceptance or broader approval follows. Executed documentation checks are reported in the pull request: `git diff --check`,
-OpenAPI parsing with duplicate-key rejection and reference resolution, relative
-link/anchor resolution and a checkpoint/edge check against the verified register.
-They are not runtime tests, external OpenAPI certification, storage qualification
-or independent review.
+The 12 November preparation checked documentation and specification structure.
+It supplied no runtime, storage-qualification or independent-review evidence;
+complete execution details remain at the original above.
 
 <a id="adr010-16-independent-review-corrections--12-november-2026"></a>
 
@@ -3288,11 +3307,12 @@ or independent review.
 
 Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L691-L708).
 
-The dated preparation or remediation is retained in the original revision. Its decision-bearing corrections are incorporated in the owning clauses above; no runtime execution, independent human acceptance or broader approval follows. An independent technical review of PR #235 at `de3df67` raised four non-blocking
-findings. Under the Leader's explicit remediation instruction for PR #235/#236,
-they are corrected **before integration and within the same r1 revisions**: no
-revision was ever effective, so no effective approval is amended. Checkpoint
-membership, IDs, scopes and every other clause are unchanged.
+Under the Leader's explicit PR #235/#236 remediation instruction, the
+12 November corrections were incorporated before integration within the same
+r1 revisions. No effective approval, checkpoint membership or unrelated scope
+changed. The owning clauses retain the timestamp, staged-error and download-race
+corrections and required oracles; their specification was not execution evidence.
+The original above preserves the reviewed revision and finding history.
 
 <a id="adr010-17-final-technical-review-remediation--13-november-2026"></a>
 
@@ -3300,13 +3320,13 @@ membership, IDs, scopes and every other clause are unchanged.
 
 Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L709-L730).
 
-The dated preparation or remediation is retained in the original revision. Its decision-bearing corrections are incorporated in the owning clauses above; no runtime execution, independent human acceptance or broader approval follows. A second independent technical review of PR #235 at `19ce6e0` found one approval-
-blocking defect and four lower findings in this record. Under the Leader's explicit
-instruction **“CodeMastery — Batch 5 & 6 Final Technical Findings Remediation”**
-they are corrected **before integration and within the same r1 revisions**, as in
-§16: no revision was ever effective, so no effective approval is amended. Checkpoint
-membership, IDs and scopes are unchanged; no schema, endpoint, dependency or
-architecture change is introduced.
+The Leader's “CodeMastery — Batch 5 & 6 Final Technical Findings Remediation”
+instruction authorized the 13 November pre-integration corrections within the
+same r1 revisions. The owning clauses retain unknown-commit object custody,
+NoSuchKey-only recovery, opaque timestamp tokens, transaction-free streaming and
+lazy multipart admission. Their oracles were specified, not executed application
+verification. The original above preserves the exact reviewed revision and
+finding history; checkpoint membership and unrelated contracts are unchanged.
 
 <a id="adr010-18-comprehensive-independent-review-remediation--13-november-2026"></a>
 
@@ -3314,11 +3334,13 @@ architecture change is introduced.
 
 Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L731-L755).
 
-The dated preparation or remediation is retained in the original revision. Its decision-bearing corrections are incorporated in the owning clauses above; no runtime execution, independent human acceptance or broader approval follows. Under the Project Leader's explicit **“CodeMastery — Execute All Independent
-Review Findings Remediation”** instruction, Codex corrects N-B5-01 and N-B5-02
-from the independent review of `6172c01`. These are pre-integration corrections
-within the existing r1 revisions; checkpoint membership, effective upstream
-contracts, storage operations, accepted types and authorization are unchanged.
+The Leader's “CodeMastery — Execute All Independent Review Findings Remediation”
+instruction authorized the 13 November pre-integration N-B5-01/N-B5-02 corrections
+within existing r1 revisions. The complete Java/close contract and raw multipart
+and download representations remain in their owning clauses and B5-O15/O16.
+The original above preserves isolated compilation/serialization probes, which do
+not establish application, Tomcat or MinIO qualification. No effective upstream
+contract, storage type, authorization or residual-risk acceptance changed.
 
 <a id="adr014-9-ct14-session-2026-11-16-r1--verification-obligations"></a>
 
@@ -3392,10 +3414,6 @@ The original Batch 1 allocation in `testing-contracts.md` is consolidated into t
 
 The IN06 implementation decisions and test placement derive from the Leader's “Comprehensive IN06 Completion, Bounded Upstream Implementation, Technical Decision Reconciliation and Post-Implementation Audit on Existing PR #303” instruction. OpenAI Codex performed the follow-up implementation and author-side verification; this is not independent acceptance. Task-specific Git metadata `tihh647-ui <tihh647@gmail.com>` and authenticated GitHub login `chi-thanh-nguyen` are provenance fields, not proof of personal execution or legal identity. The [original baselines and attribution record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#in06-complete-code-scope-and-implementation-side-audit--27-november-2026) is retained at its exact revision.
 
-## Related records
-
-[Current guides](../testing.md) · [Decision index](README.md)
-
 ## Session verification allocation
 
 | Record | Authority and scope |
@@ -3414,7 +3432,7 @@ session check. The earlier records above keep their dated wording.
 
 | Area | Location | Coverage |
 |---|---|---|
-| Backend unit | `modules/auth/JwtTokenProviderTest` | required canonical `sid` claim (missing, mistyped, upper-case, list, null); revoked/expired/foreign session rejects a valid token without a business effect; refresh/logout never read a bearer and need a trusted Origin; cookie mode selection (`__Host-` for any HTTPS origin, `cm_refresh` only for pure HTTP loopback), exact Set-Cookie/clear strings, duplicate cookies unusable |
+| Backend unit | `modules/auth/JwtTokenProviderTest` | required canonical `sid` claim (missing, mistyped, upper-case, list, null); revoked/expired/foreign session rejects a valid token without a business effect; refresh/logout never read a bearer and need a trusted Origin; cookie mode selection (`__Host-` whenever any configured origin is not HTTP loopback, including non-loopback HTTP; `cm_refresh` only when every origin is HTTP loopback), exact Set-Cookie/clear strings, duplicate cookies unusable |
 | Backend unit | `modules/auth/AuthServiceTest` | controller and security-slice wiring with the new collaborators |
 | Backend integration (PostgreSQL) | `integration/AuthorizationIntegrationTest$RefreshSessions` | issuance, attributes, digest-only storage and `sid` binding; rotation; reuse within 30 s without revocation; replay after 30 s revoking the family and its access JWTs; six concurrent refreshes → exactly one 200; logout (also without or with unknown cookie); malformed/unknown/duplicate/expired-token/expired-session cookies; locked account; role change; login replacement and the 10-session cap; untrusted/`null` Origin, cross-site Fetch Metadata and navigation mode; credentialed CORS only on cookie paths |
 | Backend integration | `AuthorizationIntegrationTest` (reset test) | a session-bound bearer issued before a password reset is rejected afterwards and its session is revoked (supersedes the ADR006 §9.4 residual assertion) |
@@ -3437,3 +3455,7 @@ Source: [AS06 placement, lines7564–7568](https://github.com/chi-thanh-nguyen/c
 ## AS07 bounded unit placements
 
 Source: [AS07 PR #287 placement, lines8967–8971](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L8967-L8971), within the 25 November 2026 implementation record. The two bounded unit-test placements authorized on PR #287 are `backend/src/test/java/com/codemastery/modules/assessment/QuestionSelectionServiceTest.java` and `backend/src/test/java/com/codemastery/modules/assessment/PracticeQuizProfilesTest.java`. Existing `backend/src/test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java` owns real PostgreSQL persistence, query-count, snapshot and privilege assertions. The original requires a separate repository-structure governance update to record the two new unit filenames; current documentation-only authorization permits synchronization, without inventing a broad CT14 approval. AS07 port and question-level selection retain zero production callers under Leader E02; the profile read is the bounded Final consumer. Original executions are author/remediation evidence, not independent QA/CODEOWNER/release acceptance.
+
+## Related records
+
+[Current guides](../testing.md) · [Decision index](README.md)

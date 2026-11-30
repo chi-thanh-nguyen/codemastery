@@ -1017,6 +1017,10 @@ no current-head acceptance.
 
 - [co09 protected materials qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co09-protected-materials-qualification--25-november-2026).
 
+<a id="co12-publication-producer-qualification--25-november-2026"></a>
+
+- [co12 publication producer qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L2067-L2114).
+
 <a id="sh05-storage-adapter-qualification--25-november-2026"></a>
 
 - [sh05 storage adapter qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sh05-storage-adapter-qualification--25-november-2026).

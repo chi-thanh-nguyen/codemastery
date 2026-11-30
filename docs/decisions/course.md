@@ -27,7 +27,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 > **Focused amendment:** [CT03-B1-2026-11-08-r3](adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026) adds expected-state settings storage and fail-fast settings admission on the same Course guard, with explicit transaction/cache/rollback acceptance. The r2 U07/structure and seven original assertions remain unchanged; only the named r2 write signature is superseded.
 
-> **8 November 2026 amendment:** [ADR005 §§3/5/7/9](adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility), `CT03-B1-2026-11-08-r2` (DELEGATED_APPROVED), completes the former U07 structural/no-extra-read gate and adds only the named Course structure/guard/settings boundaries. The original r1 text below is preserved; its U07 pending and combined checklist dispositions are historical where replaced by that amendment. All seven assertions, U03/U04, access/error policy and approval provenance remain unchanged. The new amendment is pending PR integration; r1 is already effective under ADR004.
+> **8 November 2026 amendment:** [ADR005 §§3/5/7/9](adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility), `CT03-B1-2026-11-08-r2` (DELEGATED_APPROVED), completes the former U07 structural/no-extra-read gate and adds only the named Course structure/guard/settings boundaries. The original r1 text below is preserved; its U07 pending and combined checklist dispositions are historical where replaced by that amendment. All seven assertions, U03/U04, access/error policy and approval provenance remain unchanged. The amendment was pending integration when written; the [9 November integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L3-L7) records its later integration. ADR004 retains r1's earlier effectiveness.
 
 ### Status, authority and inspected baseline
 
@@ -41,10 +41,13 @@ technical approval authority, **approves §§12.3–12.6's CT03 predicates, all 
 assertion signatures, U03 and U04 Course-side bindings, and U07 authorization**.
 This resolves the 18 October proposal's technical-approval gate; it is not a
 human GitHub review, protected integration or implementation authorization.
-New approvals await protected integration; effective ADR002 `CT03.catalogue`
+At the 21 October recording, new approvals awaited protected integration;
+effective ADR002 `CT03.catalogue`
 and §11.4's separately approved CT01.identity/U01 retain their own provenance.
-Full U07 and the combined CT03 consumer/signature criteria remain
-BLOCKED_OR_UNRESOLVED solely for the required CT40-owned structural contract.
+Full U07 and the combined CT03 consumer/signature criteria were then
+BLOCKED_OR_UNRESOLVED solely for the CT40-owned structural contract; the
+[8 November U07 completion](#adr005-31-course-lesson-identities-and-structure) later resolves
+only that bounded prerequisite.
 No approval of CT40 or another Issue is delegated here.
 
 Sections 12.4–12.6 are the single detailed record of the approved internal CT03
@@ -104,7 +107,8 @@ Leader on 2026-10-18 as recorded above. No caller-provided actor,
 role, enrollment row, request DTO or token claim proves identity. Its approved
 active-account check must precede protected work. The identity approval does not
 approve the new CT03 predicates: this revision supplies their independent delegated
-technical approval, pending protected integration. Catalogue and identity do not
+technical approval, pending protected integration at that 21 October recording.
+Catalogue and identity do not
 depend on logout selection; the separately authorized CT01 revision records its
 own decision and personal risk acceptance. The capability/role restrictions below,
 including Administrator exclusion, are now CT03-approved, not attributed to CT01.core.
@@ -241,7 +245,7 @@ private split and all other selected signatures are reaffirmed and approved.
 | U03 Assessment QuizService/AttemptService; AssignmentService/SubmissionService in `modules/assessment/application/service/` | Select exactly one gate: requireLearnerCourseAccess with Assessment's stored Course ID for course-level actions, or requireLearnerLessonAccess with its stored Course/Lesson IDs for a lesson-bound assignment. The latter includes Course access; do not precede it with a redundant Course assertion. Assessment owns publication, deadlines, attempt/submission lifecycle, actor ownership and scoring; UUIDs from an untrusted request alone do not select another assessment resource. | APPROVE complete CT03-owned authorization/context binding; CT04/CT10/CT23 retain Assessment operation approval and real execution. No new Quiz→Lesson field. |
 | U03 Assessment authoring at QuestionBankService/QuizService/AssignmentService | Select requireCourseOwnership for Course-only authoring, or requireLessonOwnership when a Lesson is referenced; the latter includes Course ownership. Assessment/CT40 still validate skill/tagging/question Course consistency. | APPROVE CT03-owned authorization only; no implicit CT23/CT40 approval or cross-module query. |
 | U04 Interaction DiscussionService/ContentReportService in `modules/interaction/application/service/` | Approved Course gate: requireLessonReadAccess(actualLessonId) before selected Lesson Q&A/report intake. Interaction resolves its own post/report target to the actual Lesson and enforces parent/reply/post visibility, authorship and moderation rules; it cannot trust a mismatched supplied lesson ID. | APPROVE CT03 Course-context solution and Course-side binding: Course derives ancestry internally; §12.4’s lesson-only 404 rule applies. Post/report REST/signatures and CT12 Admin moderation remain separate; this is not an Admin report-queue authorization rule. |
-| U07 Adaptive SkillGraphService in `modules/adaptive/application/skillgraph/` | Graph authoring calls requireCourseOwnership; a lesson mapping calls requireLessonOwnership for its Course/Lesson pair before any separately approved CT40 structural read actually needed. Course owns ancestry; Adaptive owns skills, graph and mapping rules. | APPROVE CT03 authorization half. Full U07 remains unresolved until CT40.lesson-read’s consumed structural contract/no-extra-read disposition is approved. No structural interface is approved here. |
+| U07 Adaptive SkillGraphService in `modules/adaptive/application/skillgraph/` | Graph authoring calls requireCourseOwnership; a lesson mapping calls requireLessonOwnership for its Course/Lesson pair before any separately approved CT40 structural read actually needed. Course owns ancestry; Adaptive owns skills, graph and mapping rules. | APPROVE CT03 authorization half. At the 21 October approval, full U07 awaited CT40.lesson-read’s structural/no-extra-read disposition, supplied later by [the bounded U07 completion](#adr005-31-course-lesson-identities-and-structure). This CT03 approval itself selects no structural interface. |
 | Course own services/CT21 authoring | CourseManagementService/CourseStructureService use ownership assertions; LearningMaterialService uses appropriate owner/read assertions. | Payloads, endpoints and writes remain CT21/CT09-owned; no new REST operation selected. |
 | CT22 EnrollmentService/LessonProgressService | Use eligibility/current-membership/Lesson predicates only where the selected operation consumes them. CT22 defines repeat enrol/leave/re-enrol, progress/resume and atomic participation. | No mutation, status transition, progress formula or propagation approved by CT03. |
 | Frontend/QA | FE07/FE08 consume approved REST only, never Java gates. CO03/CO04 implement selected provider capability; QA01/QA02/QA07 verify real security/PG/browser scope later. | Current anonymous catalogue stays independently usable; no Final-only consumer blocks its bounded approval. |
@@ -386,9 +390,11 @@ facade, not an unapproved Auth implementation or the entire CT01 family.
 | Approved identity consumption / anonymous operations independent of Auth | Technically approved here using effective identity/catalogue; propose checked after this revision's protected integration. |
 | Keep CT21/CT22 ownership separate | Existing allocation remains effective; keep checked, without approving unresolved CT21/CT22 operations. |
 
-**CT03 verdict: PARTIALLY TECHNICALLY APPROVED as a complete Issue; all
-CT03-owned decisions above are technically approved.** New approvals are pending
-protected integration; CT40's bounded U07 prerequisite remains unresolved. No
+**Original 21 October CT03 verdict: PARTIALLY TECHNICALLY APPROVED as a complete
+Issue; all CT03-owned decisions above were technically approved.** Its new approvals
+then awaited protected integration and CT40's bounded U07 prerequisite was unresolved.
+[Batch 1's later U07 completion](#adr005-31-course-lesson-identities-and-structure) resolves only
+that named prerequisite; it does not establish whole-Issue acceptance. No
 effective contract is superseded: only PR #83's unapproved two-ID U04 selection
 is refined. Its actual consumer schema, alternatives, concealment, compatibility
 and authority are documented in §§12.4–12.6. Required owner/CODEOWNER reviews,
@@ -425,14 +431,19 @@ Original record: [14. Batch 3 companion boundaries — 9 November 2026](https://
 
 [CT03 Assessment guard](#adr007-31-ct03assessment-guard) and
 [Quiz-expiry configuration](assessment.md#adr007-32-ct38featurequiz-expiry)
-records the separately delegated **CT03-ASSESSMENT-GUARD-2026-11-09-r1**
+record the separately delegated **CT03-ASSESSMENT-GUARD-2026-11-09-r1**
 Learner/expiry companion entries. Existing assertions and ADR005's Instructor-only
 configuration guard are unchanged. [ADR007 §12](adaptive-learning.md#adr007-12-ct08evidence-only)
 resolves only the submitted-quiz **payload schema/location** deferral in §9
-(**CT08-EVIDENCE-2026-11-09-r1**). Execution, publication coupling, replay and atomic
-mastery/progress participation remain unapproved Batch 6 contracts. These records
-are technical approvals pending independent review/CI/protected integration, not
-implementation or real transaction verification.
+(**CT08-EVIDENCE-2026-11-09-r1**). At the 9 November 2026 Batch 3 approval,
+execution, publication coupling,
+replay and atomic mastery/progress participation were outside that approval.
+Batch 6 subsequently approved only the named synchronous execution/publication
+and failure semantics in [CT08.execution](adaptive-learning.md#adr011-ct08execution)
+and [CT08.failure](adaptive-learning.md#adr011-ct08failure), plus
+[CT22-ATOMIC-2026-11-12-r1](#adr011-3-ct22atomic--course-participation-and-execution-reads).
+No automatic execution retry or replay mechanism is approved. Technical approval does not establish
+implementation, real transaction verification, independent review or protected integration.
 
 <a id="adr002-ct03catalogue--delegated_approved"></a>
 
@@ -481,8 +492,10 @@ Approval and Integration” task, sections 2.1–2.4, delegates selection and te
 approval of necessary FE07 dependencies to Codex and authorizes their implementation,
 repository documentation, normal push and PR-body update. Codex exercised that
 bounded delegation here. This is a new approval, not a reinterpretation of the
-historical CT22 DEFERRED inventory above. It is not yet an effective decision on
-main, a manual GitHub review, runtime acceptance, Issue closure or protected merge.
+historical CT22 DEFERRED inventory above. At the 27 October recording it awaited
+main integration; [ADR004's bounded effectiveness](governance.md#adr004-status-and-authority)
+later governs this named record. It supplies no manual GitHub review, runtime
+acceptance, Issue closure or permission to merge another PR.
 Affected owners retain required reviews; no Issue or Project metadata is changed.
 
 ### Approved slices and alternatives
@@ -1119,7 +1132,7 @@ Implementation acceptance requires real Spring/PostgreSQL evidence that:
 Mechanism evidence: [Spring self-invocation](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html),
 [outer transaction joining](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html),
 [PostgreSQL NOWAIT](https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE).
-These are acceptance obligations, not a claim that the empty guard has been implemented.
+These are acceptance obligations; specification alone does not establish guard implementation or verification.
 
 <a id="adr011-3-ct22atomic--course-participation-and-execution-reads"></a>
 

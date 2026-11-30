@@ -672,7 +672,7 @@ No installed package version is changed or claimed to have passed an audit here.
 | Pending/retained subject | Classification | Exact prerequisite or disposition |
 | --- | --- | --- |
 | HTTP JSON addressing/errors/decoding/cancellation, generation/expiry, router and reusable guards | E — ALREADY APPROVED | Preserve 24 October clauses; no redundant approval or broader Auth policy |
-| State ownership/invalidation and accessibility composition | A — READY FOR DELEGATED TECHNICAL APPROVAL | F1/F2 selected and technically approved above, pending integration |
+| State ownership/invalidation and accessibility composition | A — READY FOR DELEGATED TECHNICAL APPROVAL | F1/F2 selected and technically approved in the 25 October record; its pending-integration wording is historical under ADR004 |
 | Concrete feature APIs, routes, menu destinations and role/resource policies | D — DEFER UNTIL CONSUMER OR INTEGRATION READINESS | CT21 authoring/display/search, CT22, Assessment/Adaptive/Interaction/Admin owning operations must define actual payloads/access/workflows first |
 | Multipart, download/stream/binary errors, upload limits and storage delivery | D — DEFER UNTIL CONSUMER OR INTEGRATION READINESS | CT09/owning feature contract and actual response/request boundaries; current JSON contract does not approve these transports |
 | Recovery/profile/session evolution for additional workflows | D — DEFER UNTIL CONSUMER OR INTEGRATION READINESS | CT02/owning account workflow and CT01 security authority; no new endpoint, refresh, server logout or persistent storage |
@@ -1003,7 +1003,7 @@ protected integration or operational exposure decision. Refs #199; bounded rende
 | --- | --- |
 | [Bounded FE08 renderer adjudication](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#L1028-L1059) | Explicit FE14 necessary-upstream authority; renderer and focused tests only. |
 
-FE14’s Markdown Preview requires the shared CT37 renderer. The approved bounded contribution is the renderer/parser/security regressions and dependency support, estimated 7 of 50 full FE08 work units (about 14%, below the task’s 20% bound). It excludes Path/order, progress, resume, completion, visits, real learning routes/content, non-Markdown PDF/video integration, responsive Lesson UI, navigation and journey recovery. The empty main renderer and unmerged regex-based draft do not establish a CommonMark AST baseline. The immutable source preserves the estimate and inspected revisions; this is no FE08 completion or independent acceptance.
+FE14’s Markdown Preview requires the shared CT37 renderer. The approved bounded contribution is the renderer/parser/security regressions and dependency support, estimated 7 of 50 full FE08 work units (about 14%, below the task’s 20% bound). It excludes Path/order, progress, resume, completion, visits, real learning routes/content, non-Markdown PDF/video integration, responsive Lesson UI, navigation and journey recovery. At the 26 November inspected baseline, main’s renderer was empty and PR #286’s regex-based draft was unmerged; neither established a CommonMark AST baseline. The immutable source preserves the estimate and inspected revisions; this is no FE08 completion or independent acceptance.
 
 <a id="parser-selection-and-dependency-review"></a>
 
@@ -1858,57 +1858,9 @@ No environment variable, setup step, backend schema or runtime privilege changes
 See the FE21 record in [testing](../testing.md) for actual execution, sibling snapshot
 identities, limitations and the separate review, CI, QA and protected-integration gates.
 
-### FE22 independent-review remediation — 29 November 2026
-
-Refs #207, PR #319. The Leader's comprehensive independent-review task authorizes
-FE22 corrections, supporting regression tests and necessary bounded representation
-corrections. The initial independently reviewed revision is `3b388c668584175daebffbb1ba62b791b6670143`.
-Subsequent implementation and tests are Codex author-side remediation verification;
-they do not independently accept the resulting revision.
-
-- Each queue selection owns a fresh instance and exact authoritative page snapshot.
-  Close and decide callbacks must still own that instance. Each nested decision
-  confirmation additionally owns a unique snapshot and mounted-component lifetime;
-  cancellation invalidates it synchronously. Reopening the same report or switching
-  the decision cannot revive an earlier callback. Reads and writes retain separate
-  controllers; an old session's settlement cannot release another write's gate.
-- When a decision removes its row action, the queue heading recovers focus only if
-  overlay cleanup left focus on the document body. Surviving triggers and deliberate
-  user focus retain precedence.
-- The signed-in phone header reuses the existing compact brand lockup, including
-  Administrator without a notification bell, to preserve reflow at large text size.
-- **FE22-D1 — bounded CT30/CT32 Unicode reason representation correction.**
-  Fresh real IN06 POST and IN21 GET demonstrate that U+FEFF is accepted and stored
-  verbatim. The producer requires Unicode scalar text without NUL, and rejects text
-  consisting solely of Java `Character.isWhitespace`, `Character.isSpaceChar` or
-  U+0085. JavaScript `trim` and the OpenAPI shorthand `\S` differ: they reject
-  U+FEFF but omit some producer whitespace. Under the task's explicit necessary
-  technical-correction delegation, the decoder and the two `reason` schema patterns
-  (`B7ContentReportWrite`, `B7ModerationReport`) now spell out the existing producer
-  predicate. This corrects an inaccurate representation constraint; it changes no
-  endpoint, DTO field, backend admission, persisted value, transaction or audit
-  contract. No backend code or sibling implementation is absorbed. At the initial FE13
-  head `182c2a9`, its input controls were stricter for invisible-only text. The
-  concurrent sibling update `22231ac` now matches the producer too; that
-  implementation remains solely in FE13, outside this FE22 delta.
-
-Detailed independent findings, regression sensitivity and newly executed checks
-are recorded in [testing](../testing.md). CODEOWNER review, independent delta review,
-hosted gates, protected integration, QA and deployment remain separate.
-
-### FE22/FE21 targeted follow-up — 29 November 2026
-
-The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206,
-#207). Current main's FE21/FE13 implementation is integrated; Administrator
-navigation is Courses → Reports → Catalogue in one group. Shared segments retain
-36px visible pills inside real 44px targets and preserve intrinsic widths while
-their track scrolls. Mobile brand compaction follows measured remaining space,
-retaining the home name; FE18's separately owned utility amendment composes cleanly.
-During publication FE18 merged into main as `d7518c4`; that actual protected main
-was integrated, with the rehearsed source tree preserved. The decoder replaces Sonar typescript:S6324's scalar regex
-with equivalent iteration. See the dated testing record for actual pane geometry,
-Unicode parity, untouched independent evidence and blocked Chromium/WebKit reruns.
-This is author-side remediation, not completed presentation acceptance or Done.
+The bounded FE22 snapshot/Unicode corrections and FE22/FE21 follow-up are owned
+by [Moderation snapshot ownership and Unicode reasons](#fe22-independent-review-remediation--29-november-2026)
+and [Administrator reflow and Unicode parity](#fe22fe21-targeted-follow-up--29-november-2026).
 
 <a id="fe22-independent-review-remediation--29-november-2026"></a>
 
@@ -2216,10 +2168,6 @@ before binding, documentation integration and both FE01 checkpoint/Issue #37
 acceptance remain distinct from implementation merge and test success. Broader
 CT14/CT37 approval and frontend/backend integration are not implied.
 
-## Related references
-
-[Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
-
 ## Preview isolation and response metadata handoff
 
 | Record | Authority and scope |
@@ -2252,3 +2200,7 @@ or unmount cancels it and removes observation/listeners. Initial restoration can
 provide that navigation's first session; ordinary updates never create another
 intent. There is no repeating focus timer. Activation, Profile return, backend
 admission and no-mutation-replay rules are unchanged.
+
+## Related references
+
+[Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)

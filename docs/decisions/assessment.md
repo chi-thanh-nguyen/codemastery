@@ -201,8 +201,12 @@ ACTIVE/COMPLETED self membership and published Quiz. No mastery gap hard-block.
 
 Original record: [7. CT23.bindings and authoring API](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L224-L266).
 
-OpenAPI's Batch 3 paths/schemas are the REST source; all are
-**APPROVED_NOT_IMPLEMENTED**. Authoring routes are Instructor-only; learner lists
+[OpenAPI](../api/openapi.yaml) owns the REST representations. ADR007's
+`APPROVED_NOT_IMPLEMENTED` label records the 9 November 2026 approval-time state.
+The current [QuestionBankController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuestionBankController.java)
+and [QuizController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizController.java)
+bind these authoring and listing operations; implementation is not independent acceptance.
+Authoring routes are Instructor-only; learner lists
 are separately protected. Query page/size uses existing 0/20 defaults and 1..100
 size bounds, PageResponse fields and canonical UUID rendering. Questions sort by
 UUID ascending; quizzes sort title COLLATE C then UUID. All filtering occurs before
@@ -612,7 +616,12 @@ admission remains a snapshot, as ADR001 §12.4 allows. No automatic retry.
 
 Original record: [12. CT10.rest](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L526-L561).
 
-OpenAPI's Batch 5 Assessment paths are normative and **APPROVED_NOT_IMPLEMENTED**.
+[OpenAPI](../api/openapi.yaml) owns the normative Batch 5 Assessment representations.
+`APPROVED_NOT_IMPLEMENTED` describes the 12 November 2026 approval-time state.
+The current [AssignmentController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/AssignmentController.java),
+[AssignmentService](../../backend/src/main/java/com/codemastery/modules/assessment/application/service/AssignmentService.java)
+and [SubmissionService](../../backend/src/main/java/com/codemastery/modules/assessment/application/service/SubmissionService.java)
+implement the operations below. Independent acceptance and operational qualification remain separate.
 Paging uses the existing 0/20 defaults, 1..100 size bounds and `PageResponse`.
 
 | Role | Operations |

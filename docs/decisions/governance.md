@@ -188,23 +188,23 @@ Independently reviewed arithmetic and actual executable prototype results remain
 
 | Decision | Disposition | Scope |
 | --- | --- | --- |
-| CT20.I | LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION | Bounded clauses above |
-| CT18.minimum | DELEGATED_APPROVED | Bounded clauses above |
-| CT01.core | DELEGATED_APPROVED | Bounded clauses above |
-| CT16.minimum | DELEGATED_APPROVED | Bounded clauses above |
-| CT38.core | DELEGATED_APPROVED | Bounded clauses above |
-| CT03.catalogue | DELEGATED_APPROVED | Bounded clauses above |
-| CT21.catalogue | DELEGATED_APPROVED | Bounded clauses above |
-| CT06.prototype | DELEGATED_APPROVED | Bounded clauses above |
-| CT24.calculation | DELEGATED_APPROVED | Bounded clauses above |
+| CT20.I | LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION | [CT20.I clauses](#adr002-ct20i--leader_authorized_by_explicit_instruction) |
+| CT18.minimum | DELEGATED_APPROVED | [CT18.minimum clauses](architecture.md#adr002-ct18minimum--delegated_approved) |
+| CT01.core | DELEGATED_APPROVED | [CT01.core clauses](authentication.md#adr002-ct01core--delegated_approved) |
+| CT16.minimum | DELEGATED_APPROVED | [CT16.minimum clauses](frontend.md#adr002-ct16minimum--delegated_approved) |
+| CT38.core | DELEGATED_APPROVED | [CT38.core clauses](runtime-and-storage.md#adr002-ct38core--delegated_approved) |
+| CT03.catalogue | DELEGATED_APPROVED | [CT03.catalogue clauses](course.md#adr002-ct03catalogue--delegated_approved) |
+| CT21.catalogue | DELEGATED_APPROVED | [CT21.catalogue clauses](course.md#adr002-ct21catalogue--delegated_approved) |
+| CT06.prototype | DELEGATED_APPROVED | [CT06.prototype clauses](adaptive-learning.md#adr002-ct06prototype--delegated_approved) |
+| CT24.calculation | DELEGATED_APPROVED | [CT24.calculation clauses](adaptive-learning.md#adr002-ct24calculation--delegated_approved) |
 | CT01.identity | PROPOSED_LEADER_RESERVED | Material Auth public display-name lookup for Course would create a new cross-module identity contract. Recommend minimal UUID→public displayName application interface, no email/entities, after Auth/Course/Leader review; not required for instructorId-only bounded DTO. |
-| CT15.I-data | DELEGATED_APPROVED | Bounded clauses above |
-| CT14.interim | DELEGATED_APPROVED | Bounded clauses above |
-| CT36.I-results | DELEGATED_APPROVED | Bounded clauses above |
-| NC-EVIDENCE-MODE | DELEGATED_APPROVED | Bounded clauses above |
-| CT17.I-scope | DELEGATED_APPROVED | Bounded clauses above |
+| CT15.I-data | DELEGATED_APPROVED | [CT15.I-data clauses](verification-and-evaluation.md#adr002-ct15i-data--delegated_approved) |
+| CT14.interim | DELEGATED_APPROVED | [CT14.interim clauses](verification-and-evaluation.md#adr002-ct14interim--delegated_approved) |
+| CT36.I-results | DELEGATED_APPROVED | [CT36.I-results clauses](verification-and-evaluation.md#adr002-ct36i-results--delegated_approved) |
+| NC-EVIDENCE-MODE | DELEGATED_APPROVED | [NC-EVIDENCE-MODE clauses](verification-and-evaluation.md#adr002-nc-evidence-mode--delegated_approved) |
+| CT17.I-scope | DELEGATED_APPROVED | [CT17.I-scope clauses](release-and-deployment.md#adr002-ct17i-scope--delegated_approved) |
 | CT17.I-runtime | PROPOSED_LEADER_RESERVED | Actual provider, VM identity/size/budget, TLS/DNS, secrets, production origins and public/admin access must be provided/authorized before deployment. |
-| CT17.I-access | DELEGATED_APPROVED | Bounded clauses above |
+| CT17.I-access | DELEGATED_APPROVED | [CT17.I-access clauses](release-and-deployment.md#adr002-ct17i-access--delegated_approved) |
 | NC-EXTERNAL-RECORDS | BLOCKED_BY_MISSING_EVIDENCE | Actual submission link, Google Doc/report, weekly contribution records, lecturer access instructions and reviewer/tester identities are external inputs. No academic submission or connected-account search authorized. |
 | CT01.remaining | DEFERRED | No new technical values approved. Preserve existing approved clauses and the prior family/slice definition. |
 | CT02 | DEFERRED | No new technical values approved. Preserve existing approved clauses and the prior family/slice definition. |

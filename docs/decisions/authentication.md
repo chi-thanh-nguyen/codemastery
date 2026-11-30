@@ -446,7 +446,8 @@ inferred from the default. Service-local UTC Clock supplies issuance/verificatio
 time and can be replaced by a test clock in the existing service's constructor;
 no shared Clock bean/CT39 decision. Valid iff issued_at <= now < expires_at.
 
-Approved NEW-migration design, **not implemented**: `public.password_reset_tokens`
+At the 9 November 2026 approval, this was an approved NEW-migration design,
+**not yet implemented at that date**: `public.password_reset_tokens`
 owned by Auth; columns id uuid NOT NULL (application UUID v4), user_id uuid NOT NULL,
 token_digest bytea NOT NULL, issued_at timestamptz NOT NULL, expires_at timestamptz
 NOT NULL. PK pk_password_reset_tokens(id); unique uq_password_reset_tokens_user(user_id)
@@ -1090,6 +1091,10 @@ risks above.
 <a id="adr014-13-approval-disposition"></a>
 
 ## Approval disposition
+
+The following table records the original 16 November 2026 PR-branch disposition.
+Its pending-main wording is historical; it does not reverse the effective scoped
+session decisions above or establish independent acceptance.
 
 Original record: [13. Approval disposition](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L353-L369).
 

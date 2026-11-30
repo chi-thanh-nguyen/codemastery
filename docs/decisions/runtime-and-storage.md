@@ -87,9 +87,13 @@ data loss. Stop on unknown schema/image compatibility; preserve state and obtain
 the Leader's recovery decision. The existing script explicitly excludes Final
 backup/restore/renewal execution; this policy does not extend its implementation.
 
-**Whole CP-033 remains blocked** until §2's actual resource, custody/access,
-origin/TLS and exact Final artifact constraints can be bound without assumptions.
-These are material to sign-off even though L1–L4 themselves are resolved.
+**Historical r1 disposition, 9 November 2026:** whole CP-033 remained blocked
+on the [r1 resource, custody/access, origin/TLS and artifact inputs](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L76-L108),
+even though L1–L4 were resolved. `CT17-F-RUNTIME-2026-11-10-r2` replaces that
+whole-checkpoint disposition with technical approval under the exact authority
+and [custody/admission scope below](#adr009-runtime-custody-tls-renewal-and-resource-admission).
+Actual funding, measurements, grants, artifact admission and operational
+acceptance remain execution gates; technical approval supplies none of them.
 
 <a id="adr009-runtime-custody-tls-renewal-and-resource-admission"></a>
 
@@ -518,7 +522,14 @@ public interface FileStorage {
 
 Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L412-L525).
 
-OpenAPI's Batch 5 Course paths are normative and **APPROVED_NOT_IMPLEMENTED**:
+[OpenAPI](../api/openapi.yaml) owns the normative Batch 5 Course representations.
+At their 12 November 2026 approval, ADR010 recorded the operations below as
+`APPROVED_NOT_IMPLEMENTED`. The current
+[CourseStructureController](../../backend/src/main/java/com/codemastery/modules/course/api/controller/CourseStructureController.java)
+and [LearningMaterialService](../../backend/src/main/java/com/codemastery/modules/course/application/service/LearningMaterialService.java)
+implement all five operations with the corresponding
+[security matchers](../../backend/src/main/java/com/codemastery/modules/auth/infrastructure/security/SecurityConfig.java).
+Implementation does not establish independent acceptance, security admission or exposure authority.
 
 | Operation | Behavior |
 | --- | --- |
@@ -741,10 +752,6 @@ Full image/runtime/role/locale/layer findings and the `psqlVariablesKeepCredenti
 Production packaging, image security admission, deployment and any existing-volume migration remain separately controlled. The inherited-`gosu`-bytes residual no longer describes the adopted byte-clean build; **glibc/musl collation for pre-existing data remains `PENDING_LEADER_RISK_ACCEPTANCE`**. Technical authorization is not acceptance of that risk. The original Trivy-CI-automation deferral does not negate the later narrow build-time equivalence/layer check or authorize another CI change.
 
 Owner: Leader @chi-thanh-nguyen. Consumers: `infrastructure/postgres/`, base and VM Compose, `infrastructure/vm/deploy.sh`, `AbstractIntegrationTest` and `.github/workflows/ci.yml`. This decision does not authorize live provisioning, cloud access or exposure.
-
-## Related records
-
-[Current guides](../deployment.md) · [Decision index](README.md)
 
 ## CT17 Interim runtime and ingress policy
 
@@ -1930,3 +1937,7 @@ The backend trust-store build first requires successful `keytool -list -rfc` and
 Qualify exact image bytes, merged filesystem and relevant inherited layers, configuration, runtime UID/capabilities/mounts, first/repeat initializer state and mutation-free negative cases. Preserve the negative controls for mis-sourced `mc`, altered layers/modes, credential overflow and trust-store enumeration failure. PostgreSQL byte-clean and glibc/musl rules remain in [the PostgreSQL decision](runtime-and-storage.md). Source build/reproduction, scanner reports, security admission and deployment are distinct.
 
 The 3 November post-merge correction is authoritative for its evidence limit: the modified, stripped MinIO server bytes do not have established OpenPGP runtime reachability or non-reachability. Earlier source-mode negatives/function-table absence and stripped-binary scanner output are not proof for those bytes. `CVE-2026-113466` remains unfixed. Preserve exact-artifact admission, licensing, provenance, inherited-layer, resource-budget and volume-migration gates; no zero-finding/current-health claim follows from historical scans.
+
+## Related records
+
+[Current guides](../deployment.md) · [Decision index](README.md)

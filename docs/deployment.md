@@ -72,9 +72,18 @@ only by operator bootstrap, not by selectable uploaded tooling.
    gates re-run, then a **pre-update recovery point** is captured and the application is
    **held stopped** (maintenance window starts). The summary prints the set ID and its
    manifest SHA-256.
-3. On the workstation the publisher verifies, decrypts, restore-tests, keeps and
-   acknowledges the point within 15 minutes (or run `python3 infrastructure/vm/host/recovery.py publish`
-   now; it prints the ledger entry).
+3. Keep the authorized workstation on, unlocked and network-admitted so the
+   publisher can use its pinned transport and recipient key. Its 15-minute
+   schedule is an invocation interval, not a maximum acknowledgement time:
+   verification, decryption, full restore qualification and publication must
+   actually finish. To invoke it now, run
+   `python3 infrastructure/vm/host/recovery.py publish`, then
+   `python3 infrastructure/vm/host/recovery.py status`.
+   Confirm acknowledgement of the exact held set ID and manifest SHA-256, with
+   `+RESTORE_TESTED` and all four passing restore-receipt fields, as specified in
+   [Recovery](recovery.md#publish-and-acknowledge). If the publisher fails or the
+   acknowledgement is missing or mismatched, retain the stopped-application hold
+   and resolve the failure before proceeding; elapsed time is not acknowledgement.
 4. `operation=deploy`, `version`, `recovery_set`, `recovery_manifest_sha256`; approve. The
    VM proves the hold and the acknowledgement, runs the release's `deploy.sh all` and
    verifies; the summary separates infrastructure, readiness, TLS, outside checks and

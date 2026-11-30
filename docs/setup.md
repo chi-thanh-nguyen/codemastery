@@ -361,8 +361,10 @@ The actual [route registry](../frontend/src/routes/routePaths.ts) and
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments and protected Profile; Instructor authoring, Q&A, Skills/mapping/
 adaptive settings and grading; and one Administrator group with Courses and
-Reports. Administrator starts at `/admin/courses`; Overview, Users and Audit are
-unregistered. Notifications admit Learners/Instructors. Preview remains a
+Reports. The default Administrator start remains `/courses` while the `/admin`
+Overview is unregistered; `/admin/courses` and `/admin/reports` are available
+through their delivered navigation entries. Users and Audit are unregistered.
+Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,

@@ -2124,10 +2124,6 @@ CP-033/034 r2 resolve technical approval, including the resource identity and cr
 
 Bind/provision the selected private destinations and independent device, authorize costs/grants, protect/recover real keys, implement and qualify actual timers/publisher/cloud fault handling, inventory actual MinIO external dependencies and requalify changed Final builds. Then execute F2, real Flyway/grants/features/security QA, representative capacity/capture/restore, both-copy point age and a whole-incident RTO drill before claiming recovery ready. Final artifact admission and residual-risk provenance remain separate. No technical mechanism remains unselected; no operational readiness, cloud permission or real restore is granted.
 
-## Related records
-
-[Current guides](../deployment.md) · [Decision index](README.md)
-
 ## CT17 release, readiness and recovery prerequisites
 
 | Record | Authority and scope |
@@ -2447,3 +2443,7 @@ Maven distribution verification and project-dependency availability are separate
 Historical security tables and negative-control details remain at the pinned original; they are not rolling current scan results. The 23 November locally rebuilt five-image set had 37 distinct findings (0 CRITICAL/HIGH, 31 MEDIUM, 5 LOW, 1 UNKNOWN), unaccepted by that remediation. The 26 November frontend scan instead recorded MEDIUM `CVE-2026-132779` on unchanged Nginx `1.30.7-r1`, fixed version listed as `1.30.8-r0`; its qualified update or exact-artifact disposition remained separate. Do not carry either dated result forward as a current clean bill of health.
 
 CI/operator reliability repairs do not alter required checks, artifact admission, release authority or deployment policy. The dated E2E WebKit overflow failure was after file operations (377 px document vs 360 px viewport), not another storage 500; no assertion was weakened. Negative controls and failed-run boundaries remain relevant verification evidence in testing's concise evidence catalogue and pinned originals, not new contract approvals.
+
+## Related records
+
+[Current guides](../deployment.md) · [Decision index](README.md)
