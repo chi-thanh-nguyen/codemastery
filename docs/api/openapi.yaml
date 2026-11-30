@@ -4399,7 +4399,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4432,7 +4432,7 @@
             "$ref": "#/components/responses/B3Conflict"
           },
           "200": {
-            "description": "Existing active Attempt; no new timer/number; specification only, NOT IMPLEMENTED.",
+            "description": "Existing active Attempt; no new timer/number; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4502,7 +4502,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4579,7 +4579,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4656,7 +4656,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4746,7 +4746,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4836,7 +4836,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4916,7 +4916,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -13656,8 +13656,8 @@
     "retainedGates": [
       "Independent review, required CI and protected integration",
       "AS08 implementation authorized in PR #296; independent acceptance and downstream consumers remain separate",
-      "CT08.execution and CT22.atomic approved by ADR011; AS12 publication and AD13 runtime integration remain absent",
-      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10/AD13 initialization and guidance remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
+      "CT08.execution and CT22.atomic approved by ADR011; AS12 synchronous publication (#302), AD13 atomic execution (#321) and AD10 initialization (#321) have implementations. Independent configured-Adaptive qualification and Leader risk acceptance remain separate",
+      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10 initialization (#321), AD13 execution (#321) and AD16 guidance have implementations; independent acceptance and downstream diagnostic UI remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
       "Configuration values and scheduler/deadline/privilege qualification"
     ],
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #230 merged ADR007 as 3eeacc8 on 9 November 2026. The retained gate naming CT08.execution/failure/verification-plan and CT22.atomic as pending is historical: ADR011 approved them (PR #236, c80fda9). CT25 is approved in ADR011 and CT28 in ADR012 (PR #244, open). No approving review is recorded for these merges."

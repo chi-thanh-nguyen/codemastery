@@ -312,7 +312,7 @@ export async function confirmRecordedRunner(inventoryFile: string, options: { ti
 }
 
 /** Explicit disposable-test switch only; production scheduler inputs remain operator-owned. */
-export function quizExpiryCase(enabled = process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'false') {
+export function quizExpiryCase(enabled = process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true') {
     if (enabled !== 'true' && enabled !== 'false') throw new Error('E2E_QUIZ_AUTO_SUBMIT_ENABLED must be true or false');
     return { APP_QUIZ_AUTO_SUBMIT_ENABLED: enabled, APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000', APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2' };
 }

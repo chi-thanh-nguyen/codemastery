@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -59,3 +59,110 @@ it('reconciliation choices cannot apply an unseen newer edit through a stale cal
 it('a submitted result including selections is purged synchronously with its session',async()=>{await mount();await act(async()=>hook.submit());expect(hook.submittedResult).not.toBeNull();await act(async()=>lifetime.abort());expect(hook.submittedResult).toBeNull();expect(hook.localAnswers).toEqual({});});
 it.each([401,403,404])('a denied mandatory final save %s retains No access without another read or POST',async status=>{await mount();vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http','denied',status));await act(async()=>hook.submit());expect(hook.saveState).toBe('No access');expect(hook.localAnswers).toEqual({});expect(api.readQuizAttempt).toHaveBeenCalledOnce();expect(api.submitQuizAttempt).not.toHaveBeenCalled();});
 it('a terminal attempt is freshly read again on every mount instead of trusting a cached result',async()=>{vi.mocked(api.readQuizAttempt).mockResolvedValue(result);await mount();expect(hook.submittedResult).toEqual(result);await act(async()=>root.render(null));await mount();expect(api.readQuizAttempt).toHaveBeenCalledTimes(2);expect(hook.submittedResult).toEqual(result);});
+
+it.each(['initial', 'read', 'save', 'final', 'submit'] as const)('denied %s purges question content and remains denied after expiry and stale callbacks', async stage => {
+    if (stage === 'initial') vi.mocked(api.readQuizAttempt).mockRejectedValueOnce(new ApiError('http', 'denied', 403));
+    await mount();
+    const stale = hook;
+    if (stage === 'read') { vi.mocked(api.readQuizAttempt).mockRejectedValueOnce(new ApiError('http', 'denied', 404)); await act(async () => hook.checkAgain()); }
+    if (stage === 'save') { await edit(); vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http', 'denied', 403)); await act(async () => hook.flushSavePoint()); }
+    if (stage === 'final') { vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http', 'denied', 403)); await act(async () => hook.submit()); }
+    if (stage === 'submit') { vi.mocked(api.submitQuizAttempt).mockRejectedValueOnce(new ApiError('http', 'denied', 403)); await act(async () => hook.submit()); }
+    expect(hook.saveState).toBe('No access'); expect(hook.attempt).toBeNull(); expect(hook.localAnswers).toEqual({});
+    const writes = vi.mocked(api.saveQuizAnswers).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(300001); stale.setAnswer(x, [true, false]); stale.flushSavePoint(); await stale.submit(); });
+    expect(hook.saveState).toBe('No access'); expect(hook.attempt).toBeNull(); expect(hook.localAnswers).toEqual({});
+    expect(api.saveQuizAnswers).toHaveBeenCalledTimes(writes);
+    await act(async () => root.render(null));
+    vi.mocked(api.readQuizAttempt).mockRejectedValueOnce(new ApiError('http', 'denied', 403));
+    await mount(); expect(hook.attempt).toBeNull(); expect(hook.saveState).toBe('No access');
+});
+
+it.each(['existing save', 'final save'] as const)('returning during %s waits, reads and never invents expiry or dispatches the old Submit', async stage => {
+    await mount(); await edit();
+    const save = deferred<B3Attempt>(); vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(save.promise);
+    if (stage === 'existing save') await act(async () => hook.flushSavePoint());
+    let submitted!: Promise<unknown>; await act(async () => { submitted = hook.submit(); });
+    await act(async () => root.render(null)); await mount();
+    expect(hook.loading).toBe(true); expect(api.readQuizAttempt).toHaveBeenCalledOnce();
+    await act(async () => { save.resolve(masks([true, false])); await submitted; });
+    expect(api.readQuizAttempt).toHaveBeenCalledTimes(2); expect(hook.loading).toBe(false);
+    expect(hook.saveState).toBe('Reconcile'); expect(hook.submitting).toBe(false); expect(api.submitQuizAttempt).not.toHaveBeenCalled();
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+});
+
+it.each(['success', '500', 'network', 'denied'] as const)('returning during POST %s is admitted only by its own exact read', async outcome => {
+    await mount(); const post = deferred<B3AttemptResult>(); vi.mocked(api.submitQuizAttempt).mockReturnValueOnce(post.promise);
+    let submitted!: Promise<unknown>; await act(async () => { submitted = hook.submit(); });
+    expect(api.submitQuizAttempt).toHaveBeenCalledOnce();
+    await act(async () => root.render(null)); await mount(); await act(async () => root.render(null)); await mount();
+    const returningRead = deferred<B3AttemptRead>(); vi.mocked(api.readQuizAttempt).mockReturnValueOnce(returningRead.promise);
+    expect(hook.loading).toBe(true);
+    await act(async () => { if (outcome === 'success') post.resolve(result); else post.reject(new ApiError(outcome === 'network' ? 'network' : 'http', 'settled', outcome === '500' ? 500 : outcome === 'denied' ? 403 : undefined)); await submitted; });
+    expect(api.readQuizAttempt).toHaveBeenCalledTimes(2); expect(hook.loading).toBe(true); expect(hook.submittedResult).toBeNull();
+    await act(async () => { if (outcome === 'denied') returningRead.reject(new ApiError('http', 'denied current read', 403)); else returningRead.resolve(outcome === 'success' ? result : attempt); });
+    expect(hook.loading).toBe(false); expect(hook.submitting).toBe(false); expect(api.submitQuizAttempt).toHaveBeenCalledOnce(); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+    if (outcome === 'success') expect(hook.submittedResult).toEqual(result);
+    else if (outcome === 'denied') { expect(hook.saveState).toBe('No access'); expect(hook.attempt).toBeNull(); }
+    else expect(hook.saveState).toBe('Saved');
+});
+
+it('uppercase route and lowercase return share the same pending full-set save queue', async () => {
+    const course = c.replace(/1$/, 'a'), quiz = q.replace(/2$/, 'b'), id = a.replace(/3$/, 'c');
+    attempt = { ...attempt, courseId: course, quizId: quiz, attemptId: id };
+    await mount(id.toUpperCase(), course.toUpperCase(), quiz.toUpperCase());
+    await edit(); const save = deferred<B3Attempt>(); vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(save.promise);
+    await act(async () => hook.flushSavePoint()); await act(async () => root.render(null)); await mount(id, course, quiz);
+    expect(hook.loading).toBe(true); expect(api.readQuizAttempt).toHaveBeenCalledOnce();
+    await edit([false, true]); await act(async () => hook.flushSavePoint()); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+    await act(async () => save.resolve(masks([true, false])));
+    expect(api.readQuizAttempt).toHaveBeenCalledTimes(2); expect(hook.saveState).toBe('Reconcile');
+    expect(hook.localAnswers[x]).toEqual([true, false]); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+});
+
+it('session ends while a returning view awaits POST: no new read, result or mutation is admitted', async () => {
+    await mount(); const post = deferred<B3AttemptResult>(); vi.mocked(api.submitQuizAttempt).mockReturnValueOnce(post.promise);
+    let submitted!: Promise<unknown>; await act(async () => { submitted = hook.submit(); });
+    await act(async () => root.render(null)); await mount(); await act(async () => lifetime.abort());
+    await act(async () => { post.resolve(result); await submitted; });
+    expect(hook.submittedResult).toBeNull(); expect(hook.attempt).toBeNull(); expect(api.readQuizAttempt).toHaveBeenCalledOnce();
+});
+it('returning after expiry while POST settles still requires the current owner read', async () => {
+    await mount(); const post = deferred<B3AttemptResult>(); vi.mocked(api.submitQuizAttempt).mockReturnValueOnce(post.promise);
+    let submitted!: Promise<unknown>; await act(async () => { submitted = hook.submit(); });
+    await act(async () => root.render(null)); await mount();
+    await act(async () => vi.advanceTimersByTimeAsync(300001));
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce({ ...attempt, status: 'overdue' });
+    await act(async () => { post.reject(new ApiError('network', 'unknown')); await submitted; });
+    expect(api.readQuizAttempt).toHaveBeenCalledTimes(2); expect(hook.loading).toBe(false); expect(hook.saveState).toBe('Time is up');
+    await act(async () => hook.submit()); expect(api.submitQuizAttempt).toHaveBeenCalledOnce();
+});
+it('a failed returning-owner GET settles loading into error recovery instead of deadlocking', async () => {
+    await mount(); const post = deferred<B3AttemptResult>(); vi.mocked(api.submitQuizAttempt).mockReturnValueOnce(post.promise);
+    let submitted!: Promise<unknown>; await act(async () => { submitted = hook.submit(); });
+    await act(async () => root.render(null)); await mount();
+    vi.mocked(api.readQuizAttempt).mockRejectedValueOnce(new ApiError('network', 'offline'));
+    await act(async () => { post.reject(new ApiError('http', 'rollback', 500)); await submitted; });
+    expect(hook.loading).toBe(false); expect(hook.loadErrorMessage).toBe('offline'); expect(hook.submitting).toBe(false);
+    await act(async () => hook.retryLoad()); expect(hook.loadErrorMessage).toBeNull(); expect(hook.saveState).toBe('Saved');
+});
+it('StrictMode cancels the abandoned read intent and tears down its session timer and listener', async () => {
+    const added = vi.spyOn(lifetime.signal, 'addEventListener'), removed = vi.spyOn(lifetime.signal, 'removeEventListener');
+    await act(async () => root.render(<StrictMode><AuthContext.Provider value={auth}><Probe /></AuthContext.Provider></StrictMode>));
+    expect(hook.attempt?.attemptId).toBe(a); expect(hook.loading).toBe(false);
+    expect(vi.mocked(api.readQuizAttempt).mock.calls[0][3]?.isCurrent?.()).toBe(false);
+    await act(async () => lifetime.abort());
+    expect(hook.attempt).toBeNull(); expect(vi.getTimerCount()).toBe(0); expect(removed.mock.calls.length).toBe(added.mock.calls.length);
+});
+it.each(['pending', 'failed'])('leaving an unadmitted remount with %s GET cannot flush retained newer answers', async outcome => {
+    await mount(); await edit(); const save = deferred<B3Attempt>(); vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(save.promise);
+    await act(async () => hook.flushSavePoint()); await edit([false, true]);
+    await act(async () => root.render(null)); await act(async () => save.resolve(masks([true, false])));
+    const read = deferred<B3AttemptRead>();
+    vi.mocked(api.readQuizAttempt).mockReturnValueOnce(read.promise);
+    await mount(); if (outcome === 'failed') await act(async () => read.reject(new ApiError('network', 'offline')));
+    await act(async () => { hook.setAnswer(x, [true, false]); hook.flushSavePoint(); await hook.submit(); });
+    await act(async () => root.render(null));
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce(); expect(api.submitQuizAttempt).not.toHaveBeenCalled();
+    if (outcome === 'pending') await act(async () => read.resolve(attempt));
+});

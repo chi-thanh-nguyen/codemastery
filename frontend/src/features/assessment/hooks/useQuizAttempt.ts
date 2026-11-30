@@ -24,11 +24,13 @@ class AttemptRecord {
     confirmed: Answers = {};
     listeners = new Set<() => void>();
     owner: symbol | null = null;
+    admittedOwner: symbol | null = null;
     save: Promise<boolean> | null = null;
     reading = 0;
     debounce: ReturnType<typeof setTimeout> | undefined;
     expiry: ReturnType<typeof setTimeout> | undefined;
     submission = false;
+    settlement: Promise<B3AttemptResult | null> | null = null;
     valid = true;
     readonly lifetime?: AbortSignal;
     constructor(readonly course: string, readonly quiz: string, readonly id: string, readonly generation: number, readonly auth: AuthContextValue, readonly key: string) {
@@ -37,6 +39,7 @@ class AttemptRecord {
     }
     current = () => this.valid && this.auth.isCurrent(this.generation);
     owns = (owner: symbol) => this.current() && this.owner === owner;
+    admitted = (owner: symbol) => this.owns(owner) && this.admittedOwner === owner;
     snapshot = () => this.state;
     subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
     publish(patch: Partial<Snapshot>) {
@@ -45,17 +48,26 @@ class AttemptRecord {
     }
     cancelDebounce() { clearTimeout(this.debounce); this.debounce = undefined; }
     discard = () => {
-        this.valid = false; this.reading++; this.cancelDebounce(); clearTimeout(this.expiry);
+        this.valid = false; this.admittedOwner = null; this.reading++; this.cancelDebounce(); clearTimeout(this.expiry);
         this.confirmed = {}; this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access', loading: false, submitting: false });
         if (records.get(this.key) === this) records.delete(this.key);
         this.lifetime?.removeEventListener('abort', this.discard);
     };
     expired() { return this.state.attempt?.status === 'overdue' || !!this.state.attempt && Date.now() >= Date.parse(this.state.attempt.expiresAt); }
-    timeUp() { this.cancelDebounce(); this.publish({ saveState: 'Time is up' }); }
+    deny() {
+        this.admittedOwner = null;
+        this.cancelDebounce(); clearTimeout(this.expiry);
+        this.confirmed = {};
+        this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access' });
+    }
+    timeUp() {
+        if (!this.current() || !this.state.attempt || this.state.submittedResult || this.state.saveState === 'No access') return;
+        this.cancelDebounce(); this.publish({ saveState: 'Time is up' });
+    }
     armExpiry() {
         clearTimeout(this.expiry);
         if (this.expired()) { this.timeUp(); return; }
-        if (this.state.attempt) this.expiry = setTimeout(() => this.armExpiry(), Math.min(2147483647, Math.max(1, Date.parse(this.state.attempt.expiresAt) - Date.now())));
+        if (this.current() && this.state.attempt && !this.state.submittedResult && this.state.saveState !== 'No access') this.expiry = setTimeout(() => this.armExpiry(), Math.min(2147483647, Math.max(1, Date.parse(this.state.attempt.expiresAt) - Date.now())));
     }
     acceptAttempt(a: B3Attempt) {
         const previous = this.state.attempt;
@@ -74,10 +86,13 @@ class AttemptRecord {
         this.publish({ differingIds: Object.keys(this.state.localAnswers).filter(k => !equal({ [k]: this.state.localAnswers[k] }, { [k]: this.confirmed[k] ?? [] })) });
     }
     async read(owner: symbol, initial = false) {
-        if (!this.owns(owner) || this.submission || this.state.submittedResult) return;
+        if (!this.owns(owner) || this.state.submittedResult) return;
+        if (initial) this.admittedOwner = null;
         const seq = ++this.reading;
         this.cancelDebounce(); this.publish(initial ? { loading: true, loadErrorMessage: null, loadErrorStatus: null } : { saveState: 'Checking' });
         try {
+            // A returning view waits for the entire reserved action, then admits only its own GET.
+            if (this.settlement) await this.settlement;
             // A remount cannot race an older document-owned save confirmation.
             if (this.save) await this.save;
             if (!this.owns(owner) || seq !== this.reading) return;
@@ -89,10 +104,11 @@ class AttemptRecord {
             // The captured set cannot change; never submit a partial restored set.
             if (Object.keys(local).length !== a.questions.length || a.questions.some(q => !local[q.questionId] || local[q.questionId].length !== q.options.length)) throw protocolError();
             const dirty = !equal(local, this.confirmed);
+            this.admittedOwner = owner;
             this.publish({ localAnswers: local, dirty, saveState: this.expired() ? 'Time is up' : dirty ? 'Reconcile' : 'Saved', loading: false }); this.refreshDiffs();
         } catch (e) {
             if (!this.owns(owner) || seq !== this.reading) return;
-            if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false, saveState: 'No access' }); }
+            if (noAccess(e)) this.deny();
             else if (!initial) this.publish({ saveState: this.expired() ? 'Time is up' : 'Check failed' });
             if (initial) this.publish({ loadErrorStatus: e instanceof ApiError ? e.status ?? null : null, loadErrorMessage: e instanceof Error ? e.message : "We couldn't load this attempt." });
         } finally { if (this.owns(owner) && seq === this.reading) this.publish({ loading: false }); }
@@ -101,7 +117,7 @@ class AttemptRecord {
         return { answers: this.state.attempt!.questions.map(q => ({ questionId: q.questionId, selectedOptions: [...this.state.localAnswers[q.questionId]] })) };
     }
     saveNow(owner: symbol, final = false): Promise<boolean> {
-        if (!this.owns(owner) || !this.state.attempt || this.state.submittedResult || !writable(this.state.saveState) || this.submission && !final) return Promise.resolve(false);
+        if (!this.admitted(owner) || !this.state.attempt || this.state.submittedResult || !writable(this.state.saveState) || this.submission && !final) return Promise.resolve(false);
         if (this.expired()) { this.timeUp(); return Promise.resolve(false); }
         if (this.save) return this.save;
         this.cancelDebounce();
@@ -120,8 +136,8 @@ class AttemptRecord {
             } catch (e) {
                 if (!this.current()) return false;
                 this.cancelDebounce();
-                this.publish({ saveState: noAccess(e) ? 'No access' : this.expired() ? 'Time is up' : 'Check failed' });
-                if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false }); }
+                if (noAccess(e)) this.deny();
+                else this.publish({ saveState: this.expired() ? 'Time is up' : 'Check failed' });
                 return false;
             }
         });
@@ -136,7 +152,7 @@ class AttemptRecord {
         return operation;
     }
     setAnswer(owner: symbol, question: string, mask: boolean[]) {
-        if (!this.owns(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || this.state.saveState === 'No access') return;
+        if (!this.admitted(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || this.state.saveState === 'No access') return;
         if (this.expired()) { this.timeUp(); return; }
         const q = this.state.attempt.questions.find(q => q.questionId === question);
         if (!q || mask.length !== q.options.length || !mask.every(v => typeof v === 'boolean') || q.kind !== 'multiple_choice' && mask.filter(Boolean).length > 1) return;
@@ -150,30 +166,41 @@ class AttemptRecord {
     flush(owner: symbol) { if (!this.submission && this.state.saveState === 'Pending') void this.saveNow(owner); }
     choose(owner: symbol, local: boolean, presented: Snapshot) {
         if (presented !== this.state) return;
-        if (!this.owns(owner) || this.state.saveState !== 'Reconcile' || this.save || this.submission) return;
+        if (!this.admitted(owner) || this.state.saveState !== 'Reconcile' || this.save || this.submission) return;
         if (this.expired()) { this.timeUp(); return; }
         if (local) { this.publish({ saveState: 'Pending' }); void this.saveNow(owner); }
         else this.publish({ localAnswers: this.confirmed, differingIds: [], dirty: false, saveState: 'Saved' });
     }
-    async submit(owner: symbol): Promise<B3AttemptResult | null> {
-        if (!this.owns(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || !writable(this.state.saveState)) return null;
-        if (this.expired()) { this.timeUp(); return null; }
+    submit(owner: symbol): Promise<B3AttemptResult | null> {
+        if (!this.admitted(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || !writable(this.state.saveState)) return Promise.resolve(null);
+        if (this.expired()) { this.timeUp(); return Promise.resolve(null); }
         this.submission = true; this.cancelDebounce(); this.publish({ submitting: true, submitError: null });
+        // Reserve the settlement before any continuation can dispatch or a new view can mount.
+        const operation = Promise.resolve().then(() => this.runSubmit(owner));
+        this.settlement = operation;
+        return operation;
+    }
+    async runSubmit(owner: symbol): Promise<B3AttemptResult | null> {
         let needsCheck = false;
         try {
             if (this.save && !await this.save) { if (this.snapshot().saveState === 'No access') return null; needsCheck = true; throw new Error('final-save'); }
-            if (!this.owns(owner) || this.expired()) { if (this.current()) this.timeUp(); return null; }
+            if (!this.owns(owner)) return null;
+            if (this.expired()) { this.timeUp(); return null; }
             // Always send a distinct final full-set save, including when everything was Saved.
             const saved = await this.saveNow(owner, true);
             if (!saved) { if (this.snapshot().saveState === 'No access') return null; needsCheck = true; throw new Error('final-save'); }
-            if (!this.owns(owner) || this.expired()) { if (this.current()) this.timeUp(); return null; }
+            if (!this.owns(owner)) return null;
+            if (this.expired()) { this.timeUp(); return null; }
             const payload = this.payload(); // edits are synchronously locked for this entire action
             const result = await submitQuizAttempt(this.course, this.quiz, this.id, payload, { isCurrent: this.current });
             if (!this.current()) return null;
-            this.finish(result); return this.owns(owner) ? result : null;
+            if (this.owns(owner)) { this.finish(result); return result; }
+            // A different current owner must read for itself; an absent owner retains no terminal data.
+            if (!this.owner) this.discard();
+            return null;
         } catch (e) {
             if (!this.current()) return null;
-            if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false, saveState: 'No access' }); }
+            if (noAccess(e)) this.deny();
             else {
                 const finalFailure = e instanceof Error && e.message === 'final-save';
                 needsCheck = needsCheck || !(e instanceof ApiError && e.status === 500 && e.kind === 'http');
@@ -182,6 +209,7 @@ class AttemptRecord {
             return null;
         } finally {
             this.submission = false;
+            this.settlement = null;
             if (this.current()) this.publish({ submitting: false });
             if (needsCheck && this.owns(owner) && this.snapshot().saveState !== 'No access') await this.read(owner);
         }
@@ -190,6 +218,8 @@ class AttemptRecord {
 
 export function useQuizAttempt(courseId?: string, quizId?: string, attemptId?: string) {
     const auth = useAuth(), generation = auth.generation;
+    // UUID spelling is not a document/queue identity boundary.
+    courseId = courseId?.toLowerCase(); quizId = quizId?.toLowerCase(); attemptId = attemptId?.toLowerCase();
     const key = `${generation}|${auth.user?.id}|${courseId}|${quizId}|${attemptId}`;
     const binding = useMemo(() => {
         for (const record of records.values()) if (!record.current()) record.discard();

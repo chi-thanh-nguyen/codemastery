@@ -103,7 +103,7 @@ jobs:
           # shell, and bash (unlike dash, Ubuntu's sh) runs the single script
           # command in place, so the r2 lifecycle coordinator receives it,
           # forwards it to its runner and finalizes the run.
-          E2E_WORKERS=1 npm_config_script_shell=bash exec npm test
+          E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test
       - name: Recover the disposable stack
         id: cleanup
         # Runs after the test process has ended, whatever its outcome, and fails
@@ -156,7 +156,7 @@ jobs:
             echo "| Node, npm, Python | \`$(node --version 2>/dev/null || echo unavailable)\`, \`$(npm --version 2>/dev/null || echo unavailable)\`, \`$(python3 --version 2>/dev/null || echo unavailable)\` |"
             echo "| Docker server | \`$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable)\` |"
             echo "| \`e2e/package-lock.json\` SHA-256 | \`$(sha256sum package-lock.json 2>/dev/null | cut -c1-64 || echo unavailable)\` |"
-            echo "| Command | \`E2E_WORKERS=1 npm test\` (external target and image overrides cleared) |"
+            echo "| Command | \`E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test\` (external target and image overrides cleared) |"
             echo
             echo '| Step | Outcome |'
             echo '| --- | --- |'

@@ -30,7 +30,7 @@ export function useQuizSummary(course: string, quiz: string, revision = 0, navig
     const key = `${generation}|${course}|${quiz}|${revision}`;
     useEffect(() => {
         let active = true;
-        const navigationRow = currentDocumentSummary(navigation, course, quiz);
+        const navigationRow = currentDocumentSummary(navigation, course, quiz, generation, auth.user?.id);
         if (navigationRow) rememberQuizSummaries(generation, course, [navigationRow], auth.sessionSignal);
         const cache = rememberQuizSummaries(generation, course, [], auth.sessionSignal)!;
         if (!cache) return;
@@ -62,8 +62,12 @@ export function useQuizSummary(course: string, quiz: string, revision = 0, navig
     return state.key === key ? state : { summary: null, loading: true };
 }
 
-function currentDocumentSummary(navigation: unknown, course: string, quiz: string): B3QuizSummary | null {
-    if (!isRecord(navigation) || navigation.docInstance !== CURRENT_DOC_INSTANCE || !isRecord(navigation.quizSummary)) return null;
+export function currentQuizNavigation(navigation: unknown, generation: number, userId?: string): navigation is Record<string, unknown> {
+    return isRecord(navigation) && navigation.docInstance === CURRENT_DOC_INSTANCE && navigation.sessionGeneration === generation
+        && !!userId && typeof navigation.userId === 'string' && navigation.userId.toLowerCase() === userId.toLowerCase();
+}
+function currentDocumentSummary(navigation: unknown, course: string, quiz: string, generation: number, userId?: string): B3QuizSummary | null {
+    if (!currentQuizNavigation(navigation, generation, userId) || !isRecord(navigation.quizSummary)) return null;
     const q = navigation.quizSummary;
     const keys = ['id', 'courseId', 'title', 'kind', 'timeLimitSeconds', 'published', 'questionCount'];
     const int = (v: unknown, min: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= 2147483647;

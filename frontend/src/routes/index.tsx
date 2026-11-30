@@ -116,12 +116,12 @@ function Workspace() {
     const auth = useAuth(), navigate = useNavigate(), location = useLocation();
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
     const navItems = roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
-    const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && role === 'Learner';
+    const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && (role === 'Learner' || auth.restoring);
     const notifications = useNotifications({ enabled: !focus && notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
     // Primary navigation and the home link ask a mounted editor with unsaved edits before leaving (S19).
     const shell = useShellNavigationRegistry();
-    if (focus) return <Outlet />;
+    if (focus) return <Box component="main" id="main-content" tabIndex={-1} sx={{ minHeight: '100dvh' }}><Outlet /></Box>;
     return <ShellNavigationContext.Provider value={shell}><DashboardLayout navItems={navItems} selectedNavId={currentSection(location.pathname, role)}
         onNavSelect={(path) => shell.attempt(() => navigate(path))}
         headerUtilities={notificationsAvailable(role) ? <NotificationBell unread={notifications.unreadCount ?? 0} href={ROUTE_PATHS.NOTIFICATIONS}

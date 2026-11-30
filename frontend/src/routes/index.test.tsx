@@ -1290,5 +1290,72 @@ describe('FE10 production routing', () => {
         await mount('/courses');await login('Other role',role);fetcher.mockClear();await go(path);expect(host.textContent).toContain("You don't have access to this page");expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/attempts'))).toBe(false);
     });
     it('anonymous entry cannot read or start an attempt',async()=>{await mount(path);expect(location.pathname).toBe('/login');expect(fetcher).not.toHaveBeenCalled();});
+    it.each(['none', 'pointer', 'keyboard', 'dialog', 'query', 'route', 'session', 'hidden', 'blur'] as const)('delayed Focus main heading respects %s cancellation', async cancellation => {
+        await mount('/courses'); await login();
+        let release!: () => void; const pending = new Promise<void>(resolve => { release = resolve; });
+        fetcher.mockImplementation(async (url: string) => {
+            if (new URL(url).pathname.endsWith(`/attempts/${attempt}`)) { await pending; return json(active); }
+            return json({ unreadCount: 0 });
+        });
+        await go(path); expect(host.querySelectorAll('main')).toHaveLength(1); expect(host.querySelector('main h1')).toBeNull();
+        if (cancellation === 'pointer') document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        if (cancellation === 'keyboard') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        if (cancellation === 'dialog') { const dialog = document.createElement('button'); dialog.textContent = 'Dialog action'; host.append(dialog); dialog.focus(); }
+        if (cancellation === 'query') await go(path + '&view=1');
+        if (cancellation === 'route') await go('/courses');
+        if (cancellation === 'session') await act(async () => auth.logout());
+        if (cancellation === 'hidden') { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange')); }
+        if (cancellation === 'blur') window.dispatchEvent(new Event('blur'));
+        await act(async () => release());
+        const heading = host.querySelector<HTMLElement>('main h1');
+        if (cancellation === 'none') { expect(heading?.textContent).toBe('Quiz Attempt 1'); expect(document.activeElement).toBe(heading); }
+        else if (heading?.textContent === 'Quiz Attempt 1') expect(document.activeElement).not.toBe(heading);
+        else expect(host.textContent).not.toContain('Production question');
+    });
+    it('real App preferences expose exactly one usable Focus Theme control without mutating the attempt', async () => {
+        window.history.replaceState(null, '', '/login');
+        await act(async () => root.render(<App />)); await formLogin();
+        fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (new URL(url).pathname.endsWith(`/attempts/${attempt}/answers`)) return json({ ...active, questions: [{ ...active.questions[0], selectedOptions: [true, false] }] });
+            return new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? json(active) : json({ unreadCount: 0 });
+        });
+        await act(async () => { window.history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+        const answer = host.querySelector<HTMLInputElement>('input[type="radio"]')!;
+        await act(async () => answer.click()); await act(async () => vi.advanceTimersByTimeAsync(1000));
+        const before = fetcher.mock.calls.length, currentPath = location.href;
+        const themeButtons = host.querySelectorAll<HTMLButtonElement>('header button[aria-label^="Theme:"]');
+        expect(themeButtons).toHaveLength(1);
+        await act(async () => themeButtons[0].click());
+        const dark = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(node => node.textContent?.startsWith('Dark'))!;
+        expect(dark).toBeTruthy(); await act(async () => dark.click());
+        expect(localStorage.getItem('codemastery.theme')).toBe('dark'); expect(location.href).toBe(currentPath);
+        expect(answer.checked).toBe(true); expect(fetcher).toHaveBeenCalledTimes(before);
+        // Moving the clock to the original deadline proves Theme did not extend/reset it.
+        await act(async () => vi.advanceTimersByTimeAsync(299000));
+        expect(answer.disabled).toBe(true); expect(host.textContent).toContain('Time is up.');
+        expect(fetcher).toHaveBeenCalledTimes(before);
+    });
+    it.each([403, 404])('Focus error %s retains one main landmark and focuses its actual recovery heading', async status => {
+        await mount('/courses'); await login();
+        fetcher.mockImplementation(async (url: string) => new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? json({}, status) : json({ unreadCount: 0 }));
+        await go(path);
+        expect(host.querySelectorAll('main')).toHaveLength(1);
+        const heading = host.querySelector('main h1');
+        expect(heading?.textContent).toBe(status === 403 ? 'Access denied' : 'Attempt not available');
+        expect(document.activeElement).toBe(heading);
+    });
+    it('direct Focus entry keeps its main through session restoration and then focuses the delayed attempt heading', async () => {
+        let restore!: (response: Response) => void, read!: (response: Response) => void;
+        const restoring = new Promise<Response>(resolve => { restore = resolve; }), reading = new Promise<Response>(resolve => { read = resolve; });
+        fetcher.mockImplementation(async (url: string) => new URL(url).pathname === '/api/auth/refresh' ? restoring
+            : new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? reading : json({ unreadCount: 0 }));
+        window.history.replaceState(null, '', path);
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        const main = host.querySelector('main'); expect(main).not.toBeNull();
+        await act(async () => restore(json(loginResponse())));
+        expect(host.querySelector('main')).toBe(main);
+        await act(async () => read(json(active)));
+        expect(document.activeElement).toBe(host.querySelector('main h1'));
+    });
 });
 it('FE10 malformed result identity is contained locally without an operation dispatch',async()=>{await mount('/courses');await login();fetcher.mockClear();await go(`/courses/${id}/attempts/not-a-uuid?quizId=${id}`);expect(host.textContent).toContain("We can't show this result from this link");expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/attempts/'))).toBe(false);});

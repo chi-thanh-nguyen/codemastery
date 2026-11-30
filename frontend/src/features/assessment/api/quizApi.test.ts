@@ -17,7 +17,7 @@ it.each([202,204])('unexpected start success %s is not accepted or replayed',asy
 it.each([400,401,403,404,409,500])('start rejection %s is not replayed',async status=>{fetcher.mockResolvedValue(new Response('',{status}));await expect(startQuizAttempt(c,q)).rejects.toMatchObject({status});expect(fetcher).toHaveBeenCalledOnce();});
 it.each([
  {courseId:q},{quizId:c},{attemptId:'bad'},{attemptNumber:0},{attemptNumber:2147483648},{startedAt:'bad'},{expiresAt:attempt.startedAt},{expiresAt:'2026-02-30T01:00:00Z'},{status:'submitted'},{extra:true},{questions:[]},
- {questions:[{...question,correctOptions:[true,false]}]},{questions:[{...question,prompt:' '}]},{questions:[{...question,options:['','B']}]},{questions:[{...question,position:2}]},{questions:[question,question]},
+ {questions:[{...question,correctOptions:[true,false]}]},{questions:[{...question,prompt:' '}]},{questions:[{...question,options:['','B']}]},{questions:[{...question,position:0}]},{questions:[question,question]},
  {questions:[{...question,selectedOptions:[true,true]}]},{questions:[{...question,selectedOptions:[true]}]},{questions:[{...question,selectedOptions:[1,0]}]},{questions:[{...question,kind:'true_false'}]},
 ])('rejects active identity/temporal/closed/semantic invariant %#',async patch=>{fetcher.mockResolvedValue(json({...attempt,...patch}));await expect(readQuizAttempt(c,q,a)).rejects.toMatchObject({kind:'protocol'});});
 it('read is bound to exact requested attempt',async()=>{fetcher.mockResolvedValue(json({...attempt,attemptId:x}));await expect(readQuizAttempt(c,q,a)).rejects.toMatchObject({kind:'protocol'});});
@@ -33,3 +33,14 @@ it('cancelled and superseded operations never dispatch',async()=>{const controll
 it('no unknown network mutation is automatically replayed',async()=>{fetcher.mockRejectedValue(new TypeError('offline'));await expect(submitQuizAttempt(c,q,a,payload)).rejects.toMatchObject({kind:'network'});expect(fetcher).toHaveBeenCalledOnce();});
 it('compares microsecond ordering without millisecond truncation',async()=>{fetcher.mockResolvedValue(json({...result,startedAt:'2026-11-29T00:00:00.123456Z',submittedAt:'2026-11-29T00:00:00.123455Z'}));await expect(readAttemptResult(c,q,a)).rejects.toMatchObject({kind:'protocol'});});
 it('rejects score/correctness mismatch instead of displaying inconsistent evidence',async()=>{fetcher.mockResolvedValue(json({...result,scorePercentage:100}));await expect(readAttemptResult(c,q,a)).rejects.toMatchObject({kind:'protocol'});});
+it('preserves positive increasing captured positions with gaps, as the actual producer does', async () => {
+    const questions = [question, { ...question, questionId: q, position: 3 }];
+    fetcher.mockResolvedValue(json({ ...attempt, questions }));
+    expect((await readQuizAttempt(c, q, a)).status).toBe('active');
+    fetcher.mockResolvedValue(json({ ...result, answers: questions.map(row => ({ ...row, correct: false })) }));
+    expect((await readAttemptResult(c, q, a)).answers.map(row => row.position)).toEqual([1, 3]);
+});
+it.each([[1, 1], [3, 1], [0, 3]])('rejects invalid captured position order %j', async (first, second) => {
+    fetcher.mockResolvedValue(json({ ...attempt, questions: [{ ...question, position: first }, { ...question, questionId: q, position: second }] }));
+    await expect(readQuizAttempt(c, q, a)).rejects.toMatchObject({ kind: 'protocol' });
+});

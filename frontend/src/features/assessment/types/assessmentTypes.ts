@@ -1,7 +1,8 @@
 /*
  * Presentation view models for assessment screens (S9–S13). NOT API contracts:
- * Assessment operations (CT04/CT10/CT23), the Assessment → Adaptive event (CT08)
- * and file delivery (CT09) are DEFERRED. The backend is the authority for time
+ * The wire contracts below are separate from presentation views. CT04/CT10/CT23,
+ * CT08 publication and CT09 file delivery have backend implementations; independent
+ * acceptance and operational qualification remain separate. The backend owns time
  * limits, expiry, attempt numbering, scoring and submission acceptance.
  */
 import type { MasteryState } from '../../../shared/components/StatusPill';

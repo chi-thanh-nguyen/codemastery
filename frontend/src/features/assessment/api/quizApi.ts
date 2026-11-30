@@ -278,7 +278,7 @@ function validMask(kind: unknown, options: unknown[], selected: unknown[]) {
     return (kind === 'multiple_choice' || selected.filter(Boolean).length <= 1) && (kind !== 'true_false' || options.length === 2 && options[0] === 'True' && options[1] === 'False');
 }
 function ordered<T extends { questionId: string; position: number }>(rows: T[]): T[] {
-    if (new Set(rows.map(r => r.questionId.toLowerCase())).size !== rows.length || rows.some((r, i) => r.position !== i + 1)) throw protocolError();
+    if (new Set(rows.map(r => r.questionId.toLowerCase())).size !== rows.length || rows.some((r, i) => i > 0 && r.position <= rows[i - 1].position)) throw protocolError();
     return rows;
 }
 function validateIds(...ids: string[]) { if (!ids.every(validQuizId)) throw new ApiError('validation', 'Invalid quiz or attempt link.', 400); }

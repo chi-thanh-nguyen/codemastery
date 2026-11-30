@@ -457,6 +457,7 @@ describe('storage initializer completion is mandatory', () => {
 
 
 test('disposable Quiz scheduler cases are explicit and reject ambiguous values', () => {
+    assert.equal(quizExpiryCase(undefined).APP_QUIZ_AUTO_SUBMIT_ENABLED, process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true');
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'true');
     assert.equal(quizExpiryCase('false').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'false');
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_DELAY_MS, '1000');

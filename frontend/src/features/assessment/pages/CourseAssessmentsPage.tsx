@@ -115,6 +115,6 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
                                         { key: 'questions', header: 'Questions', render: r => r.questionCount },
                                         { key: 'limit', header: 'Time limit', render: r => formatClock(r.timeLimitSeconds) },
                                     ]} actions={r => { const path = r.kind === 'diagnostic' ? `${coursePath}/diagnostic` : `${coursePath}/quizzes/${encodeURIComponent(r.id)}`;
-                                        return isDestinationLive(path, 'Learner') ? <Button component={Link} to={path} state={{ docInstance: CURRENT_DOC_INSTANCE, quizSummary: r }}>Open</Button> : <Typography variant="body2">Not available yet</Typography>; }} /></>}
+                                        return isDestinationLive(path, 'Learner') ? <Button component={Link} to={path} state={{ docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: generation, userId: auth.user?.id, quizSummary: r }}>Open</Button> : <Typography variant="body2">Not available yet</Typography>; }} /></>}
     </Page>;
 }

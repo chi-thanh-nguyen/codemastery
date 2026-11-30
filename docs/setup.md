@@ -3693,10 +3693,12 @@ course/Quiz/Attempt backend isolation. Malformed result identities are handled
 locally; a well-formed foreign pair receives the concealed API 404. An attempt
 link without `attemptId` reads history page 0, size 1 and never starts.
 
-Navigation summaries are complete only for the current document, with matching
-Course/Quiz identity and all summary fields. S10 and the intro share a
-session-scoped document cache. A recommended-practice handoff may provide
-`{docInstance, courseId, quizId, provisionalTitle, difficulty}`; its title and
+Navigation summaries are complete only for the current document and authenticated
+session generation/user, with matching Course/Quiz identity and all summary fields.
+S10 and the intro share a session-scoped document cache. A complete navigation
+summary carries `{docInstance, sessionGeneration, userId, quizSummary}`.
+A recommended-practice handoff may provide
+`{docInstance, sessionGeneration, userId, courseId, quizId, provisionalTitle, difficulty}`; its title and
 `easy|medium|hard` difficulty are display hints only. Missing summary fields still
 require the bounded list lookup. This does not activate the undelivered FE09
 recommended-practice producer or permit the client to select a Quiz.
@@ -3759,3 +3761,38 @@ batch size 2 only for the local test. Production still requires explicit
 `APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`, runtime activation and operator qualification.
 No production defaults, credentials, resources or residual-risk acceptance were
 selected here. See the FE10 evidence section in [testing](testing.md).
+
+### Independent review remediation — 30 November 2026
+
+The Project Leader explicitly authorized full incoming-HEAD examination followed
+by direct remediation in the existing PR #294. The independent incoming baseline
+is `c214dea2555e8e765db6a701f79cbb3da236f106`, against main
+`16c54a5d77fbdcba32745756bc20e667e91a8a72`. OpenAI Codex performed both phases;
+verification of the resulting changes is **author-side**, not a second independent
+closure or an Approve Review. Contributor metadata and the authenticated Leader
+pusher follow the existing consent arrangement. No scope, contract approval,
+residual-risk acceptance, Issue/Project status, integration or deployment authority
+is inferred from that arrangement.
+
+Attempt records canonicalize Course/Quiz/Attempt UUIDs before queue lookup. Every
+mounted view has its own read-admission token: retaining document answers never
+authorizes an unadmitted returning view to edit, flush on leave, or submit. A view
+returning during a final save or submission waits for the reserved action, then
+performs its own exact GET. An old owner's success does not admit or navigate the
+new view. Ownership loss cancels continuation without inventing expiry. Denial
+purges captured content, masks and results and cancels expiry/debounce timers.
+
+The Focus shell owns one stable main landmark through loading, error and success;
+the existing shared RouteFocus interaction/session/query cancellation stays
+unchanged. Reconciliation actions wrap below the message on narrow screens.
+Captured question positions remain their positive increasing backend positions,
+including gaps; the frontend does not require an invented 1..N response sequence.
+
+Committed E2E coverage uses the existing pinned Playwright Test page/context and
+all five configured browser/device projects. It needs no global Playwright CLI or
+Google Chrome installation. The disposable fixture enables its scheduler by
+default; CI also explicitly sets `E2E_QUIZ_AUTO_SUBMIT_ENABLED=true`. An explicit
+`false` remains available for diagnostic fixture work, but the FE10 test rejects
+that setting instead of silently omitting expiry assertions. This is test-only
+configuration; production CT38 configuration and operational gates are unchanged.
+Playwright CLI remains a separate optional interactive verification tool.

@@ -21,7 +21,7 @@ import { ErrorView, LoadingView, SystemStateView } from '../../../shared/compone
 import { useAuth } from '../../auth/hooks/useAuth';
 import { listAttemptHistory, startQuizAttempt } from '../api/quizApi';
 import { useQuizAttempt } from '../hooks/useQuizAttempt';
-import { cachedQuizSummary, CURRENT_DOC_INSTANCE, useQuizSummary } from '../hooks/useQuizSummary';
+import { cachedQuizSummary, currentQuizNavigation, useQuizSummary } from '../hooks/useQuizSummary';
 import { isDestinationLive } from '../../../routes/routePaths';
 import type { B3AttemptSummary, B3QuizSummary, SaveMachineState } from '../types/assessmentTypes'; import { ApiError } from '../../../shared/types/apiTypes';
 
@@ -264,8 +264,11 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
         navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(attId)}`);
     };
 
-    const difficulty = navState?.docInstance === CURRENT_DOC_INSTANCE && navState.courseId === courseId && navState.quizId === quizId && ['easy', 'medium', 'hard'].includes(navState.difficulty ?? '') ? navState.difficulty : null;
-    const displayTitle = summary?.title ?? (navState?.courseId === courseId && navState?.quizId === quizId ? navState.provisionalTitle : null) ?? 'Quiz';
+    const currentHint = currentQuizNavigation(navState, auth.generation, auth.user?.id)
+        && typeof navState.courseId === 'string' && navState.courseId.toLowerCase() === courseId.toLowerCase()
+        && typeof navState.quizId === 'string' && navState.quizId.toLowerCase() === quizId.toLowerCase();
+    const difficulty = currentHint && ['easy', 'medium', 'hard'].includes(navState.difficulty ?? '') ? navState.difficulty : null;
+    const displayTitle = summary?.title ?? (currentHint && typeof navState.provisionalTitle === 'string' && navState.provisionalTitle.trim() ? navState.provisionalTitle : null) ?? 'Quiz';
 
     return (
         <Page width="form">
@@ -437,7 +440,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
         );
     }
 
-    if (loadErrorStatus === 403 || saveState === 'No access') {
+    if (loadErrorStatus === 403 || saveState === 'No access' && loadErrorStatus !== 404) {
         return (
             <Page>
                 <SystemStateView icon="lock" title="Access denied" message="You no longer have access to this quiz."
@@ -530,7 +533,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                 </Box>
                 <Typography variant="caption" role="status">{answeredCount} of {questions.length} answered · {saveLineMap[saveState]}</Typography>
             </Box>
-            <Box component="main" ref={questionFrame} id="main-content" tabIndex={-1} sx={{ flex: 1, bgcolor: roles.bg.canvas, mx: { md: 1 }, mb: { md: 1 }, borderRadius: { md: `${radius.xl}px` }, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 300px' } }}>
+            <Box ref={questionFrame} sx={{ flex: 1, bgcolor: roles.bg.canvas, mx: { md: 1 }, mb: { md: 1 }, borderRadius: { md: `${radius.xl}px` }, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 300px' } }}>
                 <Box sx={{ px: { xs: 2, sm: 4, lg: 6 }, py: { xs: 3, md: 6 }, maxWidth: 820, width: '100%', mx: 'auto', boxSizing: 'border-box' }}>
                     <Typography variant="h1" className="cm-visually-hidden">Quiz Attempt {attempt.attemptNumber}</Typography>
 
@@ -552,8 +555,11 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                     )}
 
                     {saveState === 'Reconcile' && (
-                        <Alert severity="info" sx={{ mb: 3 }} action={
-                            <Box sx={{ display: 'flex', gap: 1 }}>
+                        <Alert severity="info" sx={{ mb: 3, flexWrap: { xs: 'wrap', sm: 'nowrap' },
+                            '& .MuiAlert-message': { flex: '1 1 0', minWidth: 0 },
+                            '& .MuiAlert-action': { flexBasis: { xs: '100%', sm: 'auto' }, ml: { xs: 0, sm: 'auto' }, pl: { xs: 0, sm: 2 } },
+                        }} action={
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                                 <Button size="small" onClick={reconcileUseServer}>Use saved answers</Button>
                                 <Button size="small" variant="contained" onClick={reconcileUseLocal}>Save my answers</Button>
                             </Box>
