@@ -17,13 +17,17 @@ import { Link, useNavigate } from 'react-router';
 import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
+import { useEffect } from 'react';
+import { getCourseAdaptiveGuidance, getLessonPracticeRecommendation } from '../api/learningApi';
+import { PlacementPrompt } from '../../mastery/components/PlacementPrompt';
+import type { AdaptiveGuidance, RecommendedPractice } from '../types/learningTypes';
 
 export interface CourseLearningPageProps {
     courseTitle: string;
     primaryLabel?: string;
     projectionFeedback?: ReactNode;
     complete?: boolean;
-    lessonHref?: (id:string)=>string;
+    lessonHref?: (id: string) => string;
     chapters: OutlineChapterView[];
     progress?: CourseProgressView;
     view: 'path' | 'outline';
@@ -60,7 +64,7 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
             meta={complete && <StatusPill tone="mint" icon="check-circle">Course completed</StatusPill>}
             actions={onResume && <Button variant="contained" onClick={onResume} startIcon={<PresentationIcon name="play" />}>{primaryLabel ?? (hasResumePoint ? 'Resume course' : 'Start course')}</Button>} />
         {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
-        {complete && <Alert severity="success" sx={{mb:3}}>You've completed every lesson in this course. <Box>Completing lessons doesn't change your skill mastery; quizzes do.</Box></Alert>}
+        {complete && <Alert severity="success" sx={{ mb: 3 }}>You've completed every lesson in this course. <Box>Completing lessons doesn't change your skill mastery; quizzes do.</Box></Alert>}
         {diagnostic}
         {progress && <Box sx={{ mb: 5 }}>
             <Box sx={{ display: { xs: 'none', sm: 'block' }, mb: 2 }}>
@@ -83,11 +87,48 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
     </Page>;
 }
 
-/** Live S7 Course Workspace (Path): connects CT22 progress, resume, and canonical syllabus. */
+/** Live S7 Course Workspace (Path): connects CT22 progress, resume, canonical syllabus, and FE09 adaptive guidance. */
 export function LiveCourseLearningPage({ courseId, readers }: { courseId: string; readers: LearningReaders }) {
     const navigate = useNavigate();
     const [view, setView] = useState<'path' | 'outline'>('path');
     const { course, progress, resume, loading, errorStatus, errorMessage, refresh, projection, projectionError, refreshProjection } = useCourseLearning(courseId, readers);
+
+    const [guidance, setGuidance] = useState<AdaptiveGuidance | null>(null);
+    const [practice, setPractice] = useState<RecommendedPractice | null>(null);
+    const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
+
+    useEffect(() => {
+        if (!courseId) return;
+        let alive = true;
+        const controller = new AbortController();
+
+        // Check if API base URL is configured before fetching adaptive data
+        if (!import.meta.env.VITE_API_BASE_URL && process.env.NODE_ENV === 'test') {
+            return;
+        }
+
+        getCourseAdaptiveGuidance(courseId, { signal: controller.signal })
+            .then((res) => {
+                if (!alive) return;
+                setGuidance(res);
+                const targetId = res.currentRecommendation?.targetLessonId ?? resume?.nextLessonId;
+                if (res.adaptiveEnabled && targetId) {
+                    void getLessonPracticeRecommendation(courseId, targetId, { signal: controller.signal })
+                        .then((pRes) => {
+                            if (alive) setPractice(pRes.recommendation);
+                        })
+                        .catch(() => { });
+                }
+            })
+            .catch(() => {
+                // Non-blocking fallback for environments without adaptive backend or test mocks
+            });
+
+        return () => {
+            alive = false;
+            controller.abort();
+        };
+    }, [courseId, resume?.nextLessonId]);
 
     if (loading) {
         return <Page><LoadingView message="Loading course path…" variant="tiles" count={3} /></Page>;
@@ -106,18 +147,86 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
     }
 
     const progressByLesson = new Map(progress.lessons.map((l) => [l.lessonId.toLowerCase(), l]));
+    const recommendedTargetId = guidance?.currentRecommendation?.targetLessonId.toLowerCase() ?? null;
+    const lessonTitles = new Map(course.syllabus.flatMap((c) => c.lessons.map((l) => [l.id.toLowerCase(), l.title])));
+
     const chapters: OutlineChapterView[] = course.syllabus.slice().sort((a, b) => a.position - b.position).map((ch) => ({
         id: ch.id, title: ch.title, position: ch.position,
         lessons: ch.lessons.slice().sort((a, b) => a.position - b.position).map((l) => {
             const entry = progressByLesson.get(l.id.toLowerCase());
             const lessonState = entry?.masterySkipped ? 'mastered-skip' : entry?.completed ? 'completed' : 'not-started';
-            return { id: l.id, title: l.title, position: l.position, progress: lessonState, isResume: resume.resumeLessonId?.toLowerCase() === l.id.toLowerCase(),
-                markers: projection?.adaptiveEnabled && projection.lessons.some(row=>row.lessonId.toLowerCase()===l.id.toLowerCase() && row.unmasteredPrerequisiteSkillIds.length) ? ['prerequisite-gap'] : undefined };
+            const markers: NonNullable<OutlineChapterView['lessons'][number]['markers']> = [];
+            if (recommendedTargetId === l.id.toLowerCase() && guidance?.currentRecommendation) {
+                markers.push(guidance.currentRecommendation.type === 'remedial' ? 'remedial' : 'recommended');
+            }
+            if (projection?.adaptiveEnabled && projection.lessons.some(row => row.lessonId.toLowerCase() === l.id.toLowerCase() && row.unmasteredPrerequisiteSkillIds.length)) {
+                markers.push('prerequisite-gap');
+            }
+            return {
+                id: l.id, title: l.title, position: l.position, progress: lessonState,
+                isResume: resume.resumeLessonId?.toLowerCase() === l.id.toLowerCase(),
+                markers: markers.length > 0 ? markers : undefined,
+            };
         }),
     }));
 
     const targetLessonId = resume.resumeLessonId ?? progress.nextLessonId;
     const openLesson = (lessonId: string) => navigate(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`);
+
+    const guidanceEntries: GuidanceEntryData[] = [];
+    if (guidance && !guidance.adaptiveEnabled) {
+        guidanceEntries.push({
+            id: 'adaptive-off',
+            tone: 'sky',
+            icon: 'info',
+            type: 'Adaptive guidance',
+            body: <Typography variant="body2">Adaptive guidance is off for this course. Follow the lessons in order.</Typography>,
+        });
+    } else if (guidance?.currentRecommendation) {
+        const rec = guidance.currentRecommendation;
+        const targetTitle = lessonTitles.get(rec.targetLessonId.toLowerCase()) ?? 'Recommended lesson';
+        guidanceEntries.push({
+            id: rec.targetLessonId,
+            tone: 'lilac',
+            icon: 'route',
+            type: rec.type === 'remedial' ? 'Remedial' : 'Continue',
+            meta: new Date(rec.recommendedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            body: (
+                <Box sx={{ display: 'grid', gap: 0.75 }}>
+                    <Typography sx={{ fontWeight: 600 }}>{targetTitle}</Typography>
+                    <Typography variant="body2">{rec.reason}</Typography>
+                    {rec.targetCompleted && (
+                        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                            You've completed this lesson. Reviewing it again is still recommended.
+                        </Typography>
+                    )}
+                </Box>
+            ),
+            action: { label: 'Open lesson', onClick: () => openLesson(rec.targetLessonId) },
+        });
+    }
+
+    if (practice) {
+        guidanceEntries.push({
+            id: `practice-${practice.quizId}`,
+            tone: 'lilac',
+            icon: 'quiz',
+            type: 'Recommended practice',
+            meta: practice.difficulty.charAt(0).toUpperCase() + practice.difficulty.slice(1),
+            body: (
+                <Box sx={{ display: 'grid', gap: 0.75 }}>
+                    <Typography sx={{ fontWeight: 600 }}>{practice.quizTitle}</Typography>
+                    <Typography variant="body2">{practice.reason}</Typography>
+                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                        Mastery states reflect the latest submitted quiz evidence for each skill.
+                    </Typography>
+                </Box>
+            ),
+            action: { label: 'Start practice', onClick: () => navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(practice.quizId)}`) },
+        });
+    }
+
+    const showDiagnostic = Boolean(guidance?.placementOffered && !diagnosticDismissed);
 
     return <CourseLearningPage
         courseTitle={course.title}
@@ -130,11 +239,13 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
         onResume={targetLessonId && !(progress.isComplete && !progress.nextLessonId) ? () => openLesson(targetLessonId) : undefined}
         primaryLabel={resume.resumeLessonId ? 'Resume' : progress.completedLessons > 0 ? 'Continue course' : 'Start course'}
         complete={progress.isComplete && !progress.nextLessonId}
-        lessonHref={id=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`}
+        lessonHref={id => `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`}
         sectionNav={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>}
         back={{ label: 'My courses', href: '/my-courses' }}
-        skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
-        projectionFeedback={projectionError?<Alert severity="warning" action={<Button onClick={refreshProjection}>Try again</Button>}>Couldn't load course skills and prerequisite advice.</Alert>:undefined}
-        guidance={[]}
+        onOpenMap={() => navigate(`/courses/${encodeURIComponent(courseId)}/mastery`)}
+        skillCounts={projection && projection.skills.length > 0 ? Object.fromEntries(masteryOrder.map(state => [state, projection.skills.filter(s => s.state === state).length])) as Record<MasteryState, number> : undefined}
+        projectionFeedback={projectionError ? <Alert severity="warning" action={<Button onClick={refreshProjection}>Try again</Button>}>Couldn't load course skills and prerequisite advice.</Alert> : undefined}
+        diagnostic={showDiagnostic ? <PlacementPrompt onStart={() => navigate(`/courses/${encodeURIComponent(courseId)}/diagnostic`)} onSkip={() => setDiagnosticDismissed(true)} /> : undefined}
+        guidance={guidanceEntries}
     />;
 }

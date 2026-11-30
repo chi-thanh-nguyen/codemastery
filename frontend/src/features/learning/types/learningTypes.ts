@@ -148,3 +148,41 @@ export interface LearningProjection {
     skills: (SkillTagView & { relatedLessonIds: string[] })[];
     lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
 }
+
+// --- Approved CT25 / CT07 / CT33 Guidance & Practice Contracts (FE09) ---
+
+export interface CurrentRecommendation {
+    type: 'continue' | 'remedial';
+    targetLessonId: string;
+    reason: string;
+    recommendedAt: string;
+    targetCompleted: boolean;
+}
+
+export interface AdaptiveGuidance {
+    courseId: string;
+    adaptiveEnabled: boolean;
+    placementOffered: boolean;
+    placementQuizId: string | null;
+    currentRecommendation: CurrentRecommendation | null;
+    lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
+}
+
+export interface RecommendedPractice {
+    quizId: string;
+    quizTitle: string;
+    difficulty: 'easy' | 'medium' | 'hard';
+    targetDifficulty: 'easy' | 'medium' | 'hard';
+    fallback: boolean;
+    skillId: string;
+    skillName: string;
+    skillState: 'unknown' | 'learning' | 'mastered' | 'weak';
+    reason: string;
+}
+
+export interface PracticeRecommendationResponse {
+    courseId: string;
+    lessonId: string;
+    adaptiveEnabled: boolean;
+    recommendation: RecommendedPractice | null;
+}

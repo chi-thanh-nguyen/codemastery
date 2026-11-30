@@ -1,17 +1,22 @@
 import { request } from '../../../shared/api/httpClient';
 import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
 import type {
+    AdaptiveGuidance,
     CourseMembership,
     CourseProgress,
     CourseProgressPage,
     CourseProgressSummary,
     CourseResume,
+    CurrentRecommendation,
     LearnerLesson,
     LearnerResume,
+    LearningCourseStructure,
     LessonProgressEntry,
     MembershipFilter,
     MembershipPage,
     MembershipStatus,
+    PracticeRecommendationResponse,
+    RecommendedPractice,
     RelationalMaterial,
 } from '../types/learningTypes';
 
@@ -229,6 +234,46 @@ function decodeLearnerLesson(value: unknown): LearnerLesson {
     };
 }
 
+function decodeCourseStructure(value: unknown): LearningCourseStructure {
+    const row = object(value, ['id', 'title', 'description', 'instructorId', 'instructorDisplayName', 'prerequisiteDescription', 'syllabus']);
+    if (
+        typeof row.id !== 'string' || !uuid.test(row.id) ||
+        typeof row.title !== 'string' || typeof row.description !== 'string' ||
+        typeof row.instructorId !== 'string' || !uuid.test(row.instructorId) ||
+        (row.instructorDisplayName !== null && typeof row.instructorDisplayName !== 'string') ||
+        (row.prerequisiteDescription !== null && typeof row.prerequisiteDescription !== 'string') ||
+        !Array.isArray(row.syllabus)
+    ) {
+        throw protocolError();
+    }
+    return {
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        instructorId: row.instructorId,
+        instructorDisplayName: row.instructorDisplayName as string | null,
+        prerequisiteDescription: row.prerequisiteDescription as string | null,
+        syllabus: row.syllabus.map((ch) => {
+            const chRow = object(ch, ['id', 'title', 'position', 'lessons']);
+            if (typeof chRow.id !== 'string' || !uuid.test(chRow.id) || typeof chRow.title !== 'string' || !integer(chRow.position, 1) || !Array.isArray(chRow.lessons)) {
+                throw protocolError();
+            }
+            return {
+                id: chRow.id,
+                title: chRow.title,
+                position: chRow.position,
+                lessons: chRow.lessons.map((l) => {
+                    const lRow = object(l, ['id', 'title', 'position']);
+                    if (typeof lRow.id !== 'string' || !uuid.test(lRow.id) || typeof lRow.title !== 'string' || !integer(lRow.position, 1)) {
+                        throw protocolError();
+                    }
+                    return { id: lRow.id, title: lRow.title, position: lRow.position };
+                }),
+            };
+        }),
+    };
+}
+
 export function getCourseProgress(courseId: string, options: MembershipOptions = {}): Promise<CourseProgress> {
     return request(`/courses/${encodeURIComponent(courseId)}/progress`, {
         ...options,
@@ -312,4 +357,128 @@ export function b5DownloadMaterialFile(courseId: string, lessonId: string, mater
     return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/materials/${encodeURIComponent(materialId)}/file`, {
         ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, responseMode: 'binary',
     }).then(file => { if (file.blob.type !== 'application/pdf') throw protocolError(); return file; });
+}
+
+export function getCourseSyllabusForLearning(courseId: string, options: MembershipOptions = {}): Promise<LearningCourseStructure> {
+    return request(`/courses/${encodeURIComponent(courseId)}`, {
+        ...options,
+        method: 'GET',
+        auth: 'public',
+        expectedStatus: 200,
+        decode: decodeCourseStructure,
+    });
+}
+
+// --- Approved FE09 Adaptive Guidance & Practice Recommendation Decoders ---
+
+function decodeCurrentRecommendation(value: unknown): CurrentRecommendation {
+    const row = object(value, ['type', 'targetLessonId', 'reason', 'recommendedAt', 'targetCompleted']);
+    if (
+        (row.type !== 'continue' && row.type !== 'remedial') ||
+        typeof row.targetLessonId !== 'string' || !uuid.test(row.targetLessonId) ||
+        typeof row.reason !== 'string' || row.reason.trim().length === 0 ||
+        typeof row.recommendedAt !== 'string' || typeof row.targetCompleted !== 'boolean'
+    ) {
+        throw protocolError();
+    }
+    return {
+        type: row.type,
+        targetLessonId: row.targetLessonId,
+        reason: row.reason,
+        recommendedAt: row.recommendedAt,
+        targetCompleted: row.targetCompleted,
+    };
+}
+
+function decodeAdaptiveGuidance(value: unknown): AdaptiveGuidance {
+    const row = object(value, ['courseId', 'adaptiveEnabled', 'placementOffered', 'placementQuizId', 'currentRecommendation', 'lessons']);
+    if (
+        typeof row.courseId !== 'string' || !uuid.test(row.courseId) ||
+        typeof row.adaptiveEnabled !== 'boolean' || typeof row.placementOffered !== 'boolean' ||
+        (row.placementQuizId !== null && (typeof row.placementQuizId !== 'string' || !uuid.test(row.placementQuizId))) ||
+        (row.currentRecommendation !== null && typeof row.currentRecommendation !== 'object') ||
+        !Array.isArray(row.lessons)
+    ) {
+        throw protocolError();
+    }
+    const lessons = row.lessons.map((l) => {
+        const lRow = object(l, ['lessonId', 'unmasteredPrerequisiteSkillIds']);
+        if (
+            typeof lRow.lessonId !== 'string' || !uuid.test(lRow.lessonId) ||
+            !Array.isArray(lRow.unmasteredPrerequisiteSkillIds) ||
+            !lRow.unmasteredPrerequisiteSkillIds.every((id) => typeof id === 'string' && uuid.test(id))
+        ) {
+            throw protocolError();
+        }
+        return { lessonId: lRow.lessonId, unmasteredPrerequisiteSkillIds: lRow.unmasteredPrerequisiteSkillIds as string[] };
+    });
+    return {
+        courseId: row.courseId,
+        adaptiveEnabled: row.adaptiveEnabled,
+        placementOffered: row.placementOffered,
+        placementQuizId: row.placementQuizId as string | null,
+        currentRecommendation: row.currentRecommendation ? decodeCurrentRecommendation(row.currentRecommendation) : null,
+        lessons,
+    };
+}
+
+function decodePracticeRecommendation(value: unknown): PracticeRecommendationResponse {
+    const row = object(value, ['courseId', 'lessonId', 'adaptiveEnabled', 'recommendation']);
+    if (
+        typeof row.courseId !== 'string' || !uuid.test(row.courseId) ||
+        typeof row.lessonId !== 'string' || !uuid.test(row.lessonId) ||
+        typeof row.adaptiveEnabled !== 'boolean' ||
+        (row.recommendation !== null && typeof row.recommendation !== 'object')
+    ) {
+        throw protocolError();
+    }
+    let recommendation: RecommendedPractice | null = null;
+    if (row.recommendation !== null) {
+        const rec = object(row.recommendation, ['quizId', 'quizTitle', 'difficulty', 'targetDifficulty', 'fallback', 'skillId', 'skillName', 'skillState', 'reason']);
+        if (
+            typeof rec.quizId !== 'string' || !uuid.test(rec.quizId) ||
+            typeof rec.quizTitle !== 'string' ||
+            (rec.difficulty !== 'easy' && rec.difficulty !== 'medium' && rec.difficulty !== 'hard') ||
+            (rec.targetDifficulty !== 'easy' && rec.targetDifficulty !== 'medium' && rec.targetDifficulty !== 'hard') ||
+            typeof rec.fallback !== 'boolean' ||
+            typeof rec.skillId !== 'string' || !uuid.test(rec.skillId) ||
+            typeof rec.skillName !== 'string' ||
+            (rec.skillState !== 'unknown' && rec.skillState !== 'learning' && rec.skillState !== 'mastered' && rec.skillState !== 'weak') ||
+            typeof rec.reason !== 'string'
+        ) {
+            throw protocolError();
+        }
+        recommendation = {
+            quizId: rec.quizId,
+            quizTitle: rec.quizTitle,
+            difficulty: rec.difficulty,
+            targetDifficulty: rec.targetDifficulty,
+            fallback: rec.fallback,
+            skillId: rec.skillId,
+            skillName: rec.skillName,
+            skillState: rec.skillState,
+            reason: rec.reason,
+        };
+    }
+    return { courseId: row.courseId, lessonId: row.lessonId, adaptiveEnabled: row.adaptiveEnabled, recommendation };
+}
+
+export function getCourseAdaptiveGuidance(courseId: string, options: MembershipOptions = {}): Promise<AdaptiveGuidance> {
+    return request(`/courses/${encodeURIComponent(courseId)}/adaptive-guidance`, {
+        ...options,
+        method: 'GET',
+        auth: 'authenticated',
+        expectedStatus: 200,
+        decode: decodeAdaptiveGuidance,
+    });
+}
+
+export function getLessonPracticeRecommendation(courseId: string, lessonId: string, options: MembershipOptions = {}): Promise<PracticeRecommendationResponse> {
+    return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/practice-recommendation`, {
+        ...options,
+        method: 'GET',
+        auth: 'authenticated',
+        expectedStatus: 200,
+        decode: decodePracticeRecommendation,
+    });
 }
