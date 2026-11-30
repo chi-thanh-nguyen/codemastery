@@ -109,6 +109,12 @@ describe('FE12 Mastery Map',()=>{
         await act(async()=>button('Graph view')!.click());await settle();
         expect([...host.querySelectorAll('.react-flow__node button')].map(b=>b.getAttribute('aria-label'))).toEqual(['Variables, Mastered, 0 prerequisites','Loops, Weak, 1 prerequisite','Functions, Unknown, 1 prerequisite']);
         expect(host.querySelector('.react-flow')?.textContent).not.toMatch(/recommend/i);
+        // Next recommended is a native link: plain clicks stay in-app, modified clicks keep the browser default.
+        const open=[...host.querySelectorAll<HTMLAnchorElement>('aside a')].find(a=>a.textContent==='Open lesson')!;
+        expect(open.getAttribute('href')).toBe(`/courses/${c}/lessons/${l2}`);
+        const before=host.querySelector('output')?.textContent,modified=new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true});
+        await act(async()=>{open.dispatchEvent(modified);});expect(modified.defaultPrevented).toBe(false);expect(host.querySelector('output')?.textContent).toBe(before);
+        await act(async()=>open.click());expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/lessons/${l2}`);
     });
     it('a valid recommendation to an unmapped Lesson remains visible without inferring a recommended skill',()=>{
         const skills=liveSkills().map(s=>({...s,relatedLessonIds:s.relatedLessonIds.filter(id=>id!==l2)}));

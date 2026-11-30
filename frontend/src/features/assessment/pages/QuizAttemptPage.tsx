@@ -24,6 +24,7 @@ import type { QuizRequestOptions } from '../api/quizApi';
 import { useQuizAttempt } from '../hooks/useQuizAttempt';
 import { cachedQuizSummary, currentQuizNavigation, useQuizSummary } from '../hooks/useQuizSummary';
 import { isDestinationLive } from '../../../routes/routePaths';
+import { rememberPlacementQuiz } from './QuizResultPage';
 import type { B3AttemptSummary, B3QuizSummary, SaveMachineState } from '../types/assessmentTypes'; import { ApiError } from '../../../shared/types/apiTypes';
 
 export interface QuizIntroViewProps { quiz: QuizSummaryView; onStart: () => void; starting?: boolean; error?: string; back?: Crumb; note?: ReactNode; title?: string; children?: ReactNode }
@@ -678,7 +679,7 @@ const NO_LONGER_AVAILABLE = 'The placement diagnostic is no longer available.';
  * the overdue notice or Start. Skip saves nothing. Attempt, submission and result reuse FE10.
  */
 export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: string; readGuidance: (course: string, options: QuizRequestOptions) => Promise<PlacementGuidance> }) {
-    const auth = useAuth(), navigate = useNavigate(), generation = auth.generation, isCurrent = auth.isCurrent;
+    const auth = useAuth(), navigate = useNavigate(), generation = auth.generation, isCurrent = auth.isCurrent, lifetime = auth.sessionSignal;
     const coursePath = `/courses/${encodeURIComponent(courseId)}`, pathHref = `${coursePath}/learn`, mapHref = `${coursePath}/mastery`;
     const [revision, reload] = useState(0);
     const [read, setRead] = useState<{ revision: number; value: DiagnosticRead | null; error: unknown }>({ revision: -1, value: null, error: null });
@@ -707,10 +708,15 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
                 return { quizId, latest: null, historyFailed: true, withdrawn: false };
             }
         };
-        load().then((value) => { if (current()) { setRead({ revision, value, error: null }); if (!value.historyFailed) setUncertainStart(false); } })
+        load().then((value) => {
+            if (!current()) return;
+            // The authoritative offer identifies this course's placement Quiz for the S9 result handoff.
+            if (value.quizId) rememberPlacementQuiz(generation, courseId, value.quizId, lifetime);
+            setRead({ revision, value, error: null }); if (!value.historyFailed) setUncertainStart(false);
+        })
             .catch((error: unknown) => { if (current()) setRead({ revision, value: null, error }); });
         return () => controller.abort();
-    }, [courseId, generation, revision, readGuidance, isCurrent]);
+    }, [courseId, generation, revision, readGuidance, isCurrent, lifetime]);
 
     if (read.revision !== revision) return <Page><LoadingView message="Loading the placement diagnostic…" /></Page>;
     const { value, error } = read;

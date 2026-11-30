@@ -14,7 +14,7 @@ export function recommendationEntry(recommendation: RecommendationView, onOpen?:
             <Typography variant="body2" sx={{ mt: .5, color: 'text.secondary', whiteSpace: 'pre-wrap' }}>{recommendation.reason}</Typography>
             {recommendation.targetCompleted && <Typography variant="body2" sx={{ mt: .5 }}>You've completed this lesson. Reviewing it again is still recommended.</Typography>}
         </>,
-        action: lessonHref ? { label: 'Open lesson', href: lessonHref(recommendation.targetLessonId) } : onOpen ? { label: 'Open lesson', onClick: () => onOpen(recommendation.targetLessonId) } : undefined,
+        action: lessonHref ? { label: 'Open lesson', href: lessonHref(recommendation.targetLessonId), onClick: onOpen && (() => onOpen(recommendation.targetLessonId)) } : onOpen ? { label: 'Open lesson', onClick: () => onOpen(recommendation.targetLessonId) } : undefined,
     };
 }
 

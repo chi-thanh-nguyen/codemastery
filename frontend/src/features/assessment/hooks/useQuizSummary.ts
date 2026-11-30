@@ -29,7 +29,6 @@ export function useQuizSummary(course: string, quiz: string, revision = 0, navig
     const [state, setState] = useState<{ key: string; summary: B3QuizSummary | null; loading: boolean }>({ key: '', summary: null, loading: true });
     const key = `${generation}|${course}|${quiz}|${revision}`;
     useEffect(() => {
-        if (!validQuizId(course) || !validQuizId(quiz)) { setState({ key, summary: null, loading: false }); return; }
         let active = true;
         const navigationRow = currentDocumentSummary(navigation, course, quiz, generation, auth.user?.id);
         if (navigationRow && !cachedQuizSummary(generation, course, quiz)) rememberQuizSummaries(generation, course, [navigationRow], auth.sessionSignal);

@@ -1,4 +1,4 @@
-import { useQuizSummary } from '../hooks/useQuizSummary';
+import { cachedQuizSummary } from '../hooks/useQuizSummary';
 import { isDestinationLive } from '../../../routes/routePaths';
 import type { QuizRequestOptions } from '../api/quizApi';
 import type { ReactNode } from 'react';
@@ -87,6 +87,24 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * S9 handoff without a lookup: placement Quiz identities that this session read from authoritative
+ * CT33 guidance (`placementQuizId`). Document memory only, scoped to session generation and course,
+ * purged when the session ends. A new document holds nothing, so S12 then keeps its generic handoff.
+ */
+const placementQuizzes = new Map<string, Set<string>>();
+const placementKey = (generation: number, course: string) => `${generation}|${course.toLowerCase()}`;
+export function rememberPlacementQuiz(generation: number, course: string, quiz: string, lifetime?: AbortSignal) {
+    if (lifetime?.aborted) return;
+    const key = placementKey(generation, course);
+    let quizzes = placementQuizzes.get(key);
+    if (!quizzes) {
+        quizzes = new Set(); placementQuizzes.set(key, quizzes);
+        lifetime?.addEventListener('abort', () => placementQuizzes.delete(key), { once: true });
+    }
+    quizzes.add(quiz.toLowerCase());
+}
+
 /** Live S12 Quiz Result: reads `?quizId=`, displays own selections + correctness only (answer keys withheld per ADR007 §11). */
 interface ResultGuidance { adaptiveEnabled: boolean; currentRecommendation: { type: 'continue' | 'remedial'; targetLessonId: string; reason: string; targetCompleted: boolean } | null }
 export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResultRead }: { courseId: string; attemptId: string; readGuidance: (course: string, options: QuizRequestOptions) => Promise<ResultGuidance>; onResultRead?: () => void }) {
@@ -107,8 +125,6 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     const [revision, retry] = useState(0);
 
     const validQuizId = quizId && uuidPattern.test(quizId) && uuidPattern.test(courseId) && uuidPattern.test(attemptId) ? quizId : null;
-    // Restore diagnostic kind/title on direct entry too; missing summaries retain FE10's generic result fallback.
-    const { summary } = useQuizSummary(courseId, validQuizId ?? '', revision);
 
     useEffect(() => {
         if (!validQuizId) {
@@ -217,13 +233,16 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     }
 
     const autoSubmitted = result.submittedAt === result.expiresAt;
+    // S12 starts no list lookup: kind/title come only from a summary already held in this document.
+    const summary = cachedQuizSummary(auth.generation, courseId, validQuizId);
+    const diagnostic = summary ? summary.kind === 'diagnostic' : placementQuizzes.get(placementKey(auth.generation, courseId))?.has(validQuizId.toLowerCase()) ?? false;
     const mapPath = `/courses/${encodeURIComponent(courseId)}/mastery`;
     const rec = guidance?.currentRecommendation;
     const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';
     const recommendation = <Box>
         {guidanceError ? <Alert severity="warning" action={<Button onClick={() => retryGuidance(n => n + 1)}>Try again</Button>}>Couldn't load adaptive guidance.</Alert> : !guidance ? <Typography role="status">Loading next step…</Typography> : !guidance.adaptiveEnabled ? <Typography>Adaptive guidance is off for this course. Follow the lessons in order.</Typography> : rec ? <><Typography variant="h3">{rec.type === 'remedial' ? 'Recommended review' : 'Continue learning'}</Typography><Typography sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>{rec.targetCompleted && <Typography>You've completed this lesson. Reviewing it again is still recommended.</Typography>}{isDestinationLive(lessonPath, 'Learner') && <Button component={Link} to={lessonPath}>Open lesson</Button>}</> : <Typography>No current recommendation.</Typography>}
         {/* S9: a diagnostic result leads with the map, where the covered skills now have states. */}
-        {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath} variant={summary?.kind === 'diagnostic' ? 'contained' : undefined}>{summary?.kind === 'diagnostic' ? 'See your Mastery Map' : 'Open Mastery Map'}</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
+        {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath} variant={diagnostic ? 'contained' : undefined}>{diagnostic ? 'See your Mastery Map' : 'Open Mastery Map'}</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
     </Box>;
     const correctCount = result.answers.filter((a) => a.correct).length;
     const reviewItems: ReviewItemView[] = result.answers

@@ -85,25 +85,43 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     console.log('FE12: diagnostic submitted');
     expect((await mapRead()).skills.every((s: { state: string }) => s.state === 'weak')).toBe(true);
     await page.getByRole('link', { name: 'See your Mastery Map', exact: true }).click();
+    // DESIGN S14: List view is the default below 900 px (mobile projects); the Graph stays available.
+    const touch = !!info.project.use.hasTouch, narrow = page.viewportSize()!.width < 900;
+    const graphView = page.getByRole('button', { name: 'Graph view', exact: true }), listView = page.getByRole('button', { name: 'List view', exact: true });
+    // The list view is a table from 600 px and a card list below it (shared DataTable).
+    const skillList = page.getByRole('table', { name: /^Skills in / }).or(page.getByRole('list', { name: /^Skills in / }));
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    if (narrow) {
+        await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.react-flow')).toHaveCount(0);
+        await expect(skillList.getByText('Updated', { exact: true })).toHaveCount(2);
+        await graphView.click();
+    }
+    await expect(graphView).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.react-flow')).toBeVisible();
     await expect(page.locator('.react-flow__node button').filter({ hasText: 'Updated' })).toHaveCount(2);
     const weakGuidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
     const weakProgress = await (await request.get(url(`${course}/progress`), { headers: own })).json();
     expect(weakGuidance.currentRecommendation).not.toBeNull();
     expect(weakGuidance.currentRecommendation.targetCompleted).toBe(weakProgress.lessons.find((l: {lessonId: string})=>l.lessonId===weakGuidance.currentRecommendation.targetLessonId).completed);
     await expect(page.locator('aside')).toContainText(weakGuidance.currentRecommendation.reason);
-    await page.getByRole('button', { name: /Loops, Weak/ }).click();
-    const node = page.getByRole('button', { name: /Loops, Weak/ });
+    const canvas = page.locator('.react-flow'), node = canvas.getByRole('button', { name: /Loops, Weak/ }), firstNode = canvas.getByRole('button', { name: /Values, Weak/ });
+    // Real pointer (desktop) or touch (mobile) input must reach the node through the React Flow wrappers.
+    if (touch) await node.tap(); else await node.click();
     await expect(node).toHaveAttribute('aria-pressed', 'true');
-    await expect(node).toHaveCSS('box-shadow', /0px 0px 0px 4px/);
-    await node.hover(); await expect(node).toHaveCSS('box-shadow', /0px 0px 0px 2px/);
-    await node.focus(); await expect(node).toHaveCSS('box-shadow', /0px 0px 0px 2px/);
+    // Updated (2 px) and selection (4 px) rings coexist; an unselected Updated node keeps only its ring.
+    const bothRings = /0px 0px 0px 2px.*0px 0px 0px 4px/;
+    await expect(node).toHaveCSS('box-shadow', bothRings);
+    await expect(firstNode).toHaveCSS('box-shadow', /0px 0px 0px 2px/); await expect(firstNode).not.toHaveCSS('box-shadow', /0px 0px 0px 4px/);
+    if (!touch) { await node.hover(); await expect(node).toHaveCSS('box-shadow', bothRings); }
+    await node.focus(); await expect(node).toHaveCSS('box-shadow', bothRings);
     await page.screenshot({ path: info.outputPath('updated-weak-selected.png'), fullPage: true });
     await page.keyboard.press('Escape'); await expect(node).toHaveAttribute('aria-pressed', 'false');
-    const firstNode = page.getByRole('button', { name: /Values, Weak/ }); await firstNode.focus(); await page.keyboard.press('Tab'); await expect(node).toBeFocused();
+    await firstNode.focus(); await page.keyboard.press('Tab'); await expect(node).toBeFocused();
+    await expect(node).toHaveCSS('outline-style', 'solid'); await expect(node).toHaveCSS('outline-offset', '3px');
     await page.keyboard.press('Enter'); await expect(node).toHaveAttribute('aria-pressed', 'true');
+    await expect(node).toHaveCSS('box-shadow', bothRings); await expect(node).toHaveCSS('outline-offset', '5px');
     console.log('FE12: Updated graph rings verified');
-    await page.getByRole('button', { name: 'List view', exact: true }).click();
-    await expect(page.getByRole('table')).toBeVisible();
+    await listView.click();
+    await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(skillList).toBeVisible();
     await expect(page.locator('aside')).toContainText('FE12 Loops');
     await page.getByRole('link', { name: 'If Statements', exact: true }).click();
     await page.getByRole('link', { name: 'Values', exact: true }).click();
@@ -112,7 +130,8 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     console.log('FE12: prerequisite deep link verified');
     await page.getByRole('button', { name: 'Assessments', exact: true }).click();
     await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
-    const practiceRow = page.getByRole('row').filter({ hasText: practice.title });
+    // Table row from 600 px, card list item below it (as in the FE10 journey).
+    const practiceRow = page.getByRole('row').filter({ hasText: practice.title }).or(page.getByRole('listitem').filter({ hasText: practice.title }));
     await practiceRow.getByRole('link', { name: 'Open', exact: true }).click();
     await page.getByRole('button', { name: 'Start quiz', exact: true }).click();
     await page.waitForURL('**/attempt?attemptId=*'); await answerAndSubmit('A');
@@ -126,14 +145,24 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect(guidance.currentRecommendation).toBeNull(); expect(guidance.placementOffered).toBe(false);
     console.log('FE12: committed mastery/progress/guidance verified');
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+    // Desktop projects emulate the documented widths; mobile projects check their own device viewport,
+    // where this fresh page mount (no explicit view choice) must open in List view.
+    const widths = narrow ? [page.viewportSize()!.width] : [360,768,899,900,1024,1280,1440];
     const contrast: { theme: string; ratio: number }[] = [];
     for (const theme of ['Light', 'Dark', 'System']) {
-        await page.getByRole('button', { name: /Theme/ }).first().click();
-        await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}`) }).click(); await page.keyboard.press('Escape');
+        if (narrow) { // Below the desktop header the Theme control lives in the navigation drawer.
+            await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+            const radio = page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: new RegExp(`^${theme}`) });
+            await radio.click(); await expect(radio).toHaveAttribute('aria-checked', 'true'); await page.keyboard.press('Escape');
+            await expect(page.getByRole('radiogroup', { name: 'Theme' })).toHaveCount(0);
+        } else {
+            await page.getByRole('button', { name: /Theme/ }).first().click();
+            await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}`) }).click(); await page.keyboard.press('Escape');
+        }
         await expect(page.locator('html')).toHaveAttribute('data-color-scheme', theme === 'Light' ? 'light' : 'dark');
-        for (const width of [360,768,899,900,1024,1280,1440]) {
-            await page.setViewportSize({ width, height: 900 });
-            if (width === 899) await expect(page.getByRole('table')).toBeVisible();
+        for (const width of widths) {
+            if (!narrow) await page.setViewportSize({ width, height: 900 });
+            if (width === 899 || narrow) { await expect(skillList).toBeVisible(); await expect(page.locator('.react-flow')).toHaveCount(0); }
             if (width === 900) {
                 await expect(page.locator('.react-flow')).toBeVisible();
                 const node = page.locator('.react-flow__node button').first();
@@ -146,16 +175,21 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                 expect(ratio).toBeGreaterThanOrEqual(4.5); contrast.push({ theme, ratio });
             }
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-            if ([360,900,1440].includes(width)) await page.screenshot({ path: info.outputPath(`map-${theme}-${width}.png`), fullPage: true });
+            if (narrow || [360,900,1440].includes(width)) await page.screenshot({ path: info.outputPath(`map-${theme}-${width}.png`), fullPage: true });
         }
     }
     await page.reload(); await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
     await expect(page.getByText('Updated', { exact: true })).toHaveCount(0);
-    // Full document navigation clears the summary cache; finish restoration before another reload.
-    await page.goto(diagnosticResultUrl);
-    await expect(page.getByRole('link', { name: 'See your Mastery Map', exact: true })).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole('link', { name: 'See your Mastery Map', exact: true })).toBeVisible();
+    // DESIGN S12 starts no list lookup: a cold (new document) diagnostic result keeps the generic Map handoff.
+    const lookups: string[] = [];
+    page.on('request', r => { if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/courses/${courseId}/quizzes`) lookups.push(r.url()); });
+    for (const load of [() => page.goto(diagnosticResultUrl), () => page.reload()]) {
+        await load();
+        await expect(page.getByRole('heading', { name: 'Question review', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Open Mastery Map', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'See your Mastery Map', exact: true })).toHaveCount(0);
+    }
+    expect(lookups).toEqual([]);
     const other = newAccount('Other'); await registerThroughApi(request, other);
     expect((await request.get(url(`${course}/mastery-map`), { headers: await login(other) })).status()).toBe(403);
     expect((await request.get(url(`${course}/mastery-map`), { headers: teacher })).status()).toBe(403);

@@ -168,6 +168,7 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         updatedIds={data.updatedIds}
         notice={notice}
         lessonHref={(lessonId) => `${coursePath}/lessons/${encodeURIComponent(lessonId)}`}
+        onOpenLesson={(lessonId) => navigate(`${coursePath}/lessons/${encodeURIComponent(lessonId)}`)}
         sectionNav={<SegmentedControl<CourseSection> label="Course sections" value="mastery" onChange={(next) => { const target = sections.find(([value]) => value === next); if (target && next !== 'mastery') navigate(target[3]); }}
             options={sections.map(([value, label, icon]) => ({ value, label, icon }))} />}
         back={{ label: data.courseTitle, href: `${coursePath}/learn` }}
