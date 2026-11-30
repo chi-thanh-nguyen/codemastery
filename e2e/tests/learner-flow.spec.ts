@@ -1001,14 +1001,26 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/attempt\\?attemptId=${attempt.attemptId}$`));
         const timer = page.getByRole('timer');
         await expect(timer).toHaveAccessibleName(/^Time left \d{2}:\d{2}$/);
+        const remaining = async () => {
+            const [minutes, seconds] = (await timer.textContent())!.split(':').map(Number);
+            const expected = Math.max(0, Math.ceil((Date.parse(attempt.expiresAt) - await page.evaluate(() => Date.now())) / 1000));
+            return Math.abs(minutes * 60 + seconds - expected);
+        };
+        await expect.poll(remaining, { message: 'timer is bound to this attempt deadline' }).toBeLessThanOrEqual(2);
+        // A fixed 10:00 or a fresh duration on each render must fail, even on a fast run.
+        await page.clock.install();
+        await page.clock.fastForward(90_000);
+        await expect.poll(remaining, { message: 'timer follows the deadline as browser time advances' }).toBeLessThanOrEqual(2);
         const [minutes, seconds] = (await timer.textContent())!.split(':').map(Number);
-        expect(minutes * 60 + seconds, 'the countdown runs from the server expiry').toBeLessThanOrEqual(timeLimitSeconds);
-        expect(minutes * 60 + seconds).toBeGreaterThan(timeLimitSeconds - 120);
+        expect(minutes * 60 + seconds).toBeLessThanOrEqual(timeLimitSeconds - 89);
 
         // Answer in the attempt's own order, identifying each displayed question by its prompt.
         const ordered = [...attempt.questions].sort((a: { position: number }, b: { position: number }) => a.position - b.position);
         for (const [index, question] of ordered.entries()) {
-            const item = plan.find(entry => entry.prompt === question.prompt)!;
+            const item = plan[questionIds.indexOf(question.questionId)];
+            expect(question, 'question identity binds its prompt, kind and options').toMatchObject({
+                prompt: item.prompt, kind: item.kind, options: item.options, position: index + 1,
+            });
             const fieldset = page.locator('fieldset');
             await expect(fieldset.locator('legend')).toContainText(item.prompt);
             for (const option of item.choose) {
@@ -1020,10 +1032,12 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
             if (index < ordered.length - 1) await page.getByRole('button', { name: 'Next', exact: true }).click();
         }
         const persisted = await (await request.get(api(`${quizApi}/attempts/${attempt.attemptId}`), { headers: own })).json();
-        for (const question of persisted.questions) {
-            const item = plan.find(entry => entry.prompt === question.prompt)!;
-            expect(question.selectedOptions, item.prompt).toEqual(item.options.map(option => item.choose.includes(option)));
-        }
+        expect(persisted).toMatchObject({ attemptId: attempt.attemptId, quizId: quiz.id, courseId: course.id, status: 'active' });
+        expect(persisted.questions.map((question: { questionId: string; prompt: string; selectedOptions: boolean[] }) => ({
+            questionId: question.questionId, prompt: question.prompt, selectedOptions: question.selectedOptions,
+        }))).toEqual(plan.map((item, index) => ({ questionId: questionIds[index], prompt: item.prompt,
+            selectedOptions: item.options.map(option => item.choose.includes(option)),
+        })));
 
         const submitted = page.waitForResponse(response => response.request().method() === 'POST'
             && new URL(response.url()).pathname === `/api${quizApi}/attempts/${attempt.attemptId}/submission`);
@@ -1038,6 +1052,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
             await expect(page.getByText('3/4', { exact: true })).toBeVisible();
             await expect(page.getByText('75%', { exact: true })).toBeVisible();
             const review = page.getByRole('region', { name: 'Question review' });
+            await expect(review.getByRole('listitem')).toHaveCount(plan.length);
             for (const item of plan) {
                 const row = review.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: item.prompt, exact: true }) });
                 await expect(row).toHaveCount(1);
@@ -1049,8 +1064,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await expectResult();
         const result = await (await request.get(api(`${quizApi}/attempts/${attempt.attemptId}/result`), { headers: own })).json();
         expect(result).toMatchObject({ attemptId: attempt.attemptId, status: 'submitted', scorePercentage: 75 });
-        expect(Object.fromEntries(result.answers.map((answer: { prompt: string; correct: boolean }) => [answer.prompt, answer.correct])))
-            .toEqual(Object.fromEntries(plan.map(item => [item.prompt, item.correct])));
+        expect(result.answers.map((answer: { questionId: string; prompt: string; correct: boolean; selectedOptions: boolean[] }) => ({
+            questionId: answer.questionId, prompt: answer.prompt, correct: answer.correct, selectedOptions: answer.selectedOptions,
+        }))).toEqual(plan.map((item, index) => ({ questionId: questionIds[index], prompt: item.prompt, correct: item.correct,
+            selectedOptions: item.options.map(option => item.choose.includes(option)),
+        })));
 
         await page.getByRole('button', { name: 'Attempt history', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/history$`));
@@ -1084,7 +1102,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await publish(request, teacher, course);
         await join(request, own, course.id);
 
-        // Generated in memory (CT19): a small, structurally valid PDF with a per-test binary payload.
+        // Generated in memory (CT19): a small, structurally valid PDF with per-test content.
         const pdf = journeyPdf(tag);
         expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
         const filename = `l-n3-report-${tag}.pdf`;
@@ -1185,7 +1203,13 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         const reported = page.waitForResponse(response => response.request().method() === 'POST'
             && new URL(response.url()).pathname === `${discussion}/${reply.id}/reports`);
         await dialog.getByRole('button', { name: 'Report', exact: true }).click();
-        expect((await reported).status()).toBe(201);
+        const reportResponse = await reported;
+        expect(reportResponse.status()).toBe(201);
+        expect(reportResponse.request().postDataJSON()).toEqual({ reason: `Contains a wrong claim. ${tag}` });
+        const receipt = await reportResponse.json();
+        expect(receipt).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i),
+            status: 'open', createdAt: expect.any(String) });
+        expect(Number.isFinite(Date.parse(receipt.createdAt)), 'report receipt has a valid creation instant').toBe(true);
         await expect(dialog).toHaveCount(0);
         await expect(page.getByRole('status').filter({ hasText: 'Thanks. An administrator will review this report.' })).toBeVisible();
 
@@ -1195,9 +1219,9 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
     });
 });
 
-/** A minimal one-page PDF with correct cross-reference offsets and a per-test binary stream. */
+/** A minimal one-page PDF with font resources, valid content syntax and correct cross-reference offsets. */
 function journeyPdf(tag: string) {
-    const payload = Buffer.concat([Buffer.from(`BT /F1 12 Tf 72 720 Td (CodeMastery L-N3 ${tag}) Tj ET\n`, 'latin1'), randomBytes(256)]);
+    const payload = Buffer.from(`BT /F1 12 Tf 72 720 Td (CodeMastery L-N3 ${tag}) Tj ET\n% ${randomBytes(256).toString('hex')}\n`, 'latin1');
     const parts: Buffer[] = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
     const offsets: number[] = [];
     const add = (body: Buffer | string) => {
@@ -1206,8 +1230,9 @@ function journeyPdf(tag: string) {
     };
     add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
     add('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
-    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n');
+    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n');
     add(Buffer.concat([Buffer.from(`4 0 obj\n<< /Length ${payload.length} >>\nstream\n`, 'latin1'), payload, Buffer.from('\nendstream\nendobj\n', 'latin1')]));
+    add('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
     const xref = parts.reduce((size, part) => size + part.length, 0);
     parts.push(Buffer.from(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`
         + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1'));

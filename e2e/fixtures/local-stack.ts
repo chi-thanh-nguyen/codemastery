@@ -496,7 +496,7 @@ export default async function globalSetup() {
             STORAGE_ACCESS_KEY: secrets.STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY: secrets.STORAGE_SECRET_KEY });
         created(backendIntent, backendId, 'started by this run');
         await recordAnonymousVolumes(inventoryFile, backendIntent, backendId, backend);
-        await waitForBackend(apiUrl, backend, [secrets.POSTGRES_PASSWORD, secrets.JWT_SECRET, secrets.STORAGE_ACCESS_KEY, secrets.STORAGE_SECRET_KEY]);
+        await waitForBackend(apiUrl, backend, runSecrets);
 
         // Instructor account through the real registration API, then promoted in the disposable database only.
         const instructor = { email: `e2e-instructor-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E Course Instructor' };
