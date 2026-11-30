@@ -1,6 +1,31 @@
-# ADR007: Batch 3 Quiz Contracts and Submitted Evidence
+# Assessment decisions
 
-## 1. Authority, baseline and provenance
+This reference owns the binding decisions, rationale and approval provenance for this topic. Technical guides describe implementation and procedures; this record does not create new approval, independent acceptance or operational authority.
+
+Quiz, Assignment and profile/read contracts retain their separate revisions. Evidence/event execution and Adaptive orchestration are owned by adaptive-learning.md; storage primitives and binary/multipart server rules by runtime-and-storage.md; acceptance oracles by verification-and-evaluation.md.
+
+Codex authored the Batch 3 decision documentation; Claude Code (Anthropic)
+analysed the sources and authored the Batch 5 record. These were development/
+documentation assistance; no AI runtime was added.
+
+## Decision and revision map
+
+| Source | Revision and disposition | Effective scope |
+| --- | --- | --- |
+| [ADR007 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
+| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [ADR012 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR013 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+
+Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
+
+<a id="adr007-1-authority-baseline-and-provenance"></a>
+
+## Quiz authority and revision map
+
+| Record | Authority and scope |
+| --- | --- |
+| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L3-L67) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 9 November 2026; CP-019–CP-028 only. |
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 9 November 2026
 (Asia/Ho_Chi_Minh). Project Leader @chi-thanh-nguyen explicitly delegated technical
@@ -13,13 +38,6 @@ amendments to earlier effective approvals to the Leader. No such amendment is ne
 This is delegated technical approval, not personal Leader or module-owner review.
 Independent review, required CI and protected integration remain outstanding.
 
-Starting `origin/main`: **912d4324263e19e80b87d899eae51c03842d592f**.
-[PR #229](https://github.com/chi-thanh-nguyen/codemastery/pull/229) merged at that
-commit on **9 November 2026, 14:51:56 ICT**. [PR #228](https://github.com/chi-thanh-nguyen/codemastery/pull/228)
-merged as `81806fc837d0619f1d60bf5f670b915e2a02eab5` at 09:12:37 ICT that day.
-No later main commit was present at the starting fetch. ADR005 and ADR006 are
-integrated documentation; their implementation, review and exposure gates are distinct.
-
 Planning sources under `~/codemastery-backlog-publication/contract-checkpoint-batching/`:
 `run-20261108-135024/BATCH-03.md`, `APPROVAL-CHECKPOINT-REGISTER.md`, and
 `verification-20261108-151823/APPROVAL-ROADMAP.md`, `DEPENDENCY-TRACEABILITY.md`,
@@ -30,23 +48,14 @@ CP-011–018 are ADR006; **only CP-019–028 belong to Batch 3**. Nothing is reb
 The original/revised register agrees on these ten members; corrected conditional
 HC-U20 edges are resolved by ADR004, not new upstream approvals.
 
-Inspected sources: root AGENTS/CLAUDE/context guide, CONTRIBUTING, CODEOWNERS and
-actual PR template; canonical architecture and repository-tree DOCX; requirements
-§§4.4/5.3/6/13; ADR001 §§1–12, ADR002 bounded contracts/dispositions, ADR003 retained
-risk exclusions, ADR004, effective ADR005 §§3/5/6/13/15/16 and ADR006; OpenAPI,
-data-model §11, adaptive/setup/testing records, V004 and current Course predicates;
-live Issues and all 157 Project items/field options. The 53 Assessment Java files
-are all empty at baseline. Their filenames establish placement, not functionality.
-Known AI use: Codex authored these decisions/documentation; no AI runtime is added.
-
-## 2. Inventory, dependency order and dispositions
+### Inventory, dependency order and dispositions
 
 All rows are **DELEGATED_APPROVED**, with only the named scopes. Each remaining
 decision described in the register is resolved by its normative section below.
 Approve the additional prerequisites in §3 first, then the following order.
 
 | CP | Checkpoint / Issue | Decision revision | Normative section | Satisfied prerequisites |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | CP-019 | CT23.questions / [#44](https://github.com/chi-thanh-nguyen/codemastery/issues/44) | CT23-QUESTIONS-2026-11-09-r1 | §4 | CT40.skill-tag r1; CT03 ownership; §3 guard |
 | CP-020 | CT23.composition / #44 | CT23-COMPOSITION-2026-11-09-r1 | §5 | CP-019; no adaptive difficulty consumed |
 | CP-021 | CT23.publication / #44 | CT23-PUBLICATION-2026-11-09-r1 | §6 | CP-020; CT03 r1 |
@@ -65,58 +74,11 @@ CP-003→027 applies and is satisfied. CT07.difficulty and CT39.binding are
 informational here; neither is silently approved. Evidence is approved after
 submission and before any future execution consumer. No Batch 2 member is repeated.
 
-## 3. Additional necessary prerequisite slices
+<a id="adr007-32-ct38featurequiz-expiry"></a>
 
-### 3.1 CT03.assessment-guard
+## CT38.feature.quiz-expiry
 
-**CT03-ASSESSMENT-GUARD-2026-11-09-r1; DELEGATED_APPROVED**, [CT03 #22](https://github.com/chi-thanh-nguyen/codemastery/issues/22).
-This is a new bounded companion boundary, not a replacement for any CT03 assertion
-or ADR005 Instructor guard. Existing `withCourseConfigurationWrite` deliberately
-excludes Learners/background execution. Calling it as an Instructor, bypassing it
-with an Assessment query of Course tables, or weakening its audience is rejected.
-A private Assessment-only mutex would miss the first-history/settings race in
-ADR005 §13.2. The same existing physical Course root solves that race without DDL.
-
-Add only these public methods to existing Course
-`application/service/CourseManagementService.java`:
-
-```java
-public <T> T withLearnerAssessmentWrite(UUID courseId, Supplier<T> work);
-public <T> T withAssessmentExpiryWrite(UUID courseId, Supplier<T> work);
-```
-
-Learner entry authenticates with CT01's trusted current identity, requires the
-unchanged CT03 Learner Course predicate before locking and rechecks it after
-acquiring Course's private `SELECT ... FOR UPDATE` root. Only Assessment
-AttemptService start/save/submit use cases may supply callbacks. They independently
-bind attempt.user_id to trusted self; caller-supplied learner/role is never accepted.
-A completed member remains eligible; absent/LEFT membership is denied as before.
-
-Expiry entry is **internal only**, callable solely by AttemptService's overdue
-finalizer invoked by existing AttemptAutoSubmitScheduler. Assessment first resolves
-an actual persisted overdue Attempt and its Quiz Course from its own repositories;
-Course locks that existing Course root; Assessment rechecks immutable ancestry,
-expiry and unsubmitted state under the lock. Course publication, membership and
-current account changes do not cancel an already captured timed obligation. No
-security-context impersonation, synthetic user, REST endpoint, external timer
-payload or arbitrary actor ID is allowed. A missing Course is integrity failure
-(500), never permission to finalize a foreign record. Restrict call sites and test
-the absence of public/controller/background callers other than this allowlist.
-This entry authorizes no mastery/progress, routing or general background operation.
-
-Both entries use ADR005's same READ COMMITTED write unit, root identity, lock order
-and transaction-enforcement checks: root before Quiz/Attempt/Answer locks, no
-cross-Course nesting, async callback, REQUIRES_NEW, read-only/incompatible outer
-transaction, early commit or swallowed failure. Original Instructor entry and
-settings NOWAIT semantics remain unchanged. Null callback/IDs are internal errors.
-Failure rolls back the unit; report success only after actual commit. Resource
-contention/timeout/provider failure is safe 500, no request retry. Finite wait,
-query/transaction deadlines and cancellation qualification remain implementation
-acceptance gates under ADR005 §13.3; no framework timeout is accepted implicitly.
-Only Course accesses its persistence. Same-Course serialization cost is intentional.
-This does not approve CT08.execution or CT22.atomic participation.
-
-### 3.2 CT38.feature.quiz-expiry
+Original record: [3.2 CT38.feature.quiz-expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L119-L146).
 
 **CT38-QUIZ-EXPIRY-2026-11-09-r1; DELEGATED_APPROVED**, [CT38 #21](https://github.com/chi-thanh-nguyen/codemastery/issues/21).
 Strictly needed by CP-025; CT38.core supplies no quiz scheduling inputs. Approve
@@ -124,7 +86,7 @@ only backend host/container inputs, bound in existing `common/config/AppConfig.j
 and `application.yml`, consumed by the existing Assessment scheduler:
 
 | Environment input | Spring property | Validation |
-|---|---|---|
+| --- | --- | --- |
 | APP_QUIZ_AUTO_SUBMIT_ENABLED | app.quiz.auto-submit.enabled | Required explicit boolean |
 | APP_QUIZ_AUTO_SUBMIT_DELAY_MS | app.quiz.auto-submit.delay-ms | Required integer 1..2147483647 milliseconds |
 | APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE | app.quiz.auto-submit.batch-size | Required integer 1..2147483647 |
@@ -144,7 +106,11 @@ operator-recorded choice and qualification. Numeric deployment tuning and timely
 acceptance, not invented constants or new Leader-reserved architecture choices.
 This specification task does not edit runtime configuration or .env.example.
 
-## 4. CT23.questions
+<a id="adr007-4-ct23questions"></a>
+
+## CT23.questions
+
+Original record: [4. CT23.questions](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L147-L180).
 
 Assessment owns questions. Reuse V004 kinds/difficulties, nonblank prompt/options,
 ordered options and parallel correctOptions boolean mask; true_false uses exactly
@@ -178,7 +144,11 @@ promise. Blank/malformed stored masks are integrity failure, not omitted coverag
 Changing/removing an unused Question serializes against enablement; it may affect
 fresh effective readiness, never rewrite stored settings/history/mastery.
 
-## 5. CT23.composition
+<a id="adr007-5-ct23composition"></a>
+
+## CT23.composition
+
+Original record: [5. CT23.composition](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L181-L203).
 
 A Quiz belongs to one existing Course; title is nonblank, kind is exactly
 `diagnostic|practice|test`, timeLimitSeconds is a positive int. Create hidden, with
@@ -201,7 +171,11 @@ limit is introduced. Reject unrepresentable list positions or attempt numbers as
 409, not integer wrap. Atomic membership replacement observes the existing
 deferrable position uniqueness; no migration change.
 
-## 6. CT23.publication
+<a id="adr007-6-ct23publication"></a>
+
+## CT23.publication
+
+Original record: [6. CT23.publication](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L204-L223).
 
 PUT publication uses the existing closed `PublicationWrite` request:
 `{"publicationStatus":"published"}` or `{"publicationStatus":"hidden"}`.
@@ -221,10 +195,18 @@ by this contract (CT28/CT11 remain separate). A used Quiz cannot change definiti
 by hiding it first. Current Learner access additionally requires published Course,
 ACTIVE/COMPLETED self membership and published Quiz. No mastery gap hard-block.
 
-## 7. CT23.bindings and authoring API
+<a id="adr007-7-ct23bindings-and-authoring-api"></a>
 
-OpenAPI's Batch 3 paths/schemas are the REST source; all are
-**APPROVED_NOT_IMPLEMENTED**. Authoring routes are Instructor-only; learner lists
+## CT23.bindings and authoring API
+
+Original record: [7. CT23.bindings and authoring API](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L224-L266).
+
+[OpenAPI](../api/openapi.yaml) owns the REST representations. ADR007's
+`APPROVED_NOT_IMPLEMENTED` label records the 9 November 2026 approval-time state.
+The current [QuestionBankController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuestionBankController.java)
+and [QuizController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizController.java)
+bind these authoring and listing operations; implementation is not independent acceptance.
+Authoring routes are Instructor-only; learner lists
 are separately protected. Query page/size uses existing 0/20 defaults and 1..100
 size bounds, PageResponse fields and canonical UUID rendering. Questions sort by
 UUID ascending; quizzes sort title COLLATE C then UUID. All filtering occurs before
@@ -264,7 +246,11 @@ locks. An Assessment query may join Assessment tables; it may not join Course,
 Skill or Auth tables to bypass public boundaries. Existing CT40 coverage and
 AttemptService.hasSubmittedAttempts signatures/populations remain unchanged.
 
-## 8. CT04.start
+<a id="adr007-8-ct04start"></a>
+
+## CT04.start
+
+Original record: [8. CT04.start](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L267-L294).
 
 Self Learner only: CT01 trusted UUID, unchanged CT03 Course access, published Quiz
 within admitted Course. No instructor impersonation or body-supplied actor, time,
@@ -292,7 +278,11 @@ masks of matching length and is_correct null. §4/5 locks make definitions stabl
 No attempt/partial membership survives capture failure. Return captured prompts,
 options, selected masks and timestamps; never correctOptions/isCorrect/score.
 
-## 9. CT04.submission and saved answers
+<a id="adr007-9-ct04submission-and-saved-answers"></a>
+
+## CT04.submission and saved answers
+
+Original record: [9. CT04.submission and saved answers](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L295-L351).
 
 PUT answers and POST submit accept the same full `{answers:[{questionId,
 selectedOptions}]}` closed representation. Include exactly once **every captured
@@ -349,7 +339,11 @@ gated until those contracts and real participants are qualified. This local
 transaction is not a decision that result persistence must precede or follow a
 future mastery transaction; a compatible enclosing unit may include it later.
 
-## 10. CT04.expiry
+<a id="adr007-10-ct04expiry"></a>
+
+## CT04.expiry
+
+Original record: [10. CT04.expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L352-L385).
 
 Existing `AttemptAutoSubmitScheduler` discovers unsubmitted due attempts in
 ascending (expires_at, attempt UUID text), using server UTC and §3.2's explicit
@@ -383,7 +377,11 @@ Current learner result visibility still follows §11. Scheduler lag is not extra
 answer time. Timely feedback, finite transaction duration, restart and multiple
 worker behavior require real qualification; no latency SLA is fabricated.
 
-## 11. CT04.results
+<a id="adr007-11-ct04results"></a>
+
+## CT04.results
+
+Original record: [11. CT04.results](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L386-L411).
 
 Learner GET active attempt includes only captured question IDs/positions/prompts/
 options/selected masks and times. Derive display status from nullable submittedAt
@@ -409,56 +407,11 @@ learning-outcome/AS16 reporting API or retention policy is added. Coherent
 REPEATABLE READ read-only snapshot for admission, rows, answers and count;
 Cache-Control no-store on all protected success/error responses.
 
-## 12. CT08.evidence only
+<a id="adr007-13-ct04bindings-errors-and-compatibility"></a>
 
-Existing location: `modules/assessment/application/event/QuizSubmittedEvent.java`.
-Approve this immutable typed schema, with nested AnswerEvidence, **not a REST body**:
+## CT04.bindings, errors and compatibility
 
-```java
-public record QuizSubmittedEvent(UUID attemptId, UUID learnerId, UUID courseId,
-        UUID quizId, String quizKind, int attemptNumber, Instant startedAt,
-        Instant expiresAt, Instant submittedAt, List<AnswerEvidence> answers) {
-    public record AnswerEvidence(UUID questionId, int position,
-            UUID skillId, boolean correct) {}
-}
-```
-
-IDs/times/list/items nonnull; positive attemptNumber/positions; distinct Question
-IDs and positions, nonempty list in captured position order; expiresAt > startedAt,
-startedAt <= submittedAt <= expiresAt, quizKind exactly V004 literals. Deep defensive
-copy; public constructors enforce these shape invariants. Gaps in original positions
-are preserved. Primitive correctness comes only from nonnull authoritative persisted
-grading, never unboxing missing data as false. Producer builds exactly every captured
-row and verifies complete membership against frozen Quiz membership, Question→Skill
-Course consistency and immutable definitions. Captured Question IDs, positions and
-correctness suffice; no key, email, entity, client counts, rounded score, mastery
-state, event UUID or duplicated timestamp column is needed. Course/quizKind are
-derived from frozen Quiz; skill from frozen used Question. No diagnostic binding
-is approved by carrying its existing kind literal.
-
-Manual and automatic fully graded submissions qualify equally. Active, overdue
-unsubmitted, rejected, missing-answer, null-correctness or cross-Course records do
-not. Constructor validation cannot prove database completeness; AS12 must prove
-that producer obligation. Adaptive treats Assessment as grading/evidence authority,
-never regrades or imports its entities. CT06's immutable history and maximum tuple
-**(submittedAt, startedAt, quizId lowercase UUID text, attemptNumber)** remain exact.
-Only skills present in complete evidence are assessed; other skills remain unchanged.
-Late auto-finalization uses logical expiry time in that tuple, not delivery order.
-An event alone is not authoritative latest-history proof; the actual history/read,
-duplicate/replay orchestration stays a Batch 6 execution obligation.
-
-Only evidence-shape authoring/conforming doubles for AS12/AD13 is unlocked by this
-slice. **No** Spring listener phase, sync/async execution, propagation, publication
-commit coupling, delivery guarantee, replay mechanism, Course progress callable,
-notification subscription or diagnostic initialization is approved. AS12 producer,
-AD13 orchestration, CO15 participant and QA04 real rollback proof remain distinct.
-CT08.execution/failure/verification-plan and CT22.atomic remain pending in Batch 6;
-CT28 remains Batch 7. The architectural requirement that mastery and related
-LessonProgress succeed/fail together is unchanged and cannot be satisfied by this
-schema or a mocked callback. Do not wire partial real integration while those gates
-remain unresolved. ADR001 §9's remaining deferrals stay effective.
-
-## 13. CT04.bindings, errors and compatibility
+Original record: [13. CT04.bindings, errors and compatibility](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L461-L507).
 
 Use existing QuizAttemptController, SubmitAttemptRequest and AttemptResponses;
 answer-save uses a nested request shape in SubmitAttemptRequest (no new file).
@@ -505,157 +458,280 @@ BusinessRuleException remains 400/409. Deleted representations use 200 JSON, avo
 an extension of CT16's five approved 204 call sites. This does not inherit settings
 ETag/If-Match, which remain exclusive to that earlier operation.
 
-## 14. Deterministic acceptance obligations and retained gates
+<a id="adr010-1-authority-baseline-and-provenance"></a>
 
-These are **specified, NOT_RUN** against Batch 3 implementation. Existing approved
-Assessment AttemptServiceTest/QuizGradingServiceTest and integration suites may be
-used within their authorized scopes; no new test file, CT14 global allocation,
-CT34 runner, E2E case or framework is approved here. Additional placement expansion
-requires its own scoped approval. QA04's transaction suite remains CT08-owned.
+## Protected-file and Assignment authority and revision map
 
-| Oracle | Required result |
-|---|---|
-| B3-O01 | Wrong role/locked/missing membership/hidden or foreign Course, Question, Quiz and Attempt obey §13 precedence; no key or foreign identifier leakage. |
-| B3-O02 | Validate all V004 question kinds, true/false labels, blank options and masks; cross-Course tag 404; used retag/option edit/delete 409; explicit replacement preserves old evidence. |
-| B3-O03 | Explicit question order is captured; duplicates/foreign IDs rejected; empty hidden draft allowed but publish 409; no n/random/difficulty selection. |
-| B3-O04 | Barrier-based author/edit/start/reference-delete races share Course root; one consistent outcome, no phantom permission; other Courses proceed. Fault injection restores membership and all prior data. |
-| B3-O05 | Concurrent first start yields one captured Attempt, responses 201/200; repeated active start preserves timer; next number after submission; int exhaustion 409; UTC microsecond expiry exact. |
-| B3-O06 | Complete answer replacement, explicit all-false, duplicate/missing/foreign IDs, wrong length/type and single-choice multi-selection; invalid input causes no writes. |
-| B3-O07 | At expiry minus one microsecond accept; at equality reject save/late manual; browser receipt time irrelevant; clock regression fails; no grace. |
-| B3-O08 | AS04 exact match, partial/extra/unanswered zero; 1/3=33.33 and 2/3=66.67; rollback injected after one answer write leaves no partial selections/results. |
-| B3-O09 | Duplicate submit preserves every terminal byte; manual/save/expiry races yield one result and no second terminal transition. GET remains read-only. |
-| B3-O10 | Restart/multiple workers, hidden/LEFT/locked after start, failed earliest due candidate and multi-page passes preserve expiry grading and allow later candidates; config missing/invalid fails startup, disabled cannot accept late answers. |
-| B3-O11 | Own result/history and owner Instructor result; current membership/visibility enforced; no key on active/result/history paths; count/order/filter agree under concurrent writes. |
-| B3-O12 | Event rejects malformed constructors; producer detects omitted row/null correctness/foreign skill; complete auto/manual evidence preserves CT06 total ordering and unassessed skills. No claim that schema tests prove replay/atomic mastery. |
-| B3-O13 | First submission versus settings threshold change shares same Course root; threshold writer either precedes evidence or sees the barrier and rejects. Expiry never uses Instructor credentials. Real CT08/CT22 effects remain untested/unapproved. |
+| Record | Authority and scope |
+| --- | --- |
+| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L3-L76) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 12 November 2026. Implementation-start permission is conditional on actual start prerequisites. |
 
-No previously effective approval is amended or superseded. ADR005 threshold
-freeze, validator semantics, evidence policy, coverage and owner guard are retained;
-ADR006 progress/resume, authoring and its **reset-only email / bounded visit-time
-schema/read exceptions** keep exactly their scope and outstanding gates. No new
-architecture exception, schema/material structural change, dependency, risk
-acceptance or recommendation policy is selected. Immutable originals and applied
-migrations remain untouched. Alternatives requiring snapshots/version columns,
-actor impersonation, direct cross-module tables, random/adaptive composition,
-process-local expiry timers or full event execution are rejected as unnecessary or
-outside scope. No proposal to reopen earlier approvals is justified.
+**DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 12 November 2026
+(Asia/Ho_Chi_Minh). Project Leader @chi-thanh-nguyen explicitly delegated technical
+evaluation, selection and approval of all eligible Batch 5 and Batch 6 checkpoints,
+and strictly necessary compatible prerequisite slices, to Claude Code in
+**“CodeMastery — Batch 5 & Batch 6 Contract Approval, Two-PR Delivery & GitHub
+Synchronization”**. The instruction excludes implementation, merge, protection
+bypass, deployment, spending, resource grants and residual-risk acceptance, and
+reserves amendments of effective approvals and Leader-reserved decisions to the
+Leader. This record needs no such amendment. It is delegated technical approval,
+not personal Leader approval, module-owner review or a GitHub approving review.
+Independent review, required CI and protected integration of this record remain.
 
-All ten technical checkpoint decisions are complete in this record. CT23/CT04
-whole-Issue independent boundary review remains unverified; CT08 is **partial at
-Issue level**, evidence only. Original consumer approvals, AS01/AS04 artifacts,
-actual bank/lifecycle/graded producers, configuration values, scheduler/deadline/
-privilege qualification, deterministic and PostgreSQL tests, frontend delivery,
-CT08/CT22 atomic integration, protected review/CI/main integration and separate
-implementation authorization remain gates. No release/exposure/deployment readiness
-or operator residual-risk acceptance is implied. Approval/Readiness/Status are
-independent Project fields; a contract may be fully technically decided while a
-consumer remains blocked on callable artifacts and integration.
+The same instruction gives the Leader's **implementation-start authorization**:
+members responsible for the consuming Issues may begin eligible, properly scoped
+work once the applicable contracts and actual start prerequisites are satisfied.
+It does not change a contract, waive a gate, accept tests or authorize merge,
+deployment or risk. Section 14 lists which start prerequisites remain.
 
-Mechanism references (feasibility, not project execution evidence): PostgreSQL
-[17 row locks](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS),
-[READ COMMITTED / REPEATABLE READ](https://www.postgresql.org/docs/17/transaction-iso.html),
-and Spring's [fixed-delay scheduling](https://docs.spring.io/spring-framework/reference/integration/scheduling.html).
-The project retains PostgreSQL 17 and existing Spring dependencies; no upgrade is selected.
+Planning sources under `~/codemastery-backlog-publication/contract-checkpoint-batching/`:
+`run-20261108-135024/BATCH-05.md` and `APPROVAL-CHECKPOINT-REGISTER.md`, corrected by
+`verification-20261108-151823/APPROVAL-ROADMAP.md`, `DEPENDENCY-TRACEABILITY.md`,
+`registers/dependency-traceability.csv` and `registers/revised-plan.json` (resolved
+through its `local_ids`, not array order). No newer run exists. Historical **CR-3 is not Batch 5**. The verified membership is
+**CP-037–CP-046, ten checkpoints, three Issues**; nothing is rebucketed. The
+Leader register (`~/codemastery-handoffs/current/leader-decisions.md`) was read:
+LD-07 is handled in §8, LD-09 remains an integration-route question.
 
-## 15. Preparation validation — 9 November 2026
+### Inventory, dependency order and dispositions
 
-Executed local documentation checks: `git diff --check` passed. A temporary
-read-only Python audit parsed OpenAPI with duplicate-key rejection, resolved all
-513 internal references, checked 19 unique new secured operations/path parameters,
-verified all pre-existing OpenAPI values and lines remained in order, resolved 19
-new relative links/anchors, and matched all ten CP identifiers and thirteen HARD
-edges against the corrected register. Nine documentation/specification files only
-are changed. Learner response-schema closure contains no answer-key field.
-These checks passed; they are not external OpenAPI conformance certification or
-runtime behavior tests. No validator package was installed; no Batch 3 unit,
-PostgreSQL, scheduler, frontend, E2E or atomic event test was run. No independent
-GitHub/CODEOWNER approval or CI success is claimed here. Clock alignment and
-scheduler/transaction timing across real instances remain qualification gates.
+All ten checkpoints are **DELEGATED_APPROVED** with exactly the scopes below.
+Approve §3's prerequisites first, then the table order.
 
-## 16. AS08 ancestry assertion companion — 26 November 2026
+| CP | Checkpoint / Issue | Revision | Section | Satisfied prerequisites |
+| --- | --- | --- | --- | --- |
+| CP-037 | CT09.authorization / [#135](https://github.com/chi-thanh-nguyen/codemastery/issues/135) | `CT09-AUTHORIZATION-2026-11-12-r1` | §4 | CT01 r1, CT03 r1 predicates |
+| CP-038 | CT09.lifecycle / #135 | `CT09-LIFECYCLE-2026-11-12-r1` | §5 | V002/V004 object-key columns |
+| CP-039 | CT09.config / #135 | `CT09-CONFIG-2026-11-12-r1` | §6 | CT38.core; CP-033 informational |
+| CP-040 | CT10.deadline / [#136](https://github.com/chi-thanh-nguyen/codemastery/issues/136) | `CT10-DEADLINE-2026-11-12-r1` | §8 | ADR008 §6 local clock seam |
+| CP-041 | CT10.grading / #136 | `CT10-GRADING-2026-11-12-r1` | §9 | V004 grade/feedback constraints |
+| CP-042 | CT09.interface / #135 | `CT09-INTERFACE-2026-11-12-r1` | §7 | CP-037 |
+| CP-043 | CT10.replacement / #136 | `CT10-REPLACEMENT-2026-11-12-r1` | §10 | CP-040, CP-038 |
+| CP-044 | CT09.rest / #135 | `CT09-REST-2026-11-12-r1` | §11 | CP-042, CP-038, CP-037 |
+| CP-045 | CT10.rest / #136 | `CT10-REST-2026-11-12-r1` | §12 | CP-043, CP-041, CP-044; §3.1 |
+| CP-046 | CT37.widget / [#152](https://github.com/chi-thanh-nguyen/codemastery/issues/152) | `CT37-WIDGET-2026-11-12-r1` | §13 | CP-044 |
 
-**AS08-ANCESTRY-2026-11-26-r1; DELEGATED_APPROVED.** The Project Leader's
-“AS08 — Full Implementation Completion, Bounded Upstream Remediation, and Final
-Self-Audit of PR #296” explicitly delegates bounded necessary technical decisions
-and supporting public bindings. Author: Codex, AI-assisted follow-up work under
-that instruction. This companion changes no earlier owner-only method, fixed
-Quiz capture, evidence schema, grading, execution marker or authorization predicate.
+These are the eleven verified relationships: ten HARD edges inside Batch 5 and
+the INFORMATIONAL CP-033 → CP-039 edge. CP-033 r2 (ADR009) is effective; its
+production values bind deployment, not these names. No Batch 1–4 checkpoint is a
+HARD predecessor. CT27 (graded event) and CT11.reminders stay in Batch 7.
 
-Gap established against main `cc6cb54`: ADR005 §3.2's `readSkillIds` and
-`requireSkillInCourse` both require Instructor ownership. Reusing them from
-Learner attempts or actorless expiry fails 403/401, as reproduced by the real
-AS08 PostgreSQL tests. ADR007 §12 and ADR011 §12 still require Course ancestry
-validation, and Assessment cannot query Adaptive persistence.
+<a id="adr010-8-ct10deadline"></a>
 
-Add exactly one public assertion to existing `SkillGraphService`:
+## CT10.deadline
+
+Original record: [8. CT10.deadline](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L330-L363).
+
+`assignments.deadline_at` is an exclusive end instant. A submission or
+replacement is admitted only if **now < deadline_at**; equality is late.
+`now` comes from a `java.time.Clock` injected into `SubmissionService` (UTC in
+production, fixed in tests), the same local seam ADR008 §6 left to CT10; no shared
+clock bean. It is sampled **after** the Assignment row lock is acquired (§10) and
+truncated to microseconds, and becomes `submitted_at`. Browser time, request
+receipt time and upload duration do not count. After the file part has passed
+shape validation and before storing, an unlocked pre-check rejects an already
+late or graded submission with 409 so that no object is written; the locked check
+is authoritative (§14 gives the precedence).
+
+**Monotonic version token.** `submitted_at` is the submission's version: the
+`submittedAt` a grade request carries (§9) must name exactly one stored file. A
+replacement is therefore admitted only if the sampled, truncated `now` is
+**strictly later** than the existing row's `submitted_at`. `now` equal to or
+earlier than it is a non-advancing or regressing clock: safe 500 and rollback,
+with the new object deleted as compensation. The server never adjusts, increments
+or fabricates a time. Concurrent replacements serialize on §10's locks, so the
+second one compares against the first one's committed value. Tests with a fixed
+clock must advance it between replacements; a test that does not advance it must
+observe the 500.
+
+The owning Instructor may set any representable deadline, including a past one,
+and may change it at any time. A change affects only later admissions; accepted
+submissions remain valid. REST uses RFC 3339 instants; values with more than
+microsecond precision are rejected (400) rather than rounded.
+
+**LD-07 scope note.** This revision approves deadline *evaluation* only. It exposes
+no deadline query to another module. Which contract owns the reminder query
+(LD-07 options a/b) is decided with CT11.reminders in Batch 7, which must use
+these semantics.
+
+<a id="adr010-9-ct10grading"></a>
+
+## CT10.grading
+
+Original record: [9. CT10.grading](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L364-L395).
+
+`grade_percentage` is a decimal from 0 to 100 inclusive with at most two fraction
+digits; more precision, strings, NaN or out-of-range values are 400 (never
+rounded). Feedback is required with every grade, contains a non-whitespace
+character, is stored verbatim and is shown as plain text with line breaks preserved.
+`graded_at` is the server instant sampled after locks and truncated to microseconds;
+it must not precede `submitted_at` (clock regression → safe 500, rollback).
+
+Grading writes grade, feedback and time together, as V004 requires. The owning
+Instructor may **regrade**: a later save replaces all three, with a new time.
+There is no ungrade and no grade history. Grading is allowed whether or not the
+assignment is published or past its deadline. Each grade request carries the
+`submittedAt` the Instructor reviewed; it is compared with the current value under
+§10's locks at microsecond precision, and any difference is 409. Because §8 makes
+every replacement strictly later, a grade never lands on a replacement file the
+Instructor did not see. No separate version column is added.
+
+**Opaque token on the wire.** `submittedAt` is serialized as an RFC 3339 UTC instant
+carrying the stored microsecond value (Java `Instant` text, for example
+`2026-11-20T09:15:02.123456Z`). Clients treat it as an **opaque string**: the grade
+request echoes the exact string received in the Instructor's submission row,
+never a value parsed into JavaScript `Date`, a number or any type with millisecond
+precision and serialized again. Display formatting may parse a copy. The server
+parses the echoed value and compares the instant exactly; a value with nonzero
+digits below the microsecond is 400, any other different instant is 409.
+
+A Learner sees grade, feedback and time only on their own graded submission.
+Manual grading never publishes `QuizSubmittedEvent`, never calls Adaptive and
+never changes mastery or progress. `AssignmentGradedEvent` and its notification
+belong to CT27 (Batch 7); no event payload or publication timing is approved here.
+
+<a id="adr010-10-ct10replacement"></a>
+
+## CT10.replacement
+
+Original record: [10. CT10.replacement](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L396-L411).
+
+One current submission per learner and assignment (V004 unique constraint).
+Before the deadline and while ungraded, `PUT` replaces the file: new key, new
+`original_filename`, a strictly later `submitted_at` (§8), same row ID; the
+superseded object is deleted after a confirmed commit (§5). After the deadline: 409. After grading: 409, even
+before the deadline. No learner withdrawal or deletion exists.
+
+Every submission, replacement, grading and assignment edit locks the Assignment
+row `FOR UPDATE` first, then the Submission row, at READ COMMITTED, and re-reads
+publication, deadline and grading state under those locks. This one lock order
+serializes concurrent first submissions, replacement versus grading, and deadline
+edits versus admission without the Course root guard: assignments do not affect
+adaptive invariants, so ADR005/ADR007 guards are neither used nor widened. CT03
+admission remains a snapshot, as ADR001 §12.4 allows. No automatic retry.
+
+<a id="adr010-12-ct10rest"></a>
+
+## CT10.rest
+
+Original record: [12. CT10.rest](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L526-L561).
+
+[OpenAPI](../api/openapi.yaml) owns the normative Batch 5 Assessment representations.
+`APPROVED_NOT_IMPLEMENTED` describes the 12 November 2026 approval-time state.
+The current [AssignmentController](../../backend/src/main/java/com/codemastery/modules/assessment/api/controller/AssignmentController.java),
+[AssignmentService](../../backend/src/main/java/com/codemastery/modules/assessment/application/service/AssignmentService.java)
+and [SubmissionService](../../backend/src/main/java/com/codemastery/modules/assessment/application/service/SubmissionService.java)
+implement the operations below. Independent acceptance and operational qualification remain separate.
+Paging uses the existing 0/20 defaults, 1..100 size bounds and `PageResponse`.
+
+| Role | Operations |
+| --- | --- |
+| Owning Instructor | `POST /api/courses/{courseId}/assignments` (hidden, 201); `GET /owned-assignments` (page) and `/owned-assignments/{id}`; `PUT /owned-assignments/{id}` (full replacement); `PUT .../publication`; `GET .../submissions` (page); `GET .../submissions/{submissionId}/file`; `PUT .../submissions/{submissionId}/grade` |
+| Self Learner | `GET /api/courses/{courseId}/assignments` (page) and `/assignments/{id}`; `PUT /assignments/{id}/submission` (multipart, 201 created or 200 replaced); `GET /assignments/{id}/submission/file` |
+
+Assignment fields: title (trimmed, nonblank), instructions (nonblank, stored
+verbatim, rendered under CT37.markdown), `deadlineAt`, optional `lessonId`.
+Authoring uses CT03 `requireCourseOwnership`, or `requireLessonOwnership` when a
+Lesson is referenced (ADR001 §12.6 U03), which proves the Lesson is in that Course;
+Course is immutable. No assignment deletion.
+
+Learner visibility: published Course, own ACTIVE/COMPLETED membership and, for a
+lesson-bound assignment, a published Lesson (one CT03 gate, §4), plus a published
+Assignment. Hidden or foreign assignments are 404. Leaving the Course ends current
+access to the learner's own submission and grade, as for quiz results (ADR007 §11);
+the records are retained. Learner lists are
+ordered by `deadlineAt` then UUID; owner lists by title (`COLLATE "C"`) then UUID;
+submission lists by `submittedAt` then UUID. Learner DTOs carry a derived
+`open` flag (server now < deadline) and their own submission only; owner
+submission rows carry `learnerDisplayName` from §3.1 (null when omitted) and never
+an object key. Reads use one REPEATABLE READ read-only snapshot for admission,
+rows and counts.
+
+Bindings: existing `AssignmentController`, `AssignmentRequests`,
+`AssignmentResponses`, `AssignmentService` (authoring, learner reads),
+`SubmissionService` (submit, replace, download, list, grade), `AssignmentRepository`
+with `AssignmentRepositoryImpl`, `AssignmentJpaRepository` and
+`SubmissionJpaRepository` (private persistence for both tables). Nested immutable
+records only; no new file, table, column or migration. All mutation success is
+reported after commit.
+
+<a id="adr012-33-ct10reminder-read--ld-07-option-a"></a>
+
+## Assignment reminder discovery and locked admission
+
+| Record | Authority and scope |
+| --- | --- |
+| [3.3 CT10.reminder-read — LD-07 option (a)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#L155-L195) | CT10-REMINDER-READ-2026-11-15-r2: DELEGATED_APPROVED; complete authority and r1→r2 amendment scope in interaction-and-administration.md. |
+
+**`CT10-REMINDER-READ-2026-11-15-r2` — DELEGATED_APPROVED** (r1 → r2, §21), [CT10 #136](https://github.com/chi-thanh-nguyen/codemastery/issues/136).
+Assessment owns deadlines (ADR001 producer ownership; ADR010 §8 left this choice to
+CT11.reminders). Add to existing
+`modules/assessment/application/service/AssignmentService.java`:
 
 ```java
-public void requireAssessmentSkillsInCourse(UUID courseId, Set<UUID> skillIds);
+public List<ReminderCandidate> findReminderCandidates(Instant now, Instant windowEnd,
+        ReminderCursor after, int limit);
+public Optional<ReminderCandidate> lockNotificationState(UUID assignmentId);
+public record ReminderCandidate(UUID assignmentId, UUID courseId, UUID lessonId,
+        String assignmentTitle, Instant deadlineAt, Set<UUID> submittedLearnerIds) {}
+public record ReminderCursor(Instant deadlineAt, UUID assignmentId) {}
 ```
 
-Only `AttemptService` calls it. It exports no Skill, name, graph, boolean lookup
-or arbitrary learner data. Inputs are immutable IDs from Assessment-owned frozen
-Quiz definitions, never an HTTP selector. The caller has already admitted the
-Course in its read-only REPEATABLE READ snapshot, or runs inside its actual
-Course-root READ COMMITTED write callback. The assertion checks the active
-transaction/isolation/read-only combination before reading its own skill
-repository, and requires every supplied skill to belong to the Course. A foreign
-or inconsistent stored reference is an integrity failure (safe 500). Caller
-allowlist tests enforce the boundary; this method does not export or inspect
-Course's root marker. Course guard and CT03 remain the caller's responsibility.
+**Discovery.** `findReminderCandidates` returns **published** Assignments with
+`now < deadline_at <= windowEnd` (CT10.deadline's exclusive end: an Assignment whose
+deadline equals `now` is already late), ordered by (`deadline_at`, `id`) ascending,
+strictly after the nullable keyset cursor, at most `limit` rows (1..2147483647).
+`submittedLearnerIds` holds every learner with a Submission row of any state.
+`lessonId` is the Assignment's nullable bound Lesson. Course and Lesson publication are
+not filtered here (§5 checks them). Its rows are an unlocked snapshot used **only** to
+choose which Assignment IDs to process and to advance the cursor; no notification
+recipient, title, Lesson or deadline may be taken from them.
 
-Alternatives: weakening the existing owner-only projection would change a settled
-boundary; actor impersonation and cross-module SQL violate the architecture;
-skipping ancestry would accept corrupt evidence; a general actorless graph read
-would disclose unnecessary data. This assertion preserves existing interfaces
-and reuses AD07's scoped repository query. Its scope is one metadata check plus
-focused tests, approximately 3–5% of AD07's full graph CRUD, DAG validation,
-mapping, concurrency, persistence, authorization and REST implementation.
-No new module, file, table, column, dependency or production configuration is
-introduced. It authorizes no AS12/AD13 wiring, deployment, review approval,
-operational acceptance or broader read audience. Independent CODEOWNER review
-and protected integration remain required.
+**Admission read.** `lockNotificationState` requires an active read-write transaction
+(`IllegalStateException` otherwise) and locks the Assignment row `FOR SHARE`, the
+shared mode of ADR010 §10's lock: every submission, replacement, grading and
+Assignment edit takes that row `FOR UPDATE` first, so they and this read serialize.
+After the lock it re-reads, with new statements, the Assignment's current Course,
+bound Lesson, title, deadline and the learners with a Submission row; it returns empty
+when the Assignment does not exist or is not `published`. Until the caller's
+transaction ends, no submission, replacement, grade, deadline, title, Lesson or
+publication change of that Assignment can commit, and every such change committed
+before the lock is visible. It takes no Submission, Course or Lesson lock, and each
+caller must make it the first row lock of its transaction (§4.1); because ADR010's
+writers also lock the Assignment first, this adds no lock cycle. Callers, exactly: `DeadlineReminderScheduler` (§5) and
+`NotificationEventListener` for CT27 (§9.2). Both methods are actorless and have no
+REST exposure.
 
-## 17. AS18 execution-coverage ancestry caller — 28 November 2026
+<a id="adr013-193-ct23-practice-profiles-2026-11-15-r1--assessment-read"></a>
 
-**AS18-EXEC-COVERAGE-2026-11-28-r1; DELEGATED_APPROVED.** The Project Leader's
-“AS18 Full Implementation Completion, Bounded Upstream Remediation, and Final
-Self-Audit of PR #307” explicitly delegates bounded technical decisions necessary
-for AS18 (#164). Author: Claude Code, AI-assisted work under that instruction.
-This amendment refines only §16's caller set and input provenance; §16's
-signature, transaction check, data returned and integrity semantics, ADR005 §3.3,
-ADR011 §§4/12 and every owner-only CT40 method are unchanged.
+## Practice-quiz profile read
 
-Gap established against main `4ae384b`: ADR011 §4 step 6 requires
-`QuestionBankService.readCoverageForExecution` to apply ADR005 §3.3's semantics,
-including that every requested skill belongs to the Course, with no actor. ADR005
-§3.2's `readSkillIds`/`requireSkillInCourse` require Instructor ownership, and
-§16 allows only `AttemptService` with IDs from frozen Quiz definitions. Readiness
-asks for every Course skill, including skills no submitted Quiz captured, so §16's
-provenance does not cover it. Routing the call through an `AttemptService` helper
-would satisfy a file-name allowlist without changing what is actually authorized.
+| Record | Authority and scope |
+| --- | --- |
+| [19.3 CT23-PRACTICE-PROFILES-2026-11-15-r1 — Assessment read](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L883-L906) | CT23-PRACTICE-PROFILES-2026-11-15-r1: DELEGATED_APPROVED under Leader E02 option (a) authorization; authority and consumer in adaptive-learning.md. |
 
-`QuestionBankService.readCoverageForExecution` becomes the second and last direct
-caller of `SkillGraphService.requireAssessmentSkillsInCourse`. It calls the
-assertion only after `AttemptService.requireExecutionScope(courseId)` succeeds,
-that is inside submission's or expiry's Course-root READ COMMITTED callback with
-the Assessment-private marker bound for that Course, and only for a nonempty
-requested set. Inputs are the skill IDs Adaptive's execution orchestration
-supplies from its own Course graph (ADR011 §4 step 6), never an HTTP selector. A
-foreign or inconsistent skill is an integrity failure (safe 500); no concealment
-applies because no HTTP caller exists. The assertion still exports no Skill, name,
-graph or boolean lookup, and `readCoverage` keeps §3.2's owner-only scope.
+**DELEGATED_APPROVED**, [CT23 #44](https://github.com/chi-thanh-nguyen/codemastery/issues/44).
+Add to existing `modules/assessment/application/service/QuizService.java`:
 
-Alternatives: an `AttemptService` intermediary (rejected: circumvents the caller
-restriction and adds an Assessment service cycle); trusting Adaptive's set without
-ancestry (rejected: a foreign skill would become a silent zero); a new actorless
-SkillGraphService lookup (rejected: duplicates this assertion and widens the public
-surface); Instructor impersonation or cross-module SQL (rejected by ADR001).
+```java
+public List<PracticeQuizProfile> readPracticeQuizProfiles(UUID courseId, Set<UUID> skillIds);
+public record PracticeQuizProfile(UUID quizId, String title, Set<DifficultyLevel> difficulties) {}
+```
 
-Scope: one caller, a Javadoc line in `SkillGraphService` and allowlist tests,
-about 1% of AD07's full scope. No new file, method, table, migration, dependency,
-configuration or runtime privilege. Verification obligations: allowlist tests
-(`AttemptServiceTest`) name exactly `AttemptService` and `QuestionBankService` as
-callers, and real PostgreSQL tests prove the execution-scope refusals of ADR011
-B6-V09 and cross-Course rejection. It authorizes no AD08/AD13 wiring, review
-approval, protected integration, deployment or broader read audience.
+- **Rows.** Every **published** Quiz of kind `practice` in the Course with at least one
+  membership Question whose every membership Question's skill is in `skillIds`.
+- **Profile.** `difficulties` is the set of its Questions' V004 difficulty values.
+  `DifficultyLevel` is the existing Assessment type that ADR011 §8 already exposes
+  to Adaptive.
+- **Shape and transaction.** Empty `skillIds` returns an empty list, and the result is
+  immutable. It is one set-based query and joins the caller's REPEATABLE READ
+  read-only transaction.
+- **Excluded data.** No prompt, option, answer key, question ID, attempt or score.
+- **Callers, exactly:** Adaptive `RecommendationService` (§19.4), after
+  `readLearnerState` has admitted the current Learner in the same transaction.
+  Allowlist tests prove that no other caller exists.
+- **Scope.** CT23 composition, publication and Learner Quiz reads are unchanged.
+
+## Related references
+
+[Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)

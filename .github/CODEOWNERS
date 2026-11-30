@@ -177,3 +177,5 @@
 # API / Deployment
 /docs/api/openapi.yaml                                                                               @chi-thanh-nguyen
 /docs/deployment.md                                                                                  @chi-thanh-nguyen
+/docs/recovery.md                                                                                   @chi-thanh-nguyen
+/docs/release.md                                                                                    @chi-thanh-nguyen
