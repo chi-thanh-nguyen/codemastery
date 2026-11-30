@@ -1,125 +1,45 @@
-       CO3103 – PROGRAMMING INTEGRATION PROJECT
-                Software Engineering Track – Semester 261
+# Mandatory requirements
 
+This reference preserves the section order and substantive text of the immutable
+[CO3103 project brief and assessment rubric](references/originals/project-requirements.pdf),
+updated 3 September 2026 for Semester 261. It governs functional, quality and
+academic obligations; it is not a completion report. The source PDF controls if
+layout or transcription is ambiguous. Source tables and submission templates
+retain their original wording; page headers, repeated contents and pagination
+are omitted. Team format is 6–7 students, with the source's explicit exceptions.
+Deliverables include the web application, source, documentation, testing and a
+deployed build. Reports, presentation and demo are in English. The planned course
+period is weeks 38–50.
 
+See [approved architecture](architecture.md) for CodeMastery's selected design,
+[repository structure](repository-structure.md) for placement and the
+[decision index](decisions/README.md) for bounded refinements. None may waive
+these mandatory course requirements.
 
+<a id="1-background-and-objectives"></a>
+## 1. Background and Objectives
 
-    DESIGN AND DEVELOPMENT
-OF AN ONLINE LEARNING PLATFORM
-
-
-    Format:     Team-based, 6–7 students per team
-Deliverables:   Web application, source code, documentation, testing and a de-
-                ployed build
-  Language:     English for the reports, the presentation and the demo
-       Start:   Week 38
-        End:    Week 50
-
-
-
-
-                      Project brief and assessment rubric
-                                Semester 261
-CO3103 – Programming Integration Project, Semester 261                                Online Learning Platform
-
-
-
-Contents
-
-1   Background and Objectives                                                                               4
-
-2   Representative Reference Platforms                                                                      4
-
-3   User Roles                                                                                              4
-
-4   Mandatory Core Functional Scope                                                                         4
-    4.1 Accounts and Authorisation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .        4
-    4.2 Courses and Content . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .       5
-    4.3 Enrolment and Learning . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .        5
-    4.4 Assignments and Assessment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .        5
-    4.5 Interaction and Notifications . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     5
-    4.6 Administration and Basic Reporting . . . . . . . . . . . . . . . . . . . . . . . . . . . . .        5
-
-5   Mandatory Advanced Component                                                                            5
-    5.1 Direction 1 – Grounded AI Teaching Assistant . . . . . . . . . . . . . . . . . . . . . . . .        6
-    5.2 Direction 2 – Personalised Learning Paths and Recommendations . . . . . . . . . . . . .             6
-    5.3 Direction 3 – Mastery-Based Adaptive Learning . . . . . . . . . . . . . . . . . . . . . . .         6
-    5.4 Direction 4 – Automated Assessment and Academic Integrity . . . . . . . . . . . . . . . .           6
-    5.5 Direction 5 – Learning Analytics and Early Warning . . . . . . . . . . . . . . . . . . . .          6
-    5.6 Direction 6 – Real-Time Collaborative Classroom . . . . . . . . . . . . . . . . . . . . . .         6
-    5.7 Direction 7 – Learning Anywhere: PWA, Offline and Accessibility . . . . . . . . . . . . .           6
-
-6   Quality Requirements                                                                                    7
-
-7   Suggested Architecture                                                                                  7
-
-8   Milestones and Deliverables                                                                             7
-    8.1 Official Assessment Schedule . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .        7
-         8.1.1 Language . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .       8
-         8.1.2 Submission Cut-Off and Late Policy . . . . . . . . . . . . . . . . . . . . . . . . .         8
-    8.2 Proposal – 23:59 Sunday 20 September 2026, 20% . . . . . . . . . . . . . . . . . . . . .            8
-    8.3 Interim Report – 23:59 Sunday 1 November 2026, 30% . . . . . . . . . . . . . . . . . . .            8
-    8.4 Final Report and Demo – 23:59 Sunday 13 December 2026, 50% . . . . . . . . . . . . . .              9
-
-9   Weekly Plan                                                                                             9
-
-10 Team Formation and Registration                                                                          9
-   10.1 Size and Responsibilities . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     9
-   10.2 Pre-Assigned Team List . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     10
-   10.3 Team-Change Rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      12
-   10.4 Registration Email . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     13
-   10.5 Team Registration Email Template . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .       13
-   10.6 Interim Report Submission Email Template . . . . . . . . . . . . . . . . . . . . . . . . .         14
-   10.7 Final Report and Demo Package Submission Email Template . . . . . . . . . . . . . . . .            14
-
-11 Weekly Progress Google Doc Template                                                                     15
-   11.1 Team Information . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     15
-   11.2 Project Information . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    15
-   11.3 Weekly Progress Log . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      15
-
-
-
-                                                         Page 2
-CO3103 – Programming Integration Project, Semester 261                              Online Learning Platform
-
-
-
-12 Assessment Rubrics                                                                                    15
-   12.1 How the Rubrics Are Applied . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      15
-   12.2 Proposal Rubric – 20% . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    16
-   12.3 Interim Report Rubric – 30% . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    16
-   12.4 Final Report Rubric – 25% . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    17
-   12.5 Presentation and Demo Rubric – 25% . . . . . . . . . . . . . . . . . . . . . . . . . . . .       17
-
-13 Minimum Acceptance Criteria                                                                           17
-
-
-
-
-                                                         Page 3
-CO3103 – Programming Integration Project, Semester 261                               Online Learning Platform
-
-
-
-1. Background and Objectives
 
 Each team designs and develops an online learning platform that serves a specific group of users or a
 specific training context — for example university study, vocational skills, programming practice, foreign
 languages, or in-house corporate training.
 The project pursues the following objectives:
- • apply the software development process end to end: requirements elicitation, design, implementation,
+- apply the software development process end to end: requirements elicitation, design, implementation,
    testing and deployment;
- • build a multi-role web system with complete data and business flows;
- • address a concrete learning need rather than merely cloning the interface of an existing platform;
- • demonstrate technical capability through at least one advanced feature that can be measured and shown
+- build a multi-role web system with complete data and business flows;
+- address a concrete learning need rather than merely cloning the interface of an existing platform;
+- demonstrate technical capability through at least one advanced feature that can be measured and shown
    live;
- • practise teamwork, source-code management, progress tracking and technical writing.
+- practise teamwork, source-code management, progress tracking and technical writing.
 
-2. Representative Reference Platforms
+<a id="2-representative-reference-platforms"></a>
+## 2. Representative Reference Platforms
+
 
 The examples below are provided as references for product models and business flows. Teams must not
 copy a platform wholesale; they must identify their target users and their product’s point of difference.
 
+```text
 Platform             Aspects worth referencing
 Coursera             A multi-disciplinary course catalogue, learning paths, practical assignments/projects
                      and certificates.
@@ -129,9 +49,11 @@ Khan Academy         Mastery-based learning, skill tracking and support for pers
                      cess.
 Moodle               An open-source LMS: course and activity administration, role-based permissions, and
                      customisation and extension through plugins.
+```
 
+<a id="3-user-roles"></a>
+## 3. User Roles
 
-3. User Roles
 
 The system must support at least three roles:
 1. Learner: search for and enrol in courses, study the material, complete assignments, track progress
@@ -141,51 +63,62 @@ The system must support at least three roles:
 Teams may add roles such as teaching assistant, moderator, training manager or parent where these suit
 the problem.
 
-4. Mandatory Core Functional Scope
-
-4.1. Accounts and Authorisation
- • registration, login, logout and password recovery;
- • user profiles;
- • role-based authorisation and API protection;
- • account status management.
-
-                                                         Page 4
-CO3103 – Programming Integration Project, Semester 261                                 Online Learning Platform
+<a id="4-mandatory-core-functional-scope"></a>
+## 4. Mandatory Core Functional Scope
 
 
+<a id="41-accounts-and-authorisation"></a>
+### 4.1. Accounts and Authorisation
 
-4.2. Courses and Content
- • a course catalogue with search, filtering and pagination;
- • course detail pages covering the syllabus, the instructor and the prerequisites;
- • course structure organised into chapters/lessons;
- • support for at least two types of learning material — for example video, text, slides or attachments;
- • instructors can create, edit, publish and hide courses and content.
+- registration, login, logout and password recovery;
+- user profiles;
+- role-based authorisation and API protection;
+- account status management.
 
-4.3. Enrolment and Learning
- • learners enrol in or leave a course;
- • view content in order and mark items as complete;
- • store and display learning progress;
- • resume study from the most recent position;
- • display courses in progress and courses completed.
+<a id="42-courses-and-content"></a>
+### 4.2. Courses and Content
 
-4.4. Assignments and Assessment
- • quizzes and/or file-submission assignments;
- • time limits or submission deadlines;
- • automatic grading for quizzes;
- • instructors can view submissions, grade them and give feedback;
- • learners can view results and their attempt history.
+- a course catalogue with search, filtering and pagination;
+- course detail pages covering the syllabus, the instructor and the prerequisites;
+- course structure organised into chapters/lessons;
+- support for at least two types of learning material — for example video, text, slides or attachments;
+- instructors can create, edit, publish and hide courses and content.
 
-4.5. Interaction and Notifications
- • one interaction channel, such as per-lesson discussion, Q&A or comments;
- • notifications for new content, upcoming deadlines or assessment results;
- • a mechanism for reporting inappropriate content.
+<a id="43-enrolment-and-learning"></a>
+### 4.3. Enrolment and Learning
 
-4.6. Administration and Basic Reporting
- • user and course management;
- • basic metrics on enrolments, completion rates and learning outcomes;
- • an audit log of significant administrative actions.
+- learners enrol in or leave a course;
+- view content in order and mark items as complete;
+- store and display learning progress;
+- resume study from the most recent position;
+- display courses in progress and courses completed.
 
-5. Mandatory Advanced Component
+<a id="44-assignments-and-assessment"></a>
+### 4.4. Assignments and Assessment
+
+- quizzes and/or file-submission assignments;
+- time limits or submission deadlines;
+- automatic grading for quizzes;
+- instructors can view submissions, grade them and give feedback;
+- learners can view results and their attempt history.
+
+<a id="45-interaction-and-notifications"></a>
+### 4.5. Interaction and Notifications
+
+- one interaction channel, such as per-lesson discussion, Q&A or comments;
+- notifications for new content, upcoming deadlines or assessment results;
+- a mechanism for reporting inappropriate content.
+
+<a id="46-administration-and-basic-reporting"></a>
+### 4.6. Administration and Basic Reporting
+
+- user and course management;
+- basic metrics on enrolments, completion rates and learning outcomes;
+- an audit log of significant administrative actions.
+
+<a id="5-mandatory-advanced-component"></a>
+## 5. Mandatory Advanced Component
+
 
   Each team must select and implement at least one of the seven directions below. A team may propose
   a different direction if the lecturer approves it in advance.
@@ -194,89 +127,100 @@ A component counts as “advanced” only when it is integrated into the main us
 data or test scenarios, has evaluation criteria, and can be demonstrated live. A static interface or a single
 isolated API call does not meet this requirement.
 
+<a id="51-direction-1--grounded-ai-teaching-assistant"></a>
+### 5.1. Direction 1 – Grounded AI Teaching Assistant
 
-
-                                                         Page 5
-CO3103 – Programming Integration Project, Semester 261                                 Online Learning Platform
-
-
-
-5.1. Direction 1 – Grounded AI Teaching Assistant
- • a Q&A chatbot grounded in the course material using RAG or an equivalent technique;
- • answers must cite the relevant lesson or source;
- • handle out-of-scope questions, capture user feedback, and evaluate answer quality on a test set of ques-
+- a Q&A chatbot grounded in the course material using RAG or an equivalent technique;
+- answers must cite the relevant lesson or source;
+- handle out-of-scope questions, capture user feedback, and evaluate answer quality on a test set of ques-
    tions.
 
-5.2. Direction 2 – Personalised Learning Paths and Recommendations
- • recommend courses or lessons based on the learner’s profile, goals, history and results;
- • give a brief explanation of why each recommendation was made;
- • compare against a baseline — such as most-popular or a hand-written rule — using an appropriate
+<a id="52-direction-2--personalised-learning-paths-and-recommendations"></a>
+### 5.2. Direction 2 – Personalised Learning Paths and Recommendations
+
+- recommend courses or lessons based on the learner’s profile, goals, history and results;
+- give a brief explanation of why each recommendation was made;
+- compare against a baseline — such as most-popular or a hand-written rule — using an appropriate
    metric.
 
-5.3. Direction 3 – Mastery-Based Adaptive Learning
- • model skills and prerequisite knowledge;
- • automatically adjust difficulty or the next lesson according to the learner’s results;
- • display a mastery map and demonstrate that the learning flow changes across at least two learner pro-
+<a id="53-direction-3--mastery-based-adaptive-learning"></a>
+### 5.3. Direction 3 – Mastery-Based Adaptive Learning
+
+- model skills and prerequisite knowledge;
+- automatically adjust difficulty or the next lesson according to the learner’s results;
+- display a mastery map and demonstrate that the learning flow changes across at least two learner pro-
    files.
 
-5.4. Direction 4 – Automated Assessment and Academic Integrity
- • a question bank that generates varied papers, automatic grading, or a secure execution environment for
-   programming exercises;
- • support for rubrics, detection of unusual similarity, or examination-session controls;
- • the report must state the limitations and how mis-grading by the system is handled.
+<a id="54-direction-4--automated-assessment-and-academic-integrity"></a>
+### 5.4. Direction 4 – Automated Assessment and Academic Integrity
 
-5.5. Direction 5 – Learning Analytics and Early Warning
- • a dashboard analysing learning behaviour and outcomes over time;
- • detect or predict learners at risk of falling behind;
- • provide explanations and intervention actions; evaluate on simulated data or on data you are permitted
+- a question bank that generates varied papers, automatic grading, or a secure execution environment for
+   programming exercises;
+- support for rubrics, detection of unusual similarity, or examination-session controls;
+- the report must state the limitations and how mis-grading by the system is handled.
+
+<a id="55-direction-5--learning-analytics-and-early-warning"></a>
+### 5.5. Direction 5 – Learning Analytics and Early Warning
+
+- a dashboard analysing learning behaviour and outcomes over time;
+- detect or predict learners at risk of falling behind;
+- provide explanations and intervention actions; evaluate on simulated data or on data you are permitted
    to use.
 
-5.6. Direction 6 – Real-Time Collaborative Classroom
- • an online classroom, shared whiteboard, collaborative notes, breakout rooms or pair learning;
- • state synchronisation over WebSocket or an equivalent technology;
- • handle disconnection, rejoining and update conflicts to an appropriate degree.
+<a id="56-direction-6--real-time-collaborative-classroom"></a>
+### 5.6. Direction 6 – Real-Time Collaborative Classroom
 
-5.7. Direction 7 – Learning Anywhere: PWA, Offline and Accessibility
- • installable as a Progressive Web App, storing lessons offline and synchronising when connectivity
+- an online classroom, shared whiteboard, collaborative notes, breakout rooms or pair learning;
+- state synchronisation over WebSocket or an equivalent technology;
+- handle disconnection, rejoining and update conflicts to an appropriate degree.
+
+<a id="57-direction-7--learning-anywhere-pwa-offline-and-accessibility"></a>
+### 5.7. Direction 7 – Learning Anywhere: PWA, Offline and Accessibility
+
+- installable as a Progressive Web App, storing lessons offline and synchronising when connectivity
    returns;
- • handle data conflicts or an offline operation queue;
- • support keyboard navigation, screen readers, captions or the relevant WCAG criteria, with accessibility
+- handle data conflicts or an offline operation queue;
+- support keyboard navigation, screen readers, captions or the relevant WCAG criteria, with accessibility
    testing.
 
-                                                         Page 6
-CO3103 – Programming Integration Project, Semester 261                               Online Learning Platform
+<a id="6-quality-requirements"></a>
+## 6. Quality Requirements
 
 
-
-6. Quality Requirements
-
- • a responsive interface, usable on both desktop and mobile;
- • a clearly designed API and database, with input validation and consistent error handling;
- • passwords must be hashed; sensitive information and secrets must never be committed to the repository;
- • automated tests for the important business logic, and end-to-end tests for at least one main flow;
- • sample data so that the lecturer can run and grade the product;
- • a Git repository with branches or pull requests, issues, and a contribution history for each member;
- • the product deployed to an environment the lecturer can access;
- • compliance with privacy and content copyright, and clear disclosure of any use of AI or third-party
+- a responsive interface, usable on both desktop and mobile;
+- a clearly designed API and database, with input validation and consistent error handling;
+- passwords must be hashed; sensitive information and secrets must never be committed to the repository;
+- automated tests for the important business logic, and end-to-end tests for at least one main flow;
+- sample data so that the lecturer can run and grade the product;
+- a Git repository with branches or pull requests, issues, and a contribution history for each member;
+- the product deployed to an environment the lecturer can access;
+- compliance with privacy and content copyright, and clear disclosure of any use of AI or third-party
    services.
 
-7. Suggested Architecture
+<a id="7-suggested-architecture"></a>
+## 7. Suggested Architecture
+
 
 Teams choose their own technologies but must justify the choice. A reference architecture:
- • frontend: React, Vue, Angular or an equivalent framework;
- • backend: Node.js/NestJS, Java/Spring Boot, Python/Django/FastAPI, .NET or equivalent;
- • database: PostgreSQL, MySQL or another suitable DBMS;
- • storage: object storage for video and files;
- • infrastructure: Docker, CI/CD, a cloud deployment service;
- • observability: logging, error tracking and a few basic operational metrics.
+- frontend: React, Vue, Angular or an equivalent framework;
+- backend: Node.js/NestJS, Java/Spring Boot, Python/Django/FastAPI, .NET or equivalent;
+- database: PostgreSQL, MySQL or another suitable DBMS;
+- storage: object storage for video and files;
+- infrastructure: Docker, CI/CD, a cloud deployment service;
+- observability: logging, error tracking and a few basic operational metrics.
 Using this exact stack is not required. Teams must ensure the system can be reinstalled from the documen-
 tation and does not depend on personal accounts the lecturer cannot access.
 
-8. Milestones and Deliverables
+<a id="8-milestones-and-deliverables"></a>
+## 8. Milestones and Deliverables
 
-8.1. Official Assessment Schedule
+
+<a id="81-official-assessment-schedule"></a>
+### 8.1. Official Assessment Schedule
+
 This document was updated on 3 September 2026, in week 36. Teams follow the milestones below.
 
+```text
 Item                        Deadline                                       Main-content limit       Weight
 Proposal                    23:59 Sun 20 September 2026 (end of week 38)       Max 4 pages            20%
 Interim report              23:59 Sun 1 November 2026 (end of week 44)        Max 10 pages            30%
@@ -285,6 +229,7 @@ Presentation and demo       Demo package ready by 23:59 Sun 13 Decem-         No
                             ber 2026; presentation schedule announced
                             later
 Total                                                                                                100%
+```
 
 The final report and demo together account for 50%: 25% for the final report and 25% for the presenta-
 tion/demo.
@@ -292,12 +237,6 @@ tion/demo.
   References and Appendices do not count towards the page limit and are not themselves limited in
   length. However, the lecturer is not obliged to read them when grading. Students must present all
   important information concisely within the permitted main-content pages.
-
-
-                                                         Page 7
-CO3103 – Programming Integration Project, Semester 261                               Online Learning Platform
-
-
 
 The cover page, the table of contents and all main content — including tables and figures placed in the
 body — do count towards the page limit. Content needed to satisfy the rubric must appear in the body;
@@ -308,25 +247,30 @@ main content and on evidence the lecturer can verify directly.
   the wrong language, exceeding the page limit, omitting a mandatory component, using incorrect
   link/access settings, or failing to meet any other requirement will incur a mark deduction.
 
+<a id="811-language"></a>
+#### 8.1.1. Language
 
-8.1.1. Language
- • English is mandatory. The proposal, interim report, final report, slides and all documents used for
+- English is mandatory. The proposal, interim report, final report, slides and all documents used for
    grading must be written in English.
- • The presentation, the live demo and the Q&A must be conducted in English.
- • The interface and the data used in the demo scenario must be consistent and clear enough to be presented
+- The presentation, the live demo and the Q&A must be conducted in English.
+- The interface and the data used in the demo scenario must be consistent and clear enough to be presented
    in English.
 
-8.1.2. Submission Cut-Off and Late Policy
- • “End of week” means 23:59 on the Sunday of that week, Vietnam time (UTC+7).
- • Any submission after 23:59 on Sunday is treated as late.
- • Each day late incurs a deduction of 20% of that item’s maximum mark. The mark after deduction
+<a id="812-submission-cut-off-and-late-policy"></a>
+#### 8.1.2. Submission Cut-Off and Late Policy
+
+- “End of week” means 23:59 on the Sunday of that week, Vietnam time (UTC+7).
+- Any submission after 23:59 on Sunday is treated as late.
+- Each day late incurs a deduction of 20% of that item’s maximum mark. The mark after deduction
    is never below 0.
- • Example: the proposal is worth a maximum of 20 marks. One day late deducts 4 marks; two days late
+- Example: the proposal is worth a maximum of 20 marks. One day late deducts 4 marks; two days late
    deducts 8 marks; five or more days late means the proposal scores 0.
- • Teams must verify their files and links before the deadline. A corrupt file, a link without access per-
+- Teams must verify their files and links before the deadline. A corrupt file, a link without access per-
    mission, or an unreachable deployment counts as an incomplete submission until it is fixed.
 
-8.2. Proposal – 23:59 Sunday 20 September 2026, 20%
+<a id="82-proposal--2359-sunday-20-september-2026-20"></a>
+### 8.2. Proposal – 23:59 Sunday 20 September 2026, 20%
+
 The proposal must be a standalone document of no more than 4 main-content pages, covering:
 1. the problem, the context, the target users and the product’s value;
 2. a brief analysis of related solutions and the intended point of difference;
@@ -335,23 +279,21 @@ The proposal must be a standalone document of no more than 4 main-content pages,
 5. the intended architecture/technology stack, and the data model or a high-level diagram;
 6. a plan covering weeks 39 to 50, the assignment of work to members, and the main risks.
 
-8.3. Interim Report – 23:59 Sunday 1 November 2026, 30%
+<a id="83-interim-report--2359-sunday-1-november-2026-30"></a>
+### 8.3. Interim Report – 23:59 Sunday 1 November 2026, 30%
+
 The interim report must be no more than 10 main-content pages, covering:
 1. the agreed scope and any changes relative to the proposal;
 2. the UI/UX design, the architecture, the data model and the main APIs;
 3. completed features, evidence that they run, and the degree of integration;
 4. the prototype or initial results of the advanced component;
 
-
-                                                         Page 8
-CO3103 – Programming Integration Project, Semester 261                                Online Learning Platform
-
-
-
 5. testing, security, trial deployment and technical issues;
 6. progress against plan, each member’s contribution, risks and the remaining plan.
 
-8.4. Final Report and Demo – 23:59 Sunday 13 December 2026, 50%
+<a id="84-final-report-and-demo--2359-sunday-13-december-2026-50"></a>
+### 8.4. Final Report and Demo – 23:59 Sunday 13 December 2026, 50%
+
 By 23:59 on Sunday 13 December 2026, each team must submit the final report and have every resource in
 place for the system to be presented and demonstrated. The specific presentation and live-demo schedule
 will be announced later.
@@ -366,8 +308,11 @@ The final hand-over package comprises:
 8. the weekly progress Google Doc, links to issues/pull requests/commits, and evidence of each member’s
    contribution.
 
-9. Weekly Plan
+<a id="9-weekly-plan"></a>
+## 9. Weekly Plan
 
+
+```text
 Week      Main outcome
   38      Complete and submit the proposal (max 4 pages) before 23:59 Sunday 20 September 2026.
 39–40     Finalise requirements, the UI/UX prototype, the architecture, the data model and the project foun-
@@ -381,36 +326,37 @@ Week      Main outcome
   49      Rehearse the demo, resolve any remaining defects and finalise the demo package.
   50      Submit the final report and complete the product/demo before 23:59 Sunday 13 December 2026.
           The presentation/demo schedule will be announced later.
+```
 
 Teams must update the progress Google Doc every week for the whole duration of the project.
 
-10. Team Formation and Registration
+<a id="10-team-formation-and-registration"></a>
+## 10. Team Formation and Registration
 
-10.1. Size and Responsibilities
- • each team has 6–7 students;
- • each student belongs to exactly one team;
- • each team elects a leader as its point of contact;
- • the leader is responsible for consolidating information, sending the registration email and prompting
+
+<a id="101-size-and-responsibilities"></a>
+### 10.1. Size and Responsibilities
+
+- each team has 6–7 students;
+- each student belongs to exactly one team;
+- each team elects a leader as its point of contact;
+- the leader is responsible for consolidating information, sending the registration email and prompting
    progress updates; every member remains responsible for the accuracy of their own work.
-
-
-                                                         Page 9
-CO3103 – Programming Integration Project, Semester 261                                      Online Learning Platform
-
-
 
   Members of each team must make contact with one another and elect a leader as early as possible.
   Immediately after being elected, the leader sends the registration email and shares the progress Google
   Doc containing the full name, student ID and email address of every member.
 
+<a id="102-pre-assigned-team-list"></a>
+### 10.2. Pre-Assigned Team List
 
-10.2. Pre-Assigned Team List
 The list below allocates every student on the current class rosters to a team. Teams 1–4 are unchanged
 from the original allocation. Teams 5–21 were drawn at random from the remaining students, with each
 team formed within a single class roster so that its members share a class. Every team has 6 or 7 students,
 apart from Team 15 (see the note below the table). Each team elects its own leader and records this in the
 Google Doc before the team-formation deadline.
 
+```text
      Team No. Full name                       Student ID Class Email
        1      1   HẦU THÁI TÚ                  2353288      A02    tu.hauthaitu@hcmut.edu.vn
        1      2   Nguyễn Quang Vị              2453439      A02    vi.nguyenstudy@hcmut.edu.vn
@@ -455,12 +401,6 @@ Google Doc before the team-formation deadline.
        7      3   Huỳnh Tuấn Kiệt              2452627      CC03   kiet.huynh0807kite@hcmut.edu.vn
        7      4   Hoàng Lâm Đăng Khôi          2452575      CC03   khoi.hoang862006@hcmut.edu.vn
        7      5   Nguyễn Trung Kiên            2452615      CC03   kien.nguyencse@hcmut.edu.vn
-
-
-                                                         Page 10
-CO3103 – Programming Integration Project, Semester 261                                       Online Learning Platform
-
-
 
      Team No. Full name                       Student ID Class Email
        7      6   Lục Khánh Phát               2452942      CC03 phat.luclkp2006@hcmut.edu.vn
@@ -521,12 +461,6 @@ Google Doc before the team-formation deadline.
        16     4   PHẠM THÁI DUY BẢO            2352107       A02   bao.pham0716@hcmut.edu.vn
        16     5   Nguyễn Ngọc Duy              2452204       A02   duy.nguyenngock24@hcmut.edu.vn
 
-
-                                                         Page 11
-CO3103 – Programming Integration Project, Semester 261                                      Online Learning Platform
-
-
-
      Team No. Full name                       Student ID Class Email
        16     6   Trần Nhân Sâm                2453120       A02   sam.transamchan@hcmut.edu.vn
        17     1   Võ Phúc Khang                2452482       A02   khang.vothichanpho@hcmut.edu.vn
@@ -561,6 +495,7 @@ Google Doc before the team-formation deadline.
        21     5   Nguyễn Võ Hoàng Sơn          2453128       A02   son.nguyenhoang24@hcmut.edu.vn
        21     6   Trần Mậu Giàu                2410851       L06   giau.tranmau@hcmut.edu.vn
 
+```
 
 † This student appears in the original allocation but was not found on any current class roster.Their
 enrolment must be confirmed before the team-formation deadline.
@@ -568,31 +503,28 @@ Team 15 has only 3 students: the TN02 roster (course 148770) contains six studen
 whom are already in Team 4. This team requires the lecturer’s approval or a correspondingly reduced
 project scope.
 
-10.3. Team-Change Rules
- • a student who wants to change team must take the initiative to find a student in another team who agrees
+<a id="103-team-change-rules"></a>
+### 10.3. Team-Change Rules
+
+- a student who wants to change team must take the initiative to find a student in another team who agrees
    to swap places directly;
- • a change is considered only when both parties agree. The two students involved and both team leaders
+- a change is considered only when both parties agree. The two students involved and both team leaders
    must confirm their agreement in the same email thread;
- • one of the two students emails the lecturer requesting the swap, copying (CC) the other student and
+- one of the two students emails the lecturer requesting the swap, copying (CC) the other student and
    both team leaders. The email must state the full name, student ID, current team and requested team of
    both students;
- • a swap must preserve the required team sizes and takes effect only after the lecturer confirms it. Do
+- a swap must preserve the required team sizes and takes effect only after the lecturer confirms it. Do
    not change names in the Google Doc before receiving confirmation;
- • swap requests should be sent as early as possible so as not to disrupt leader elections, work allocation
+- swap requests should be sent as early as possible so as not to disrupt leader elections, work allocation
    and proposal preparation. All changes require the lecturer’s approval.
-
-
-                                                         Page 12
-CO3103 – Programming Integration Project, Semester 261                                Online Learning Platform
-
-
 
 Subject line for a swap request:
 
-                         DATH-261-SWAP-<Student 1 name>-<Student 2 name>
+DATH-261-SWAP-`<Student 1 name>`-`<Student 2 name>`
 
 Email template:
 
+```text
   Dear Lecturer,
   We would like to request the following group swap:
   Student 1: <Full name>, <Student ID>, from Group <A> to Group <B>
@@ -605,28 +537,32 @@ Email template:
   Kind regards,
   <Full name>
   <Student ID>
+```
 
+<a id="104-registration-email"></a>
+### 10.4. Registration Email
 
-
-10.4. Registration Email
 Immediately after the team is formed, the leader emails the lecturer with the subject line:
 
-                                       DATH-261-<Team leader name>
+DATH-261-`<Team leader name>`
 
 For example: DATH-261-Nguyen Van An.
 The email must contain at least:
- • the team name;
- • the full name and student ID of the team leader;
- • the list of members;
- • the intended context/type of online learning platform;
- • the intended advanced direction;
- • a link to the progress Google Doc, shared with the correct permissions.
+- the team name;
+- the full name and student ID of the team leader;
+- the list of members;
+- the intended context/type of online learning platform;
+- the intended advanced direction;
+- a link to the progress Google Doc, shared with the correct permissions.
 The Google Doc is a live document that must be updated weekly. The leader should include the Google
 Doc link in the email or attach it via Google Drive — do not send an exported PDF/DOCX in place of the
 shared link. The document must grant the lecturer access, and team members must have edit permission.
 
-10.5. Team Registration Email Template
+<a id="105-team-registration-email-template"></a>
+### 10.5. Team Registration Email Template
 
+
+```text
   Dear Lecturer,
   My name is <Full name of group leader>, Student ID <Student ID>, and I am
   the representative of <Group name>. Our group consists of <6/7>
@@ -642,22 +578,18 @@ shared link. The document must grant the lecturer access, and team members must 
   <Student ID>
   <Email>
   <Group name>
+```
 
+<a id="106-interim-report-submission-email-template"></a>
+### 10.6. Interim Report Submission Email Template
 
-
-
-                                                         Page 13
-CO3103 – Programming Integration Project, Semester 261                                Online Learning Platform
-
-
-
-10.6. Interim Report Submission Email Template
 The team leader submits the interim report by email, in English. Subject line:
-                         DATH-261-INTERIM-<Team name>-<Team leader name>
+DATH-261-INTERIM-`<Team name>`-`<Team leader name>`
 
 The email must attach the interim report as a PDF and provide the links the lecturer needs in order to check
 progress.
 
+```text
   Dear Lecturer,
   On behalf of <Group name>, I am submitting our interim report for
   CO3103 - Programming Integration Project (Software Engineering),
@@ -679,13 +611,15 @@ progress.
   <Student ID>
   <Email>
   <Group name>
+```
 
+<a id="107-final-report-and-demo-package-submission-email-template"></a>
+### 10.7. Final Report and Demo Package Submission Email Template
 
-
-10.7. Final Report and Demo Package Submission Email Template
 The team leader submits the final report and the demo resources by email, in English. Subject line:
-                          DATH-261-FINAL-<Team name>-<Team leader name>
+DATH-261-FINAL-`<Team name>`-`<Team leader name>`
 
+```text
   Dear Lecturer,
   On behalf of <Group name>, I am submitting our final report and
   demo-ready project package for CO3103 - Programming Integration
@@ -712,20 +646,19 @@ The team leader submits the final report and the demo resources by email, in Eng
   <Student ID>
   <Email>
   <Group name>
+```
+
+<a id="11-weekly-progress-google-doc-template"></a>
+## 11. Weekly Progress Google Doc Template
 
 
+Suggested document name: DATH-261-`<Team name>`-Weekly-progress.
 
-                                                         Page 14
-CO3103 – Programming Integration Project, Semester 261                                  Online Learning Platform
+<a id="111-team-information"></a>
+### 11.1. Team Information
 
 
-
-11. Weekly Progress Google Doc Template
-
-Suggested document name: DATH-261-<Team name>-Weekly-progress.
-
-11.1. Team Information
-
+```text
 No.    Full name                                          Student ID   Email   Role / responsibility
  1                                                                             Team leader
  2
@@ -734,18 +667,23 @@ No.    Full name                                          Student ID   Email   R
  5
  6
  7                                                                             Delete this row for a team of 6
+```
 
-11.2. Project Information
- • Project title:
- • Target users:
- • Problem to be solved:
- • MVP scope:
- • Chosen advanced component:
- • Source-code repository:
- • Deployment:
- • Task-management board:
+<a id="112-project-information"></a>
+### 11.2. Project Information
 
-11.3. Weekly Progress Log
+- Project title:
+- Target users:
+- Problem to be solved:
+- MVP scope:
+- Chosen advanced component:
+- Source-code repository:
+- Deployment:
+- Task-management board:
+
+<a id="113-weekly-progress-log"></a>
+### 11.3. Weekly Progress Log
+
 Create one entry per week, containing:
 1. the goals for the week;
 2. work completed, per member, with issues and evidence;
@@ -756,31 +694,31 @@ Create one entry per week, containing:
 Links to issues, pull requests, commits, designs or demo videos should be used as evidence. Do not simply
 record an overall percentage without naming concrete deliverables.
 
-12. Assessment Rubrics
+<a id="12-assessment-rubrics"></a>
+## 12. Assessment Rubrics
 
-12.1. How the Rubrics Are Applied
+
+<a id="121-how-the-rubrics-are-applied"></a>
+### 12.1. How the Rubrics Are Applied
+
 Each criterion is graded on how fully it is met and on the actual evidence provided:
- • Excellent – 100% of the criterion’s marks: complete, correct, consistent, with convincing evidence
+- Excellent – 100% of the criterion’s marks: complete, correct, consistent, with convincing evidence
    and clear analysis;
 
-
-
-                                                         Page 15
-CO3103 – Programming Integration Project, Semester 261                                   Online Learning Platform
-
-
-
- • Good – approximately 75%: most requirements met, with minor shortcomings that do not affect the
+- Good – approximately 75%: most requirements met, with minor shortcomings that do not affect the
    main objectives;
- • Partially met – approximately 50%: results exist but lack depth, are poorly integrated, or the evidence
+- Partially met – approximately 50%: results exist but lack depth, are poorly integrated, or the evidence
    is weak;
- • Not met – 0–25%: missing, incorrect, not working, unevidenced or unexplainable.
+- Not met – 0–25%: missing, incorrect, not working, unevidenced or unexplainable.
 The lecturer may award marks between these levels according to actual quality. A team’s mark may be
 adjusted for individual contribution as evidenced by the Google Doc, issues, pull requests, commits, the
 report and the Q&A.
 
-12.2. Proposal Rubric – 20%
+<a id="122-proposal-rubric--20"></a>
+### 12.2. Proposal Rubric – 20%
 
+
+```text
 Criterion                       Marks      Requirement for full marks
 Problem, context and                3      States the real need, the target users, the pain points and the prod-
 users                                      uct’s value.
@@ -795,9 +733,13 @@ Implementation plan                 3      Milestones for weeks 39–50, work al
 Proposal quality                    2      Clearly presented, within the 4-page limit, legible figures/tables,
                                            correct citations and no significant contradictions.
 Total                              20
+```
 
-12.3. Interim Report Rubric – 30%
+<a id="123-interim-report-rubric--30"></a>
+### 12.3. Interim Report Rubric – 30%
 
+
+```text
 Criterion                       Marks      Requirement for full marks
 Progress against the                5      A transparent goal-versus-result comparison, explanation of
 proposal                                   changes, and a recovery plan where behind schedule.
@@ -812,17 +754,13 @@ quality                                    appropriate CI/CD or trial deployment
 Report and team                     3      Clear report within the 10-page limit, with evidence and a concrete
 contribution                               account of each member’s work.
 Total                              30
+```
+
+<a id="124-final-report-rubric--25"></a>
+### 12.4. Final Report Rubric – 25%
 
 
-
-
-                                                         Page 16
-CO3103 – Programming Integration Project, Semester 261                                    Online Learning Platform
-
-
-
-12.4. Final Report Rubric – 25%
-
+```text
 Criterion                       Marks      Requirement for full marks
 Problem, requirements               4      Describes the final requirements and traces them through design,
 and traceability                           implementation and testing.
@@ -837,9 +775,13 @@ reproducibility                            and demo accounts that allow the syst
 Report quality and project          3      Clear writing, correct figures/tables and citations; states limita-
 reflection                                 tions, lessons learned, individual contributions and future work.
 Total                              25
+```
 
-12.5. Presentation and Demo Rubric – 25%
+<a id="125-presentation-and-demo-rubric--25"></a>
+### 12.5. Presentation and Demo Rubric – 25%
 
+
+```text
 Criterion                       Marks      Requirement for full marks
 Demo of the core flows              6      A live, uninterrupted demonstration of the main learner, instructor
                                            and administrator flows using realistic data.
@@ -854,20 +796,16 @@ and Q&A                                    choices, the limitations and the team
 Member participation                2      Roles sensibly divided; members understand their own work and
                                            contribution.
 Total                              25
+```
 
+<a id="13-minimum-acceptance-criteria"></a>
+## 13. Minimum Acceptance Criteria
 
-13. Minimum Acceptance Criteria
 
 The project is considered eligible for the final demo when:
- • the deployment is reachable and can be logged into with the trial accounts;
- • the main flows for learner, instructor and administrator are complete;
- • the advanced component works within the product, with a demo scenario and evaluation results;
- • there are no serious defects causing data loss or bypassing authorisation;
- • the source code, sample data, installation documentation and test report have been handed over;
- • the progress Google Doc is kept up to date and reflects each member’s contribution.
-
-
-
-
-                                                         Page 17
-
+- the deployment is reachable and can be logged into with the trial accounts;
+- the main flows for learner, instructor and administrator are complete;
+- the advanced component works within the product, with a demo scenario and evaluation results;
+- there are no serious defects causing data loss or bypassing authorisation;
+- the source code, sample data, installation documentation and test report have been handed over;
+- the progress Google Doc is kept up to date and reflects each member’s contribution.

@@ -55,7 +55,7 @@ The tracked `.env.example` may be updated when configuration changes.
 
 ### Cross-module Impact
 
-<!-- See docs/decisions/001-modular-monolith-module-boundaries.md -->
+<!-- See docs/decisions/architecture.md -->
 
 - [ ] No cross-module interaction changed
 - [ ] Cross-module interaction changed and follows the approved module-boundary contract

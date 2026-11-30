@@ -100,7 +100,7 @@ exact paths; do not create parallel structures or unrelated refactors.
 
 The baseline is Java 25 LTS and Spring Boot 4.1.1 in a single modular monolith.
 The modules are `auth`, `course`, `assessment`, `adaptive`, `interaction` and
-`admin`. Follow [ADR001](docs/decisions/001-modular-monolith-module-boundaries.md):
+`admin`. Follow [ADR001](docs/decisions/architecture.md):
 
 - Keep controllers and DTOs in `api`, orchestration/transactions in `application`,
   business rules in `domain`, and persistence/technical adapters in `infrastructure`.
@@ -243,7 +243,7 @@ Update documentation in the same logical change within the authorized file scope
 | Schema/persistence | `docs/data-model.md` |
 | Public API | `docs/api/openapi.yaml`, affected clients and types |
 | Adaptive behavior | `docs/adaptive-learning.md` |
-| Tests / operations | `docs/testing.md` / `docs/deployment.md` |
+| Tests / operations | `docs/testing.md` / `docs/release.md`, `docs/deployment.md`, `docs/recovery.md` |
 | UI/UX | Effective `DESIGN.md` requirements and implementation handoffs |
 | Product status | `README.md` |
 
@@ -256,6 +256,11 @@ Grading documents, reports, slides, presentation, demo and Q&A must be in Englis
 Maintain the [actual AI/third-party disclosure](README.md#ai-and-third-party-service-disclosure),
 including tools, purposes and content provenance. Development assistance does not
 make the product's adaptive engine AI-based.
+
+Documentation ownership and family conventions are maintained in the
+[decision index](docs/decisions/README.md#maintenance-conventions). Update an
+owning topic concisely; keep complete execution/review transcripts in their
+attributable PR or immutable evidence source.
 
 ### Secrets and sensitive data
 
