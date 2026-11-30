@@ -12,7 +12,7 @@ import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { CodeBlock } from '../../../shared/components/CodeBlock';
 import type { ReviewItemView, SkillChangeView } from '../types/assessmentTypes';
 import { radius, roles } from '../../../app/theme/theme';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert } from '@mui/material';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
@@ -94,6 +94,12 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * purged when the session ends. A new document holds nothing, so S12 then keeps its generic handoff.
  */
 const placementQuizzes = new Map<string, Set<string>>();
+const placementListeners = new Set<() => void>();
+const notifyPlacement = () => placementListeners.forEach(listener => listener());
+const subscribePlacement = (listener: () => void) => {
+    placementListeners.add(listener);
+    return () => { placementListeners.delete(listener); };
+};
 const placementKey = (generation: number, course: string) => `${generation}|${course.toLowerCase()}`;
 export function rememberPlacementQuiz(generation: number, course: string, quiz: string, lifetime?: AbortSignal) {
     if (lifetime?.aborted) return;
@@ -101,9 +107,12 @@ export function rememberPlacementQuiz(generation: number, course: string, quiz: 
     let quizzes = placementQuizzes.get(key);
     if (!quizzes) {
         quizzes = new Set(); placementQuizzes.set(key, quizzes);
-        lifetime?.addEventListener('abort', () => placementQuizzes.delete(key), { once: true });
+        lifetime?.addEventListener('abort', () => { placementQuizzes.delete(key); notifyPlacement(); }, { once: true });
     }
-    quizzes.add(quiz.toLowerCase());
+    if (!quizzes.has(quiz.toLowerCase())) {
+        quizzes.add(quiz.toLowerCase());
+        notifyPlacement();
+    }
 }
 
 /** Live S12 Quiz Result: reads `?quizId=`, displays own selections + correctness only (answer keys withheld per ADR007 §11). */
@@ -114,6 +123,9 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const quizId = searchParams.get('quizId');
+    // A non-blocking S9 confirmation may finish after this result has already rendered.
+    const rememberedPlacement = useSyncExternalStore(subscribePlacement,
+        () => !!quizId && (placementQuizzes.get(placementKey(auth.generation, courseId))?.has(quizId.toLowerCase()) ?? false));
     const navState = location.state as { discardedNotice?: boolean; quizTitle?: string } | null;
 
     const [guidance, setGuidance] = useState<ResultGuidance | null>(null);
@@ -236,7 +248,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     const autoSubmitted = result.submittedAt === result.expiresAt;
     // S12 starts no list lookup: kind/title come only from a summary already held in this document.
     const summary = cachedQuizSummary(auth.generation, courseId, validQuizId);
-    const diagnostic = summary ? summary.kind === 'diagnostic' : placementQuizzes.get(placementKey(auth.generation, courseId))?.has(validQuizId.toLowerCase()) ?? false;
+    const diagnostic = summary ? summary.kind === 'diagnostic' : rememberedPlacement;
     const mapPath = `/courses/${encodeURIComponent(courseId)}/mastery`;
     const rec = guidance?.currentRecommendation;
     const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';

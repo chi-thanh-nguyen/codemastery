@@ -688,10 +688,14 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
     const [starting, setStarting] = useState(false);
     const [recovery, setRecovery] = useState<DiagnosticRecovery>(null);
     const startLock = useRef(false), mounted = useRef(false);
-    async function rememberAttemptedPlacement(quizId: string, options: QuizRequestOptions) {
+    async function rememberAttemptedPlacement(quizId: string) {
+        // The attempt already exists and freezes its Quiz definition. Confirmation belongs
+        // to this session/document, so normal navigation must neither await nor discard it.
+        const current = () => !lifetime?.aborted && isCurrent(generation);
         try {
+            const options = { signal: lifetime, isCurrent: current };
             const confirmed = await readGuidance(courseId, options);
-            if (!options.signal?.aborted && options.isCurrent?.() && confirmed.placementOffered && confirmed.placementQuizId?.toLowerCase() === quizId.toLowerCase()) {
+            if (current() && confirmed.placementOffered && confirmed.placementQuizId?.toLowerCase() === quizId.toLowerCase()) {
                 rememberPlacementQuiz(generation, courseId, quizId, lifetime);
             }
         } catch { /* Optional display evidence: preserve authoritative attempt/result recovery. */ }
@@ -710,7 +714,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
                 // A never-attempted Quiz can still be hidden and change kind. Once an attempt
                 // exists its definition is frozen (CT23); confirm the placement identity after
                 // that read, rather than retaining an offer that may predate an edit.
-                if (history.content.length) await rememberAttemptedPlacement(quizId, options);
+                if (history.content.length && current()) void rememberAttemptedPlacement(quizId);
                 return { quizId, latest: history.content[0] ?? null, historyFailed: false, withdrawn: false };
             } catch (error) {
                 // The offered Quiz disappeared between the two reads; membership refusals stay page errors.
@@ -758,9 +762,8 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
         try {
             const started = await startQuizAttempt(courseId, quizId, { isCurrent: current });
             if (!current()) return;
-            // Optional display evidence must not turn a committed Start into an unknown outcome.
-            await rememberAttemptedPlacement(quizId, { isCurrent: current, signal: lifetime });
-            if (!current()) return;
+            // Display evidence must never consume the running attempt's answering time.
+            void rememberAttemptedPlacement(quizId);
             navigate(attemptHref(started.attemptId), { state: { existingAttempt: started.startStatus === 200 } });
         } catch (err: unknown) {
             if (!current()) return;
