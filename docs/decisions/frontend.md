@@ -509,6 +509,14 @@ checks is required because abort can race with already-resolved promises.
 
 AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry is the earlier of receipt time plus expiresIn and decoded exp, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
 
+The bearer must be valid at dispatch. Response/body completion checks the live
+expiry of the same session generation: in-place renewal can preserve pending
+responses after the dispatched bearer expires. Logout, replacement, live session
+expiry, cancellation and feature-level guards still reject stale completion;
+renewal never replays a request. This implements the existing generation contract
+in [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), without a
+new authentication or backend admission policy.
+
 <a id="ct16shell--router-providers-and-navigation"></a>
 
 ## Router composition and initial routing rationale
@@ -2020,6 +2028,11 @@ final save and submission (ADR011 §5's conditional guarantee is unchanged).
 
 ### Upstream assessment and bounded contribution register
 
+This register describes PR #294's original contribution boundary. Its FE09/FE12
+availability statements are historical; [PR #308's handoffs](#mastery-map-and-diagnostic-handoffs)
+describe the current implementation. The original effort estimates are not current
+completion percentages or an expansion of FE10's authorization.
+
 | Owning Issue / module | Missing capability needed by FE10 | Cumulative scope estimate and basis | Files, verification and remaining scope |
 | --- | --- | --- | --- |
 | FE03 #56 / shared transport and Auth composition | Validated status metadata for start 200/201, and immediate session-lifetime cleanup of document-private state | Approximately 2–5% of FE03's effective behavior: two narrow seams within an already delivered HTTP/Auth/router foundation. Registration, forms, token handling, restore, renewal, Web Lock, BroadcastChannel, cookie scoping and guards are already implemented and are not reimplemented | `httpClient.ts`, `AuthProvider.tsx`; transport/Auth/route regression suites and real browser session restoration/sign-out. No remaining FE10 transport dependency; independent review remains |
@@ -2045,6 +2058,43 @@ batch size 2 only for the local test. Production still requires explicit
 `APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`, runtime activation and operator qualification.
 No production defaults, credentials, resources or residual-risk acceptance were
 selected here. See the FE10 evidence section in [testing](../testing.md).
+
+## Mastery Map and diagnostic handoffs
+
+PR [#308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), FE12 #197 and
+the bounded FE09 #194 diagnostic entry implement existing CT33, CT25, CT04 and
+DESIGN S9/S12/S14 under the Leader's explicit implementation/remediation instruction.
+They amend no public contract and grant no integration or exposure authority.
+
+- The Map reconciles decoded map/guidance with Course syllabus/progress. A
+  contradictory snapshot gets one fresh read, then a recoverable error; the client
+  invents no mastery or recommendation. `?skill=` selects only a returned skill.
+  D8-14 Updated markers require a successful assessment-result return and an
+  earlier same-session learner/Course snapshot; markers survive refresh/query
+  changes on that Map visit and clear on departure or owner/session change.
+- S9 uses only CT25's offered Quiz. History decides Start, read-only Resume,
+  overdue Check again or submitted-result navigation. An initial failed history
+  read retains explicit Start. A known 404/409 Start refusal keeps the unchanged
+  offer read-only; Check again reloads guidance/history, and a different offered
+  Quiz can restore Start. Unknown outcomes require read reconciliation. No
+  polling, automatic POST replay or timer reset is introduced. Skip opens the
+  canonical Course path without a write.
+- S12 starts no Quiz-summary list lookup. A held complete summary takes precedence;
+  otherwise placement identity is display evidence only, confirmed by guidance
+  after an attempt exists and freezes the Quiz definition. Confirmation runs in
+  the background without delaying Start/Resume; late evidence can update the result
+  handoff. Memory is document/session/Course scoped with case-insensitive UUIDs,
+  purged at session end and never persisted. Cold/reloaded results keep the generic
+  secondary Map action. Result access always requires its authoritative read.
+- Destination actions retain real hrefs, SPA ordinary activation and native
+  modified/middle-click behavior; cancelled events invoke no navigation callback.
+  Callback-only preview actions retain their existing behavior.
+
+Other FE09 guidance/remedial/recommended-practice composition remains separately
+owned. [ADR011 §5](adaptive-learning.md#adr011-ct08failure) remains
+`PENDING_LEADER_RISK_ACCEPTANCE`; route registration, tests and source review do
+not accept that risk or authorize operational exposure. The original FE10 scope
+register above does not supersede this implementation boundary.
 
 <a id="authority-revision-and-finding-inventory"></a>
 

@@ -31,6 +31,12 @@ monolith. It uses no ML model, external AI service or separate Python service.
 | Recommendation/result notification subscriptions | IN15 consumes the four approved producer events after commit, separately from Adaptive's synchronous subscriber. |
 | Final evaluation, independent acceptance, release and deployment | Separate obligations; no result follows from the classes, approved contracts or this refactor. |
 
+After this baseline, [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
+adds the Learner Mastery Map and bounded S9 diagnostic journey. Its
+[frontend handoff rules](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
+leave adaptive Home, owner insights, remaining FE09 composition and operational
+risk acceptance separate.
+
 The implemented backend reads are documented in
 [ADR011 §§22–24](decisions/adaptive-learning.md#adr011-ct33-mapping-ancestry-assertion--28-november-2026).
 Do not describe a read projection, empty scaffold or preview as a completed learner

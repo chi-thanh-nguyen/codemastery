@@ -359,7 +359,8 @@ variables or Docker build arguments.
 The actual [route registry](../frontend/src/routes/routePaths.ts) and
 [AppRouter composition](../frontend/src/routes/index.tsx) establish activation.
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
-Assignments and protected Profile; Instructor authoring, Q&A, Skills/mapping/
+Assignments, course Mastery Map, placement diagnostic and protected Profile;
+Instructor authoring, Q&A, Skills/mapping/
 adaptive settings and grading; and one Administrator group with Courses and
 Reports. The default Administrator start remains `/courses` while the `/admin`
 Overview is unregistered; `/admin/courses` and `/admin/reports` are available
@@ -369,9 +370,12 @@ separate fixture document. Source presence does not complete independent QA.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
-Available backend clients do not deliver the standalone FE09 placement or FE12
-Mastery Map journeys; `useMasteryMap.ts` remains empty. No additional environment
-variable is required by the delivered UI workflows. The [release ingress limitation](deployment.md#limitations-and-related-references) is separate from direct local-backend behavior.
+PR [#308](https://github.com/chi-thanh-nguyen/codemastery/pull/308) implements FE12
+and the bounded FE09 diagnostic entry; other FE09 guidance and recommended-practice
+composition remain separate. See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
+for lifecycle rules and the unchanged exposure gate. No additional environment
+variable is required. The [release ingress limitation](deployment.md#limitations-and-related-references)
+is separate from direct local-backend behavior.
 
 ### Local authentication behavior
 

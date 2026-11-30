@@ -587,10 +587,10 @@ codemastery/
 │       │   │       └── assessmentTypes.ts
 │       │   ├── mastery/
 │       │   │   ├── api/
-│       │   │   │   └── masteryApi.ts
+│       │   │   │   ├── masteryApi.ts
+│       │   │   │   └── masteryApi.test.ts
 │       │   │   ├── components/
 │       │   │   │   ├── ExampleMasteryMap.tsx
-│       │   │   │   ├── MasteryGraph.tsx
 │       │   │   │   ├── MasteryStateChip.tsx
 │       │   │   │   ├── NextRecommendedCard.tsx
 │       │   │   │   ├── PlacementPrompt.tsx
@@ -599,11 +599,8 @@ codemastery/
 │       │   │   │   └── useMasteryMap.ts
 │       │   │   ├── pages/
 │       │   │   │   └── MasteryMapPage.tsx
-│       │   │   ├── types/
-│       │   │   │   └── masteryTypes.ts
-│       │   │   └── utils/
-│       │   │       ├── masteryGraphLayout.ts
-│       │   │       └── masteryGraphLayout.test.ts
+│       │   │   └── types/
+│       │   │       └── masteryTypes.ts
 │       │   ├── interaction/
 │       │   │   ├── api/
 │       │   │   │   ├── discussionApi.ts
@@ -753,6 +750,7 @@ codemastery/
 │           │   ├── FileUploadField.tsx
 │           │   ├── GuidanceStack.tsx
 │           │   ├── MarkdownRenderer.tsx
+│           │   ├── MasteryGraph.tsx
 │           │   ├── PageHeader.tsx
 │           │   ├── PathSpine.tsx
 │           │   ├── PresentationIcon.tsx
@@ -775,7 +773,9 @@ codemastery/
 │           │   └── apiTypes.ts
 │           └── utils/
 │               ├── format.ts
-│               └── format.test.ts
+│               ├── format.test.ts
+│               ├── masteryGraphLayout.ts
+│               └── masteryGraphLayout.test.ts
 ├── e2e/
 │   ├── package.json
 │   ├── package-lock.json
@@ -991,7 +991,9 @@ are:
   that stack only) and `e2e/fixtures/stack-down.mjs` (removes leftovers of an
   interrupted run). The existing `e2e/package.json`, `package-lock.json`,
   `playwright.config.ts`, `fixtures/auth-fixture.ts` and `tests/learner-flow.spec.ts`
-  now hold the suite; `tests/adaptive-flow.spec.ts` stays empty.
+  held the suite at that date; `tests/adaptive-flow.spec.ts` was still empty.
+  The [FE12 inventory](#shared-read-only-mastery-map-location--struct-mastery-map-2026-11-08-r1--delegated_approved-structure-decision-not-yet-implemented)
+  records the later shared graph move and diagnostic browser journey.
 
 Removed as verified unused: `frontend/src/app/theme/plus-jakarta-sans-latin-wght.woff2`
 and `frontend/public/plus-jakarta-sans-OFL.txt` (neither was listed in the tree).
@@ -1044,7 +1046,7 @@ unchanged. The existing `/frontend/src/shared/` CODEOWNERS rule covers the front
 
 <a id="shared-read-only-mastery-map-location--struct-mastery-map-2026-11-08-r1--delegated_approved-structure-decision-not-yet-implemented"></a>
 
-### Shared read-only Mastery Map location — STRUCT-MASTERY-MAP-2026-11-08-r1 — DELEGATED_APPROVED structure decision, not yet implemented
+### Shared read-only Mastery Map location — STRUCT-MASTERY-MAP-2026-11-08-r1 — DELEGATED_APPROVED structure decision
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
 
@@ -1056,11 +1058,14 @@ Resolves [DESIGN.md r6](https://github.com/chi-thanh-nguyen/codemastery/blob/4eb
 
 The shared graph takes data through props only and defines its own node and edge view types; it imports no API, hook or feature type. The page, `SkillDetailPanel`, `NextRecommendedCard`, `PlacementPrompt`, `MasteryStateChip`, `ExampleMasteryMap`, hooks, API and types stay in `features/mastery`. Instructor learner detail composes the shared graph with its own CT33.insights data, the shared `DataTable` as its list equivalent and the shared `MasteryLegend`. The skill-graph editor canvas is unchanged; merging it is not decided.
 
-**Implementation.** FE12 performs the move when it is authorized and records it in the tree; FE19 consumes the shared component. The `/frontend/src/shared/` CODEOWNERS rule covers the new paths.
+**Implementation.** [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
+performs this move; the tree above records the shared paths. FE19 consumes the
+shared component. `masteryApi.test.ts` remains feature-owned, while
+`e2e/tests/adaptive-flow.spec.ts` owns the real-backend FE12/diagnostic journey.
+The `/frontend/src/shared/` CODEOWNERS rule covers the moved files. This inventory
+records implementation, not protected integration, acceptance or exposure approval.
 
 **Alternatives considered.** Importing `features/mastery` from `features/instructor` (rejected: cross-feature internal import, CT16.final-state F1); a second read-only graph in learner-insights (rejected: duplication); a new shared feature directory (rejected: unnecessary structure level).
-
-The tree below is unchanged until FE12 performs the move.
 
 <a id="bounded-fe24-e2e-lifecycle-inventory-addition--13-november-2026"></a>
 
