@@ -75,7 +75,7 @@ Confirm this issue does not require any project out-of-scope item:
 - [ ] Public REST API changes → update `docs/api/openapi.yaml` and keep frontend types in sync
 - [ ] Database schema changes → new versioned Flyway migration (never modify an applied one) and update `docs/data-model.md`
 - [ ] New or changed environment variables → update `.env.example`, `README.md`, and `docs/setup.md`
-- [ ] Cross-module dependency → consult `docs/decisions/001-modular-monolith-module-boundaries.md` (use the public application interface or the approved event mechanism)
+- [ ] Cross-module dependency → consult [module-boundary decisions](../../docs/decisions/architecture.md#adr001-1-status-and-scope) (use the public application interface or the approved event mechanism)
 - [ ] File upload / download → authorization and ownership checks; access through the storage abstraction
 - [ ] Role-protected API or route → backend authorization enforced (frontend route guard is not a security boundary)
 - [ ] Architecture change → requires prior team agreement and an update to `docs/architecture.md` / `docs/decisions/`
