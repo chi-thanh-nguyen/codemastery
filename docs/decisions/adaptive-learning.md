@@ -31,7 +31,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 ## Authority, baseline and precedence
 
-Original record: [ADR005 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L26-L66).
+Original record: [ADR005 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L26-L66).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 8 November 2026
 (Asia/Ho_Chi_Minh), independently selected and recorded by **Codex** under the
@@ -41,7 +41,7 @@ technical selection, approval, necessary prerequisite slices and traceable amend
 It does not represent personal technical review by the Leader or the module owners.
 No implementation, deployment, release, residual-risk acceptance, protection bypass
 or merge was authorized by that approval. The PR was pending integration at the
-8 November preparation; the [9 November confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L3-L7)
+8 November preparation; the [9 November confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L3-L7)
 records the later integration. Approval still applies only to the named scopes. `DELEGATED_APPROVED` has the meaning in the
 [decision index](README.md#approval-status-labels), not GitHub review approval.
 
@@ -77,7 +77,7 @@ CT06.prototype, immutable migrations, and unrelated approvals/exclusions remain 
 
 ## Checkpoint dispositions and dependency order
 
-Original record: [ADR005 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L67-L92).
+Original record: [ADR005 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L67-L92).
 
 Each row is independently **DELEGATED_APPROVED**; no approval depends on unapproved
 upstream technical policy. Approve in table order (the independent rows may be read
@@ -107,7 +107,7 @@ bounded CT14 allocation and CT18 feature mappings before their consumers rely on
 
 ## Adaptive skill identity and tagging
 
-Original record: [ADR005 §3.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L134-L156).
+Original record: [ADR005 §3.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L134-L156).
 
 Existing file
 `backend/src/main/java/com/codemastery/modules/adaptive/application/skillgraph/SkillGraphService.java`:
@@ -134,7 +134,7 @@ AS05/AS18 and later CT23 bindings must implement and verify it.
 
 ## Assessment coverage
 
-Original record: [ADR005 §3.3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L157-L184).
+Original record: [ADR005 §3.3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L157-L184).
 
 Existing file
 `backend/src/main/java/com/codemastery/modules/assessment/application/service/QuestionBankService.java`:
@@ -166,7 +166,7 @@ U09's contract is resolved; real AS18/AD08 provider verification remains outstan
 
 ## CT05 graph behavior
 
-Original record: [ADR005 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L185-L262).
+Original record: [ADR005 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L185-L262).
 
 <a id="adr005-41-representation"></a>
 
@@ -254,7 +254,7 @@ an application responsibility even though UUIDs/FKs exist.
 
 ## CT06 production mastery policy
 
-Original record: [ADR005 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L328-L404).
+Original record: [ADR005 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L328-L404).
 
 <a id="adr005-61-evidence-history-and-educational-decision-ld-b1-1"></a>
 
@@ -339,7 +339,7 @@ values later. Their absence does not leave this configuration contract undecided
 
 ## CT06 enablement and U08
 
-Original record: [ADR005 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L405-L490).
+Original record: [ADR005 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L405-L490).
 
 > **Original r1 contract, retained as history.** [§13.1–13.2](#adr005-conditional-settings-writes-f1)
 > supersede its unconditional write signatures and whole-Course/re-enable
@@ -433,7 +433,7 @@ policy is decided; implementation/integration is not certified or authorized her
 
 ## Exact inventory and REST contract
 
-Original record: [ADR005 §8.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L493-L540).
+Original record: [ADR005 §8.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L493-L540).
 
 > **Consumer compatibility:** [§16.2](frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension)
 > adds the bounded CT16 no-content handoff for the five unchanged 204 operations.
@@ -489,7 +489,7 @@ No automatic client retry; existing FE03 clears sessions on 401, not 403/404/409
 
 ## Amendments, prerequisites and compatibility
 
-Original record: [ADR005 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L564-L585).
+Original record: [ADR005 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L564-L585).
 
 | Revision and disposition | Prior authority/history preserved | Exact change and reason |
 | --- | --- | --- |
@@ -515,7 +515,7 @@ policy/representation actually needed; no other future checkpoint is approved.
 
 ## Integration and implementation obligations
 
-Original record: [ADR005 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L586-L618).
+Original record: [ADR005 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L586-L618).
 
 All nine Batch 1 technical dispositions and the four prerequisite revisions above
 are approved. There is **no unresolved HARD technical approval prerequisite** for
@@ -552,7 +552,7 @@ these declared scopes. That is separate from the following retained gates:
 
 ## Conditional settings writes (F1)
 
-Original record: [ADR005 §13.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L675-L785).
+Original record: [ADR005 §13.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L675-L785).
 
 > **R1 refinement:** [§16.1](#adr005-r1-one-guarded-http-precondition-decision) replaces
 > only the historical expected-tag input/parsing channel and 412 detail below with
@@ -667,7 +667,7 @@ HTTP basis: [RFC9110 If-Match](https://www.rfc-editor.org/rfc/rfc9110.html#secti
 
 ## Threshold lifecycle and bounded settings work (F2)
 
-Original record: [ADR005 §13.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L786-L866).
+Original record: [ADR005 §13.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L786-L866).
 
 Select **configure thresholds before history; freeze afterwards**. No synchronous
 whole-Course history replay, background job, policy ledger, migration, numeric
@@ -754,7 +754,7 @@ and CT08/CT22 atomic effects before accepting post-history threshold edits.
 
 ## Small-sample limitation and CT36 handoff (F4)
 
-Original record: [ADR005 §13.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L912-L930).
+Original record: [ADR005 §13.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L912-L930).
 
 CT06.production r1's latest eligible attempt per assessed skill, equal question
 weight/no decay, exact arithmetic and ordering remain unchanged. One correct
@@ -777,7 +777,7 @@ approved here. A minimum-evidence/window policy remains a separate future decisi
 
 ## R1: one guarded HTTP precondition decision
 
-Original record: [ADR005 §16.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1190-L1273).
+Original record: [ADR005 §16.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1190-L1273).
 
 For settings **PUT**, the adapter must convey every applicable parsed condition,
 not only the strong members of If-Match. Replace only the §13.1 update signature
@@ -865,7 +865,7 @@ inside the existing transaction without another read, endpoint, lock or schema.
 
 ## AD08 bounded execution and explainable errors — 29 November 2026
 
-Original record: [ADR005 §17 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1448-L1548).
+Original record: [ADR005 §17 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1448-L1548).
 
 **DELEGATED_APPROVED; AD08-BOUNDS-2026-11-29-r1.** OpenAI Codex selected this
 bounded implementation decision under the Project Leader/Owner's explicit
@@ -960,7 +960,7 @@ AD13 execution or QA04 acceptance.
 
 ## Focused F1–F4 amendments — 8 November 2026
 
-Original record: [ADR005 §13 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L649-L674).
+Original record: [ADR005 §13 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L649-L674).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, independently selected by
 Codex under the Project Leader's explicit **“CodeMastery — PR #228 Focused Technical
@@ -990,7 +990,7 @@ only the replaced clauses above cease to govern. The five HARD edges remain inta
 
 ## R1–R3 independent review corrections — 9 November 2026
 
-Original record: [ADR005 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1164-L1189).
+Original record: [ADR005 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1164-L1189).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED.** Codex independently
 selects these bounded corrections under the Project Leader's explicit
@@ -1015,14 +1015,14 @@ keeps its five 204 outcomes; its direct frontend consumer now requires the bound
 CT16 extension below. No implementation, deployment, release, risk acceptance,
 GitHub approval, ruleset change, bypass or merge was authorized by this correction.
 PR #228 was pending protected integration during the 9 November correction;
-[its subsequent integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L3-L7)
+[its subsequent integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L3-L7)
 updates that historical state without waiving current review or implementation gates.
 
 <a id="adr005-settings-put-validator-correction"></a>
 
 ## Settings PUT validator correction
 
-Original record: [ADR005 §15 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1041-L1092).
+Original record: [ADR005 §15 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1041-L1092).
 
 **CT06-ENABLEMENT-N1-2026-11-08-r1 — DELEGATED_TECHNICAL_APPROVAL;
 DELEGATED_APPROVED**, 8 November 2026. Authority is the Project Leader's explicit
@@ -1080,7 +1080,7 @@ contract; adding a revision column or endpoint is unnecessary and not authorized
 
 ## Authority, baseline, stacking and provenance
 
-Original record: [ADR011 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L3-L48).
+Original record: [ADR011 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L3-L48).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 12 November 2026
 (Asia/Ho_Chi_Minh), under the same explicit Project Leader instruction as
@@ -1130,7 +1130,7 @@ Claude Code (Anthropic) authored this record; no AI runtime is added.
 
 ## Inventory, dependency order and dispositions
 
-Original record: [ADR011 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L49-L83).
+Original record: [ADR011 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L49-L83).
 
 All seventeen checkpoints are **DELEGATED_APPROVED** in the stated scopes.
 
@@ -1169,7 +1169,7 @@ and CT13 reporting remain later batches.
 
 ## CT08.execution
 
-Original record: [ADR011 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L129-L201).
+Original record: [ADR011 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L129-L201).
 
 **Selected mechanism: synchronous, in-transaction event handling.** Inside the
 existing guarded unit of `AttemptService.submit` and `AttemptService.finalizeExpired`
@@ -1246,7 +1246,7 @@ processing instant (§9), while evidence order keeps ADR007's logical `submitted
 
 ## CT08.failure
 
-Original record: [ADR011 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L202-L354).
+Original record: [ADR011 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L202-L354).
 
 - **Visibility.** Any exception in steps 1–7 propagates through the publisher; the
   whole unit rolls back, including the quiz result. Manual submission returns the
@@ -1403,7 +1403,7 @@ Original record: [ADR011 §5 clauses](https://github.com/chi-thanh-nguyen/codema
 
 ## CT24.decision
 
-Original record: [ADR011 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L355-L385).
+Original record: [ADR011 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L355-L385).
 
 The decision callable is pure (no I/O, clock or persistence) in existing
 `modules/adaptive/application/decision/AdaptiveDecisionEngine.java`; its output is
@@ -1438,7 +1438,7 @@ behavior needs the real engine.
 
 ## CT07.routing
 
-Original record: [ADR011 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L386-L434).
+Original record: [ADR011 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L386-L434).
 
 For one learner and Course, with Λ the published Lessons in canonical order, M(l)
 the skills mapped to Lesson l, state(s) the stored state (absent → Unknown) and
@@ -1491,7 +1491,7 @@ Rule-based only, scoped to one Course, no numeric threshold beyond ADR005's poli
 
 ## CT07.difficulty
 
-Original record: [ADR011 §8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L435-L478).
+Original record: [ADR011 §8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L435-L478).
 
 Categorical mapping, in existing `PracticeDifficultySelector.java`:
 `UNKNOWN → EASY`, `WEAK → EASY`, `LEARNING → MEDIUM`, `MASTERED → HARD`. Unknown starts
@@ -1539,7 +1539,7 @@ already satisfies §5.3's “difficulty **or** next lesson” requirement.
 
 ## CT07.reasons
 
-Original record: [ADR011 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L479-L515).
+Original record: [ADR011 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L479-L515).
 
 Each persisted row keeps type, target Lesson, reason and time (V005). Reasons are
 fixed English templates, so every row traces to exactly one §7 rule; skill names are
@@ -1580,7 +1580,7 @@ policy reacts to small samples, learner and Instructor screens must state:
 
 ## CT25 — placement diagnostic
 
-Original record: [ADR011 §11 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L547-L599).
+Original record: [ADR011 §11 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L547-L599).
 
 - **CT25.scope.** The scope of a diagnostic Quiz is the set of skills of its captured
   Questions. Instructors define it through CT23 composition; no full-coverage rule.
@@ -1637,7 +1637,7 @@ Original record: [ADR011 §11 clauses](https://github.com/chi-thanh-nguyen/codem
 
 ## CT33.results
 
-Original record: [ADR011 §12 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L600-L672).
+Original record: [ADR011 §12 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L600-L672).
 
 Assessment-owned reads in existing `AttemptService.java`, nested records:
 
@@ -1714,7 +1714,7 @@ own contract.
 
 ## CT33.map
 
-Original record: [ADR011 §13 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L673-L698).
+Original record: [ADR011 §13 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L673-L698).
 
 The Mastery Map read lists **every** Course skill ordered by lowercase UUID, each
 with name, nullable description, state (`unknown|learning|mastered|weak`, absent row →
@@ -1744,7 +1744,7 @@ for the owner map), in one snapshot.
 
 ## CT33.insights
 
-Original record: [ADR011 §14 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L699-L723).
+Original record: [ADR011 §14 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L699-L723).
 
 Owning Instructors see only learners with an `active` or `completed` Enrollment in
 their Course (US-14); `left`, absent or foreign learners are a safe 404, Administrator
@@ -1773,7 +1773,7 @@ No other learner data, no export and no cross-Course aggregation.
 
 ## CT33.rest
 
-Original record: [ADR011 §15 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L724-L803).
+Original record: [ADR011 §15 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L724-L803).
 
 [OpenAPI](../api/openapi.yaml) owns the normative Batch 6 representations.
 `APPROVED_NOT_IMPLEMENTED` describes their 12 November 2026 approval-time state.
@@ -1862,7 +1862,7 @@ filter of their own. Owner insight reads stay unfiltered audit history (§14).
 
 ## Compatibility, exceptions and retained gates
 
-Original record: [ADR011 §17 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L845-L884).
+Original record: [ADR011 §17 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L845-L884).
 
 No effective approval is amended. ADR005 policy, guards and freeze, ADR006 progress,
 resume and manual completion, ADR007 lifecycle, guards and evidence, and ADR008
@@ -1906,7 +1906,7 @@ evaluation result or risk acceptance is implied.
 
 ## CT33 mapping ancestry assertion — 28 November 2026
 
-Original record: [ADR011 §22 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L973-L1027).
+Original record: [ADR011 §22 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L973-L1027).
 
 **CT33-MAPPING-ANCESTRY-2026-11-28-r1; DELEGATED_APPROVED.** The Project Leader's
 "Targeted Remediation — AD10-IR-01 & AD10-IR-02, Course Mapping Integrity and
@@ -1965,7 +1965,7 @@ deployment remain separate. This extension accepts no operational risk.
 
 ## AD16 completion handoffs — 28 November 2026
 
-Original record: [ADR011 §23 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L1028-L1108).
+Original record: [ADR011 §23 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L1028-L1108).
 
 **Authority:** the Project Leader's explicit “AD16 Full Implementation Completion,
 CO15 and Course Module Completion” assignment for PR #313 delegates necessary
@@ -2056,7 +2056,7 @@ execution handoff extension above in the participant test).
 
 ## AD13 execution mapping ancestry and completion — 29 November 2026
 
-Original record: [ADR011 §24 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L1109-L1204).
+Original record: [ADR011 §24 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#L1109-L1204).
 
 **CT08-EXECUTION-MAPPING-ANCESTRY-2026-11-29-r1; DELEGATED_APPROVED.** The Project
 Leader/Owner's explicit "PR #321 — Full AD13 & Adaptive Module Implementation
@@ -2157,7 +2157,7 @@ QA04, QA05 and deployment remain separate.
 
 ## Authority and provenance
 
-Original record: [ADR013 §19.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L836-L863).
+Original record: [ADR013 §19.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L836-L863).
 
 In **“CodeMastery — Final Leader Authorization for Remaining Technical Decisions”**
 (15 November 2026, Asia/Ho_Chi_Minh), Project Leader @chi-thanh-nguyen explicitly:
@@ -2189,7 +2189,7 @@ deviation, is not needed. ADR011 itself is not edited.
 
 ## Independent compatibility and completeness check
 
-Original record: [ADR013 §19.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L864-L882).
+Original record: [ADR013 §19.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L864-L882).
 
 | Check | Result |
 | --- | --- |
@@ -2212,7 +2212,7 @@ failure behavior, UI placement and E2E evidence.
 
 ## CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1 — rule and REST
 
-Original record: [ADR013 §19.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L907-L961).
+Original record: [ADR013 §19.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L907-L961).
 
 **DELEGATED_APPROVED**, [CT07 #48](https://github.com/chi-thanh-nguyen/codemastery/issues/48).
 
@@ -2271,7 +2271,7 @@ of scope.
 
 ## Accepted pedagogical limitation and its disclosure
 
-Original record: [ADR013 §19.9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L1044-L1059).
+Original record: [ADR013 §19.9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L1044-L1059).
 
 - **The accepted limitation.** Because evidence is the latest attempt with equal
   question weight (ADR005 §6), a Weak learner who answers both questions of an Easy
@@ -2291,7 +2291,7 @@ Original record: [ADR013 §19.9 clauses](https://github.com/chi-thanh-nguyen/cod
 
 ## Authority, provenance and scope
 
-Original record: [ADR016 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L3-L26).
+Original record: [ADR016 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md#L3-L26).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 23 November 2026
 (Asia/Ho_Chi_Minh). The Project Leader and repository Owner @chi-thanh-nguyen gave the
@@ -2319,7 +2319,7 @@ application.
 
 ## Gap and consumed contracts
 
-Original record: [ADR016 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L27-L43).
+Original record: [ADR016 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md#L27-L43).
 
 Issue #42 states that V005 approves uniqueness per learner and skill and categorical storage but
 “does not select upsert, concurrency, retry or update algorithms”, and ADR008 §5 lists no
@@ -2340,7 +2340,7 @@ selections below consume, without changing them:
 
 ## D1 — `AD06-PERSISTENCE-2026-11-23-r1`: write mechanism
 
-Original record: [ADR016 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L44-L115).
+Original record: [ADR016 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md#L44-L115).
 
 <a id="adr016-31-findings-that-drive-the-selection"></a>
 
@@ -2422,7 +2422,7 @@ column ceiling.
 
 ## Exclusions, reconciliation and remaining gates
 
-Original record: [ADR016 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L151-L166).
+Original record: [ADR016 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md#L151-L166).
 
 - **Not AD06.** Calculation, classification, routing, reasons, the clock and the strictly-later
   instant check, readiness, diagnostics, notifications, reads and REST endpoints, and the
@@ -2443,7 +2443,7 @@ Original record: [ADR016 §7 clauses](https://github.com/chi-thanh-nguyen/codema
 
 ## CT06 settings and coverage boundary reconciliation — proposal
 
-Original record: [ADR001 §13](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L881-L904).
+Original record: [ADR001 §13](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md#L881-L904).
 
 > **Historical proposal, superseded within Batch 1 scope on 8 November 2026.** [ADR005](adaptive-learning.md) is the normative delegated approval for CT40, CT05 and CT06.production/enablement, including U08/U09 and exact existing locations. The original proposal below remains verbatim as history; its unresolved bindings are replaced by ADR005, whose PR integration and implementation remain separate.
 
@@ -2472,7 +2472,7 @@ mastery/progress and the no-hard-block invariant.
 
 ## Batch 6 execution boundaries — 12 November 2026
 
-Original record: [ADR001 §16](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L946-L960).
+Original record: [ADR001 §16](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md#L946-L960).
 
 [ADR011](adaptive-learning.md) resolves this record's §9 deferrals for
 the submitted-quiz flow: the event is handled synchronously in the same transaction
@@ -2491,7 +2491,7 @@ integration, implementation and real transaction verification remain gates.
 
 ## CT06.prototype — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L106-L117).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#L106-L117).
 
 INTERIM_ONLY_DELEGATED_APPROVAL. Pure local one-course/one-skill snapshot of synthetic, already classified evidence: courseId and skillId UUIDs; correctCount and answeredCount integers0..2147483647 with correctCount<=answeredCount. No grading, aggregation or persistence implied. answeredCount=0 yields Unknown; otherwise exact rational rate correctCount/answeredCount. Configurable explicit rational thresholds weak=1/2 and mastered=3/4 for Interim demonstration; require0<weak<mastered<=1. rate<weak→Weak; weak<=rate<mastered→Learning; rate>=mastered→Mastered. Equality is explicit; compare with long cross products, not floating rounding. Invalid inputs/policy raise IllegalArgumentException and cause no side effect. Evidence absence is different from zero successes. Examples0/0 Unknown,0/1 Weak,1/2 Learning,2/3 Learning,3/4 Mastered,1/1 Mastered. Values are illustrative delegated prototype choices, not empirically validated learning thresholds or the routing evaluation target.
 
@@ -2507,7 +2507,7 @@ Deferred: Final mastery policy, settings JSON/persistence, attempt aggregation/w
 
 ## CT24.calculation — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L118-L131).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#L118-L131).
 
 > **Scope amendment, 8 November 2026:** [CT24-CALCULATION-2026-11-08-r2](adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility) approves Final CT06 reuse of these same pure signatures, records, validation and arithmetic with explicit policy. Only the Interim-only/Final-reuse restriction is superseded. This original approval and CT06.prototype values remain unchanged; decision/orchestration/event APIs stay excluded. The amendment was integrated via PR #228 on 9 November 2026.
 
@@ -2525,7 +2525,7 @@ Deferred: Final policy reuse, AD08 persisted settings types and integrated consu
 
 ## CT08.evidence only
 
-Original record: [ADR007 §12](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L412-L460).
+Original record: [ADR007 §12](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L412-L460).
 
 Existing location: `modules/assessment/application/event/QuizSubmittedEvent.java`.
 Approve this immutable typed schema, with nested AnswerEvidence, **not a REST body**:
@@ -2582,7 +2582,7 @@ Other ADR001 §9 deferrals remain effective unless explicitly superseded.
 
 ## AS08 ancestry assertion companion — 26 November 2026
 
-Original record: [ADR007 §16](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L575-L618).
+Original record: [ADR007 §16](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L575-L618).
 
 **AS08-ANCESTRY-2026-11-26-r1; DELEGATED_APPROVED.** The Project Leader's
 “AS08 — Full Implementation Completion, Bounded Upstream Remediation, and Final
@@ -2630,7 +2630,7 @@ and protected integration remain required.
 
 ## AS18 execution-coverage ancestry caller — 28 November 2026
 
-Original record: [ADR007 §17](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L619-L661).
+Original record: [ADR007 §17](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#L619-L661).
 
 **AS18-EXEC-COVERAGE-2026-11-28-r1; DELEGATED_APPROVED.** The Project Leader's
 “AS18 Full Implementation Completion, Bounded Upstream Remediation, and Final

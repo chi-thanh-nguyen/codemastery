@@ -7,7 +7,7 @@ It defines intended system design, not implementation or acceptance status.
 owns placement and [decisions](decisions/README.md) record scoped amendments.
 Criteria and text follow the original; the JUnit reference and email exclusion have
 only the explicit exceptions in sections 8 and 10. A later scoped decision that
-refines a user-story criterion appears after it as an italic *Refinement* note and
+refines a user-story criterion appears after it as a "Refinement" sub-bullet and
 does not replace the original wording.
 
 CO3103 – Programming Integration Project, Semester 261 · Online Learning Platform.
@@ -110,7 +110,7 @@ As a Learner, search the catalogue and enrol to begin learning.
 As a Learner, take a short initial diagnostic so the system identifies existing mastery.
 
 - An enrolled learner without mastery data is offered a diagnostic; skipping starts the default beginner path.
-  *Refinement ([ADR011 CT25](decisions/adaptive-learning.md#adr011-ct25--placement-diagnostic)):* the offer is made only when membership is active or completed, adaptive intent is enabled with a stored policy, the Course has at least one skill, the learner has no mastery row for any Course skill and Assessment selects a diagnostic.
+  - Refinement ([ADR011 CT25](decisions/adaptive-learning.md#adr011-ct25--placement-diagnostic)): the offer is made only when membership is active or completed, adaptive intent is enabled with a stored policy, the Course has at least one skill, the learner has no mastery row for any Course skill and Assessment selects a diagnostic.
 - Submission initializes every skill covered by that diagnostic.
 - Results appear immediately on the learner's Mastery Map.
 
@@ -136,7 +136,7 @@ As a Learner, update skill mastery after quizzes and receive guidance to skip kn
 - A submitted skill-tagged quiz updates assessed skills and their map.
 - Lessons covering only Mastered skills become skippable/test-out.
 - A Weak skill with an unmastered prerequisite produces an explained prerequisite remedial recommendation first.
-  *Refinement ([ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing)):* only a direct prerequisite with a published Lesson is a remedial target; otherwise routing continues with the canonical next Lesson.
+  - Refinement ([ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing)): only a direct prerequisite with a published Lesson is a remedial target; otherwise routing continues with the canonical next Lesson.
 - An advanced Lesson warns about an unmastered prerequisite without blocking access.
 - Strong-foundation and Loops-gap seeded profiles in the same Course receive different next-Lesson recommendations.
 

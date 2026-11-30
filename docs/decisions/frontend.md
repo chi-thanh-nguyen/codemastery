@@ -23,7 +23,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 ## CT16.minimum — DELEGATED_APPROVED
 
-Original record: [CT16.minimum — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L47-L69).
+Original record: [CT16.minimum — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#L47-L69).
 
 Use native fetch in existing shared/api/httpClient.ts with explicit VITE_API_BASE_URL (absolute origin or same-origin /api path), JSON request/response normalization matching OpenAPI, typed PageResponse and ProblemDetail in shared/types/apiTypes.ts. Bearer token held in Auth-provider memory only; reload requires login. Send Authorization only to the configured API origin; no browser persistent token storage, URL token or default credentials cookie. On401 clear memory and request login; preserve403 separately; show safe English validation/general/network errors. No automatic retries for POST; GET retries, cancellation and router package selection remain deferred. Feature-specific clients use existing authApi.ts and frontend/src/features/catalogue/api/catalogueApi.ts paths; no new Axios/client framework dependency.
 
@@ -52,7 +52,7 @@ clause or historical disposition is changed, and no implementation is authorized
 
 | Record | Authority and scope |
 | --- | --- |
-| [ADR014 §§14–17 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L370-L616) | Same AUTH-SESSION/CT16-SESSION delegation; revisions unchanged; author remediation, not independent acceptance |
+| [ADR014 §§14–17 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md#L370-L616) | Same AUTH-SESSION/CT16-SESSION delegation; revisions unchanged; author remediation, not independent acceptance |
 
 A broadcast sign-out advances restore epoch and generation and settles restoring, so a late restore cannot install. An explicit sign-in supersedes a pending restore; it is cancelled only by a newer sign-in or sign-out. Expiry, current-session 401 and refused refresh end only the old session and never cancel a pending sign-in. A failed sign-in re-runs the restore it superseded.
 
@@ -62,7 +62,7 @@ Apply precedence consistently: renewal < restore/adoption < explicit sign-in < s
 
 ## CT37.embed
 
-Original record: [6. CT37.embed](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L250-L285).
+Original record: [6. CT37.embed](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#L250-L285).
 
 Approve YouTube's privacy-enhanced embedded player as the **single initial provider**.
 Canonical stored URL is exactly `https://www.youtube-nocookie.com/embed/{videoId}`,
@@ -102,7 +102,7 @@ verification gates; this task performs no playback or media-rights acceptance.
 
 ## CT37.widget
 
-Original record: [13. CT37.widget](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L562-L596).
+Original record: [13. CT37.widget](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#L562-L596).
 
 The shared widget is the existing `frontend/src/shared/components/FileUploadField.tsx`.
 Its upload field stays presentational; the same file may also export the shared
@@ -141,7 +141,7 @@ or dependency.
 
 ## `CT16-SESSION-2026-11-16-r1` — frontend session coordination
 
-Original record: [7. `CT16-SESSION-2026-11-16-r1` — frontend session coordination](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L191-L226).
+Original record: [7. `CT16-SESSION-2026-11-16-r1` — frontend session coordination](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md#L191-L226).
 
 `AuthProvider` (existing file) gains the `refreshSessions` lifecycle, enabled by `App`:
 
@@ -181,7 +181,7 @@ Original record: [7. `CT16-SESSION-2026-11-16-r1` — frontend session coordinat
 
 ## Comprehensive audit remediation (A01) and main integration — 17 November 2026
 
-Original record: [17. Comprehensive audit remediation (A01) and main integration — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L555-L616).
+Original record: [17. Comprehensive audit remediation (A01) and main integration — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md#L555-L616).
 
 Under the same ADR014 delegation, A01 restores the existing CT16-SESSION guarantee without changing IDs, public AuthContextValue, backend, REST or database. Each explicit sign-in publishes a promise settled for every outcome, including abandonment while queued. A completed renewal waits while any sign-in is pending, then checks current state: a replaced generation/sign-out/expiry discards it; an overlapping failed/cancelled sign-in that left the session in place triggers one normal renewal from the current cookie; otherwise install the result. Both completion orders are covered. Recovery uses the existing single flight and Web Lock, occurs at most once per overlapping sign-in, treats a changed sid as session replacement, and ends the session on refusal. Precedence remains renewal < restore/adoption < explicit sign-in < sign-out; no mutation is replayed. The F01–F05/N01/N02/A01 regression histories and ordinary main merges are commit-pinned verification provenance; they do not independently accept this record. Residual risks remain PENDING_LEADER_RISK_ACCEPTANCE.
 
@@ -191,7 +191,7 @@ Under the same ADR014 delegation, A01 restores the existing CT16-SESSION guarant
 
 | Record | Authority and scope |
 | --- | --- |
-| [16.2 R2: bounded CT16 no-content transport extension](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1274-L1341) | CT16-B1-NO-CONTENT-2026-11-09-r1: DELEGATED_APPROVED; only five named graph operations. |
+| [16.2 R2: bounded CT16 no-content transport extension](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1274-L1341) | CT16-B1-NO-CONTENT-2026-11-09-r1: DELEGATED_APPROVED; only five named graph operations. |
 
 The existing `frontend/src/shared/api/httpClient.ts` always requires JSON media and
 calls `response.json()` for successful responses. Merely setting expectedStatus=204
@@ -265,7 +265,7 @@ endpoint, generic binary/multipart/streaming transport or feature implementation
 
 | Record | Authority and scope |
 | --- | --- |
-| [18. FE18 bounded public errors and production settings — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1549-L1649) | FE18-N7/SETTINGS/HEADER-2026-11-29-r1: DELEGATED_APPROVED under the explicit FE18 instruction; author verification is distinct from acceptance. |
+| [18. FE18 bounded public errors and production settings — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#L1549-L1649) | FE18-N7/SETTINGS/HEADER-2026-11-29-r1: DELEGATED_APPROVED under the explicit FE18 instruction; author verification is distinct from acceptance. |
 
 **DELEGATED_APPROVED; FE18-N7-2026-11-29-r1.** Codex's delegated technical
 approval under the Project Leader/Repository Owner's explicit “Full FE18
@@ -373,7 +373,7 @@ belong in testing.md; no accessibility conformance claim is made.
 
 | Record | Authority and scope |
 | --- | --- |
-| [19.5 Frontend binding (part of CT07-PRACTICE-RECOMMENDATION r1)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L962-L981) | CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1: DELEGATED_APPROVED; exact authority and backend selection in adaptive-learning.md. |
+| [19.5 Frontend binding (part of CT07-PRACTICE-RECOMMENDATION r1)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#L962-L981) | CT07-PRACTICE-RECOMMENDATION-2026-11-15-r1: DELEGATED_APPROVED; exact authority and backend selection in adaptive-learning.md. |
 
 All UI changes stay in `features/learning`, so there is no cross-feature import
 (repository-structure CT16.final-state F1). The existing files involved are
@@ -399,7 +399,7 @@ All UI changes stay in `features/learning`, so there is no cross-feature import
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16.http — addressing and request boundary](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1643-L1739) | CT16-2026-10-24-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. The 18 October source was a proposal; the 24 October instruction approves these exact bounded conventions. Cookie exceptions are governed only by AUTH-SESSION/CT16-SESSION. |
+| [CT16.http — addressing and request boundary](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1643-L1739) | CT16-2026-10-24-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. The 18 October source was a proposal; the 24 October instruction approves these exact bounded conventions. Cookie exceptions are governed only by AUTH-SESSION/CT16-SESSION. |
 
 Select one native-fetch client in existing `src/shared/api/httpClient.ts` and
 shared transport types in `src/shared/types/apiTypes.ts`; feature clients own
@@ -505,7 +505,7 @@ checks is required because abort can race with already-resolved promises.
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16.auth — memory session and concurrency](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1743-L1790) | CT16-2026-10-24-r1; the original no-cookie/no-refresh/client-local-logout scope is superseded only by ADR014. |
+| [CT16.auth — memory session and concurrency](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1743-L1790) | CT16-2026-10-24-r1; the original no-cookie/no-refresh/client-local-logout scope is superseded only by ADR014. |
 
 AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry is the earlier of receipt time plus expiresIn and decoded exp, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
 
@@ -515,7 +515,7 @@ AuthProvider owns the memory-only access token and validated user snapshot; useA
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16.shell — router, providers and navigation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1794-L1847) | CT16-2026-10-24-r1: LEADER_APPROVED under ADR004. The 24 October decision selected exact react-router 7.18.4; dated 18 October alternatives below are provenance. Later production-route and start-page amendments govern their exact scopes. |
+| [CT16.shell — router, providers and navigation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1794-L1847) | CT16-2026-10-24-r1: LEADER_APPROVED under ADR004. The 24 October decision selected exact react-router 7.18.4; dated 18 October alternatives below are provenance. Later production-route and start-page amendments govern their exact scopes. |
 
 The 18 October proposal recommended **React Router declarative `BrowserRouter`**,
 with nested `Routes`,
@@ -578,7 +578,7 @@ backend denial by routing to a fabricated success view.
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16 delegated technical approval — 24 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1743-L2053) | CT16-2026-10-24-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED. |
+| [CT16 delegated technical approval — 24 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1743-L2053) | CT16-2026-10-24-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED. |
 
 On 24 October 2026 the Leader’s explicit “CodeMastery — Bounded Technical Approval Under Explicit Leader Delegation” instruction delegated technical investigation, reconciliation and approval to Codex for only CT16/CT17’s named slices, plus the ADR002 path correction. Codex approved the HTTP addressing/decoder/error/cancellation/no-retry contract, generation/attempt/expiry discipline, declarative BrowserRouter/Routes/Route/Outlet with one AuthProvider, exact production dependency react-router 7.18.4 (no range; no react-router-dom/framework/Vite-router/server stack), and the mistaken courseApi.ts reference correction to features/catalogue/api/catalogueApi.ts. This authorized documentation, not installation, manifest edits, application implementation, runtime acceptance or Issue closure. ADR004 later makes the exact bounded merged records effective. Official compatibility/advisory observations were dated 24 October; the selection covered Node ^22.12.0 || ^24.0.0 and React/ReactDOM 19.3.0, while v8’s higher Node floor was rejected. A dated no-advisory result is no future security guarantee. Review the actual lockfile/transitives and consumers during authorized implementation. Contract examples require malicious-path/redirect rejection, exact status/media/runtime decoding, current/public/stale-401 separation, 403 preservation, no obsolete private callbacks, expiry checks and browser deep-link/back-forward behavior; examples are not executed QA. Scoped no-content, multipart, binary, metadata and status-set extensions are recorded separately in this topic.
 
@@ -588,7 +588,7 @@ On 24 October 2026 the Leader’s explicit “CodeMastery — Bounded Technical 
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16 Interim technical coverage certification — 24 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2057-L2110) | CT16-INTERIM-COVERAGE-2026-10-24-r1: LEADER_APPROVED; CT16_INTERIM_TECHNICAL_SCOPE_COMPLETE only. |
+| [CT16 Interim technical coverage certification — 24 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2057-L2110) | CT16-INTERIM-COVERAGE-2026-10-24-r1: LEADER_APPROVED; CT16_INTERIM_TECHNICAL_SCOPE_COMPLETE only. |
 
 The 24 October Leader instruction “CodeMastery — Complete Interim Technical Contract Approvals (CT16, CT17, CT14)” delegates this coverage determination to Codex. It certifies technical-decision completeness only for Interim Minimum, retaining CT16-2026-10-24-r1 without reopening or broadening it. Contract inputs remain CT01 register/login, CT18 errors/page, CT38 consumed base URL and the bounded public catalogue. UI password validation must count Unicode code points and UTF-8 bytes, not JavaScript string.length. Reusable guards/providers, English states, decoding/cancellation and routing need actual feature implementation, approved test placement and independent browser→REST→PostgreSQL evidence. CT22 membership and later feature/profile/recovery/adaptive decisions are outside that certification unless separately approved. No implementation, QA, runtime/deployment acceptance, eligible CODEOWNER review or protection waiver follows from coverage.
 
@@ -598,7 +598,7 @@ The 24 October Leader instruction “CodeMastery — Complete Interim Technical 
 
 | Record | Authority and scope |
 | --- | --- |
-| [F1 — feature state ownership and cross-feature invalidation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2148-L2237) | CT16-FINAL-2026-10-25-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. Codex approved only F1/F2 under “CodeMastery — Consolidate Contract Approval PRs and Complete Eligible Final Technical Approvals”, 25 October 2026; later scoped extensions govern the listed historical deferrals. |
+| [F1 — feature state ownership and cross-feature invalidation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2148-L2237) | CT16-FINAL-2026-10-25-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. Codex approved only F1/F2 under “CodeMastery — Consolidate Contract Approval PRs and Complete Eligible Final Technical Approvals”, 25 October 2026; later scoped extensions govern the listed historical deferrals. |
 
 **Checkpoint CT16.final-state: APPROVE** the reusable composition boundary for
 future *separately approved* feature operations, without approving those operations.
@@ -697,7 +697,7 @@ No reviewer, merge, implementation permission or actual QA success is invented.
 
 | Record | Authority and scope |
 | --- | --- |
-| [P1 — authenticated Profile route and navigation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2276-L2395) | CT16-PROFILE-2026-10-25-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. Authority: explicit Leader instruction “CodeMastery — Complete Additional CT16, CT17 and CT14 Technical Approvals in Existing PRs”, 25 October; P1/P2/P3 only. Session restoration supersession remains bounded by ADR014. |
+| [P1 — authenticated Profile route and navigation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2276-L2395) | CT16-PROFILE-2026-10-25-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED under ADR004. Authority: explicit Leader instruction “CodeMastery — Complete Additional CT16, CT17 and CT14 Technical Approvals in Existing PRs”, 25 October; P1/P2/P3 only. Session restoration supersession remains bounded by ADR014. |
 
 **Checkpoint CT16.profile-routing: APPROVE** one additional browser route,
 **/profile**, for an effective, unexpired authenticated session of any existing
@@ -826,7 +826,7 @@ these support the existing-stack mechanism, not new backend authority.
 
 | Record | Authority and scope |
 | --- | --- |
-| [CT16 route map, Learner home composition and CT37 Markdown policy — 8 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2400-L2485) | CT16-ROUTES/LEARNER-HOME-2026-11-08-r1 and CT37-MARKDOWN-2026-11-08-r1: DELEGATED_APPROVED; original distinct scope/authority retained. |
+| [CT16 route map, Learner home composition and CT37 Markdown policy — 8 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2400-L2485) | CT16-ROUTES/LEARNER-HOME-2026-11-08-r1 and CT37-MARKDOWN-2026-11-08-r1: DELEGATED_APPROVED; original distinct scope/authority retained. |
 
 These records were approved on 8 November 2026 by delegated technical approval, as each record states; this section is their authoritative repository location. Earlier CT16 records above are unchanged; where a record below resolves or amends one, it says so.
 
@@ -921,7 +921,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 
 | Record | Authority and scope |
 | --- | --- |
-| [Batch 1 conditional settings client handoff — F1–F4](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2569-L2604) | CT06-ENABLEMENT-2026-11-08-r2 and subsequent N1/R1/R2 refinement; authority in adaptive-learning.md. |
+| [Batch 1 conditional settings client handoff — F1–F4](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2569-L2604) | CT06-ENABLEMENT-2026-11-08-r2 and subsequent N1/R1/R2 refinement; authority in adaptive-learning.md. |
 
 > **Current R1/R2 refinement:** [ADR005 §16](adaptive-learning.md#adr005-r1r3-independent-review-corrections--9-november-2026) completes the precondition channel and adds the bounded CT16 no-content extension. It preserves the N1 handoff below.
 
@@ -969,7 +969,7 @@ components do not prove backend readiness or conditional-write support.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Optional settings exclusion precondition](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2636-L2644) | CT16-B1-NO-CONTENT-2026-11-09-r1 handoff; settings precondition rules remain bounded to their original operation. |
+| [Optional settings exclusion precondition](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2636-L2644) | CT16-B1-NO-CONTENT-2026-11-09-r1 handoff; settings precondition rules remain bounded to their original operation. |
 
 Settings normally send If-Match alone. If an optional If-None-Match is sent, preserve
 it into the same guarded decision; 412 can mean either failed condition even with
@@ -987,7 +987,7 @@ defines current tests and their existing allocation.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE14 implementation and bounded Markdown decision — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3117-L3121) | Explicit 26 November FE14 delegation; no canonical or public behavior change. |
+| [FE14 implementation and bounded Markdown decision — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3117-L3121) | Explicit 26 November FE14 delegation; no canonical or public behavior change. |
 
 Authority: the Project Leader's explicit “Complete FE14 Implementation, Bounded Upstream
 Completion, PR #279 Replacement and Full-Scope Self-Audit” task. This record uses the
@@ -1001,7 +1001,7 @@ protected integration or operational exposure decision. Refs #199; bounded rende
 
 | Record | Authority and scope |
 | --- | --- |
-| [Bounded FE08 renderer adjudication](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3148-L3178) | Explicit FE14 necessary-upstream authority; renderer and focused tests only. |
+| [Bounded FE08 renderer adjudication](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3148-L3178) | Explicit FE14 necessary-upstream authority; renderer and focused tests only. |
 
 FE14’s Markdown Preview requires the shared CT37 renderer. The approved bounded contribution is the renderer/parser/security regressions and dependency support, estimated 7 of 50 full FE08 work units (about 14%, below the task’s 20% bound). It excludes Path/order, progress, resume, completion, visits, real learning routes/content, non-Markdown PDF/video integration, responsive Lesson UI, navigation and journey recovery. At the 26 November inspected baseline, main’s renderer was empty and PR #286’s regex-based draft was unmerged; neither established a CommonMark AST baseline. The immutable source preserves the estimate and inspected revisions; this is no FE08 completion or independent acceptance.
 
@@ -1011,7 +1011,7 @@ FE14’s Markdown Preview requires the shared CT37 renderer. The approved bounde
 
 | Record | Authority and scope |
 | --- | --- |
-| [Parser selection and dependency review](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3180-L3200) | Explicit FE14 delegated implementation/dependency choice, 26 November 2026. |
+| [Parser selection and dependency review](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3180-L3200) | Explicit FE14 delegated implementation/dependency choice, 26 November 2026. |
 
 Selected exact production versions (MIT): `mdast-util-from-markdown` 2.1.0,
 `mdast-util-gfm-table` 2.0.1, `micromark-extension-gfm-table` 2.1.2 and
@@ -1039,7 +1039,7 @@ attributions/licenses are retained in installed packages and the lockfile.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE14 targeted independent-review remediation — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3223-L3268) | Explicit FE14 independent-finding remediation authority; author verification, not independent acceptance. |
+| [FE14 targeted independent-review remediation — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3223-L3268) | Explicit FE14 independent-finding remediation authority; author verification, not independent acceptance. |
 
 The Leader explicitly authorized additive remediation of PR #279 after independent
 `REQUEST_CHANGES` at `e4d7eb3febfad8f89db1b9091c7931ed3308654a`: FE14-IR-01
@@ -1093,7 +1093,7 @@ was changed.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-COURSE-REFUSAL-PERSISTENCE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L121-L163) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-COURSE-REFUSAL-PERSISTENCE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L121-L163) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 Refines COURSE-REFUSAL r1's implementation without changing shared owner-read
 semantics. The existing Course shell owns FE16's established 403/404 together
@@ -1145,7 +1145,7 @@ All other decisions and historical evidence below retain their original scope.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-EXACT-DEADLINE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L167-L190) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-EXACT-DEADLINE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L167-L190) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 The existing assessment API module owns the bounded `parseAssignmentDeadline`
 helper and exact UTC serialization; no new file, dependency or project-wide date
@@ -1178,7 +1178,7 @@ this contract-preserving correction, not contract narrowing.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-RECOVERY-ERA-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L194-L210) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-RECOVERY-ERA-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L194-L210) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 The shared owner deadline formatter shows exact UTC for UTC year zero or local
 years outside 0001–9999. Thus 0000/BCE cannot be confused with 0001/CE, and local
@@ -1204,7 +1204,7 @@ hosted checks, formal QA and protected integration remain separate.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-DEADLINE-INTENT-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L225-L239) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-DEADLINE-INTENT-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L225-L239) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 Refines the implementation of DRAFT r1 and RECOVERY-BASELINE r1. Persisted
 Assignment state, retained draft deadline intent and an immutable sent snapshot
@@ -1228,7 +1228,7 @@ Full replacement, last-save-wins, single flight and cancellation remain unchange
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-COURSE-REFUSAL-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L243-L258) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-COURSE-REFUSAL-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L243-L258) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 The existing identity-safe shared Course owner read supplies `error` and a
 pending-read flag to FE16 through additive, optional interface members. It retains
@@ -1253,7 +1253,7 @@ existing policies; optional members preserve existing context overrides.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-NATIVE-BOUNDARY-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L262-L285) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-NATIVE-BOUNDARY-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L262-L285) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 The normal control remains native `datetime-local`; its supported local parser
 remains positive four-digit years with calendar/DST-gap and UTC-range checks.
@@ -1286,7 +1286,7 @@ Focused execution, limitations and preserved behavior are recorded in testing.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-RECOVERY-BASELINE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L331-L364) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-RECOVERY-BASELINE-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L331-L364) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 - A current GET confirming an earlier full replacement advances the persisted
   deadline baseline, as an acknowledged PUT does. An unchanged sent draft adopts
@@ -1329,7 +1329,7 @@ integration, release and deployment remain separate.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-N7-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L407-L425) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-N7-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L407-L425) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 - Actual `AssignmentRequests` manually validates closed writes and raises a
   `BusinessRuleException`; `GlobalExceptionHandler` returns the safe CT18 400
@@ -1357,7 +1357,7 @@ integration, release and deployment remain separate.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-DRAFT-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L429-L461) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
+| [`FE16-DRAFT-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L429-L461) | Explicit FE16 task-local Leader delegation, 27 November 2026; named revision/constraints retained below. No broader CT10/CT16/CT18/CT21/CT37 or API amendment. |
 
 - Use the existing CT37 `MarkdownRenderer` and Lesson editor's segmented
   Instructions/Preview pattern. Switching views changes no draft, deadline,
@@ -1399,7 +1399,7 @@ and remaining independent gates are recorded in `docs/testing.md`.
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-POST-SQUASH-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L299-L327) | FE16-POST-SQUASH-2026-11-27-r1 replaces only FE16-STACK current stack instructions. |
+| [`FE16-POST-SQUASH-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L299-L327) | FE16-POST-SQUASH-2026-11-27-r1 replaces only FE16-STACK current stack instructions. |
 
 The original reconstruction and recovery references preserve full contributor history, patch/tree comparisons, accepted unchanged FE17 behavior, backups and explicit lease publication. FE16-POST-SQUASH supersedes only FE16-STACK’s earlier merge-order/branch instructions. Recovery-baseline, N7 and DRAFT technical decisions retain their distinct scope below; no feature, security or API semantics are superseded by branch ancestry. Full reconstruction evidence remains at the immutable original; it is not a continuing operational procedure.
 
@@ -1409,7 +1409,7 @@ The original reconstruction and recovery references preserve full contributor hi
 
 | Record | Authority and scope |
 | --- | --- |
-| [`FE16-STACK-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L376-L403) | FE16-STACK-2026-11-27-r1: stack instructions superseded by FE16-POST-SQUASH. |
+| [`FE16-STACK-2026-11-27-r1`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L376-L403) | FE16-STACK-2026-11-27-r1: stack instructions superseded by FE16-POST-SQUASH. |
 
 The original record preserves FE13/FE16/FE17 source ownership, consent-based metadata and recoverable histories. Its obsolete stacked-branch sequence is replaced by FE16-POST-SQUASH, not applied to future work. Git author/committer attribution does not prove personal implementation, signatures, review or authenticated pushing; Codex performed assisted implementation and author verification. The exact historical references remain at the immutable original.
 
@@ -1419,7 +1419,7 @@ The original record preserves FE13/FE16/FE17 source ownership, consent-based met
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE17 targeted recovery, selection and responsive remediation — 27 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L465-L499) | Explicit FE17 targeted remediation authority, 27 November 2026; author verification is separate from independent closure. |
+| [FE17 targeted recovery, selection and responsive remediation — 27 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L465-L499) | Explicit FE17 targeted remediation authority, 27 November 2026; author verification is separate from independent closure. |
 
 PR #288 / Issue #202: author-verified correction of FE17-IR-01 (P1), IR-02 (P2)
 and IR-03 (P3), under the Project Leader's targeted remediation instruction.
@@ -1463,7 +1463,7 @@ corrected in tests, limitations and separate independent/QA/integration gates.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE17 Instructor grading delivery and delegated decisions — 27 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L504-L567) | Explicit FE17 reconstruction and bounded FE16 handoff delegation, 27 November 2026. G4 is a delegated choice, not personal owner confirmation. |
+| [FE17 Instructor grading delivery and delegated decisions — 27 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L504-L567) | Explicit FE17 reconstruction and bounded FE16 handoff delegation, 27 November 2026. G4 is a delegated choice, not personal owner confirmation. |
 
 Refs #202; implementation and author verification in PR #288. This is the
 Project Leader's explicitly authorized FE17 reconstruction, including bounded
@@ -1519,7 +1519,7 @@ remain separate. See the FE17 record in `docs/testing.md` for executed evidence.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE11-D1: exact operation success sets](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3388-L3399) | Explicit FE11 task §§3/7/11–12 delegated authority, 27 November 2026; existing backend 201/200 contract, no API amendment. |
+| [FE11-D1: exact operation success sets](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3388-L3399) | Explicit FE11 task §§3/7/11–12 delegated authority, 27 November 2026; existing backend 201/200 contract, no API amendment. |
 
 Decision gap: the existing JSON/multipart transport accepted one numeric status,
 but CT10's one PUT succeeds as either 201 (created) or 200 (replaced). Under the
@@ -1540,7 +1540,7 @@ amendment is made. Independent shared-consumer review remains required.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE11-D2: S10 host ownership and bounded FE10 summary slice](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3403-L3430) | Same explicit FE11 delegation; FE10 summary-only scope, complete attempt journey excluded. |
+| [FE11-D2: S10 host ownership and bounded FE10 summary slice](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3403-L3430) | Same explicit FE11 delegation; FE10 summary-only scope, complete attempt journey excluded. |
 
 CT16's existing table explicitly co-owns S10 with FE10 (Quizzes) and FE11
 (Assignments); current S10 requires two independently paginated reads. Issue #196's
@@ -1577,7 +1577,7 @@ mixed/incomplete page, or delaying the separable Assignment list.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Lifecycle, errors and attribution](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3457-L3479) | Same explicit FE11 delegation; CT09/CT10/CT37 and ADR014 remain effective. |
+| [Lifecycle, errors and attribution](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3457-L3479) | Same explicit FE11 delegation; CT09/CT10/CT37 and ADR014 remain effective. |
 
 The hook synchronously reserves a single mutation, checks current session and the
 confirmed submission timestamp at invocation, aborts obsolete reads/operations, and
@@ -1609,7 +1609,7 @@ no global identity, forged signature, credentials or co-author is introduced.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE11 targeted remediation follow-up — 28 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3570-L3597) | Explicit 28 November FE11-IR-01/02 remediation authority; FIXED_AUTHOR_VERIFIED does not establish independent closure. |
+| [FE11 targeted remediation follow-up — 28 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3570-L3597) | Explicit 28 November FE11-IR-01/02 remediation authority; FIXED_AUTHOR_VERIFIED does not establish independent closure. |
 
 The Project Leader explicitly authorized targeted remediation of independent
 FE11-IR-01 (P2) and FE11-IR-02 (P3), regressions, documentation, author self-audit,
@@ -1646,7 +1646,7 @@ original contributor, and authenticated publication uses `chi-thanh-nguyen`.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Related implementation and disclosure references](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1166-L1192) | Original licensing and known AI/service provenance retained. |
+| [Related implementation and disclosure references](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1166-L1192) | Original licensing and known AI/service provenance retained. |
 
 The [testing guide](../testing.md) and its dated evidence catalogue own executed
 verification, including failed runs and environmental limits. Current themes and
@@ -1668,7 +1668,7 @@ implementation, independent acceptance and release/deployment are separate state
 
 | Record | Authority and scope |
 | --- | --- |
-| [Production activation of eligible UI/UX components — 6 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L5386-L5410) | Explicit personal Leader 6 November 2026 instruction; later deliveries amend availability only for their effective scope. |
+| [Production activation of eligible UI/UX components — 6 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L5386-L5410) | Explicit personal Leader 6 November 2026 instruction; later deliveries amend availability only for their effective scope. |
 
 ### Authority
 
@@ -1700,7 +1700,7 @@ session, expiry, 401 handling, guards and every API call are unchanged.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE32 R1/B1 targeted remediation — 25 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L2983-L3003) | Explicit Leader PR #272 targeted remediation instruction, 25 November 2026. |
+| [FE32 R1/B1 targeted remediation — 25 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L2983-L3003) | Explicit Leader PR #272 targeted remediation instruction, 25 November 2026. |
 
 The PR #272 instruction authorizes B1-F01/F02/F03 remediation, retains AuthProvider test-double compatibility changes only in assessmentHooks.test.tsx, assessmentAuthoring.test.tsx and MyCoursesPage.test.tsx, and permits directly relevant durable regressions in the existing shared/components/presentation.browser.cjs. It authorizes no new tracked file, dependency or production feature there. Normal-main integration and preserved prior records remain historical evidence; no merge, deployment, Issue completion or Project acceptance is conferred.
 
@@ -1710,7 +1710,7 @@ The PR #272 instruction authorizes B1-F01/F02/F03 remediation, retains AuthProvi
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE28 notification production handoff — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3042-L3097) | Explicit FE28 consolidation/completion delegation, 26 November 2026. |
+| [FE28 notification production handoff — 26 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3042-L3097) | Explicit FE28 consolidation/completion delegation, 26 November 2026. |
 
 Authority: the Project Leader's explicit “CodeMastery — FE28 PR Consolidation,
 Complete Implementation, Targeted Verification and Self-Audit” instruction.
@@ -1766,7 +1766,7 @@ author self-audit under the Leader's authorization; no AI runtime is introduced.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
+| [Historical design and development provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1324-L1345) | Historical provenance; no affiliation, asset-copy or product-AI claim. |
 
 The 6 November 2026 redesign studied [E-learning Platform — Learning Plan Dashboard
 by Nixtio](https://dribbble.com/shots/23956256); its composition, screens and assets
@@ -1790,7 +1790,7 @@ consumer records retain their own contributor/AI and author-verification limits.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE13 production Q&A integration — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1-L35) | FE13-DECISIONS-2026-11-29-r1 under explicit full-completion/task-local delegation; author verification, not acceptance. |
+| [FE13 production Q&A integration — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1-L35) | FE13-DECISIONS-2026-11-29-r1 under explicit full-completion/task-local delegation; author verification, not acceptance. |
 
 Refs #198, PR #271. The Project Leader explicitly authorized completion,
 production composition, bounded technical decisions and direct remediation.
@@ -1832,7 +1832,7 @@ and author-side audit under the agreed task-scoped contributor metadata.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE21 Administrator course administration — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L52-L104) | Explicit FE21 full-implementation task, 29 November 2026; no new technical contract or independent acceptance. |
+| [FE21 Administrator course administration — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L52-L104) | Explicit FE21 full-implementation task, 29 November 2026; no new technical contract or independent acceptance. |
 
 Refs #206; implementation and author verification in PR #317. The Project Leader's
 explicit FE21 full-implementation instruction authorizes the existing branch's
@@ -1868,7 +1868,7 @@ and [Administrator reflow and Unicode parity](#fe22fe21-targeted-follow-up--29-n
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE22 independent-review remediation — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3515-L3551) | Explicit FE22 comprehensive-remediation delegation, 29 November 2026; FE22-D1 corrects representation to existing producer semantics only. |
+| [FE22 independent-review remediation — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3515-L3551) | Explicit FE22 comprehensive-remediation delegation, 29 November 2026; FE22-D1 corrects representation to existing producer semantics only. |
 
 Refs #207, PR #319. The Leader's comprehensive independent-review task authorizes
 FE22 corrections, supporting regression tests and necessary bounded representation
@@ -1912,7 +1912,7 @@ hosted gates, protected integration, QA and deployment remain separate.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE22/FE21 targeted follow-up — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3554-L3566) | Explicit FE21-VQA-01 follow-up within PR #319, 29 November 2026; author verification only. |
+| [FE22/FE21 targeted follow-up — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3554-L3566) | Explicit FE21-VQA-01 follow-up within PR #319, 29 November 2026; author verification only. |
 
 The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206,
 #207). Current main's FE21/FE13 implementation is integrated; Administrator
@@ -1932,7 +1932,7 @@ This is author-side remediation, not completed presentation acceptance or Done.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE18 production graph, mapping and settings — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3611-L3617) | FE18-N7/SETTINGS-2026-11-29-r1 authority in S20 section above; no personal or independent acceptance. |
+| [FE18 production graph, mapping and settings — 29 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3611-L3617) | FE18-N7/SETTINGS-2026-11-29-r1 authority in S20 section above; no personal or independent acceptance. |
 
 The full FE18 task authorizes graph/mapping/settings implementation and its bounded supporting decisions. Codex performed implementation and author-side audit under the agreed contributor-metadata arrangement. That attribution establishes neither legal identity nor personal execution or independent acceptance. Authoritative S20 message/settings/header decisions are retained once in this topic; their original API/guard/ETag/session contracts remain effective.
 
@@ -1942,7 +1942,7 @@ The full FE18 task authorizes graph/mapping/settings implementation and its boun
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE10 Quiz integration and delegated URL decisions — 30 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L3671-L3772) | Explicit PR #294 full-completion/bounded-reconciliation instruction, 29 November 2026; recorded 30 November; author verification, not independent acceptance. |
+| [FE10 Quiz integration and delegated URL decisions — 30 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L3671-L3772) | Explicit PR #294 full-completion/bounded-reconciliation instruction, 29 November 2026; recorded 30 November; author verification, not independent acceptance. |
 
 PR [#294](https://github.com/chi-thanh-nguyen/codemastery/pull/294),
 Refs [#195](https://github.com/chi-thanh-nguyen/codemastery/issues/195).
@@ -2052,7 +2052,7 @@ selected here. See the FE10 evidence section in [testing](../testing.md).
 
 | Record | Authority and scope |
 | --- | --- |
-| [Authority, revision and finding inventory](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L18602-L18616) | Explicit Leader PR #319 CodeRabbit-remediation instruction; author verification only. |
+| [Authority, revision and finding inventory](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L18602-L18616) | Explicit Leader PR #319 CodeRabbit-remediation instruction; author verification only. |
 
 The instruction authorizes bounded investigation, correction, regressions, commit and ordinary push to PR #319. It grants no merge, Issue acceptance, Project write, protection change, deployment, CodeRabbit automation or review-thread resolution. The full original review/finding inventory and exact reviewed SHA remain at the immutable original; the durable liveness/re-entry decisions follow below.
 
@@ -2062,7 +2062,7 @@ The instruction authorizes bounded investigation, correction, regressions, commi
 
 | Record | Authority and scope |
 | --- | --- |
-| [Moderation operation lifecycle and remaining bound](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L18644-L18683) | Explicit PR #319 technical authorization, 29 November 2026; 30,000 ms feature-local client budget, no server SLA or rollback claim. |
+| [Moderation operation lifecycle and remaining bound](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L18644-L18683) | Explicit PR #319 technical authorization, 29 November 2026; 30,000 ms feature-local client budget, no server SLA or rollback claim. |
 
 CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
 ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
@@ -2109,7 +2109,7 @@ server budget/status mechanism. There is no polling or automatic write replay.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE18 review-task ratification provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L11651-L11657) | Explicit review-task ratification; no independent acceptance. |
+| [FE18 review-task ratification provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L11651-L11657) | Explicit review-task ratification; no independent acceptance. |
 
 The independent review includes inherited graph/mapping, A14, Course ownership,
 conditional Settings, N7 producers/transport, and the complete original PR diff.
@@ -2125,7 +2125,7 @@ That authority does not establish independent acceptance.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Caller-owned formatting and finite durations](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2892-L2911) | D1/D2 under the Leader’s explicit “CodeMastery — Authorized FE01 Remediation and Professional Dashboard UI/UX Implementation”, 23 October 2026; source SHA-256 8a24e52a354dfaa333f48f8c614b3a8a3d31661f19a6f627a1a921e079b5ee5b. PR #99 merge 89998c6e0be1764ed5ec8fcf101124a369a984f2; 24 October post-merge documentation instruction does not retroactively approve PR #74 or establish independent review. |
+| [Caller-owned formatting and finite durations](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L2892-L2911) | D1/D2 under the Leader’s explicit “CodeMastery — Authorized FE01 Remediation and Professional Dashboard UI/UX Implementation”, 23 October 2026; source SHA-256 8a24e52a354dfaa333f48f8c614b3a8a3d31661f19a6f627a1a921e079b5ee5b. PR #99 merge 89998c6e0be1764ed5ec8fcf101124a369a984f2; 24 October post-merge documentation instruction does not retroactively approve PR #74 or establish independent review. |
 
 **D1 — Caller-owned formatting.** [format.ts](../../frontend/src/shared/utils/format.ts)
 retains the helper names and configuration objects, with explicit supported locale,
@@ -2155,7 +2155,7 @@ it intentionally does not distinguish invalid input from a valid zero.
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE01 scope and retained consumer gates](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2956-L2965) | Same bounded FE01 delegation; D4 exclusions and independent-acceptance boundaries retained. |
+| [FE01 scope and retained consumer gates](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L2956-L2965) | Same bounded FE01 delegation; D4 exclusions and independent-acceptance boundaries retained. |
 
 **D4 — Scope and retained gates.** The same delegation authorized all seven FE74
 corrections, necessary frontend test/dependency/file extensions and a separate
@@ -2172,7 +2172,7 @@ CT14/CT37 approval and frontend/backend integration are not implied.
 
 | Record | Authority and scope |
 | --- | --- |
-| [PR #261 FE03 remediation, A13/AUD-01/A14](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/setup.md?plain=1#L1162-L1190) | Leader-authorized implementation/remediation, 20–21 November 2026; author-side evidence, not independent QA or later FE18 acceptance. |
+| [PR #261 FE03 remediation, A13/AUD-01/A14](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/setup.md#L1162-L1190) | Leader-authorized implementation/remediation, 20–21 November 2026; author-side evidence, not independent QA or later FE18 acceptance. |
 
 A document opened on the preview route decides isolation once with React Router
 `matchRoutes` against rendering's same `PREVIEW_PATH`. Case variants, trailing
@@ -2191,7 +2191,7 @@ CORS/readiness observations were dated gates, not acceptance of later integratio
 
 | Record | Authority and scope |
 | --- | --- |
-| [PR #272 R1/B1 remediation](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/setup.md?plain=1#L2871-L2909) | Leader-authorized bounded implementation refinement of CT16 F2; no new route, backend permission or acceptance grant. |
+| [PR #272 R1/B1 remediation](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/setup.md#L2871-L2909) | Leader-authorized bounded implementation refinement of CT16 F2; no new route, backend permission or acceptance grant. |
 
 Retain intrinsic navigation width and actual 44×44 px icon-link targets. One
 pathname-navigation intent may focus a delayed first meaningful heading. User

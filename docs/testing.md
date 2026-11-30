@@ -1017,7 +1017,7 @@ no current-head acceptance.
 
 <a id="co12-publication-producer-qualification--25-november-2026"></a>
 
-- [co12 publication producer qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2067-L2114).
+- [co12 publication producer qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L2067-L2114).
 
 <a id="sh05-storage-adapter-qualification--25-november-2026"></a>
 

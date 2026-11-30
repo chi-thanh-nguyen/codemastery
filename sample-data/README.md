@@ -912,7 +912,7 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
 - **Deployed trial accounts.** Seeding a deployment target needs the Leader's
   authorization, and the current seeds cannot run there: they execute only against a
   target attested as disposable ([Step 2](#step-2--identify-and-attest-the-disposable-target)),
-  which must not be set on a shared, staging or production database. No other loader is
-  approved ([execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)).
-  Credentials are handed to the lecturer only through a
-  Leader-controlled secure location.
+  which must not be set on a shared, staging or production database. No other loader
+  is approved ([execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)).
+  Credentials are handed to the lecturer only through a Leader-controlled secure
+  location.

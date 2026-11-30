@@ -81,15 +81,14 @@ are separate decisions. No new status taxonomy or approval ceremony is introduce
 ADR001–ADR017 retain their historical identifiers, but their numbered files are
 retired from the current tree. Their complete originals below are pinned to main
 commit `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`. Topic sections retain the original
-IDs, revisions, authority and precise source ranges; each "Original record" label names
-the original section numbers where the original is numbered, so a citation such as
-"ADR011 §7" is found by searching the owning topic.
-OpenAPI links current contract/amendment owners and immutable original approval
-sources according to each reference's purpose. No numbered compatibility entries
-remain. Other historical records retain their discovery entries below; this
-retirement grants no new approval or supersession. GitHub does not redirect
-deleted-file bookmarks; external references require their owners to adopt a topic
-link or pinned original.
+IDs, revisions, authority and precise source ranges; each "Original record" label
+names the original section numbers where the original is numbered, so a citation such
+as "ADR011 §7" is found by searching the owning topic. OpenAPI links current
+contract/amendment owners and immutable original approval sources according to each
+reference's purpose. No numbered compatibility entries remain. Other historical
+records retain their discovery entries below; this retirement grants no new approval
+or supersession. GitHub does not redirect deleted-file bookmarks; external references
+require their owners to adopt a topic link or pinned original.
 
 | Legacy record | Current owning topics | Complete original |
 | --- | --- | --- |
@@ -146,7 +145,7 @@ references and full CT17-PFV evidence are deliberate exceptions.
 Use concise English, coherent sentence-case headings with technical identifiers
 unchanged, fenced commands with language tags, explicit placeholders, comparable
 table column names and relative current-tree links. Pin original evidence by full
-commit SHA. Update the owning topic; keep complete implementation/review/remediation
+commit SHA and label "Original record" links with the original section numbers. Update the owning topic; keep complete implementation/review/remediation
 transcripts in attributable PRs or immutable evidence, not growing guide appendices.
 Known AI/contributor provenance and failed/negative-control limitations remain
 attributable; author verification is never relabelled independent acceptance.

@@ -638,19 +638,34 @@ See the [Leader-approved DP01 TLS path binding](decisions/release-and-deployment
 
 See the [complete original initializer record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-minio-community-initializer--31-october-2026), [current initialization procedure](#runtime-topology-and-tooling) and effective [runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling). The dated qualification does not confer current artifact admission.
 
-<a id="dp01-reference-map"></a>
+<a id="dp01-https-ingress-integration--31-october-2026"></a>
 
-### DP01 reference map
+See the [TLS path binding](decisions/release-and-deployment.md#dp01-tls-path-binding), [ingress policy](decisions/runtime-and-storage.md#ct17-runtime-policy) and [original DP01 HTTPS ingress integration record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-https-ingress-integration--31-october-2026).
 
-Image, Compose and script comments cite these headings and finding codes of the former
-single Deployment record. Effective decisions are owned by the current topics; dated
-qualification evidence stays at the original revision.
+<a id="dp01-postgresql-alpinesu-exec-image-hardening--2-november-2026"></a>
 
-| Cited heading and finding codes | Current owner | Original record |
-| --- | --- | --- |
-| DP01 HTTPS ingress integration | [TLS path binding](decisions/release-and-deployment.md#dp01-tls-path-binding), [ingress policy](decisions/runtime-and-storage.md#ct17-runtime-policy) | [Record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-https-ingress-integration--31-october-2026) |
-| DP01 PostgreSQL Alpine/su-exec image hardening; final remediation F4 | [PostgreSQL image](decisions/runtime-and-storage.md#adr003-postgresql-image) | [Record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-postgresql-alpinesu-exec-image-hardening--2-november-2026), [F4](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f4-3-november--byte-clean-postgresql-adopted) |
-| DP01 pre-release security hardening (F1 `mc`, F4 `gosu` layer, F11 backend packages) | [Runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling) | [Record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-pre-release-security-hardening--2-november-2026), [F1](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f1--minio-initializer-mc), [F11](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f11--backend-ubuntu-packages) |
-| DP01 final security remediation (F1 project-built `mc`, F11 Java 25.0.5 and trust store) | [Runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling) | [Record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-final-security-remediation--3-november-2026), [F1](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f1-3-november--project-built-mc-adopted), [F11](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f11-3-november--java-2505-and-the-trust-store) |
-| DP01 independent-review remediation; post-merge security requalification; release image security remediation | [Security qualification and admission](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) | [Review](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-independent-review-remediation--3-november-2026), [post-merge](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-post-merge-security-requalification--3-november-2026), [image](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-release-image-security-remediation--23-november-2026) |
-| ADR015 A1.8; ADR017 one-time setup | [Release verification](release.md#verify-and-hand-off-the-package), [ADR015 A1.8](decisions/release-and-deployment.md#adr015-a18-operator-procedure-future-candidates), [bootstrap boundary](#runtime-topology-and-tooling) | [Original setup record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026) |
+See the [PostgreSQL image decision](decisions/runtime-and-storage.md#adr003-postgresql-image) and the [original DP01 PostgreSQL Alpine/su-exec image hardening record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-postgresql-alpinesu-exec-image-hardening--2-november-2026); final remediation F4 is the [byte-clean image](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f4-3-november--byte-clean-postgresql-adopted).
+
+<a id="dp01-pre-release-security-hardening--2-november-2026"></a>
+
+See [runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling) and the [original DP01 pre-release security hardening record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-pre-release-security-hardening--2-november-2026); cited findings are [F1 `mc`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f1--minio-initializer-mc) and [F11 backend packages](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f11--backend-ubuntu-packages).
+
+<a id="dp01-final-security-remediation--3-november-2026"></a>
+
+See [runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling) and the [original DP01 final security remediation record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-final-security-remediation--3-november-2026); cited findings are [F1 project-built `mc`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f1-3-november--project-built-mc-adopted) and [F11 Java 25.0.5 and trust store](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f11-3-november--java-2505-and-the-trust-store).
+
+<a id="dp01-independent-review-remediation--3-november-2026"></a>
+
+See [security qualification and admission](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) and the [original DP01 independent-review remediation record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-independent-review-remediation--3-november-2026).
+
+<a id="dp01-post-merge-security-requalification--3-november-2026"></a>
+
+See [security qualification and admission](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) and the [original DP01 post-merge security requalification record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-post-merge-security-requalification--3-november-2026).
+
+<a id="dp01-release-image-security-remediation--23-november-2026"></a>
+
+See [security qualification and admission](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) and the [original DP01 release image security remediation record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-release-image-security-remediation--23-november-2026).
+
+<a id="adr015-a18-and-adr017-one-time-setup"></a>
+
+See [release verification](release.md#verify-and-hand-off-the-package), [ADR015 A1.8](decisions/release-and-deployment.md#adr015-a18-operator-procedure-future-candidates), the [bootstrap boundary](#runtime-topology-and-tooling) and the [original setup record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026).
