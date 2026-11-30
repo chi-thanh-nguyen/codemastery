@@ -43,6 +43,8 @@ export function reconcileMasteryMap(courseId: string, map: MasteryMapResponse, g
     const titles = new Map(lessons.map((lesson) => [key(lesson.id), lesson.title]));
     const status = new Map(progress.lessons.map((lesson) => [key(lesson.lessonId), lesson]));
     const skillIds = new Set(map.skills.map((skill) => key(skill.id)));
+    const masteredSkillIds = new Set(map.skills.filter((skill) => skill.state === 'mastered').map((skill) => key(skill.id)));
+    const canonicalSkillIds = new Map(map.skills.map((skill) => [key(skill.id), skill.id]));
     const sameLessons = (ids: string[]) => ids.length === titles.size && new Set(ids.map(key)).size === ids.length && ids.every((id) => titles.has(key(id)));
     if ([map.courseId, guidance.courseId, course.id, progress.courseId].some((id) => key(id) !== key(courseId))
         || titles.size !== lessons.length
@@ -50,7 +52,8 @@ export function reconcileMasteryMap(courseId: string, map: MasteryMapResponse, g
         || !sameLessons(guidance.lessons.map((lesson) => lesson.lessonId))
         || map.adaptiveEnabled !== guidance.adaptiveEnabled
         || map.skills.some((skill) => skill.relatedLessonIds.some((id) => !titles.has(key(id))))
-        || guidance.lessons.some((lesson) => lesson.unmasteredPrerequisiteSkillIds.some((id) => !skillIds.has(key(id))))) {
+        || guidance.lessons.some((lesson) => lesson.unmasteredPrerequisiteSkillIds.some((id) => !skillIds.has(key(id)) || masteredSkillIds.has(key(id))))
+        || guidance.currentRecommendation !== null && guidance.currentRecommendation.targetCompleted !== status.get(key(guidance.currentRecommendation.targetLessonId))?.completed) {
         throw new MasterySnapshotMismatch();
     }
     const progressLabel = (lessonId: string): LessonProgressLabel => {
@@ -62,7 +65,7 @@ export function reconcileMasteryMap(courseId: string, map: MasteryMapResponse, g
         name: skill.name,
         description: skill.description ?? undefined,
         state: skill.state,
-        prerequisiteIds: skill.prerequisiteSkillIds,
+        prerequisiteIds: skill.prerequisiteSkillIds.map((id) => canonicalSkillIds.get(key(id))!),
         latestScore: skill.latestScore,
         latestAssessedAtLabel: skill.latestAssessedAt === null ? undefined : timestamp(skill.latestAssessedAt),
         relatedLessons: skill.relatedLessonIds.map((id) => ({ id, title: titles.get(key(id))!, progress: progressLabel(id) })),
@@ -90,8 +93,13 @@ export function reconcileMasteryMap(courseId: string, map: MasteryMapResponse, g
  * session generation, learner and course. Document memory only (never browser storage), purged
  * when the session ends and whenever a read commits under a newer generation.
  */
-const previousReads = new Map<string, { generation: number; states: Map<string, MasteryState> }>();
+const previousReads = new Map<string, { generation: number; states: Map<string, MasteryState>; assessmentReturned?: boolean }>();
 const readKey = (generation: number, learnerId: string, courseId: string) => `${generation}|${key(learnerId)}|${key(courseId)}`;
+/** Route composition calls this only after an authoritative result read, never from navigation state. */
+export function observeMasteryAssessmentResult(generation: number, learnerId: string, courseId: string) {
+    const previous = previousReads.get(readKey(generation, learnerId, courseId));
+    if (previous) previous.assessmentReturned = true;
+}
 function rememberRead(generation: number, entryKey: string, states: Map<string, MasteryState>, lifetime?: AbortSignal) {
     if (lifetime?.aborted) return;
     for (const [other, entry] of previousReads) if (entry.generation !== generation) previousReads.delete(other);
@@ -108,6 +116,7 @@ export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
     const [revision, retry] = useState(0);
     const [state, setState] = useState<ReadState>({ owner: '', data: null, error: null, loading: true });
     const ownerRef = useRef(owner);
+    const markers = useRef<{ owner: string; ids: Set<string> }>({ owner, ids: new Set() });
     useLayoutEffect(() => { ownerRef.current = owner; }, [owner]);
     const { readCourse, readProgress } = readers, lifetime = auth.sessionSignal;
     useEffect(() => {
@@ -123,8 +132,12 @@ export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
         void readAll().catch((error: unknown) => { if (error instanceof MasterySnapshotMismatch && current()) return readAll(); throw error; })
             .then((composed) => {
                 if (!current()) return;
-                const entryKey = readKey(generation, learnerId, courseId), previous = previousReads.get(entryKey)?.states;
-                const updatedIds = previous ? composed.skills.filter((skill) => previous.has(key(skill.id)) && previous.get(key(skill.id)) !== skill.state).map((skill) => skill.id) : [];
+                const entryKey = readKey(generation, learnerId, courseId), previous = previousReads.get(entryKey);
+                if (markers.current.owner !== owner) markers.current = { owner, ids: new Set() };
+                if (previous?.assessmentReturned) composed.skills.forEach((skill) => {
+                    if (previous.states.has(key(skill.id)) && previous.states.get(key(skill.id)) !== skill.state) markers.current.ids.add(key(skill.id));
+                });
+                const updatedIds = composed.skills.filter((skill) => markers.current.ids.has(key(skill.id))).map((skill) => skill.id);
                 rememberRead(generation, entryKey, new Map(composed.skills.map((skill) => [key(skill.id), skill.state])), lifetime);
                 setState({ owner, data: { ...composed, updatedIds }, error: null, loading: false });
             })

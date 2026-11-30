@@ -1,4 +1,4 @@
-import { cachedQuizSummary } from '../hooks/useQuizSummary';
+import { useQuizSummary } from '../hooks/useQuizSummary';
 import { isDestinationLive } from '../../../routes/routePaths';
 import type { QuizRequestOptions } from '../api/quizApi';
 import type { ReactNode } from 'react';
@@ -89,7 +89,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /** Live S12 Quiz Result: reads `?quizId=`, displays own selections + correctness only (answer keys withheld per ADR007 §11). */
 interface ResultGuidance { adaptiveEnabled: boolean; currentRecommendation: { type: 'continue' | 'remedial'; targetLessonId: string; reason: string; targetCompleted: boolean } | null }
-export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { courseId: string; attemptId: string; readGuidance: (course: string, options: QuizRequestOptions) => Promise<ResultGuidance> }) {
+export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResultRead }: { courseId: string; attemptId: string; readGuidance: (course: string, options: QuizRequestOptions) => Promise<ResultGuidance>; onResultRead?: () => void }) {
     const auth = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -107,6 +107,8 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { cour
     const [revision, retry] = useState(0);
 
     const validQuizId = quizId && uuidPattern.test(quizId) && uuidPattern.test(courseId) && uuidPattern.test(attemptId) ? quizId : null;
+    // Restore diagnostic kind/title on direct entry too; missing summaries retain FE10's generic result fallback.
+    const { summary } = useQuizSummary(courseId, validQuizId ?? '', revision);
 
     useEffect(() => {
         if (!validQuizId) {
@@ -125,7 +127,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { cour
             isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.isCurrent(gen)) setResult(res);
+                if (alive && auth.isCurrent(gen)) { setResult(res); onResultRead?.(); }
             })
             .catch((err: unknown) => {
                 if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
@@ -215,7 +217,6 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { cour
     }
 
     const autoSubmitted = result.submittedAt === result.expiresAt;
-    const summary = cachedQuizSummary(auth.generation, courseId, validQuizId);
     const mapPath = `/courses/${encodeURIComponent(courseId)}/mastery`;
     const rec = guidance?.currentRecommendation;
     const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';

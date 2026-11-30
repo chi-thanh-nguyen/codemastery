@@ -39,15 +39,18 @@ const stateTone: Record<MasteryState, { bg: string; fg: string; dashed?: boolean
 const SkillNode = memo(function SkillNode({ data }: NodeProps<Node<SkillNodeData>>) {
     const { skill, selected, updated, hideStates, onSelect, prerequisiteCount } = data;
     const meta = masteryMeta[skill.state], tone = stateTone[skill.state];
+    const updateRing = `0 0 0 2px ${skill.state === 'mastered' ? roles.tone.mint.strong : roles.tone.butter.strong}`;
+    const selectionRing = `0 0 0 ${updated ? 4 : 2}px ${roles.accent.progress}`;
+    const rings = [updated ? updateRing : '', selected ? selectionRing : ''].filter(Boolean).join(', ');
     const name = hideStates ? `${skill.name}, ${prerequisiteCount} ${prerequisiteCount === 1 ? 'prerequisite' : 'prerequisites'}`
         : `${skill.name}, ${meta.label}, ${prerequisiteCount} ${prerequisiteCount === 1 ? 'prerequisite' : 'prerequisites'}${updated ? ', updated' : ''}`;
     return <>
         <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0, left: 0 }} />
         <ButtonBase onClick={() => onSelect(skill.id)} aria-pressed={selected} aria-label={name} className="nodrag"
             sx={{ position: 'relative', width: NODE_WIDTH, height: NODE_HEIGHT, borderRadius: `${radius.lg}px`, bgcolor: roles.bg.raised, justifyContent: 'flex-start', gap: 1.5, px: 1.5, textAlign: 'left',
-                boxShadow: selected ? `0 0 0 2px ${roles.accent.progress}, ${shadow.raised}` : updated ? `0 0 0 2px ${skill.state === 'mastered' ? roles.tone.mint.strong : roles.tone.butter.strong}` : `inset 0 0 0 1px ${roles.line.hairline}`,
-                transition: 'box-shadow 200ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' }, '&:hover': { boxShadow: selected ? `0 0 0 2px ${roles.accent.progress}, ${shadow.raised}` : shadow.hover },
-                '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: 3 } }}>
+                boxShadow: [rings, selected ? shadow.raised : !updated ? `inset 0 0 0 1px ${roles.line.hairline}` : ''].filter(Boolean).join(', '),
+                transition: 'box-shadow 200ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' }, '&:hover': { boxShadow: [rings, selected ? shadow.raised : shadow.hover].filter(Boolean).join(', ') },
+                '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: updated && selected ? 5 : 3 } }}>
             {!hideStates && <Box aria-hidden sx={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: tone.bg, color: tone.fg,
                 border: tone.dashed ? `1.5px dashed ${roles.line.strong}` : 0, '& svg': { fontSize: 20 } }}><PresentationIcon name={meta.icon} /></Box>}
             <Box sx={{ minWidth: 0, flex: 1 }}>
@@ -74,6 +77,8 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         const nodes: Node<SkillNodeData>[] = order.map((id) => {
             const skill = byId.get(id)!, position = positions.get(id)!;
             return { id, type: 'skill', position: { x: position.x, y: position.y }, draggable: false, selectable: false, focusable: false,
+                // Read-only React Flow wrappers default to pointer-events:none; the custom button is interactive.
+                style: { pointerEvents: 'all' },
                 data: { skill, selected: id === selectedId, updated: updatedIds.includes(id), hideStates, onSelect: select, prerequisiteCount: skill.prerequisiteIds.filter((p) => byId.has(p)).length } };
         });
         const edges: Edge[] = skills.flatMap((skill) => skill.prerequisiteIds.filter((p) => byId.has(p)).map((prerequisite) => {

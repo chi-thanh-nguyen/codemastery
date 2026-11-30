@@ -13,6 +13,7 @@ import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/ap
 import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
 import { getCourseProgress } from '../features/learning/api/learningApi';
 import { LiveMasteryMapPage } from '../features/mastery/pages/MasteryMapPage';
+import { observeMasteryAssessmentResult } from '../features/mastery/hooks/useMasteryMap';
 import type { MasteryMapReaders } from '../features/mastery/types/masteryTypes';
 import { protocolError } from '../shared/types/apiTypes';
 import { LiveAssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
@@ -239,10 +240,10 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
 }
 /** CT16 F1: the S14 route composes the catalogue (lesson titles) and learning (lesson status) clients. */
 const masteryReaders: MasteryMapReaders = { readCourse: getPublishedCourseById, readProgress: getCourseProgress };
-/** Every navigation and session remounts the map, so a read never carries another owner's state (D8-14 compares reads). */
+/** Same-page query/history changes preserve Updated markers; leaving the map or changing owner clears them. */
 function MasteryRoute() {
-    const { courseId = '' } = useParams(), auth = useAuth(), location = useLocation();
-    return <LiveMasteryMapPage key={`${auth.generation}|${courseId}|${location.key}`} courseId={courseId} readers={masteryReaders} />;
+    const { courseId = '' } = useParams(), auth = useAuth();
+    return <LiveMasteryMapPage key={`${auth.generation}|${auth.user?.id}|${courseId}`} courseId={courseId} readers={masteryReaders} />;
 }
 /** S9 (FE09 bounded slice): server-chosen placement Quiz from CT33 guidance; attempts reuse the FE10 lifecycle. */
 function DiagnosticRoute() {
@@ -321,7 +322,8 @@ function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'resu
     if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} courseTitle="Course" />;
     if (screen === 'attempt') return <LiveQuizAttemptPage key={key} courseId={courseId} quizId={quizId} />;
     if (screen === 'history') return <LiveAttemptHistoryPage key={key} courseId={courseId} quizId={quizId} />;
-    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance} />;
+    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance}
+        onResultRead={() => { if (auth.user && auth.isCurrent(auth.generation)) observeMasteryAssessmentResult(auth.generation, auth.user.id, courseId); }} />;
 }
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {

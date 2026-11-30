@@ -225,5 +225,5 @@ it('FE12 handoffs: the path reaches the live Mastery Map and each prerequisite w
     await act(async()=>root.unmount());root=createRoot(host);
     await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
     expect(host.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Mastery Map');
-    await click('Open Mastery Map');expect(host.querySelector('[data-testid="destination"]')?.textContent).toBe(`/courses/${c}/mastery`);
+    const mapLink=[...host.querySelectorAll<HTMLAnchorElement>(`a[href="/courses/${c}/mastery"]`)].find(a=>a.textContent==='Open Mastery Map');expect(mapLink).toBeTruthy();await act(async()=>mapLink!.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0})));expect(host.querySelector('[data-testid="destination"]')?.textContent).toBe(`/courses/${c}/mastery`);
 });

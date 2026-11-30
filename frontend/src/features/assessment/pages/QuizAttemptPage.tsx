@@ -685,6 +685,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
     const [notice, setNotice] = useState<string | null>(null);
     const [startError, setStartError] = useState<string | null>(null);
     const [starting, setStarting] = useState(false);
+    const [uncertainStart, setUncertainStart] = useState(false);
     const startLock = useRef(false), mounted = useRef(false);
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     useEffect(() => {
@@ -706,7 +707,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
                 return { quizId, latest: null, historyFailed: true, withdrawn: false };
             }
         };
-        load().then((value) => { if (current()) setRead({ revision, value, error: null }); })
+        load().then((value) => { if (current()) { setRead({ revision, value, error: null }); if (!value.historyFailed) setUncertainStart(false); } })
             .catch((error: unknown) => { if (current()) setRead({ revision, value: null, error }); });
         return () => controller.abort();
     }, [courseId, generation, revision, readGuidance, isCurrent]);
@@ -739,7 +740,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
             if (err instanceof ApiError && (err.status === 404 || err.status === 409)) { setNotice(NO_LONGER_AVAILABLE); reload((n) => n + 1); }
             else if (err instanceof ApiError && err.status === 403) reload((n) => n + 1);
             else if (err instanceof ApiError && err.status === 400) setStartError('Please check the diagnostic link.');
-            else { setStartError("We couldn't confirm whether the diagnostic started. Check below before starting again."); reload((n) => n + 1); }
+            else { setUncertainStart(true); setStartError("We couldn't confirm whether the diagnostic started. Check below before starting again."); reload((n) => n + 1); }
         } finally {
             startLock.current = false;
             if (current()) setStarting(false);
@@ -749,19 +750,22 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
         <PageHeader title="Placement diagnostic" back={{ label: 'Course path', href: pathHref }} />
         <Tile padding={{ xs: 3, sm: 4 }} sx={{ maxWidth: 720 }}>
             <Typography sx={{ maxWidth: '65ch' }}>Answer a short quiz so CodeMastery can mark the skills you already know. Lessons that only cover those skills will count as complete. You can take it once.</Typography>
-            {notice && <Alert severity="info" sx={{ mt: 3 }}>{notice}</Alert>}
+            {notice && latest?.status !== 'overdue' && latest?.status !== 'active' && <Alert severity="info" sx={{ mt: 3 }}>{notice}</Alert>}
             {startError && <Alert severity="error" sx={{ mt: 3 }}>{startError}</Alert>}
-            {value.historyFailed && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Try again</Button>}>
+            {value.historyFailed && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" disabled={starting} onClick={() => reload((n) => n + 1)}>Try again</Button>}>
                 We couldn't check for a diagnostic in progress. Starting reopens one that's already in progress.
             </Alert>}
             {latest?.status === 'overdue' && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Check again</Button>}>
                 Your diagnostic is being submitted because time ran out.
             </Alert>}
+            {latest?.status === 'submitted' && <Alert severity="info" sx={{ mt: 3 }}>You've completed the placement diagnostic.</Alert>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
                 {latest?.status === 'active'
-                    ? <Button variant="contained" onClick={() => navigate(attemptHref(latest.attemptId))}>Resume diagnostic</Button>
-                    : latest?.status !== 'overdue' && <Button variant="contained" onClick={() => { void start(); }} disabled={starting}>{starting ? 'Starting…' : 'Start diagnostic'}</Button>}
-                <Button variant="text" onClick={() => navigate(pathHref)}>Skip and start from the beginning</Button>
+                    ? <Button component={Link} to={attemptHref(latest.attemptId)} variant="contained">Resume diagnostic</Button>
+                    : latest?.status === 'submitted'
+                        ? <Button component={Link} to={`${coursePath}/attempts/${encodeURIComponent(latest.attemptId)}?quizId=${encodeURIComponent(quizId)}`} variant="contained">View diagnostic result</Button>
+                        : latest?.status !== 'overdue' && <Button variant="contained" onClick={() => { void start(); }} disabled={starting || uncertainStart}>{starting ? 'Starting…' : 'Start diagnostic'}</Button>}
+                <Button component={Link} to={pathHref} variant="text" disabled={starting} onClick={(event) => { if (startLock.current) event.preventDefault(); }}>Skip and start from the beginning</Button>
             </Box>
         </Tile>
     </Page>;

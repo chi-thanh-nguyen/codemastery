@@ -1,4 +1,5 @@
 import { Box, ButtonBase, Typography } from '@mui/material';
+import { Link } from 'react-router';
 import { MasteryStateChip } from './MasteryStateChip';
 import { masteryMeta, StatusPill } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
@@ -9,6 +10,7 @@ export interface SkillDetailPanelProps {
     skill: SkillView | null;
     skillsById: Map<string, SkillView>;
     onOpenLesson?: (lessonId: string) => void;
+    lessonHref?: (lessonId: string) => string;
     onSelectSkill: (skillId: string) => void;
     headingLevel?: 'h2' | 'h3';
     /** The skill's state changed since the previous read in this session (D8-14). */
@@ -21,7 +23,7 @@ const progressTone = { 'Not started': 'dashed', Completed: 'mint', Mastered: 'mi
 const progressText = { 'Not started': 'Not started', Completed: 'Completed', Mastered: 'Mastered · Counted as complete' } as const;
 
 /** Selected skill: state and meaning, latest score, prerequisites, related lessons (US-07 / DESIGN.md › S14). */
-export function SkillDetailPanel({ skill, skillsById, onOpenLesson, onSelectSkill, headingLevel = 'h2', updated = false, recommendedLessonId }: SkillDetailPanelProps) {
+export function SkillDetailPanel({ skill, skillsById, onOpenLesson, lessonHref, onSelectSkill, headingLevel = 'h2', updated = false, recommendedLessonId }: SkillDetailPanelProps) {
     if (!skill) return <Box sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, p: 3 }}>
         <Typography component={headingLevel} variant="h4">Selected skill</Typography>
         <Typography sx={{ mt: .5, color: 'text.secondary' }}>Select a skill to see related lessons and your latest score.</Typography>
@@ -49,7 +51,8 @@ export function SkillDetailPanel({ skill, skillsById, onOpenLesson, onSelectSkil
                 {skill.relatedLessons.length === 0 ? 'No published lessons are mapped to this skill yet.'
                     : <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
                         {skill.relatedLessons.map((lesson) => <Box component="li" key={lesson.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                            {onOpenLesson ? <ButtonBase onClick={() => onOpenLesson(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
+                            {lessonHref ? <ButtonBase component={Link} to={lessonHref(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
+                                : onOpenLesson ? <ButtonBase onClick={() => onOpenLesson(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
                                 : <Typography sx={{ fontWeight: 600 }}>{lesson.title}</Typography>}
                             <Box sx={{ display: 'flex', gap: .75, flexWrap: 'wrap' }}>
                                 {recommendedLessonId?.toLowerCase() === lesson.id.toLowerCase() && <StatusPill size="tag" tone="lilac" icon="route">Recommended</StatusPill>}

@@ -38,11 +38,12 @@ export interface CourseLearningPageProps {
     guidance: GuidanceEntryData[];
     skillCounts?: Record<MasteryState, number>;
     onOpenMap?: () => void;
+    mapHref?: string;
     back?: Crumb;
 }
 
 /** S7 Course workspace — canonical path with adaptive markers; recommendations never reorder it. */
-export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, back, primaryLabel, complete, lessonHref, projectionFeedback }: CourseLearningPageProps) {
+export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, complete, lessonHref, projectionFeedback }: CourseLearningPageProps) {
     const aside = <Box sx={{ display: 'grid', gap: 4 }}>
         {projectionFeedback}
         {guidance.length > 0 && <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next" />}
@@ -53,7 +54,8 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
                     <MasteryTag state={state} /><Typography className="cm-tabular" sx={{ fontWeight: 600 }}>{skillCounts[state]}</Typography>
                 </Box>)}
             </Box>
-            {onOpenMap && <Button variant="outlined" fullWidth onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
+            {mapHref ? <Button component={Link} to={mapHref} variant="outlined" fullWidth startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>
+                : onOpenMap && <Button variant="outlined" fullWidth onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
         </Box>}
     </Box>;
     return <Page aside={guidance.length || skillCounts || projectionFeedback ? aside : undefined} asideLabel="Up next and skills">
@@ -137,7 +139,7 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
             {mapLive && <Button component={Link} to={mapHref} variant="outlined" startIcon={<PresentationIcon name="map" />}>Mastery Map</Button>}
             <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>
         </Box>}
-        onOpenMap={mapLive ? () => navigate(mapHref) : undefined}
+        mapHref={mapLive ? mapHref : undefined}
         back={{ label: 'My courses', href: '/my-courses' }}
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
         projectionFeedback={projectionError?<Alert severity="warning" action={<Button onClick={refreshProjection}>Try again</Button>}>Couldn't load course skills and prerequisite advice.</Alert>:undefined}
