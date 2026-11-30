@@ -559,15 +559,15 @@ November 2026" is corrected by the merge times below.
 
 | Batch | Checkpoints | Authoritative record | PR | Merge commit (UTC merge time) · reviews |
 | --- | --- | --- | --- | --- |
-| 1 | CP-002–010 | [ADR005](docs/decisions/adaptive-learning.md) | #228 | `81806fc` (9 Nov 02:12) |
-| 2 | CP-011–018 | [ADR006](docs/decisions/course.md) | #229 | `912d432` (9 Nov 07:51) |
-| 3 | CP-019–028 | [ADR007](docs/decisions/assessment.md) | #230 | `3eeacc8` (9 Nov 13:31) |
-| 4 | CP-029–036 | [ADR008](docs/decisions/verification-and-evaluation.md) + [ADR009](docs/decisions/runtime-and-storage.md) | #231 + #233 | `b6fa24b` (10 Nov 05:47), `fe73f9a` (11 Nov 09:16) · #233: Copilot comments only |
-| 5 | CP-037–046 | [ADR010](docs/decisions/assessment.md) | #235 | `c9d1427` (13 Nov 04:29) |
-| 6 | CP-047–063 | [ADR011](docs/decisions/adaptive-learning.md) | #236 | `c80fda9` (13 Nov 05:02) · Copilot comments only |
-| 7 | CP-064–090 | [ADR012](docs/decisions/interaction-and-administration.md) | #244 | `093c659` (14 Nov 22:25) |
-| 8 | CP-091–100 | [ADR013](docs/decisions/verification-and-evaluation.md) | #245 | `7aafe96` (15 Nov 05:52) |
-| Later | AUTH-SESSION, CT16-SESSION and four related revisions | [ADR014](docs/decisions/authentication.md) | #246 | `78e783d` (17 Nov 14:32) · approved by `tihh647-ui` at `4bb1dd2` |
+| 1 | CP-002–010 | [ADR005](docs/decisions/README.md#adr005) | #228 | `81806fc` (9 Nov 02:12) |
+| 2 | CP-011–018 | [ADR006](docs/decisions/README.md#adr006) | #229 | `912d432` (9 Nov 07:51) |
+| 3 | CP-019–028 | [ADR007](docs/decisions/README.md#adr007) | #230 | `3eeacc8` (9 Nov 13:31) |
+| 4 | CP-029–036 | [ADR008](docs/decisions/README.md#adr008) + [ADR009](docs/decisions/README.md#adr009) | #231 + #233 | `b6fa24b` (10 Nov 05:47), `fe73f9a` (11 Nov 09:16) · #233: Copilot comments only |
+| 5 | CP-037–046 | [ADR010](docs/decisions/README.md#adr010) | #235 | `c9d1427` (13 Nov 04:29) |
+| 6 | CP-047–063 | [ADR011](docs/decisions/README.md#adr011) | #236 | `c80fda9` (13 Nov 05:02) · Copilot comments only |
+| 7 | CP-064–090 | [ADR012](docs/decisions/README.md#adr012) | #244 | `093c659` (14 Nov 22:25) |
+| 8 | CP-091–100 | [ADR013](docs/decisions/README.md#adr013) | #245 | `7aafe96` (15 Nov 05:52) |
+| Later | AUTH-SESSION, CT16-SESSION and four related revisions | [ADR014](docs/decisions/README.md#adr014) | #246 | `78e783d` (17 Nov 14:32) · approved by `tihh647-ui` at `4bb1dd2` |
 
 Batch 4 governs testing, clocks and runtime recovery; it has no direct screen
 effect beyond the E2E cases that exercise screens (ADR013 §§7–8). The decision

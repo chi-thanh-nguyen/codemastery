@@ -35,12 +35,17 @@ One-time setup requires separate authorization. On the Leader workstation:
 
 ```bash
 # macOS: select the installed OpenSSL 3 path explicitly when needed.
-CODEMASTERY_OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl \
-  python3 infrastructure/vm/host/recovery.py init-workstation
+export CODEMASTERY_OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl
+python3 infrastructure/vm/host/recovery.py init-workstation
 
 python3 infrastructure/vm/host/recovery.py trust-producer <producer-public-key.pem> \
   --fingerprint <independently-verified-sha256>
 ```
+
+Keep this OpenSSL 3 selection for subsequent recovery commands. For scheduled
+publication, set `CODEMASTERY_OPENSSL` to the installed OpenSSL 3 path in the
+publisher [LaunchAgent template](../infrastructure/vm/host/launchd/app.codemastery.recovery-publisher.plist)'s
+`EnvironmentVariables`; a shell export does not configure launchd.
 
 `~/CodeMasteryRecovery` is owner-only. The recipient is RSA-3072 with encrypted
 PKCS#8 private key; the login Keychain service is

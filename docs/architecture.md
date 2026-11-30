@@ -107,7 +107,7 @@ As a Learner, search the catalogue and enrol to begin learning.
 
 As a Learner, take a short initial diagnostic so the system identifies existing mastery.
 
-- An enrolled learner without mastery data is offered a diagnostic; skipping starts the default beginner path.
+- An enrolled learner is offered a diagnostic when [CT25 eligibility](decisions/adaptive-learning.md#adr011-ct25--placement-diagnostic) holds: admitted active/completed membership, stored adaptive intent enabled and policy present, a nonempty Course skill set, no stored mastery row for any Course skill, and an Assessment-selected diagnostic. Skipping starts the default beginner path.
 - Submission initializes every skill covered by that diagnostic.
 - Results appear immediately on the learner's Mastery Map.
 
@@ -132,7 +132,7 @@ As a Learner, update skill mastery after quizzes and receive guidance to skip kn
 
 - A submitted skill-tagged quiz updates assessed skills and their map.
 - Lessons covering only Mastered skills become skippable/test-out.
-- A Weak skill with an unmastered prerequisite produces an explained prerequisite remedial recommendation first.
+- A Weak skill with an unmastered direct prerequisite that has a published Lesson produces an explained prerequisite remedial recommendation first, under [ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing).
 - An advanced Lesson warns about an unmastered prerequisite without blocking access.
 - Strong-foundation and Loops-gap seeded profiles in the same Course receive different next-Lesson recommendations.
 

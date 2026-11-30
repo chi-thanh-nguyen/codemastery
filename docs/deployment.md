@@ -104,10 +104,13 @@ bash infrastructure/vm/cd/deploy-release.sh --operation plan --version v<x.y.z>
 bash infrastructure/vm/cd/deploy-release.sh --operation prepare --version v<x.y.z>
 python3 infrastructure/vm/host/recovery.py publish
 bash infrastructure/vm/cd/deploy-release.sh --operation deploy --version v<x.y.z> \
-  --recovery-set <set> --recovery-manifest-sha256 <sha256> --context-file context.json
+  --recovery-set <set> --recovery-manifest-sha256 <sha256> \
+  --context-file /absolute/path/outside-checkout/context.json
 ```
 
-`context.json` is `{"encoded": "<base64url of {\"authorization\": …, \"public_exposure_authorization\": …, \"packet_filter_verification\": …}>"}`
+Prepare the context file outside the tooling checkout before `prepare`; the driver
+requires a clean checkout, including no untracked files. Its content is
+`{"encoded": "<base64url of {\"authorization\": …, \"public_exposure_authorization\": …, \"packet_filter_verification\": …}>"}`
 with single-line references to your own records. Interactive inspection:
 `ssh -i ~/.ssh/vm-codemastery_key.pem azureuser@20.205.56.236` then
 `sudo codemastery-ops status`, `inventory` or `tls-check`.
@@ -249,7 +252,8 @@ remain separate decisions.
 
 | Failure | Safe response |
 | --- | --- |
-| `BLOCKED` | Preserve the named failed prerequisite; prepare has not captured yet. Obtain missing evidence or build a compatible separately admitted release. |
+| `BLOCKED` during `prepare` | This invocation stopped before capture; an earlier hold may still exist. Inspect `status` and retain any existing hold/recovery point. Obtain missing evidence or build a compatible separately admitted release. |
+| `BLOCKED` during `deploy` | Prepare may already have captured and held the application; a failed recovery/acknowledgement gate leaves that hold in place. Inspect `status`, preserve the hold/recovery point and satisfy the named prerequisite before retrying; use only the documented authorized resume/recovery procedure to cancel. |
 | `FAILED_CONTAINED` | Retain hold and recovery point; inspect secret-free deployment records. After a deployment-attempt marker, resume is refused even if old container IDs survive. |
 | `FAILED_CONTAINMENT_INCOMPLETE` | Treat containment as unknown; preserve evidence and request the Leader's recovery decision. |
 | Interrupted capture/hold | Inspect durable intent, original HBA and restart policies; never delete intent or restart writers blindly. Follow Recovery. |
