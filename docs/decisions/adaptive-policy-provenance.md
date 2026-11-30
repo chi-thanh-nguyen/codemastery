@@ -2,8 +2,11 @@
 
 This record preserves the 19 October 2026 CT06 proposal and its 8 November
 correction, relocated from `docs/adaptive-learning.md` without a new approval.
-Its dated findings are historical. The effective policy is ADR005 §§6–7, 13–16;
-ADR011 and ADR013 govern later runtime and practice decisions. Original wording,
+Its dated findings and unresolved labels are historical, including proposals for
+replay/reclassification that the effective contracts do not adopt. Current policy
+and settings are ADR005 §§6–7, 13–18; ADR011 §§3–16, 19–24 govern execution and
+read boundaries; ADR013 governs evaluation and fixed-Quiz practice. Current
+implementation belongs to the adaptive guide. Original wording,
 revision identifiers, exclusions and evidence below remain unchanged.
 
 [Current adaptive guide](../adaptive-learning.md) · [Decision index](README.md)

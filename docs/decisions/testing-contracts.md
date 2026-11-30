@@ -18,6 +18,13 @@ expectations. Statements about then-current files, pending integration, tooling
 and protection rules remain dated evidence, not today's implementation or gate
 verdict. The existing contribution/governance rules still apply.
 
+Current additional authority is already recorded in its owning documents:
+ADR005 §§17–18 (Settings bounds and conditional/error contracts), ADR011 §24
+(AD13 execution and nested placement), ADR012 §§22–24 (Admin admission, report
+lookup and IN08 implementation decisions), and the repository structure's
+`CT14-IN20-PLACEMENT-2026-11-28-r1`. These references do not amend the exact
+historical records below or convert author verification into independent approval.
+
 ## Bounded FE01 decisions and regression coverage
 
 **Authority and timing.** Project Leader/Owner @chi-thanh-nguyen explicitly
@@ -1054,11 +1061,10 @@ session check. The earlier records above keep their dated wording.
 | Ingress | `infrastructure/vm/tests/test-ingress-stub-backend.sh`, `test-ingress-real-backend.sh` | Cookie and Fetch Metadata only on the three exact locations; Set-Cookie pass-through; `;` rejection; real backend: issue, rotation, CSRF rejections, logout revocation through HTTPS |
 | Privileges | `test-deploy-privilege-matrix-contract.sh`, `test-postgres-privilege-matrix-containment.sh`, `test-runtime-real-backend-privileges.sh` | r3 rows pinned to the record (27 relations); grants and denials on V001–V008; sign-in, rotation, logout and reset revocation under the runtime role |
 
-**Executed on 16 November 2026** by Claude Code on the PR branch (macOS host, Docker
-Desktop 29.8.1, Java 25.0.4.1, Node 24.21.0). These results are implementation
-evidence by the author, not QA01/QA07 independent verification, CI or acceptance:
+The original author execution record is summarized, with its later review and
+failure boundaries, in [the historical evidence catalogue](../testing.md#adr014-hybrid-authentication-verification--16-november-2026).
+The verification obligations above remain the exact bounded allocation record.
 
-| Command | Result |
 
 ## IN06 complete code scope and implementation-side audit — 27 November 2026
 

@@ -83,7 +83,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /**
- * SD01/SD02/SD03 seed SQL (datasets interim-v1 and final-v1) executed by real psql against disposable,
+ * SD01–SD04 seed SQL (datasets interim-v1 and final-v1) executed by real psql against disposable,
  * Flyway-migrated PostgreSQL databases, and read back through the real Auth, catalogue, skill-graph, membership and
  * CT09 protected-material REST consumers, with an isolated MinIO for the L01 PDF provisioning. Never touches a
  * non-test database or object store.
@@ -94,6 +94,22 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     private static final String SLIDES_SHA256 = "c4b05622b87a9b45e46563a87fba220e27c7da6a89340cd0c3f409bcadb9935d";
     private static final String USERS = "01-users.sql", COURSES = "02-course-python-fundamentals.sql";
     private static final String GRAPH = "03-skill-graph-and-lesson-mapping.sql", PROFILES = "05-learner-profiles.sql";
+    private static final String ASSESSMENTS = "04-questions-quizzes-assignments.sql";
+    private static final java.time.Instant LOOPS_DEADLINE = java.time.Instant.now().plus(Duration.ofDays(30))
+            .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    private static final java.time.Instant FILES_DEADLINE = LOOPS_DEADLINE.plus(Duration.ofDays(7));
+    /**
+     * Independently reviewed Python 3 answers, NOT read from the SQL masks. One row per skill;
+     * tokens are easy/1, easy/2, medium/1, medium/2, hard/1, hard/2; digits are 1-based options.
+     * S02 medium/1 selects only assignments to total, with total initially an integer.
+     * S18 hard/1 asks which expressions are True, rather than which calls are valid.
+     */
+    private static final List<String> SD04_ANSWERS = List.of(
+            "2 4 3 34 12 4", "2 2 24 4 2 124", "1 1 124 2 2 134", "2 2 3 124 4 134",
+            "1 3 2 234 13 1", "3 2 1 234 124 2", "1 1 134 2 4 124", "1 1 1 234 13 3",
+            "2 2 123 4 1 134", "2 4 2 234 2 134", "1 2 124 3 2 123", "1 1 2 123 4 234",
+            "2 2 2 123 124 2", "1 1 4 123 124 4", "2 2 1 123 134 3", "3 1 123 4 3 234",
+            "1 1 3 124 134 3", "2 3 134 3 134 2", "2 1 123 1 4 234", "1 4 134 3 124 2");
     private static final String KEY = HexFormat.of().formatHex(randomBytes(32));
     private static final BCryptPasswordEncoder BCRYPT = new BCryptPasswordEncoder(BCryptPasswordEncoder.BCryptVersion.$2B, 14);
     private static final String INSTRUCTOR_PASSWORD = password(), LEARNER_PASSWORD = password();
@@ -237,7 +253,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeAll static void copySeedsAndReadIndependentIdentity() throws Exception {
         POSTGRES.copyFileToContainer(MountableFile.forHostPath(SEED_DIR.resolve(USERS)), "/seed/" + USERS);
-        for (String file : List.of(COURSES, GRAPH, PROFILES))
+        for (String file : List.of(COURSES, GRAPH, ASSESSMENTS, PROFILES))
             POSTGRES.copyFileToContainer(MountableFile.forHostPath(SEED_DIR.resolve(file)), "/seed/" + file);
         // Read the control file directly, independently of any SQL connection, as operators do.
         ExecResult control = POSTGRES.execInContainerWithUser("postgres", "pg_controldata");
@@ -773,7 +789,7 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
 
     static Stream<Arguments> untrustedTargetsUnderEachIsolationLevel() {
         return Stream.of("unattested", "wrong-expected-identifier", "attested-for-another-cluster", "unbound-attestation",
-                        "role-scoped-attestation", "session-impersonation", "identity-unavailable")
+                        "role-scoped-attestation", "session-impersonation", "literal-lookalike", "identity-unavailable")
                 .flatMap(target -> Stream.of("read committed", "repeatable read").map(isolation -> Arguments.of(target, isolation)));
     }
 
@@ -797,6 +813,10 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             case "role-scoped-attestation" -> execute(db, "ALTER ROLE " + POSTGRES.getUsername() + " IN DATABASE " + db
                     + " SET codemastery.seed_target = 'disposable:" + systemIdentifier + "'");
             case "session-impersonation" -> options += " -c codemastery.seed_target=disposable:" + systemIdentifier;
+            case "literal-lookalike" -> {
+                execute(db, "ALTER DATABASE " + db + " SET codemastery.seedxtarget = 'disposable:" + systemIdentifier + "'");
+                options += " -c standard_conforming_strings=off";
+            }
             case "identity-unavailable" -> {
                 attested(db);
                 String role = unprivilegedRole();
@@ -815,6 +835,9 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
             assertRejected(psql(db, COURSES, environment), "SD02 " + message);
             assertRejected(psql(db, GRAPH, environment), "SD03 " + message);
             assertRejected(psql(db, PROFILES, environment), "SD05 " + message);
+            Map<String, String> assessmentInputs = assessmentEnvironment();
+            assessmentInputs.putAll(environment);
+            assertRejected(psql(db, ASSESSMENTS, assessmentInputs), "SD04 " + message);
             // final-v1 adds a literal dataset comparison before the transaction; it must not reach a lock either.
             Map<String, String> finalInputs = finalEnvironment();
             finalInputs.putAll(environment);
@@ -1697,6 +1720,861 @@ class SampleDataSeedIntegrationTest extends AbstractIntegrationTest {
     private static String login(String email, String password) {
         return tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(Map.of("email", email, "password", password));
     }
+
+    @ParameterizedTest @ValueSource(strings = {"identity", "database"})
+    void sd04AndUpstreamGuardsIgnoreInheritedFunctionShadowing(String mode) throws Exception {
+        String db = freshDatabase();
+        String other = attested(freshDatabase());
+        Map<String, String> env = assessmentEnvironment();
+        execute(db, "CREATE SCHEMA spoof");
+        if (mode.equals("identity")) {
+            attest(db, "disposable:1");
+            env.put("CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER", "1");
+            execute(db, "CREATE FUNCTION spoof.pg_control_system() RETURNS TABLE(system_identifier bigint) LANGUAGE sql AS $$ SELECT 1::bigint $$");
+        } else {
+            execute(db, "CREATE FUNCTION spoof.current_database() RETURNS name LANGUAGE sql AS $$ SELECT '" + other + "'::name $$");
+        }
+        env.put("PGOPTIONS", "-c search_path=spoof,pg_catalog,public -c lock_timeout=250ms");
+        Run substituted = psqlCommands(db, env, "-Atc", mode.equals("identity")
+                ? "SELECT system_identifier FROM pg_control_system()" : "SELECT current_database()");
+        assertEquals(0, substituted.exitCode());
+        assertEquals(mode.equals("identity") ? "1" : other, substituted.stdout().trim(), "the inherited attack is actually effective before the seed guard");
+        String before = assessmentSnapshot(db);
+        for (String file : List.of(USERS, COURSES, GRAPH, ASSESSMENTS, PROFILES))
+            assertRejected(psql(db, file, env), "SD" + file.substring(0, 2) + " target verification failed:");
+        assertSafeEquals(before, assessmentSnapshot(db), "inherited search_path cannot substitute database or cluster identity");
+    }
+
+    @Test void sd04UnrelatedDataAndPartialUnusedDefinitionsArePreserved() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        UUID other = UUID.randomUUID();
+        execute(db, "INSERT INTO quizzes VALUES ('" + other + "','" + PYTHON + "','Independent practice','practice',300,'published')");
+        execute(db, "INSERT INTO quiz_questions VALUES ('" + UUID.randomUUID() + "','" + other + "','" + questionId(1, "easy", 1) + "',1)");
+        UUID foreignSkill = UUID.randomUUID(), foreignQuestion = UUID.randomUUID();
+        execute(db, "INSERT INTO skills VALUES ('" + foreignSkill + "','" + INTRO + "','Independent skill',NULL); "
+                + "INSERT INTO questions VALUES ('" + foreignQuestion + "','" + foreignSkill + "','Independent question','true_false','easy',ARRAY['True','False'],ARRAY[true,false])");
+        execute(db, "INSERT INTO quizzes VALUES ('" + UUID.randomUUID() + "','" + PYTHON + "','Hidden diagnostic','diagnostic',300,'hidden')");
+        String before = assessmentSnapshot(db);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        assertSafeEquals(before, assessmentSnapshot(db), "valid unrelated practice/hidden diagnostic/foreign bank survive unchanged");
+    }
+
+    /** Real production reads and grading, with the seed files loaded through psql. No mock data producer. */
+    @Test void sd04ActualAssessmentCoveragePlacementPracticeAndAssignmentConsumers() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            MockMvc mvc = fixture.mvc();
+            String owner = signIn(mvc, "instructor@example.test", INSTRUCTOR_PASSWORD, INSTRUCTOR, "Instructor", "Instructor Demo");
+            String learner = signIn(mvc, "p1@example.test", FINAL_PASSWORDS.get("p1"), final5("user/p1"), "Learner", PROFILE_NAMES.getFirst());
+            String path = "/api/courses/" + PYTHON;
+            // AD08 combined-tree oracle: the actual final bank/graph admits a same-policy true.
+            String settingsPath = path + "/adaptive-settings";
+            var settingsGet = mvc.perform(get(settingsPath).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String settingsTag = settingsGet.getHeader(HttpHeaders.ETAG);
+            assertNotNull(settingsTag);
+            String settingsBody = "{\"adaptiveEnabled\":true,\"policy\":{\"weak\":{\"numerator\":1,\"denominator\":2},"
+                    + "\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":6}}";
+            var settingsPut = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(settingsPath)
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)).header(HttpHeaders.IF_MATCH, settingsTag)
+                            .contentType(MediaType.APPLICATION_JSON).content(settingsBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.adaptiveEnabled").value(true)).andReturn().getResponse();
+            assertNull(settingsPut.getHeader(HttpHeaders.ETAG));
+            assertNull(settingsPut.getHeader(HttpHeaders.LAST_MODIFIED));
+            String summaries = mvc.perform(get(path + "/quizzes").param("size", "100").header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(82)).andReturn().getResponse().getContentAsString();
+            assertNoAnswerKeys(summaries);
+            mvc.perform(get(path + "/questions").header(HttpHeaders.AUTHORIZATION, bearer(learner))).andExpect(status().isForbidden());
+            var grading = fixture.application.getBean(com.codemastery.modules.assessment.application.service.QuizGradingService.class);
+            var allCorrect = new ArrayList<com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem>();
+            var allIncorrect = new ArrayList<com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem>();
+            var json = tools.jackson.databind.json.JsonMapper.builder().build();
+            for (int k = 1; k <= 20; k++) {
+                UUID quiz = final5("course/python/quiz/practice/" + sk(k));
+                String definition = mvc.perform(get(path + "/quizzes/" + quiz).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.questionCount").value(6))
+                        .andExpect(jsonPath("$.published").value(true)).andReturn().getResponse().getContentAsString();
+                var questions = json.readTree(definition).get("questions");
+                List<Map<String, Object>> submitted = new ArrayList<>();
+                for (int index = 0; index < 6; index++) {
+                    var item = questions.get(index);
+                    assertEquals(index + 1, item.get("position").asInt());
+                    var question = item.get("question");
+                    UUID id = UUID.fromString(question.get("id").asString());
+                    String difficulty = List.of("easy", "medium", "hard").get(index / 2);
+                    assertEquals(questionId(k, difficulty, index % 2 + 1), id);
+                    List<Boolean> expected = expectedAnswer(k, index, question.get("options").size());
+                    List<Boolean> actual = new ArrayList<>();
+                    question.get("correctOptions").forEach(value -> actual.add(value.booleanValue()));
+                    assertEquals(expected, actual, "owner key matches independent answer for " + id);
+                    allCorrect.add(new com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem(id, expected, actual));
+                    allIncorrect.add(new com.codemastery.modules.assessment.application.service.QuizGradingService.GradingItem(id,
+                            java.util.Collections.nCopies(expected.size(), false), actual));
+                    submitted.add(Map.of("questionId", id, "selectedOptions", expected));
+                }
+                String attemptPath = path + "/quizzes/" + quiz + "/attempts";
+                String started = mvc.perform(post(attemptPath).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                        .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+                assertNoAnswerKeys(started);
+                String attempt = json.readTree(started).get("attemptId").asString();
+                String result = mvc.perform(post(attemptPath + "/" + attempt + "/submission").contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("answers", submitted))).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.scorePercentage").value(100))
+                        .andExpect(jsonPath("$.answers[*].correct", everyItem(is(true))))
+                        .andReturn().getResponse().getContentAsString();
+                assertNoAnswerKeys(result);
+            }
+            assertEquals(new java.math.BigDecimal("100.00"), grading.grade(allCorrect).scorePercentage());
+            assertEquals(new java.math.BigDecimal("0.00"), grading.grade(allIncorrect).scorePercentage());
+            var mixed = new ArrayList<>(allCorrect.subList(0, 60));
+            mixed.addAll(allIncorrect.subList(60, 120));
+            assertEquals(new java.math.BigDecimal("50.00"), grading.grade(mixed).scorePercentage());
+            // Submitted SD04 practice history freezes a changed threshold, including a disabling request.
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(settingsPath)
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)).header(HttpHeaders.IF_MATCH, settingsTag)
+                            .contentType(MediaType.APPLICATION_JSON).content(settingsBody.replace("true", "false").replace("\"numerator\":1,\"denominator\":2", "\"numerator\":1,\"denominator\":3")))
+                    .andExpect(status().isConflict());
+            String persisted = assessmentSnapshot(db);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertSafeEquals(persisted, assessmentSnapshot(db), "real captured and graded history is immutable on reload");
+
+            // Read the complete, valid six-per-skill coverage through AS18 with actual Instructor admission.
+            withSeedIdentity(INSTRUCTOR, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR, () -> {
+                var bank = fixture.application.getBean(com.codemastery.modules.assessment.application.service.QuestionBankService.class);
+                Set<UUID> skills = java.util.stream.IntStream.rangeClosed(1, 20).mapToObj(k -> final5("course/python/skill/" + sk(k)))
+                        .collect(java.util.stream.Collectors.toSet());
+                var coverage = bank.readCoverage(PYTHON, skills);
+                assertEquals(PYTHON, coverage.courseId());
+                assertEquals(skills, coverage.questionCounts().keySet());
+                assertTrue(coverage.questionCounts().values().stream().allMatch(value -> value == 6L));
+            });
+            withSeedIdentity(final5("user/p2"), com.codemastery.modules.auth.domain.model.Role.LEARNER, () -> {
+                var transaction = seedReadTransaction(fixture);
+                transaction.executeWithoutResult(ignored -> {
+                    var offer = fixture.application.getBean(com.codemastery.modules.adaptive.application.mastery.PlacementDiagnosticService.class)
+                            .readPlacementOffer(PYTHON);
+                    assertTrue(offer.placementOffered());
+                    assertEquals(final5("course/python/quiz/placement"), offer.placementQuizId());
+                    var quizzes = fixture.application.getBean(com.codemastery.modules.assessment.application.service.QuizService.class);
+                    for (int k = 1; k <= 20; k++) {
+                        UUID skill = final5("course/python/skill/" + sk(k));
+                        var profiles = quizzes.readPracticeQuizProfiles(PYTHON, Set.of(skill));
+                        assertEquals(4, profiles.size(), "mixed plus three uniform profiles per skill");
+                        var candidates = profiles.stream().map(profile -> new com.codemastery.modules.adaptive.application.decision.PracticeDifficultySelector.PracticeQuiz(
+                                profile.quizId(), profile.title(), profile.difficulties())).toList();
+                        for (MasteryState state : MasteryState.values()) {
+                            String expectedLevel = switch (state) { case UNKNOWN, WEAK -> "easy"; case LEARNING -> "medium"; case MASTERED -> "hard"; };
+                            var choice = com.codemastery.modules.adaptive.application.decision.PracticeDifficultySelector.recommendPractice(true,
+                                    List.of(new com.codemastery.modules.adaptive.application.decision.PracticeDifficultySelector.PracticeSkill(skill, SKILLS.get(k - 1), state)), candidates).orElseThrow();
+                            assertEquals(final5("course/python/quiz/practice/" + sk(k) + "/" + expectedLevel), choice.quizId());
+                            assertFalse(choice.fallback());
+                        }
+                    }
+                });
+                for (java.time.Instant instant : List.of(LOOPS_DEADLINE.minusNanos(1000), LOOPS_DEADLINE, LOOPS_DEADLINE.plusNanos(1000))) {
+                    var assignments = new com.codemastery.modules.assessment.application.service.AssignmentService(
+                            fixture.application.getBean(com.codemastery.modules.assessment.domain.repository.AssignmentRepository.class),
+                            fixture.application.getBean(com.codemastery.modules.course.application.service.CourseAccessService.class),
+                            fixture.application.getBean(com.codemastery.modules.auth.application.service.UserAccountService.class),
+                            java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC));
+                    transaction.executeWithoutResult(ignored -> assertEquals(instant.isBefore(LOOPS_DEADLINE),
+                            assignments.readForLearner(PYTHON, final5("course/python/assignment/loops")).open(), "exclusive CT10 deadline"));
+                }
+            });
+            mvc.perform(get(path + "/assignments").header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+            for (String key : List.of("loops", "files"))
+                mvc.perform(get(path + "/assignments/" + final5("course/python/assignment/" + key)).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.open").value(true))
+                        .andExpect(jsonPath("$.instructions", allOf(containsString("PDF"), containsString("ZIP"))));
+            // Successful grading and rule inputs do not claim an AD13-driven profile journey.
+            // The fresh-load oracle separately proves that the seeds create no runtime/history rows.
+        }
+    }
+
+    /**
+     * PR #313 (AD16/CO15) CT33 reads over the integrated Final dataset before any assessment: the persisted graph and
+     * mappings pass the Course-owned ancestry checks, every skill reads Unknown, warnings are exactly each skill's direct
+     * prerequisites (ADR011 §7), placement is offered (§11), practice targets Easy (ADR013 §19.6), and no mastery,
+     * recommendation or attempt history is fabricated. Oracles come from the ADR013 §4.2 table, not from the SQL.
+     */
+    @Test void ad16ReadsServeTheUnassessedFinalDatasetThroughApprovedOperations() throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            MockMvc mvc = fixture.mvc();
+            var json = tools.jackson.databind.json.JsonMapper.builder().build();
+            String owner = signIn(mvc, "instructor@example.test", INSTRUCTOR_PASSWORD, INSTRUCTOR, "Instructor", "Instructor Demo");
+            String learner = signIn(mvc, "p2@example.test", FINAL_PASSWORDS.get("p2"), final5("user/p2"), "Learner", PROFILE_NAMES.get(1));
+            String seeded = assessmentSnapshot(db);
+            Map<UUID, Set<String>> prerequisites = new HashMap<>();
+            Map<UUID, String> lessonOf = new HashMap<>();
+            for (int chapter = 1, k = 1; chapter <= CHAPTER_SIZES.length; chapter++)
+                for (int position = 1; position <= CHAPTER_SIZES[chapter - 1]; position++, k++) {
+                    prerequisites.put(final5("course/python/skill/" + sk(k)), new java.util.TreeSet<>());
+                    lessonOf.put(final5("course/python/skill/" + sk(k)), final5("course/python/chapter/" + chapter + "/lesson/" + position).toString());
+                }
+            for (String edge : EDGES) {
+                String[] pair = edge.split(">");
+                prerequisites.get(final5("course/python/skill/" + sk(Integer.parseInt(pair[0]))))
+                        .add(final5("course/python/skill/" + sk(Integer.parseInt(pair[1]))).toString());
+            }
+            String path = "/api/courses/" + PYTHON;
+            List<String> bodies = new ArrayList<>();
+            for (String[] read : List.of(new String[] {learner, path + "/mastery-map"},
+                    new String[] {owner, "/api/instructor/courses/" + PYTHON + "/learners/" + final5("user/p2") + "/mastery-map"})) {
+                String body = mvc.perform(get(read[1]).header(HttpHeaders.AUTHORIZATION, bearer(read[0]))).andExpect(status().isOk())
+                        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andReturn().getResponse().getContentAsString();
+                bodies.add(body);
+                var map = json.readTree(body);
+                assertEquals(PYTHON.toString(), map.get("courseId").asString());
+                assertEquals(final5("user/p2").toString(), map.get("learnerId").asString());
+                assertTrue(map.get("adaptiveEnabled").asBoolean());
+                assertEquals(20, map.get("skills").size());
+                Set<UUID> seen = new java.util.HashSet<>();
+                for (var skill : map.get("skills")) {
+                    UUID id = UUID.fromString(skill.get("id").asString());
+                    assertTrue(seen.add(id) && prerequisites.containsKey(id), "known Course skill " + id);
+                    assertEquals("unknown", skill.get("state").asString());
+                    assertTrue(skill.get("latestScore").isNull() && skill.get("latestAssessedAt").isNull(), "no fabricated evidence");
+                    Set<String> actual = new java.util.TreeSet<>();
+                    skill.get("prerequisiteSkillIds").forEach(value -> actual.add(value.asString()));
+                    assertEquals(prerequisites.get(id), actual, "ADR013 §4.2 edges of " + id);
+                    assertEquals(1, skill.get("relatedLessonIds").size());
+                    assertEquals(lessonOf.get(id), skill.get("relatedLessonIds").get(0).asString(), "Lk maps Sk");
+                }
+            }
+            String guidance = mvc.perform(get(path + "/adaptive-guidance").header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.adaptiveEnabled").value(true))
+                    .andExpect(jsonPath("$.placementOffered").value(true))
+                    .andExpect(jsonPath("$.placementQuizId").value(final5("course/python/quiz/placement").toString()))
+                    .andExpect(jsonPath("$.currentRecommendation").value(org.hamcrest.Matchers.nullValue()))
+                    .andReturn().getResponse().getContentAsString();
+            bodies.add(guidance);
+            Map<String, Set<String>> warnings = new HashMap<>();
+            for (var lesson : json.readTree(guidance).get("lessons")) {
+                Set<String> skills = new java.util.TreeSet<>();
+                lesson.get("unmasteredPrerequisiteSkillIds").forEach(value -> skills.add(value.asString()));
+                warnings.put(lesson.get("lessonId").asString(), skills);
+            }
+            assertEquals(20, warnings.size());
+            for (var entry : lessonOf.entrySet()) assertEquals(prerequisites.get(entry.getKey()), warnings.get(entry.getValue()), "warning skills");
+            for (int k = 1; k <= 20; k++) {
+                UUID skill = final5("course/python/skill/" + sk(k));
+                bodies.add(mvc.perform(get(path + "/lessons/" + lessonOf.get(skill) + "/practice-recommendation")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(learner))).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.recommendation.quizId").value(final5("course/python/quiz/practice/" + sk(k) + "/easy").toString()))
+                        .andExpect(jsonPath("$.recommendation.quizTitle").value(SKILLS.get(k - 1) + " practice (Easy)"))
+                        .andExpect(jsonPath("$.recommendation.skillId").value(skill.toString()))
+                        .andExpect(jsonPath("$.recommendation.skillState").value("unknown"))
+                        .andExpect(jsonPath("$.recommendation.fallback").value(false))
+                        .andReturn().getResponse().getContentAsString());
+            }
+            bodies.add(mvc.perform(get("/api/me/recommendations").header(HttpHeaders.AUTHORIZATION, bearer(learner))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].courseId").value(PYTHON.toString()))
+                    .andExpect(jsonPath("$.content[0].recommendation").value(org.hamcrest.Matchers.nullValue()))
+                    .andReturn().getResponse().getContentAsString());
+            String instructor = "/api/instructor/courses/" + PYTHON + "/learners";
+            bodies.add(mvc.perform(get(instructor).header(HttpHeaders.AUTHORIZATION, bearer(owner))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.content[*].membershipStatus", everyItem(is("active"))))
+                    .andExpect(jsonPath("$.content[*].completedLessons", everyItem(is(0))))
+                    .andExpect(jsonPath("$.content[*].totalLessons", everyItem(is(20))))
+                    .andExpect(jsonPath("$.content[*].masteryCounts.unknown", everyItem(is(20))))
+                    .andExpect(jsonPath("$.content[*].currentRecommendation", everyItem(org.hamcrest.Matchers.nullValue())))
+                    .andReturn().getResponse().getContentAsString());
+            for (String history : List.of("/recommendations", "/attempts"))
+                bodies.add(mvc.perform(get(instructor + "/" + final5("user/p1") + history).header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0)).andReturn().getResponse().getContentAsString());
+            bodies.forEach(SampleDataSeedIntegrationTest::assertNoAnswerKeys);
+            assertSafeEquals(seeded, assessmentSnapshot(db), "AD16 reads never write");
+            assertEquals(List.of("0|0|0|0|0|0|0"), rows(db, "SELECT (SELECT count(*) FROM learner_skill_masteries), "
+                    + "(SELECT count(*) FROM path_recommendations), (SELECT count(*) FROM lesson_progress), (SELECT count(*) FROM attempts), "
+                    + "(SELECT count(*) FROM attempt_answers), (SELECT count(*) FROM submissions), (SELECT count(*) FROM notifications)"),
+                    "no mastery, recommendation, progress, attempt, submission or notification row");
+        }
+    }
+
+    /**
+     * SD04 against the real AttemptService start (Course FOR UPDATE guard, READ COMMITTED) on a partial, unused Quiz.
+     * seed-first: the start waits behind the seed's Course lock and then captures the completed six-question Quiz.
+     * application-first: the start holds its guard, captures the five persisted questions and commits; the waiting seed
+     * then refuses to complete the now-used Quiz. Neither order deadlocks or captures a partial definition mid-load.
+     */
+    @ParameterizedTest @ValueSource(strings = {"seed-first", "application-first"})
+    void sd04SerializesWithTheRealAttemptStartInBothOrders(String order) throws Exception {
+        try (ConsumerFixture fixture = ConsumerFixture.open()) {
+            String db = fixture.database;
+            loadFinal(db, USERS, COURSES, GRAPH);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertFinalLoaded(db, PROFILES);
+            UUID quiz = final5("course/python/quiz/practice/S01");
+            execute(db, "DELETE FROM quiz_questions WHERE quiz_id = '" + quiz + "' AND position = 6");
+            MockMvc mvc = fixture.mvc();
+            String learner = signIn(mvc, "p1@example.test", FINAL_PASSWORDS.get("p1"), final5("user/p1"), "Learner", PROFILE_NAMES.getFirst());
+            String attemptPath = "/api/courses/" + PYTHON + "/quizzes/" + quiz + "/attempts";
+            var pool = workers(2, Set.of(db));
+            try {
+                Future<Run> seed;
+                Future<Integer> start;
+                try (Connection holder = connect(db)) {
+                    holder.setAutoCommit(false);
+                    if (order.equals("seed-first")) {
+                        holder.createStatement().execute("LOCK TABLE public.quiz_questions IN ACCESS EXCLUSIVE MODE");
+                        seed = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                        awaitWaiters(holder, "quiz_questions", 1);
+                        start = pool.submit(() -> mvc.perform(post(attemptPath).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                                .andReturn().getResponse().getStatus());
+                        awaitWaiters(holder, "courses", 1);
+                    } else {
+                        holder.createStatement().execute("SELECT id FROM public.quizzes WHERE id = '" + quiz + "' FOR UPDATE");
+                        start = pool.submit(() -> mvc.perform(post(attemptPath).header(HttpHeaders.AUTHORIZATION, bearer(learner)))
+                                .andReturn().getResponse().getStatus());
+                        awaitLockWaiter(holder, "transactionid");
+                        seed = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                        awaitWaiters(holder, "courses", 1);
+                    }
+                    holder.rollback();
+                }
+                assertEquals(201, start.get(60, TimeUnit.SECONDS), "the real start succeeds in either order");
+                Run loaded = seed.get(60, TimeUnit.SECONDS);
+                String captured = order.equals("seed-first") ? "6" : "5";
+                if (order.equals("seed-first")) assertSucceeded(loaded);
+                else assertRejected(loaded, "SD04 an Attempt freezes Quiz membership; refusing to complete a used Quiz");
+                assertEquals(List.of(captured + "|" + captured), rows(db, "SELECT (SELECT count(*) FROM quiz_questions WHERE quiz_id = '" + quiz
+                        + "'), (SELECT count(*) FROM attempt_answers a JOIN attempts t ON t.id = a.attempt_id WHERE t.quiz_id = '" + quiz + "')"),
+                        "membership and captured answers agree: " + order);
+            } finally { shutdownPool(pool); }
+        }
+    }
+
+    private static void awaitLockWaiter(Connection holder, String lockType) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+        try (var query = holder.prepareStatement("SELECT count(*) FROM pg_locks WHERE locktype = ? AND NOT granted")) {
+            query.setString(1, lockType);
+            while (System.nanoTime() < deadline) {
+                try (var result = query.executeQuery()) { result.next(); if (result.getInt(1) >= 1) return; }
+                Thread.sleep(50);
+            }
+        }
+        fail("no " + lockType + " lock waiter appeared");
+    }
+
+    private static void assertNoAnswerKeys(String body) {
+        assertThat(body, allOf(not(containsString("correctOptions")), not(containsString("correct_options"))));
+    }
+
+    private static org.springframework.transaction.support.TransactionTemplate seedReadTransaction(ConsumerFixture fixture) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(fixture.application.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setReadOnly(true);
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return tx;
+    }
+
+    private static void withSeedIdentity(UUID user, com.codemastery.modules.auth.domain.model.Role role, CheckedAction action) throws Exception {
+        var old = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(user, role);
+        context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+        try { action.run(); } finally { org.springframework.security.core.context.SecurityContextHolder.setContext(old); }
+    }
+
+
+    @Test void sd04ControlledPython3ChecksValidateRealSnippetsAndOptions() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        List<Map<String, Object>> payload = new ArrayList<>();
+        for (int k = 1; k <= 20; k++) for (String difficulty : List.of("easy", "medium", "hard")) for (int n = 1; n <= 2; n++) {
+            try (var connection = connect(db); var query = connection.prepareStatement("SELECT prompt, options FROM questions WHERE id=?")) {
+                query.setObject(1, questionId(k, difficulty, n));
+                try (var row = query.executeQuery()) {
+                    assertTrue(row.next());
+                    payload.add(Map.of("key", sk(k) + "/" + difficulty + "/" + n, "prompt", row.getString(1),
+                            "options", List.of((String[]) row.getArray(2).getArray())));
+                }
+            }
+        }
+        // Fixed, local Python test probes only. No runtime feature, package, shared target or credential.
+        String oracle = """
+                import ast, contextlib, io, json, re, sys
+                questions = {q['key']: q for q in json.load(sys.stdin)}
+                checks = 0
+                def check(value, expected):
+                    global checks
+                    assert value == expected, (value, expected)
+                    checks += 1
+                def code(key):
+                    return re.search(r'```python\\n(.*?)\\n```', questions[key]['prompt'], re.S).group(1)
+                for key, q in questions.items():
+                    for block in re.findall(r'```python\\n(.*?)\\n```', q['prompt'], re.S):
+                        compile(block, key, 'exec')
+                        checks += 1
+                def run(key):
+                    namespace = {'input': lambda: '0'}
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        exec(code(key), namespace)
+                    return namespace, output.getvalue()
+                for key, field, expected in [
+                    ('S07/medium/1', 'grade', 'A'), ('S07/medium/2', 'label', 'mild'),
+                    ('S08/medium/2', 'count', 4), ('S08/hard/2', 'n', 1),
+                    ('S09/medium/2', 'total', 10), ('S16/hard/1', 'r', None),
+                    ('S17/easy/2', 'count', 0), ('S17/medium/2', 'res', 10)]:
+                    check(run(key)[0][field], expected)
+                for key, expected in [('S08/easy/1', ''), ('S08/medium/2', '1\\n2\\n3\\n'),
+                    ('S10/medium/1', '0\\n1\\n'), ('S10/medium/2', '0\\n1\\n3\\n'),
+                    ('S15/medium/1', ''), ('S16/hard/1', '5\\n'), ('S17/easy/2', '0\\n'),
+                    ('S19/easy/1', 'Cannot divide by zero\\n')]:
+                    check(run(key)[1], expected)
+                for key, expected in [('S02/hard/1', NameError), ('S15/hard/2', NameError), ('S17/hard/2', UnboundLocalError)]:
+                    try: run(key)
+                    except Exception as error: check(type(error), expected)
+                    else: raise AssertionError(key)
+                area = run('S16/easy/1')[0]['area']
+                check(area(area(1,2),5), 10)
+                check(run('S16/medium/2')[0]['f'](5), 6)
+                # Each candidate is evaluated independently; no source answer mask is an oracle.
+                for key, namespace, predicate, expected in [
+                    ('S03/medium/1', {}, lambda x: x == 14, [1,2,4]),
+                    ('S03/hard/2', {}, lambda x: type(x) is int, [1,3,4]),
+                    ('S04/medium/2', {}, lambda x: x == 'HiHi', [1,2,4]),
+                    ('S04/hard/2', {'word':'Python'}, lambda x: True, [1,3,4]),
+                    ('S05/medium/2', {}, lambda x: True, [2,3,4]),
+                    ('S05/hard/1', {'n':5}, lambda x: isinstance(x,str), [1,3]),
+                    ('S06/medium/2', {'day':'Sat'}, lambda x: x is True, [2,3,4]),
+                    ('S06/hard/1', {}, lambda x: x is True, [1,2,4]),
+                    ('S09/medium/1', {}, lambda x: len(x)==3, [1,2,3]),
+                    ('S11/medium/1', {'scores':[72,85,90]}, lambda x: x is True, [1,2,4]),
+                    ('S11/hard/2', {'nums':[1,2]}, lambda x: x == [1,2] and x is not namespace_nums, [1,2,3]),
+                    ('S13/hard/1', {}, lambda x: isinstance(x,set), [1,2,4]),
+                    ('S14/medium/2', {}, lambda x: hash(x) is not None, [1,2,3]),
+                    ('S14/hard/1', {'d':{'x':10,'y':20}}, lambda x: True, [1,2,4]),
+                    ('S16/medium/1', run('S16/medium/1')[0], lambda x: x==3, [1,2,3]),
+                    ('S18/medium/1', {}, lambda x: x=='a-b', [1,3,4]),
+                    ('S18/hard/1', {'text':'  hi  '}, lambda x: x is True, [1,3,4])]:
+                    found=[]
+                    namespace_nums=namespace.get('nums')
+                    for index, option in enumerate(questions[key]['options'],1):
+                        try: valid=predicate(eval(option,dict(namespace)))
+                        except (ValueError,TypeError,IndexError,KeyError,NameError): valid=False
+                        if valid: found.append(index)
+                    check(found, expected)
+                found=[]
+                for index, option in enumerate(questions['S02/medium/1']['options'],1):
+                    namespace={'total':10}
+                    try:
+                        tree=ast.parse(option)
+                        exec(compile(tree,'S02','exec'),namespace)
+                        assigns_total=any(isinstance(node,ast.Name) and isinstance(node.ctx,ast.Store) and node.id=='total' for node in ast.walk(tree))
+                    except SyntaxError: assigns_total=False
+                    if assigns_total: found.append(index)
+                check(found,[2,4])
+                # Concrete counterexamples for the corrected SD02 generalizations.
+                check(type('a,b'.split(',')),list)
+                check(type('hi'.startswith('h')),bool)
+                check(type('hi'.find('h')),int)
+                try: hash(([1],))
+                except TypeError: checks += 1
+                else: raise AssertionError('a tuple containing a list is not hashable')
+                def outer():
+                    local=10
+                    return lambda: local
+                check(outer()(),10)
+                print('Python semantic checks:',checks)
+                """;
+        Process process = new ProcessBuilder("python3", "-c", oracle).redirectErrorStream(true).start();
+        try {
+            try (var input = process.getOutputStream()) {
+                input.write(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsBytes(payload));
+            }
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS), "controlled Python probes finish");
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertEquals(0, process.exitValue(), output);
+            assertTrue(output.startsWith("Python semantic checks:"), output);
+        } finally {
+            if (process.isAlive()) { process.destroyForcibly(); assertTrue(process.waitFor(5, TimeUnit.SECONDS)); }
+        }
+    }
+
+
+    @Test void sd04UpstreamSelectorsIgnoreShadowedEqualityBeforeTheTransaction() throws Exception {
+        String db = attested(freshDatabase());
+        execute(db, "CREATE SCHEMA spoof; CREATE FUNCTION spoof.equal_text(text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$; "
+                + "CREATE OPERATOR spoof.= (LEFTARG=text, RIGHTARG=text, FUNCTION=spoof.equal_text)");
+        Map<String, String> env = finalEnvironment();
+        env.put("PGOPTIONS", "-c search_path=spoof,pg_catalog,public -c lock_timeout=250ms");
+        env.put("CODEMASTERY_SEED_DATASET", "unsupported");
+        Run substituted = psqlCommands(db, env, "-Atc", "SELECT 'unsupported' IN ('interim-v1','final-v1'), 'unsupported' = 'final-v1'");
+        assertEquals(0, substituted.exitCode());
+        assertEquals("t|t", substituted.stdout().trim(), "unqualified original selector expressions are demonstrably shadowed");
+        String before = snapshot(db);
+        try (Connection holder = connect(db)) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute("LOCK TABLE users,courses IN ACCESS EXCLUSIVE MODE");
+            for (String file : List.of(USERS, COURSES))
+                assertRejected(psql(db, file, env), "SD" + file.substring(0, 2) + " requires seed_dataset interim-v1 or final-v1.");
+            holder.rollback();
+        }
+        assertSafeEquals(before, snapshot(db), "invalid selector fails before any lock even with a shadowed equality operator");
+    }
+
+    /**
+     * SD-R-NS-02: an exact-type overload in a later search_path schema outranks a polymorphic pg_catalog candidate, so
+     * keeping {@code public} on the transaction path let {@code public.unnest(text[])} forge the catalog attestation of
+     * an un-attested database. Every loader must refuse before any data lock.
+     */
+    @Test void seedsIgnorePublicOverloadsThatForgeTheCatalogAttestation() throws Exception {
+        String db = freshDatabase();
+        execute(db, "ALTER DATABASE " + db + " SET work_mem = '8MB'");
+        String forged = "codemastery.seed_target=disposable:" + systemIdentifier;
+        execute(db, "CREATE FUNCTION public.unnest(text[]) RETURNS SETOF text LANGUAGE sql AS $$ SELECT '" + forged + "'::text $$");
+        Map<String, String> env = assessmentEnvironment();
+        env.put("PGOPTIONS", "-c lock_timeout=250ms");
+        Run substituted = psqlCommands(db, env, "-Atc", "SET search_path = pg_catalog, public; "
+                + "SELECT s FROM pg_catalog.pg_db_role_setting r CROSS JOIN LATERAL unnest(r.setconfig) AS s "
+                + "WHERE r.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()) AND r.setrole = 0");
+        assertEquals(0, substituted.exitCode());
+        assertEquals(forged, substituted.stdout().trim(), "the overload actually forges the attestation under pg_catalog, public");
+        String before = assessmentSnapshot(db);
+        try (Connection holder = connect(db)) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute("LOCK TABLE users, courses IN ACCESS EXCLUSIVE MODE");
+            for (String file : List.of(USERS, COURSES, GRAPH, ASSESSMENTS, PROFILES))
+                assertRejected(psql(db, file, env), "SD" + file.substring(0, 2)
+                        + " target verification failed: database is not attested as a disposable seed target");
+            holder.rollback();
+        }
+        assertSafeEquals(before, assessmentSnapshot(db), "a forged attestation writes nothing");
+    }
+
+    /** SD-R-NS-02: public array-equality operators must not hide a conflicting persisted answer key or option list. */
+    @Test void sd04ConflictChecksIgnorePublicArrayEqualityOverloads() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        UUID question = questionId(1, "easy", 1);
+        execute(db, "UPDATE questions SET correct_options = ARRAY[true,false] WHERE id = '" + question + "'");
+        execute(db, "CREATE FUNCTION public.same_bools(boolean[], boolean[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$; "
+                + "CREATE OPERATOR public.= (LEFTARG = boolean[], RIGHTARG = boolean[], FUNCTION = public.same_bools); "
+                + "CREATE FUNCTION public.same_texts(text[], text[]) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$; "
+                + "CREATE OPERATOR public.= (LEFTARG = text[], RIGHTARG = text[], FUNCTION = public.same_texts)");
+        Run substituted = psqlCommands(db, assessmentEnvironment(), "-Atc", "SET search_path = pg_catalog, public; "
+                + "SELECT ARRAY[true]::boolean[] = ARRAY[false]::boolean[], ARRAY['a']::text[] = ARRAY['b']::text[]");
+        assertEquals(0, substituted.exitCode());
+        assertEquals("t|t", substituted.stdout().trim(), "the public overloads actually win under pg_catalog, public");
+        String before = assessmentSnapshot(db);
+        assertRejected(psql(db, ASSESSMENTS, assessmentEnvironment()), "SD04 Question " + question + " conflicts with an existing Question");
+        assertSafeEquals(before, assessmentSnapshot(db), "the corrupted answer key is reported, never silently accepted");
+    }
+
+    private static Map<String, String> assessmentEnvironment() {
+        Map<String, String> env = finalEnvironment();
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", LOOPS_DEADLINE.toString());
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", FILES_DEADLINE.toString());
+        return env;
+    }
+
+    private static UUID questionId(int skill, String difficulty, int number) {
+        return final5("course/python/skill/" + sk(skill) + "/question/" + difficulty + "/" + number);
+    }
+
+    private static List<Boolean> expectedAnswer(int skill, int index, int size) {
+        String digits = SD04_ANSWERS.get(skill - 1).split(" ")[index];
+        return java.util.stream.IntStream.rangeClosed(1, size).mapToObj(i -> digits.contains("" + i)).toList();
+    }
+
+    private static String assessmentSnapshot(String db) throws SQLException {
+        StringBuilder result = new StringBuilder(snapshot(db));
+        for (String table : List.of("questions", "quizzes", "quiz_questions", "assignments", "attempts", "attempt_answers", "submissions"))
+            result.append('\n').append(table).append(rows(db, "SELECT xmin::text, row_to_json(r)::text FROM public." + table + " r ORDER BY id"));
+        return result.toString();
+    }
+
+    private static void assertAssessmentDataset(String db) throws Exception {
+        assertEquals(List.of("120|82|280|2"), rows(db, "SELECT (SELECT count(*) FROM questions), "
+                + "(SELECT count(*) FROM quizzes), (SELECT count(*) FROM quiz_questions), (SELECT count(*) FROM assignments)"));
+        Set<UUID> expectedQuestions = new java.util.HashSet<>();
+        for (int k = 1; k <= 20; k++) {
+            int index = 0;
+            for (String difficulty : List.of("easy", "medium", "hard")) for (int n = 1; n <= 2; n++) {
+                UUID id = questionId(k, difficulty, n);
+                expectedQuestions.add(id);
+                try (var connection = connect(db); var query = connection.prepareStatement("SELECT skill_id, prompt, kind, difficulty, options, correct_options FROM questions WHERE id=?")) {
+                    query.setObject(1, id);
+                    try (var row = query.executeQuery()) {
+                        assertTrue(row.next(), "missing " + sk(k) + "/" + difficulty + "/" + n);
+                        assertEquals(final5("course/python/skill/" + sk(k)), row.getObject(1));
+                        assertEquals(difficulty, row.getString(4));
+                        String[] options = (String[]) row.getArray(5).getArray();
+                        Boolean[] answer = (Boolean[]) row.getArray(6).getArray();
+                        var definition = new com.codemastery.modules.assessment.domain.model.Question(id, (UUID) row.getObject(1),
+                                row.getString(2), row.getString(3), difficulty, options, answer);
+                        com.codemastery.modules.assessment.application.service.QuestionSelectionService.requireValidDefinition(definition);
+                        assertEquals(options.length, Set.of(options).size(), "duplicate options at " + id);
+                        assertEquals(expectedAnswer(k, index, options.length), Arrays.asList(answer), "independent Python answer at " + sk(k) + "/" + difficulty + "/" + n);
+                        assertFalse(row.next());
+                    }
+                }
+                index++;
+            }
+        }
+        assertEquals(expectedQuestions.stream().map(UUID::toString).sorted().toList(), rows(db, "SELECT id FROM questions ORDER BY id"));
+        List<String> members = new ArrayList<>(), quizzes = new ArrayList<>();
+        String placement = "course/python/quiz/placement", finalTest = "course/python/quiz/final-test";
+        quizzes.add(final5(placement) + "|" + PYTHON + "|diagnostic|published|20");
+        quizzes.add(final5(finalTest) + "|" + PYTHON + "|test|published|20");
+        for (int k = 1; k <= 20; k++) {
+            String mixed = "course/python/quiz/practice/" + sk(k);
+            quizzes.add(final5(mixed) + "|" + PYTHON + "|practice|published|6");
+            int position = 0;
+            for (String difficulty : List.of("easy", "medium", "hard")) {
+                String uniform = mixed + "/" + difficulty;
+                String label = difficulty.substring(0, 1).toUpperCase(Locale.ROOT) + difficulty.substring(1);
+                assertEquals(List.of(SKILLS.get(k - 1) + " practice (" + label + ")"), rows(db, "SELECT title FROM quizzes WHERE id='" + final5(uniform) + "'"));
+                quizzes.add(final5(uniform) + "|" + PYTHON + "|practice|published|2");
+                for (int n = 1; n <= 2; n++) {
+                    UUID question = questionId(k, difficulty, n);
+                    members.add(memberRow(mixed, ++position, question));
+                    members.add(memberRow(uniform, n, question));
+                }
+            }
+            if (k <= 10) {
+                members.add(memberRow(placement, (k - 1) * 2 + 1, questionId(k, "easy", 1)));
+                members.add(memberRow(placement, (k - 1) * 2 + 2, questionId(k, "medium", 1)));
+            }
+            members.add(memberRow(finalTest, k, questionId(k, "hard", 1)));
+        }
+        assertEquals(quizzes.stream().sorted().toList(), rows(db, "SELECT q.id, q.course_id, q.kind, q.publication_status, count(m.id) FROM quizzes q "
+                + "LEFT JOIN quiz_questions m ON m.quiz_id=q.id GROUP BY q.id ORDER BY q.id"));
+        assertEquals(members.stream().sorted().toList(), rows(db, "SELECT id, quiz_id, question_id, position FROM quiz_questions ORDER BY id"));
+        assertEquals(List.of("0"), rows(db, "SELECT count(*) FROM quizzes WHERE time_limit_seconds <= 0 OR time_limit_seconds > 7200"));
+        assertEquals(List.of("0"), rows(db, "SELECT count(*) FROM quiz_questions m JOIN quizzes z ON z.id=m.quiz_id "
+                + "JOIN questions q ON q.id=m.question_id JOIN skills s ON s.id=q.skill_id WHERE s.course_id<>z.course_id"));
+        assertEquals(List.of(final5("course/python/assignment/loops") + "|" + PYTHON + "|" + final5("course/python/chapter/3/lesson/3") + "|published",
+                        final5("course/python/assignment/files") + "|" + PYTHON + "|" + final5("course/python/chapter/6/lesson/3") + "|published"),
+                rows(db, "SELECT id, course_id, lesson_id, publication_status FROM assignments ORDER BY id"));
+        assertEquals(List.of("true|true"), rows(db, "SELECT bool_and(instructions LIKE '%PDF%' AND instructions LIKE '%ZIP%'), "
+                + "bool_and(deadline_at > clock_timestamp()) FROM assignments"));
+        assertEquals(List.of(), rows(db, nonEmptyTablesExcept("'users','courses','chapters','lessons','learning_materials',"
+                + "'skills','skill_prerequisites','lesson_skills','enrollments','questions','quizzes','quiz_questions','assignments'")));
+    }
+
+    private static String memberRow(String quiz, int position, UUID question) {
+        return final5(quiz + "/question/" + position) + "|" + final5(quiz) + "|" + question + "|" + position;
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void sd04FreshAndInterimUpgradeLoadExactlyTheApprovedFinalDataset(boolean upgrade) throws Exception {
+        String db = attested(freshDatabase());
+        if (upgrade) { assertLoaded(db, USERS); assertLoaded(db, COURSES); }
+        String before = snapshot(db);
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        assertFinalLoaded(db, PROFILES);
+        assertAssessmentDataset(db);
+        for (String row : before.lines().toList()) assertTrue(snapshot(db).contains(row), "preserve interim row/version");
+        String loaded = assessmentSnapshot(db);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        assertSafeEquals(loaded, assessmentSnapshot(db), "SD04 idempotent values and xmin");
+        // Exact psql variables override deliberately invalid environment fallbacks.
+        Map<String, String> env = assessmentEnvironment();
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", "invalid");
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", "invalid");
+        assertSucceeded(psqlCommands(db, env, "-c", "\\set assignment_loops_deadline " + LOOPS_DEADLINE,
+                "-c", "\\set assignment_files_deadline " + FILES_DEADLINE, "-f", "/seed/" + ASSESSMENTS));
+        assertSafeEquals(loaded, assessmentSnapshot(db), "psql variable precedence");
+    }
+
+    private static Run psqlCommands(String db, Map<String, String> env, String... arguments) throws Exception {
+        List<String> command = new ArrayList<>(List.of("psql", "-X", "-q", "-U", POSTGRES.getUsername(), "-d", db));
+        command.addAll(List.of(arguments));
+        ExecResult result = databaseProcess(db, () -> POSTGRES.execInContainer(ExecConfig.builder().command(command.toArray(String[]::new)).envVars(env).build()));
+        return new Run(result.getExitCode(), result.getStdout(), result.getStderr());
+    }
+
+    static Stream<Arguments> sd04InvalidDeadlines() {
+        return Stream.of("loops", "files").flatMap(input -> Stream.of("missing", "", "infinity", "-infinity", "now", "NaN", "tomorrow",
+                "2027-01-01", "2027-01-01T00:00:00", "2027-01-01 00:00:00Z", "2027-02-29T12:00:00Z", "2027-01-01T24:00:00Z",
+                "2027-01-01T12:00:60Z", "2027-01-01T12:00:00+01:60", "2027-01-01T12:00:00+16:00",
+                "2027-01-01T12:00:00.1234567Z", "10000-01-01T00:00:00Z", "9999-12-31T23:59:59-01:00", "0000-01-01T00:00:00Z",
+                "2000-01-01T00:00:00Z", "2027-01-01T00:00:00Z'; SELECT 1; --").map(value -> Arguments.of(input, value)));
+    }
+
+    @ParameterizedTest @MethodSource("sd04InvalidDeadlines")
+    void sd04RejectsInvalidDeadlinesBeforeAnyDataLock(String input, String value) throws Exception {
+        String db = attested(freshDatabase());
+        Map<String, String> env = assessmentEnvironment();
+        String name = "CODEMASTERY_SEED_ASSIGNMENT_" + input.toUpperCase(Locale.ROOT) + "_DEADLINE";
+        if (value.equals("missing")) env.remove(name); else env.put(name, value);
+        env.put("PGOPTIONS", "-c lock_timeout=250ms -c codemastery.seed_assignment_" + input + "_deadline=" + LOOPS_DEADLINE);
+        try (Connection holder = connect(db)) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute("LOCK TABLE courses IN ACCESS EXCLUSIVE MODE");
+            Run result = psql(db, ASSESSMENTS, env);
+            assertEquals(3, result.exitCode(), "invalid deadline rejected");
+            assertFalse(result.stderr().contains("lock timeout"), "input fails before data locks");
+            assertTrue(result.stderr().contains("deadline"), "safe deadline diagnostic");
+            holder.rollback();
+        }
+        assertEquals(List.of("0|0|0|0"), rows(db, "SELECT (SELECT count(*) FROM questions),(SELECT count(*) FROM quizzes),"
+                + "(SELECT count(*) FROM quiz_questions),(SELECT count(*) FROM assignments)"));
+    }
+
+    @Test void sd04DeadlinesNormalizeOffsetsAndPreserveMicrosecondsAndBounds() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        Map<String, String> env = assessmentEnvironment();
+        String offset = java.time.OffsetDateTime.ofInstant(LOOPS_DEADLINE, java.time.ZoneOffset.ofHours(7)).toString();
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", offset);
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", "9999-12-31T23:59:59.999999Z");
+        assertSucceeded(psql(db, ASSESSMENTS, env));
+        assertEquals(List.of("true"), rows(db, "SELECT deadline_at='" + LOOPS_DEADLINE + "'::timestamptz FROM assignments WHERE id='"
+                + final5("course/python/assignment/loops") + "'"));
+        assertEquals(List.of("true"), rows(db, "SELECT deadline_at='9999-12-31T23:59:59.999999Z'::timestamptz FROM assignments WHERE id='"
+                + final5("course/python/assignment/files") + "'"));
+        String before = assessmentSnapshot(db);
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", LOOPS_DEADLINE.toString());
+        assertSucceeded(psql(db, ASSESSMENTS, env));
+        assertSafeEquals(before, assessmentSnapshot(db), "same instants with a different offset");
+        String boundary = rows(db, "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')").getFirst();
+        assertRejected(psqlCommands(db, env, "-c", "\\set assignment_loops_deadline " + boundary,
+                "-f", "/seed/" + ASSESSMENTS), "SD04 requires both assignment deadlines to be in the future at load time");
+    }
+
+    @Test void sd04ExpiryWhileWaitingForTheCourseGuardRollsBack() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        String before = assessmentSnapshot(db);
+        var pool = workers(1, Set.of(db));
+        try (Connection holder = connect(db)) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute("SELECT id FROM courses WHERE id='" + PYTHON + "' FOR UPDATE");
+            Map<String, String> env = assessmentEnvironment();
+            var expires = java.time.Instant.now().plusSeconds(3).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", expires.toString());
+            Future<Run> run = pool.submit(() -> psql(db, ASSESSMENTS, env));
+            awaitWaiters(holder, "courses", 1);
+            while (java.time.Instant.now().isBefore(expires.plusMillis(20))) Thread.sleep(20);
+            holder.rollback();
+            assertRejected(run.get(30, TimeUnit.SECONDS), "SD04 requires both assignment deadlines to be in the future at load time");
+        } finally { shutdownPool(pool); }
+        assertSafeEquals(before, assessmentSnapshot(db), "deadline expiration under a production Course row guard");
+    }
+
+    @Test void sd04ExpiryDuringTheLastInsertRollsBackEveryAssessmentRow() throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        execute(db, "CREATE FUNCTION expire_deadline() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                + "PERFORM pg_sleep(greatest(0, EXTRACT(EPOCH FROM NEW.deadline_at-clock_timestamp())) + 0.02); RETURN NEW; END $$; "
+                + "CREATE TRIGGER expire_deadline BEFORE INSERT ON assignments FOR EACH ROW EXECUTE FUNCTION expire_deadline()");
+        Map<String, String> env = assessmentEnvironment();
+        String near = java.time.Instant.now().plusSeconds(2).truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString();
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE", near);
+        env.put("CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE", near);
+        String before = assessmentSnapshot(db);
+        assertRejected(psql(db, ASSESSMENTS, env), "SD04 requires both assignment deadlines to be in the future at load time");
+        assertSafeEquals(before, assessmentSnapshot(db), "late expiry rolls back Questions, Quizzes, memberships and Assignments");
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"read committed", "repeatable read", "serializable"})
+    void sd04ConcurrentLoadersSerializeAndPreserveRows(String isolation) throws Exception {
+        String db = inheritIsolation(attested(freshDatabase()), isolation);
+        loadFinal(db, USERS, COURSES, GRAPH, PROFILES);
+        var pool = workers(2, Set.of(db));
+        try {
+            Future<Run> first, second;
+            try (Connection holder = connect(db)) {
+                holder.setAutoCommit(false);
+                holder.createStatement().execute("LOCK TABLE courses IN ACCESS EXCLUSIVE MODE");
+                first = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                second = pool.submit(() -> psql(db, ASSESSMENTS, assessmentEnvironment()));
+                awaitWaiters(holder, "courses", 2);
+                holder.rollback();
+            }
+            assertSucceeded(first.get(30, TimeUnit.SECONDS));
+            assertSucceeded(second.get(30, TimeUnit.SECONDS));
+        } finally { shutdownPool(pool); }
+        assertAssessmentDataset(db);
+        String before = assessmentSnapshot(db);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        assertSafeEquals(before, assessmentSnapshot(db), "concurrent identical loads at " + isolation);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"course", "lesson", "skills", "question", "used-question", "answer", "quiz", "member-id", "member-position",
+            "extra-member", "extra-question", "assignment", "late-assignment", "foreign-skill", "foreign-lesson", "diagnostic"})
+    void sd04ConflictsAndMissingPrerequisitesAreAtomic(String conflict) throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES);
+        if (!conflict.equals("skills")) assertFinalLoaded(db, GRAPH);
+        UUID quiz = final5("course/python/quiz/practice/S01"), q = questionId(1, "easy", 1);
+        if (!Set.of("course", "lesson", "skills").contains(conflict)) assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        switch (conflict) {
+            case "course" -> execute(db, "UPDATE courses SET publication_status='hidden' WHERE id='" + PYTHON + "'");
+            case "lesson" -> execute(db, "UPDATE lessons SET publication_status='hidden' WHERE id='" + final5("course/python/chapter/3/lesson/3") + "'");
+            case "skills" -> { }
+            case "question" -> execute(db, "UPDATE questions SET prompt='Conflicting prompt' WHERE id='" + q + "'");
+            case "used-question" -> {
+                UUID attempt = UUID.randomUUID();
+                execute(db, "INSERT INTO attempts VALUES ('" + attempt + "','" + LEARNER + "','" + quiz
+                        + "',1,clock_timestamp(),clock_timestamp()+interval '1 hour',NULL,NULL); "
+                        + "INSERT INTO attempt_answers VALUES ('" + UUID.randomUUID() + "','" + attempt + "','" + q + "',1,ARRAY[false,false],NULL); "
+                        + "UPDATE questions SET prompt='Persisted earlier revision' WHERE id='" + q + "'");
+            }
+            case "answer" -> execute(db, "UPDATE questions SET correct_options=ARRAY[true,false] WHERE id='" + q + "'");
+            case "quiz" -> execute(db, "UPDATE quizzes SET title='Conflicting title' WHERE id='" + quiz + "'");
+            case "member-id" -> execute(db, "UPDATE quiz_questions SET id='" + UUID.randomUUID() + "' WHERE quiz_id='" + quiz + "' AND position=1");
+            case "member-position" -> execute(db, "SET CONSTRAINTS ALL DEFERRED; UPDATE quiz_questions SET position=7-position WHERE quiz_id='" + quiz + "'");
+            case "extra-member" -> execute(db, "INSERT INTO quiz_questions VALUES ('" + UUID.randomUUID() + "','" + quiz + "','" + questionId(2, "easy", 1) + "',7)");
+            case "extra-question" -> execute(db, "INSERT INTO questions SELECT '" + UUID.randomUUID() + "',skill_id,prompt,kind,difficulty,options,correct_options FROM questions WHERE id='" + q + "'");
+            case "assignment", "late-assignment" -> {
+                execute(db, "UPDATE assignments SET instructions='Conflicting instructions' WHERE id='" + final5("course/python/assignment/files") + "'");
+                if (conflict.equals("late-assignment")) execute(db, "DELETE FROM quiz_questions; DELETE FROM quizzes; DELETE FROM questions");
+            }
+            case "foreign-skill" -> execute(db, "DELETE FROM lesson_skills WHERE skill_id='" + final5("course/python/skill/S01") + "'; DELETE FROM skill_prerequisites WHERE skill_id='" + final5("course/python/skill/S01") + "' OR prerequisite_skill_id='" + final5("course/python/skill/S01") + "'; UPDATE skills SET course_id='" + INTRO + "' WHERE id='" + final5("course/python/skill/S01") + "'");
+            case "foreign-lesson" -> execute(db, "UPDATE lessons SET chapter_id='" + uuid5("course/intro/chapter/1") + "', position=3 WHERE id='" + final5("course/python/chapter/3/lesson/3") + "'");
+            case "diagnostic" -> execute(db, "INSERT INTO quizzes SELECT '" + UUID.randomUUID() + "',course_id,'Other placement',kind,time_limit_seconds,publication_status FROM quizzes WHERE kind='diagnostic'");
+            default -> throw new IllegalArgumentException(conflict);
+        }
+        String before = assessmentSnapshot(db);
+        Run result = psql(db, ASSESSMENTS, assessmentEnvironment());
+        assertEquals(3, result.exitCode(), conflict + " must reject");
+        assertSafeEquals(before, assessmentSnapshot(db), "atomic conflict " + conflict);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void sd04NeverCompletesAUsedQuizButReloadsIdenticalHistory(boolean used) throws Exception {
+        String db = attested(freshDatabase());
+        loadFinal(db, USERS, COURSES, GRAPH);
+        assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+        UUID quiz = final5("course/python/quiz/practice/S01");
+        if (used) {
+            execute(db, "INSERT INTO attempts VALUES ('" + UUID.randomUUID() + "','" + LEARNER + "','" + quiz
+                    + "',1,clock_timestamp(),clock_timestamp()+interval '1 hour',NULL,NULL)");
+            String identical = assessmentSnapshot(db);
+            assertSucceeded(psql(db, ASSESSMENTS, assessmentEnvironment()));
+            assertSafeEquals(identical, assessmentSnapshot(db), "identical attempted Quiz is a no-op");
+        }
+        execute(db, "DELETE FROM quiz_questions WHERE quiz_id='" + quiz + "' AND position=6");
+        String before = assessmentSnapshot(db);
+        Run run = psql(db, ASSESSMENTS, assessmentEnvironment());
+        if (used) {
+            assertRejected(run, "SD04 an Attempt freezes");
+            assertSafeEquals(before, assessmentSnapshot(db), "attempted definitions are never silently completed");
+        } else {
+            assertSucceeded(run);
+            assertEquals(List.of("6"), rows(db, "SELECT count(*) FROM quiz_questions WHERE quiz_id='" + quiz + "'"));
+        }
+    }
+
 
     /** The unchanged ADR002 interim-v1 inputs: target identifier and the two interim-v1 hashes, no selector. */
     private static Map<String, String> seedEnvironment() {

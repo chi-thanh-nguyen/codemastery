@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { accountMenuName, expect, expectNoPageOverflow, fixture, gotoAfterRestore, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
+import { accountMenuName, expect, expectLearningAuthorization, expectNoPageOverflow, fixture, gotoAfterRestore, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
 
 const desktop = (name: string) => name.endsWith('-desktop');
 /** ADR014 cookie name: `__Host-` over HTTPS, the HTTP loopback development name otherwise. */
@@ -16,7 +16,7 @@ const refreshCookie = () => new URL(target.base).protocol === 'https:' ? '__Host
 test.describe('catalogue and course detail (anonymous)', () => {
     test.skip(!target.fixture, 'Needs the deterministic catalogue fixture of the disposable stack.');
 
-    test('lists only published courses, searches on submit, filters prerequisites and pages', async ({ page }) => {
+    test('lists only published courses, searches on submit, filters prerequisites and pages', { tag: '@catalogue-reader' }, async ({ page }) => {
         const auth = watchAuthorization(page);
         await page.goto('/courses');
         await expect(page.getByRole('heading', { level: 1, name: 'Course catalogue' })).toBeVisible();
@@ -89,7 +89,7 @@ test.describe('catalogue and course detail (anonymous)', () => {
         }
     });
 
-    test('keeps 100-character titles and 500-character descriptions inside their tiles', async ({ page }) => {
+    test('keeps 100-character titles and 500-character descriptions inside their tiles', { tag: '@catalogue-reader' }, async ({ page }) => {
         await page.goto('/courses');
         const longDescription = page.getByText(fixture.longDescription.slice(0, 40), { exact: false });
         await expect(longDescription).toBeVisible();
@@ -157,6 +157,9 @@ test.describe('public landing and Learner start', () => {
         await expect(list.getByRole('link', { name: fixture.primaryTitle })).toHaveAttribute('href', `/courses/${fixture.primary}`);
         await expect(list.getByText('Instructor · E2E Course Instructor')).toBeVisible();
         await expectNoPageOverflow(page);
+        await list.getByRole('link', { name: fixture.primaryTitle }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
+        await expect(page.getByText('Membership: Active')).toBeVisible();
     });
 
     test('says the session ended once when the refresh credential is refused', async ({ page, context, learner }) => {
@@ -526,6 +529,13 @@ test.describe('membership', () => {
 
         await page.getByRole('button', { name: 'Left', exact: true }).click();
         await expect(courses.getByText('Membership: Left')).toBeVisible();
+        const leftLink = courses.getByRole('link', { name: fixture.primaryTitle });
+        await expect(leftLink).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        await leftLink.click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
+        await expect(page.getByText('Membership: Left')).toBeVisible();
+        await page.getByRole('link', { name: 'My courses' }).last().click();
+        await page.getByRole('button', { name: 'Left', exact: true }).click();
         await page.getByRole('button', { name: `More actions for ${fixture.primaryTitle}` }).click();
         await page.getByRole('menuitem', { name: 'Re-enroll' }).click();
         await expect(page.getByRole('status').filter({ hasText: `You re-enrolled in ${fixture.primaryTitle}.` })).toBeVisible();
@@ -533,7 +543,18 @@ test.describe('membership', () => {
         await expect(courses.getByText('Membership: Active')).toBeVisible();
         await expectNoPageOverflow(page);
 
-        await courses.getByRole('link', { name: fixture.primaryTitle }).click();
+        const joinedLink = courses.getByRole('link', { name: fixture.primaryTitle });
+        await expect(joinedLink).toHaveAttribute('href', `/courses/${fixture.primary}/learn`);
+        await joinedLink.click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}/learn$`));
+        await expect(page.getByRole('heading', { level: 1, name: fixture.primaryTitle })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Start course', exact: true })).toBeVisible();
+        await expect(page.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: 'My courses' }).last().click();
+        await menu.click();
+        await expect(page.getByRole('menuitem', { name: 'View course details' })).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        await page.getByRole('menuitem', { name: 'View course details' }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
         await page.getByRole('button', { name: 'Leave course' }).click();
         await page.getByRole('dialog', { name: 'Leave course?' }).getByRole('button', { name: 'Leave course' }).click();
@@ -541,11 +562,20 @@ test.describe('membership', () => {
         await page.getByRole('button', { name: 'Re-enroll' }).click();
         await expect(page.getByText('Membership: Active')).toBeVisible();
 
-        const privateCalls = auth.filter((entry) => entry.path.endsWith('/membership') || entry.path === '/api/me/courses');
-        const publicCalls = auth.filter((entry) => entry.path.startsWith('/api/courses') && !entry.path.endsWith('/membership'));
-        expect(privateCalls.length).toBeGreaterThan(0);
-        expect(privateCalls.every((entry) => entry.bearer), 'membership and My courses requests are authenticated').toBe(true);
-        expect(publicCalls.every((entry) => !entry.bearer), 'catalogue requests stay anonymous').toBe(true);
+        await testInfo.attach('learning-authorization', { body: JSON.stringify(auth), contentType: 'application/json' });
+        expectLearningAuthorization(auth, [
+            { method: 'GET', path: '/api/courses' },
+            { method: 'GET', path: `/api/courses/${fixture.primary}` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'PUT', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'DELETE', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'GET', path: '/api/me/courses' },
+            { method: 'GET', path: '/api/me/course-progress' },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/progress` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/resume` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/mastery-map` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/adaptive-guidance` },
+        ]);
     });
 
     test('My courses navigation, mobile drawer and keyboard skip link', async ({ page, learner }, testInfo) => {
@@ -583,7 +613,7 @@ test.describe('membership', () => {
 });
 
 test.describe('REST contract smoke (API only)', () => {
-    test('validates search input, page bounds and malformed identifiers without changing data', async ({ request }, testInfo) => {
+    test('validates search input, page bounds and malformed identifiers without changing data', { tag: '@catalogue-reader' }, async ({ request }, testInfo) => {
         test.skip(testInfo.project.name !== 'chromium-desktop', 'API-only checks run once.');
         const api = (path: string) => new URL(path, target.api).href;
         const bad = await request.get(api('/api/courses?q=a%00b'));

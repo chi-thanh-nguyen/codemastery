@@ -17,6 +17,7 @@ import { failureStatus, isCancelled, outcomeUnknown, useAuthoringOperation, useO
 import type { OwnerRead } from './useAssessmentEditor';
 import { useOwnedSkillGraph } from '../../skill-graph-editor/hooks/useSkillGraph';
 import type { OwnedSkillGraphRead } from '../../skill-graph-editor/hooks/useSkillGraph';
+import { useAdaptiveSettings } from '../../skill-graph-editor/hooks/useAdaptiveSettings';
 
 /*
  * Instructor course authoring state & shared course editor context (DESIGN.md S17, S18, D12-3;
@@ -60,6 +61,7 @@ export interface SettingsAcknowledgment {
     metadata: OwnedCourseWrite;
     reconcileAfter: number;
 }
+export interface SkillSaveResult { message: string; severity: 'info' | 'error' }
 
 export interface SharedCourseContextState {
     courseId: string;
@@ -91,9 +93,13 @@ export interface SharedCourseContextState {
     skills: SkillSource;
     /** Confirmed metadata awaiting a causally eligible GET; never a draft or shared-read evidence. */
     settingsAcknowledgment: SettingsAcknowledgment | null;
+    /** S20's lazy Course/session lifecycle, including sent outcomes while its view is absent. */
+    adaptiveSettings?: ReturnType<typeof useAdaptiveSettings>;
+    skillSaveResult?: SkillSaveResult | null;
+    recordSkillSaveResult?: (result: SkillSaveResult | null) => void;
     acknowledgeSettings: (metadata: OwnedCourseWrite) => void;
     /** Marks that S20 changed skills in this document, and triggers a fresh graph read. */
-    notifySkillsChanged: () => void;
+    notifySkillsChanged: (reread?: boolean) => void;
     /** Re-reads the skill graph if an earlier S20 skill mutation has not been freshly read yet (D12-3). */
     refreshSkillsIfStale: () => void;
     /** Registers whether the active tab currently holds unsaved changes for shell tab/back navigation. */
@@ -112,6 +118,7 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
     const identity = auth.isAuthenticated ? `${auth.generation}|${courseId}` : null;
     const [mutationFloor, setMutationFloor] = useState<{ identity: string; sequence: number } | null>(null);
     const [settingsSave, setSettingsSave] = useState<(SettingsAcknowledgment & { identity: string }) | null>(null);
+    const [skillSave, setSkillSave] = useState<(SkillSaveResult & { identity: string }) | null>(null);
     // Count actual GET initiations, not renders, reload scheduling or response arrival. The existing owner-read
     // lifecycle accepts only current, non-superseded results and retains this envelope unchanged on read failure.
     const readSequence = useRef(0);
@@ -155,11 +162,11 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         if (graph && !graphLoading && !graphError && !(skillsRefreshIdentity === identity && !graphReloadStarted.current)) skillsStaleRef.current = false;
     }, [graph, graphLoading, graphError, skillsRefreshIdentity, identity]);
 
-    const notifySkillsChanged = useCallback(() => {
+    const notifySkillsChanged = useCallback((reread = true) => {
         skillsStaleRef.current = true;
         graphReloadStarted.current = false;
         setSkillsRefreshIdentity(identity);
-        reloadGraph();
+        if (reread) reloadGraph();
     }, [reloadGraph, identity]);
 
     const refreshSkillsIfStale = useCallback(() => {
@@ -274,6 +281,12 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
     const runGraph = useCallback<AuthoringOperationOwner['run']>((operation, signal) => runMutation('graph', operation, signal), [runMutation]);
     const courseMutations = useMemo(() => ({ busy: mutationBusy, pending: mutationPending, run: runCourse }), [mutationBusy, mutationPending, runCourse]);
     const graphMutations = useMemo(() => ({ busy: mutationBusy, pending: mutationPending, run: runGraph }), [mutationBusy, mutationPending, runGraph]);
+    const skillSaveResult = skillSave?.identity === identity ? skillSave : null;
+    const recordSkillSaveResult = useCallback((result: SkillSaveResult | null) => {
+        if (identity === null || !ownerLive.current || ownerIdentity.current !== identity || !auth.isCurrent(auth.generation)) return;
+        setSkillSave(result ? { ...result, identity } : null);
+    }, [identity, auth.generation, auth.isCurrent]);
+    const adaptiveSettings = useAdaptiveSettings(courseId, courseMutations, { mutationPending, writesBlocked }, true);
     const cancelMutation = useCallback(() => obligation.current?.controller.abort(), []);
     const courseStatus: 'loading' | 'ready' | 'error' = courseRead.error && !courseData
         ? 'error'
@@ -308,10 +321,12 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         skillsRevalidating: identity !== null && skillsRefreshIdentity === identity,
         skills,
         settingsAcknowledgment,
+        adaptiveSettings,
+        skillSaveResult, recordSkillSaveResult,
         acknowledgeSettings,
         notifySkillsChanged,
         refreshSkillsIfStale,
         setTabDirty,
         isTabDirty,
-    }), [courseId, courseMutations, graphMutations, writesBlocked, mutationPending, uncertainIdentity, cancelMutation, course, skillGraph, skills, identity, skillsRefreshIdentity, settingsAcknowledgment, acknowledgeSettings, notifySkillsChanged, refreshSkillsIfStale, setTabDirty, isTabDirty]);
+    }), [courseId, courseMutations, graphMutations, writesBlocked, mutationPending, uncertainIdentity, cancelMutation, course, skillGraph, skills, identity, skillsRefreshIdentity, settingsAcknowledgment, adaptiveSettings, skillSaveResult, recordSkillSaveResult, acknowledgeSettings, notifySkillsChanged, refreshSkillsIfStale, setTabDirty, isTabDirty]);
 }

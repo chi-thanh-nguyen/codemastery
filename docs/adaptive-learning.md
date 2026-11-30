@@ -10,34 +10,38 @@ navigation. This guide changes no contract or approval.
 
 ## Implementation boundary
 
-Reviewed implementation baseline: `e14b16832875a44f70fa92b95c0c184858f304cc`.
+Reviewed implementation baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`.
 The selected advanced component is rule-based, inside the Spring Boot modular
 monolith. It uses no ML model, external AI service or separate Python service.
 
 | Capability | State at the reviewed baseline |
 | --- | --- |
 | Course-scoped skills, graph validation and mappings | Implemented through `SkillGraph`, `SkillGraphService` and their persistence adapters. |
-| Exact mastery arithmetic | Implemented pure `MasteryCalculator` / `MasteryStateClassifier`; persisted mastery remains categorical. |
-| Test-out/remedial/continue decision and fixed reasons | Implemented pure engine and guarded recommendation-history writer; these foundations do not constitute quiz-to-mastery orchestration. |
+| Exact mastery arithmetic | `MasteryCalculator` / `MasteryStateClassifier` are used by the submission orchestration; persisted mastery remains categorical. |
+| Test-out/remedial/continue and explainable history | The pure engine, Course progress participant and guarded history writer are connected to eligible quiz submission/finalization. |
 | Placement offer, practice recommendation and Course guidance | Implemented admitted reads; a placement offer writes no initial mastery. |
-| Learner/Instructor Mastery Map, insights, history and Learner Home backend reads | Implemented by PR #313 on `main`, including the CT13 mastery-distribution producer and Course read companions. |
-| Adaptive settings endpoints | Approved by ADR005; `AdaptiveSettingsService` and its controller are empty on this baseline. Active PR #314 is separate work. |
-| Quiz submission → mastery → progress orchestration (AD13) | `MasteryUpdateService` and `QuizSubmittedEventListener` are empty. Submission does not yet execute the approved integrated path. |
-| Production Mastery Map frontend | Presentation components exist; `masteryApi.ts` and `useMasteryMap.ts` are empty. Active PR #308 is separate work. |
+| Learner/Instructor Mastery Map, insights, history and Learner Home backend reads | Implemented by PR #313 on `main`, including the CT13 mastery-distribution producer and Course read companions; Admin metrics composition/REST remains separate. |
+| Adaptive settings and enablement | Instructor GET/PUT, guarded conditional replacement, readiness and threshold freeze are implemented. FE18 consumes them through the Course editor Settings tab alongside its Skills graph/mapping workflows. |
+| Quiz submission → mastery → progress orchestration | AD13 implements the synchronous transaction for manual submission and scheduler finalization; diagnostic initialization uses the same path. |
+| Learner and Instructor read presentation | Backend projections and decoded map/guidance clients serve Course/Lesson advisories and quiz results. Standalone Mastery Map, placement-diagnostic, adaptive Home and owner-insight journeys remain incomplete; their backend capability is separate. |
+| Recommendation/result notification subscriptions | IN15 consumes the four approved producer events after commit, separately from Adaptive's synchronous subscriber. |
 | Final evaluation, independent acceptance, release and deployment | Separate obligations; no result follows from the classes, approved contracts or this refactor. |
 
 The implemented backend reads are documented in
-[ADR011 §§22–23](decisions/011-batch-06-contract-approvals.md#22-ct33-mapping-ancestry-assertion--28-november-2026).
+[ADR011 §§22–24](decisions/011-batch-06-contract-approvals.md#22-ct33-mapping-ancestry-assertion--28-november-2026).
 Do not describe a read projection, empty scaffold or preview as a completed learner
 journey. Source entry points are under
 [`modules/adaptive/`](../backend/src/main/java/com/codemastery/modules/adaptive/).
 
 ## Responsibilities and learning flow
 
-The approved flow is enrolment → optional placement diagnostic → lesson →
+The implemented backend flow is enrolment → optional placement diagnostic → lesson →
 skill-tagged quiz → Assessment result → mastery update → adaptive decision →
 related progress, recommendation history, Mastery Map and in-app notification.
-It is a target integration flow, subject to the implementation boundary above.
+The active ordinary quiz routes consume this backend path. The diagnostic backend
+initializes captured skills, but the dedicated placement UI remains absent.
+Complete screen delivery, seeded-profile evaluation, independent QA and release
+acceptance remain separate.
 
 | Owner | Responsibility and public integration |
 | --- | --- |
@@ -147,23 +151,56 @@ quizzes counts once. Hidden lessons do not expand the published-Lesson predicate
 skills without published lessons still require coverage. Coverage is not proof
 of a published executable quiz. Incomplete/unavailable providers fail closed.
 
-Settings updates use the guarded conditional HTTP contract in
-[ADR005 §§13–16](decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026).
+Implemented settings GET/PUT use the guarded conditional HTTP contract in
+[ADR005 §§13–18](decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026).
 GET returns stored intent/policy and a strong state ETag, not a durable readiness
 promise. PUT requires matching `If-Match`; successful transformed PUT emits no
 validator, so clients GET again for the canonical representation/tag. The ETag is
 a state hash, not a monotonic version: A→B→A returns the same tag.
 
+Each PUT includes a valid explicit policy, including disable requests. Every
+requested `true`, even a no-op, revalidates readiness under the Course root.
+Known insufficient readiness is an explainable 409; corrupt or unavailable providers
+fail safely with 500. Conditional checks precede history/readiness effects against the same fresh state. Required
+`If-Match` uses strong comparison; optional `If-None-Match` uses weak comparison.
+Either failed condition is 412, never a successful write or 304; missing If-Match
+is 428, malformed headers are 400, and `If-Match: *` is unsupported. Header lists,
+weak tags, quoted commas and repeated-line syntax follow the exact ADR005 rules.
+CT03 ownership precedes conditional syntax; ordinary MVC malformed-body rejection
+can occur before the controller. All responses are no-store.
+
 Threshold changes, including first policy assignment, require no submitted Course
-attempts and no stored mastery for its skills. Missing history providers fail
-closed. Same-policy toggles and coverage-minimum edits remain allowed. Disabling
+attempts of any kind or learner, including hidden-Quiz/malformed submitted history,
+and no stored mastery for its skills, including explicit Unknown rows or learners
+outside current enrolment. These are existence checks; incomplete captured
+history cannot silently reopen configuration. Missing history providers fail closed. Equivalent normalized fractions, same-policy
+toggles and coverage-minimum edits
+remain allowed without consulting the threshold-change history barriers. Disabling
 preserves history and earned progress; re-enabling validates readiness without
 whole-Course recomputation or catch-up. Later authoring may invalidate readiness
 without changing stored intent. Legacy history must not be deleted to bypass the
 barrier. Post-history policy repair requires separate authorization.
 
-These are approved contracts; the settings service is not implemented on the
-reviewed baseline. The Final demonstration selects weak `1/2`, mastered `4/5`,
+Settings-only execution bounds are selected by
+[ADR005 §17](decisions/005-batch-01-contract-approvals.md#17-ad08-bounded-execution-and-explainable-errors--29-november-2026):
+2,000 ms per PostgreSQL statement and 10,000 ms per transaction by default,
+configurable through the setup guide. They apply only to the settings entry,
+including compatible outer completion, and preserve shorter existing limits; a
+longer already-running nonzero transaction timer is rejected. Nested entry never
+resets the budget. A database installation marker, nonzero LOCAL limits and
+monotonic/interruption checks at reuse, callback return and precommit fail closed
+if savepoint rollback loses the bounds; lost timers are not reinstalled. Hard
+transaction expiry terminates the connection and rolls back/releases locks, so
+the pool must retire it. These are engineering failure bounds, not a production
+latency/capacity guarantee or proof that HTTP disconnect cancellation was observed.
+Unknown commit outcomes require a fresh authorized GET and deliberate reconciliation.
+
+FE18 preserves a paired GET body/strong ETag snapshot separately from its draft,
+submits one deliberate PUT and obtains a new pair after acknowledgement. Bounded
+public readiness/freeze/busy errors follow ADR005 §18; arbitrary diagnostics are
+never forwarded. Reclassification, automatic mutation replay and catch-up are absent.
+
+The Final demonstration selects weak `1/2`, mastered `4/5`,
 `n=6` under [ADR013 §16.1](decisions/013-batch-08-contract-approvals.md#161-ct15-f-adaptive-2026-11-15-r2--demonstration-policy-resolves-141),
 not application defaults or empirical learning thresholds.
 
@@ -255,20 +292,28 @@ submitted quiz evidence for each skill.”
 
 ## Submission transaction and failure semantics
 
-The approved integration in
-[ADR011 §§3–5](decisions/011-batch-06-contract-approvals.md#4-ct08execution)
-is still an AD13 obligation. Assessment flushes grading/terminal rows, then
-publishes `QuizSubmittedEvent` synchronously. Exactly the approved Adaptive
-subscriber runs in the same thread/transaction; no async, after-commit Adaptive
+The integration in
+[ADR011 §§3–5, 24](decisions/011-batch-06-contract-approvals.md#4-ct08execution)
+is implemented by `MasteryUpdateService` and `QuizSubmittedEventListener`.
+Assessment flushes grading/terminal rows, then
+publishes `QuizSubmittedEvent` synchronously. Exactly one Adaptive
+subscriber runs in the same thread/transaction; Interaction is the separate approved
+after-commit subscriber of the same event. No async, after-commit Adaptive
 listener, `REQUIRES_NEW`, queue or outbox substitutes for it.
 
 Lock order is Course root → Quiz → Attempt → AttemptAnswers → mastery rows →
-Enrollment → LessonProgress → recommendation inserts. The execution reads current
-latest evidence under that guard, classifies only assessed skills and then applies
-routing/progress/history only for joined membership with enabled, ready adaptation.
+Enrollment → LessonProgress → recommendation inserts. The execution reads latest
+evidence under that guard and validates its identity, chronology and exact counts
+before any mastery write. It classifies only assessed skills, then applies routing,
+progress and history only for joined membership with enabled, ready adaptation.
 Unconfigured Courses have no Adaptive effect. Disabled/not-ready Courses and
 left/absent membership get mastery only under a valid policy; disabled Courses
 skip readiness/coverage/routing calls. Malformed policy is failure, not Unknown.
+For joined, enabled execution, Course
+proves every persisted mapping target's ancestry under the held root before
+publication filtering (ADR011 §24). Valid hidden same-Course mappings stay invisible;
+foreign or missing targets roll back the whole unit. Disabled, unconfigured and
+LEFT/absent-membership cases do not call this readiness assertion.
 
 Quiz result, mastery, related progress and recommendation history must commit or
 roll back together. Mastery skips affect missing/incomplete progress only and
@@ -292,15 +337,23 @@ policy; it cannot repair policy/evidence/classification/mastery-write failures.
 No manual DB edit, bypass, regrade or new repair capability is authorized here.
 ADR011 §5's operational risk acceptances remain separate from technical approval.
 
-The approved CT29 subscription in
-[ADR012 §9.4](decisions/012-batch-07-contract-approvals.md#94-ct29--recommendation-created)
-creates notifications only after the submission unit commits, in Interaction's own
-transaction. Its `NotificationEventListener` is empty at this baseline. Per event,
-subject to the contract's current visibility check, at most two notifications are
-allowed: one for an inserted remedial row and one aggregate notification for all
-inserted skips, keyed by the lowest skip-recommendation UUID. Continue never
-notifies. Notification failure cannot roll back committed learning state, and a
-rolled-back submission must never notify.
+IN15 implements [ADR012 §§8–9](decisions/012-batch-07-contract-approvals.md#8-event-execution-rules-shared-by-9):
+`NotificationEventListener` consumes content publication, Assignment grading,
+quiz submission and recommendation-created events with AFTER_COMMIT,
+REQUIRES_NEW and fallback execution disabled. Adaptive remains the only synchronous
+quiz-event subscriber. A rolled-back producer never notifies; failure of the
+notification transaction cannot undo committed learning state. This is best-effort
+delivery without an outbox, durable retry/backfill or a pool-capacity guarantee.
+
+CT29 creates at most two notifications for an inserted recommendation run: one
+visible remedial recommendation and one aggregate for all skips, keyed by the
+lowest lowercase skip-recommendation UUID. Continue never notifies. Course
+publication is checked at consumption; a remedial or single-skip message also
+requires its target Lesson to remain published. Multiple skips use the Course-only
+aggregate. Exact derived IDs/messages and other event-specific eligibility remain
+in ADR012; [the data model](data-model.md#interaction-and-audit-lifecycle) summarizes
+their persistence and transaction boundaries. Independent QA and ADR011 §5's
+pending operational-risk acceptance remain separate from implementation.
 
 <a id="18-interim-only-local-calculation-approval"></a>
 

@@ -37,6 +37,57 @@ function child(code = 'setInterval(() => {}, 1000)') {
 }
 
 describe('browser harness readiness', () => {
+    it.each([
+        ['--fe22-targeted', '__NO_MATCH__'], ['--fe21', '__NO_MATCH__'],
+        ['--fe21', 'no uncaught page errors'],
+        ['--fe28-remediation', 'supplemental no uncaught page errors'],
+    ])('fails when %s selects no substantive scenarios with %s', (mode, caseFilter) => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-harness-selection-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence'), lifecycle = join(temp, 'lifecycle');
+        // Only launch/close are available: zero selected cases must fail before any page is created.
+        writeFileSync(modulePath, `const fs = require('node:fs'); const log = ${JSON.stringify(lifecycle)};
+module.exports = { chromium: { launch: async () => { fs.writeFileSync(log, 'launch\\n'); return {
+    version: () => 'selection-stub', close: async () => fs.appendFileSync(log, 'close\\n') }; } } };`);
+        const result = spawnSync(process.execPath, [harnessPath, mode, '--case', caseFilter, '--engine', 'chromium',
+            '--url', 'http://127.0.0.1/', '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8'));
+        expect(report.engines[0].passed).toEqual([]);
+        expect(report.engines[0].failed).toContainEqual({ name: 'case selection', error: `No scenarios matched --case ${JSON.stringify(caseFilter)}.` });
+        expect(report.engines[0].launchError).toBeUndefined();
+        expect(readFileSync(lifecycle, 'utf8')).toBe('launch\nclose\n');
+    });
+    it('fails the aggregate when a no-navigation fixture page throws despite passing geometry', () => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-fixture-pageerror-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence'), lifecycle = join(temp, 'lifecycle');
+        // Controlled orchestration only: geometry is synthetic and no real browser/page/screenshot runs.
+        // Without the pageerror listener the same selected scenario passes and exits 0.
+        writeFileSync(modulePath, `const fs = require('node:fs'), log = ${JSON.stringify(lifecycle)};
+const note = s => fs.appendFileSync(log, s + '\\n');
+module.exports = { chromium: { launch: async () => { note('launch'); return {
+    version: () => 'pageerror-stub', close: async () => note('browser close'),
+    newContext: async () => ({ close: async () => note('context close'), newPage: async () => {
+        note('page'); const listeners = {};
+        return { setDefaultTimeout: () => {}, on: (event, handler) => { listeners[event] = handler; },
+            goto: async () => { listeners.pageerror?.(new Error('Synthetic fixture exception')); },
+            getByRole: () => ({ waitFor: async () => {} }), evaluate: async () => {}, waitForFunction: async () => {},
+            locator: () => ({ screenshot: async () => {}, evaluate: async () => ({
+                slot: { width: 254 }, brand: { width: 204 }, compact: false, nav: 0, docWidth: 390, viewport: 390
+            }) }) };
+    } }) }; } } };`);
+        const result = spawnSync(process.execPath, [harnessPath, '--fe22-targeted', '--case', 'header no-navigation 390px 100%',
+            '--engine', 'chromium', '--url', 'http://127.0.0.1/', '--fixture-url', 'http://127.0.0.1/',
+            '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8')).engines[0];
+        expect(report.version).toBe('pageerror-stub'); expect(report.launchError).toBeUndefined();
+        expect(report.passed).toEqual(['header no-navigation 390px 100%']);
+        expect(report.pageErrors).toEqual([{ name: 'header no-navigation 390px 100%', error: 'Error: Synthetic fixture exception' }]);
+        expect(report.failed).toContainEqual({ name: 'uncaught page errors', error: JSON.stringify(report.pageErrors) });
+        expect(readFileSync(lifecycle, 'utf8')).toBe('launch\npage\ncontext close\nbrowser close\n');
+    });
     it('marks the temporary build and is ready only for the server that serves it', async () => {
         const dist = mkdtempSync(join(tmpdir(), 'codemastery-harness-dist-')); cleanups.push(() => rmSync(dist, { recursive: true, force: true }));
         writeFileSync(join(dist, 'index.html'), '<!doctype html><html><head><title>CodeMastery</title></head><body></body></html>');

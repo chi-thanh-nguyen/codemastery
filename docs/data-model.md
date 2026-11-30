@@ -8,12 +8,13 @@ design; [OpenAPI](api/openapi.yaml) owns public representations;
 [Testing](testing.md) owns verification. Effective decision slices remain in the
 [decision index](decisions/README.md).
 
-Reviewed baseline: `e14b16832875a44f70fa92b95c0c184858f304cc`. The migration inventory
+Reviewed baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`. The migration inventory
 is **V001–V009, 26 application tables**: the initial 23 tables, one password-reset
 table and two refresh-session tables. Flyway's history table is not a domain table.
 A table, scalar entity or repository does not establish an integrated capability.
-In particular, adaptive settings and quiz-to-mastery orchestration remain absent
-on this baseline, as detailed in the adaptive guide.
+Adaptive settings and the quiz-to-mastery/progress/history transaction now have
+production consumers. Their implementation and verification boundaries are
+described in the adaptive guide; no schema addition was needed.
 
 ## Storage and module ownership
 
@@ -113,7 +114,6 @@ table's named primary key.
 | V006 | interaction | `notifications` | `id` uuid NN; `user_id` uuid NN; `message` text NN; `is_read` boolean NN; `created_at` timestamptz NN |
 | V006 | interaction | `content_reports` | `id` uuid NN; `reporter_id` uuid NN; `discussion_post_id` uuid NULL; `lesson_id` uuid NULL; `reason` text NN; `status` text NN; `created_at` timestamptz NN; `resolved_at` timestamptz NULL |
 | V006 | admin | `audit_logs` | `id` uuid NN; `actor_id` uuid NN; `action` text NN; `target_type` text NN; `target_reference` text NN; `occurred_at` timestamptz NN |
-
 | V007 | auth | `password_reset_tokens` | `id` uuid NN; `user_id` uuid NN; `token_digest` bytea NN; `issued_at`, `expires_at` timestamptz NN |
 | V008 | auth | `refresh_sessions` | `id`, `user_id` uuid NN; `created_at`, `expires_at` timestamptz NN; `revoked_at` timestamptz NULL |
 | V008 | auth | `refresh_tokens` | `id`, `session_id` uuid NN; `token_digest` bytea NN; `issued_at`, `expires_at` timestamptz NN; `consumed_at` timestamptz NULL |
@@ -127,9 +127,9 @@ business eligibility. Important distinctions are:
 | --- | --- | --- |
 | Accounts | Canonical lowercase whitespace-free ASCII email, unique email, allowed role/status, nonblank fields. | Trim/lowercase with locale-independent handling, full email validation, BCrypt, registration role/status, committed current-state authorization and locking. ADR001 CT01 and ADR014 govern current identity/session behavior. |
 | Ordering | Positive 1-based sibling positions; unique Chapter/Course, Lesson/Chapter and QuizQuestion/Quiz positions; gaps allowed. | Course ordering and immutable ancestry; material display UUID order because materials have no position. |
-| Membership/progress | Unique User/Course and Enrollment/Lesson; `mastery_skipped` implies `completed`; independent resume/progress FKs. | Same-Course ancestry, admission, true-only completion, Course-root synchronization. Leave preserves history; rejoin reuses the row as active without recalculating completion in membership PUT. ADR006 CT22 governs later reconciliation. |
+| Membership/progress | Unique User/Course and Enrollment/Lesson; `mastery_skipped` implies `completed`; independent resume/progress FKs. | Same-Course ancestry, admission, true-only completion, Course-root synchronization. Leave preserves history; rejoin reuses the row as active without recalculating completion in membership PUT. ADR006 CT22 governs later reconciliation; its FE08 filtered progress read intersects self ACTIVE/published Courses before count/order/paging, without a schema change. |
 | Skills | Course-qualified prerequisite endpoint FKs, unique edge, no self-edge; unique Lesson/Skill pair. | Arbitrary cycle rejection under shared Course-root guard; Lesson mapping same-Course ancestry; stable referenced identities. SQL has no DAG trigger. |
-| Policy | NULL or JSON object, non-NULL object required when enabled. | Closed schema/rational validation, readiness, guarded conditional writes and pre-history threshold barrier: ADR005 §§6–7, 13–16. DDL supplies no keys/defaults/readiness guarantee. |
+| Policy | NULL or JSON object, non-NULL object required when enabled. | Implemented closed schema/rational validation, readiness, guarded conditional writes and pre-history threshold barrier: ADR005 §§6–7, 13–18. DDL supplies no keys/defaults/readiness guarantee. |
 | Questions | Finite kind/difficulty; one-dimensional arrays with lower bound 1, equal lengths ≥2, no null elements; key cardinality; exact True/False labels. | Nonblank option labels; same-Course skills/membership; immutable used Question definitions including skill tags. No Question publication column exists. |
 | Attempts/answers | Positive unique learner/quiz attempt number; captured positive unique positions/Question IDs; valid mask shape; expiry after start; submitted time/score both absent or present; score range. | Complete immutable capture, mask/Question compatibility, expiry/deadline admission, terminal immutability and authoritative exact-mask grading. A boolean answer may be NULL before grading; incomplete submitted evidence fails integrity. |
 | Assignments/submissions | Required Course/optional Lesson; one current Submission per assignment/User; grade/feedback/time all absent or present, range and temporal checks. | Same-Course Lesson, exclusive deadline under row lock, ungraded replacement, opaque `submitted_at` grading precondition, atomic grade/feedback/time and file lifecycle. No submission-history table. ADR010. |
@@ -169,7 +169,8 @@ Approved quiz submission atomicity covers result, mastery, related progress and
 recommendation history. Course owns its writes through public participants;
 no cross-module entity association, FK or trigger substitutes for orchestration.
 The [adaptive guide](adaptive-learning.md#submission-transaction-and-failure-semantics)
-distinguishes these obligations from the still-unimplemented AD13 path.
+explains the implemented AD13 path, conditional effects and remaining QA/operational
+acceptance obligations.
 
 ### Authentication state and schema additions
 
@@ -229,22 +230,72 @@ Reply insertion holds the root's FOR SHARE lock and inserts its derived-ID
 notification in the same transaction. Moderation locks content first, then open
 reports in UUID order, and writes only `is_hidden` or `status,resolved_at`.
 Resolved/dismissed reports never reopen; resolving hides the target and resolves
-all open reports on that target. The Admin caller supplies read-write READ
-COMMITTED for the IN06 handoff and retains Course hiding/audit orchestration.
+all open reports on that target. Discussion content and report reasons preserve
+representable Unicode verbatim; NUL and unpaired surrogates fail field validation
+after admission. Streaming parsing does not introduce a text-length policy.
+
+Admin now composes IN20 Course hiding and IN21 moderation through owning-module
+application services. Course hide takes the root first, reconciles joined progress
+and records `course_hidden` only for an actual change; already hidden is a no-op
+without audit. Plain resource admission before body validation takes no lock and
+cannot promise later mutation success. Moderation uses an exact nonlocking report
+lookup (ADR012 §23); its advisory status is revalidated by the locked mutation.
+Hiding a Lesson takes the Course root before report locks. Hide resolves all open
+reports on the target and audits each; dismiss changes/audits only the selected
+report. Action, content and audit rows share Admin's read-write READ COMMITTED
+transaction and roll back together. Lists/enrichment use one read-only REPEATABLE
+READ snapshot; source ownership remains Course/Interaction/Auth respectively.
 
 Notifications remain message-only plain text, without inferred type/link.
-`ON CONFLICT (id) DO NOTHING` de-duplicates purpose/source IDs, including one
-reminder per learner/Assignment/deadline. Read state moves false→true; rows are
-not deleted. Audit codes are `user_role_set_*`, `user_locked`, `user_unlocked`,
-`course_hidden`, `report_post_hidden`, `report_lesson_hidden`, `report_dismissed`;
-target types are `user`, `course`, `content_report`. Audit inserts join the action's
+Creation uses one fixed-size `INSERT SELECT` over bound arrays, ordered by UUID,
+with `ON CONFLICT (id) DO NOTHING` after flushing pending JPA changes. It joins the
+caller's transaction, retains first-wins duplicate collapse and one timestamp per
+call; it neither batches into independent commits nor truncates the audience.
+Read state moves false→true; rows are not deleted.
+
+IN15's four subscribers run AFTER_COMMIT in REQUIRES_NEW with fallback disabled.
+Content publication uses captured recipients and current published Course/Lesson;
+its de-duplication key includes Lesson, publication instant and recipient. Grading
+locks current published Assignment state first, requires an existing Submission,
+current published Course/bound Lesson and joined learner; its ID uses Submission
+and grade instant. Quiz results require published Course context and use Attempt
+identity. CT29 produces one remedial and one aggregate skip notification at most;
+continue produces none. The skip ID uses the lowest inserted skip-recommendation
+UUID, and visibility differs for a single named Lesson versus a multi-skip aggregate.
+Notification failure affects only the new notification transaction; no durable
+retry/outbox, exactly-once delivery or crash-recovery promise is supplied.
+
+IN08 reminders use keyset discovery in `(runNow, runNow + lead]`, then one
+REQUIRES_NEW read-write READ COMMITTED transaction per Assignment. Its first row
+lock is Assessment's FOR SHARE admission. After waiting, it re-reads title, binding,
+deadline and submitters and samples `checkedAt` again; only
+`checkedAt < deadline <= fixedWindowEnd` qualifies. Published Course/bound Lesson
+ancestry and joined membership are unlocked snapshots. Recipients are current
+joined learners minus locked submitters. IDs include learner, Assignment and the
+microsecond deadline, so retries/multiple instances de-duplicate while a changed
+deadline creates a new purpose key. Candidate failure rolls back that candidate,
+continues the pass and is eligible again next pass. Separate Spring-managed
+one-thread reminder/quiz-expiry schedulers avoid cross-feature starvation;
+fixed-delay passes do not overlap per process. Required configuration and disabled
+mode validation belong to [Setup](setup.md); timely production delivery and pool
+capacity require separate qualification.
+
+Audit codes are `user_role_set_*`, `user_locked`, `user_unlocked`, `course_hidden`,
+`report_post_hidden`, `report_lesson_hidden`, `report_dismissed`; target types are
+`user`, `course`, `content_report`. The user-action codes are approved future CT12
+scope, not implemented user-administration endpoints. Audit inserts join the action's
 transaction and are never updated/deleted. Reporting computes at read time.
-Exact code suffixes, admission and errors belong to ADR012, not the DDL catalogue.
+Exact code suffixes, event IDs/messages, admission and errors belong to ADR012,
+not the DDL catalogue.
 
 ## Runtime privileges and capability boundaries
 
 Migrations grant nothing. Runtime SQL privileges are separately versioned in
-[Deployment](deployment.md) and its CT17-P6 matrix, through r18 on this baseline.
+[Deployment](deployment.md) and its CT17-P6 matrix, through r19 on this baseline.
+AD08 adds UPDATE only on `courses.adaptive_enabled` and `courses.adaptive_settings`
+to the prior Course row; AD13, IN15 and IN08 reuse the existing matrix. Actual
+grants remain a separate operator action.
+
 Database owner/migrator/runtime identities remain distinct for the VM contract;
 local Compose's explicitly matched initialization/runtime credentials are only a
 local simplification. The runtime matrix includes technical relations as well as
@@ -252,8 +303,11 @@ domain tables, so its relation count is not the application-table count above.
 No shared/production migration, grant or data mutation is authorized by this guide.
 
 Graph validation, mastery reads, Course/Assessment/Interaction persistence and
-Auth sessions have executable consumers, but complete integrated adaptive learning,
-new schema capabilities and operational acceptance must be verified separately.
+Auth sessions have executable consumers, but complete product/seeded-profile
+evaluation, new schema capabilities and operational acceptance must be verified
+separately. Administrator Course hiding and report
+moderation are implemented; user administration and platform metrics composition
+remain separate incomplete capabilities.
 Numeric mastery, policy/event ledgers, submission history, additional profile or
 storage metadata, new indexes and retention changes need separately authorized
 contracts/migrations. No scaffold or existing JSONB column supplies that approval.

@@ -71,8 +71,9 @@ $sd02_input$;
 \else
 \set seed_dataset interim-v1
 \endif
-SELECT :'seed_dataset' IN ('interim-v1', 'final-v1') AS sd02_known_dataset,
-       :'seed_dataset' = 'final-v1' AS sd02_final_dataset \gset
+SELECT (:'seed_dataset' OPERATOR(pg_catalog.=) 'interim-v1'
+        OR :'seed_dataset' OPERATOR(pg_catalog.=) 'final-v1') AS sd02_known_dataset,
+       :'seed_dataset' OPERATOR(pg_catalog.=) 'final-v1' AS sd02_final_dataset \gset
 \if :sd02_known_dataset
 \else
 DO $sd02_input$
@@ -131,6 +132,12 @@ $sd02_input$;
 -- that then waits on the lock would keep a snapshot taken before an earlier
 -- loader committed, and would conflict instead of skipping its rows.
 BEGIN ISOLATION LEVEL READ COMMITTED;
+-- Inherited search_path must not substitute identity/attestation or safety functions.
+-- public is excluded: its exact-type overloads would outrank polymorphic pg_catalog
+-- functions/operators (unnest, array equality). Application tables are schema-qualified.
+SET LOCAL search_path = pg_catalog, pg_temp;
+-- Keep literal backslashes and the exact attestation-key match independent of PGOPTIONS.
+SET LOCAL standard_conforming_strings = on;
 
 -- Verify the target before taking any lock: the connected cluster must have the
 -- independently obtained system identifier, and this database must carry the
@@ -421,13 +428,13 @@ Let learners attempt each tracing exercise individually, then compare traces in 
 INSERT INTO sd02_material_seed (id, lesson_id, title, material_type, publication_status, text_content, object_key, original_filename, external_video_url)
 VALUES
     -- course/python/chapter/1/lesson/1/material/1
-    ('afa920a8-dbd9-51a0-8f8a-8223e3b917fd', '28a0dcbc-cc05-59f7-bcf2-7ab591581299', 'Displaying Results with print', 'text', 'published', $sd02_text$The print function displays values on the screen. Everything a beginner program shows to its user goes through print.
+    ('afa920a8-dbd9-51a0-8f8a-8223e3b917fd', '28a0dcbc-cc05-59f7-bcf2-7ab591581299', 'Displaying Results with print', 'text', 'published', $sd02_text$The print function displays values on the screen. In these examples, print writes the program output.
 
     print("Hello, world!")
     print(7)
     print("Total:", 3 + 4)
 
-Each call to print starts a new line. When you give print several values separated by commas, it displays them on one line with a single space between them, so the last line above displays Total: 7.
+By default, each call to print ends with a newline. When you give print several values separated by commas, it displays them on one line with a single space between them, so the last line above displays Total: 7.
 
 Text must be written inside quotation marks; numbers must not. print("3 + 4") displays the characters 3 + 4, while print(3 + 4) displays 7.
 
@@ -513,7 +520,7 @@ Combine conditions with and, or and not:
     day == "Sat" or day == "Sun"
     not finished
 
-and is True only when both sides are True; or is True when at least one side is True; not reverses a value.
+For Boolean operands, and is True only when both sides are True, and or is True when at least one side is True. More generally, and and or return an operand; not always returns a Boolean.
 
 Quick check: with score = 72, what is score >= 50 and score < 70? Answer: False, because the second comparison is False.$sd02_text$, NULL, NULL, NULL),
     -- course/python/chapter/2/lesson/2/material/1
@@ -531,7 +538,7 @@ Add else for the opposite case, and elif to test further conditions in order:
     else:
         grade = "Retry"
 
-Python checks the conditions from top to bottom and runs only the first block whose condition is True. Indentation is part of the syntax: every line of a block must be indented by the same amount, usually four spaces.
+Python checks the conditions from top to bottom and runs only the first block whose condition is True. Indentation is part of the syntax: statements at the same nesting level use the same indentation, usually four spaces; nested blocks are indented further.
 
 Quick check: with score = 85, which grade is assigned? Answer: "A". The elif condition is also True, but it is never checked.$sd02_text$, NULL, NULL, NULL),
     -- course/python/chapter/3/lesson/1/material/1
@@ -545,7 +552,7 @@ Quick check: with score = 85, which grade is assigned? Answer: "A". The elif con
 
 This displays 1, 2, 3 and then Done. Python checks the condition before every repetition; when it becomes False, the program continues after the loop.
 
-Something inside the loop must eventually make the condition False. If count were never increased, the loop would run forever.
+A loop terminates when its condition becomes False or control leaves it, for example through break, return or an exception. In this example there is no other exit: if count were never increased, the loop would run forever.
 
 A while loop is the natural choice when you do not know in advance how many repetitions you need, for example repeating a question until the user gives a valid answer.
 
@@ -685,7 +692,7 @@ Loop over the pairs with items():
     for name, age in ages.items():
         print(name, age)
 
-Keys must be unique and unchangeable, so strings, numbers and tuples work as keys, but lists do not.
+Keys must be hashable and unique within the dictionary. Strings and numbers are hashable; a tuple is hashable only if every element is hashable. Lists cannot be dictionary keys.
 
 Quick check: what does {"a": 1}.get("b", 5) return? Answer: 5.$sd02_text$, NULL, NULL, NULL),
     -- course/python/chapter/5/lesson/1/material/1
@@ -726,7 +733,7 @@ displays 5 but makes result refer to None. Prefer returning values over printing
 
 Quick check: what does area(area(1, 2), 5) return? Answer: 10.$sd02_text$, NULL, NULL, NULL),
     -- course/python/chapter/5/lesson/3/material/1
-    ('8d425c05-8614-565f-9948-83c5a318c646', '26e6a91e-cc44-58e6-ab31-3f26d707c534', 'Where Names Are Visible', 'text', 'published', $sd02_text$The scope of a name is the part of the program where it can be used. A variable assigned inside a function is local: it exists only while that function runs.
+    ('8d425c05-8614-565f-9948-83c5a318c646', '26e6a91e-cc44-58e6-ab31-3f26d707c534', 'Where Names Are Visible', 'text', 'published', $sd02_text$The scope of a name is the part of the program where it can be used. A name assigned inside a function is local by default: the caller cannot access it directly. An object returned by the function can remain accessible after the call finishes.
 
     def make_total():
         total = 10
@@ -745,7 +752,7 @@ Passing values as parameters and returning results is clearer than relying on gl
 
 Quick check: after calling reset() above, what does print(count) display? Answer: 0.$sd02_text$, NULL, NULL, NULL),
     -- course/python/chapter/6/lesson/1/material/1
-    ('aa3f0a88-e0d3-57dc-bbb9-fbbb6aaed736', '66bf3619-0f99-505c-af0a-d622c71be14f', 'Transforming and Formatting Text', 'text', 'published', $sd02_text$String methods return new strings; the original is unchanged:
+    ('aa3f0a88-e0d3-57dc-bbb9-fbbb6aaed736', '66bf3619-0f99-505c-af0a-d622c71be14f', 'Transforming and Formatting Text', 'text', 'published', $sd02_text$Methods such as strip, lower and replace return strings without modifying the original. Other methods return different types: split returns a list, startswith and endswith return Booleans, and find returns an integer:
 
     text = "  Python Basics  "
     text.strip()            # "Python Basics"

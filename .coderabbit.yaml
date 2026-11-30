@@ -1,0 +1,146 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: en-US
+early_access: false
+# Free-tier fallback; OSS entitlement and billing are managed by CodeRabbit.
+enable_free_tier: true
+inheritance: false
+tone_instructions: >-
+  Be concise and evidence-based. Prioritize reproducible correctness, security,
+  concurrency and contract defects. Explain the trigger and impact; avoid
+  speculative findings, style-only churn and repeated CI diagnostics.
+
+reviews:
+  profile: chill
+  auto_approvals:
+    enabled: false
+    allow_author_approval: false
+  high_level_summary_in_walkthrough: true
+  review_progress: false
+  commit_status: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  in_progress_fortune: false
+  enable_prompt_for_ai_agents: false
+  slop_detection:
+    enabled: false
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    auto_pause_after_reviewed_commits: 0
+  path_instructions:
+    - path: "**/*"
+      instructions: >-
+        Use CONTRIBUTING.md and the relevant committed requirements, architecture
+        and contracts. Resolve effective decision scope using docs/decisions/README.md
+        and the referenced record; proposals, deferred slices and historical
+        verification are not current requirements or acceptance evidence. Do not
+        invent policy, thresholds, interfaces or implementation authorization.
+    - path: "backend/src/main/java/**/*.java"
+      instructions: >-
+        Preserve ADR001's six-module monolith, api/application/domain/infrastructure
+        layers, DTO boundaries and approved public interfaces, ports and events.
+        Trace backend role, account/session and resource-ownership checks, including
+        concealment and failure ordering in the applicable contract. Check transaction
+        propagation, rollback, idempotency, concurrent writes and resource cleanup.
+        Where affected, mastery and LessonProgress must commit or roll back together.
+        Compare implemented status codes, payloads and validators with the effective
+        OpenAPI contract. For authentication, evaluate ADR014's bearer/refresh-cookie
+        split and trusted-origin protection before alleging a missing CSRF control.
+    - path: "backend/src/main/resources/db/migration/**"
+      instructions: >-
+        Follow CONTRIBUTING.md and docs/data-model.md: use new versioned migrations
+        rather than rewriting migrations that may already be applied; keep seed data
+        separate. Check SQL/JPA/constraint consistency, upgrade safety, locking and
+        data integrity. Preserve the separation of schema ownership and restricted
+        runtime privileges; do not assume superuser execution proves application access.
+    - path: "frontend/src/**"
+      instructions: >-
+        Follow feature ownership and DESIGN.md's relevant effective screen, flow,
+        shared theme, keyboard, responsive and English-copy requirements. Trace
+        runtime decoding, exact HTTP statuses, ETag/body pairing, stale asynchronous
+        responses, cancellation and session-generation boundaries. Preserve unknown
+        mutation outcomes and the contract's no-automatic-replay rules. Do not infer
+        server-owned data from fixtures, activate undelivered routes, or treat
+        /preview sample behavior or route guards as production/security evidence.
+    - path: "{backend/src/test/**,frontend/src/**/*.{test,spec}.{ts,tsx},e2e/**}"
+      instructions: >-
+        Check that regression assertions fail for the reported defect and verify
+        observable behavior, not only mocks or implementation details. Preserve
+        applicable PostgreSQL transaction/privilege fidelity, the shared
+        AbstractIntegrationTest lifecycle and E2E's managed entry point. Trace worker settlement,
+        isolation and cleanup on failure; do not delete unowned resources. Select
+        validation proportionate to the changed behavior under docs/testing.md.
+    - path: "{infrastructure/**,.github/workflows/**,backend/Dockerfile,frontend/Dockerfile,frontend/nginx.conf}"
+      instructions: >-
+        Follow effective deployment/release contracts in docs/deployment.md and
+        docs/decisions/. Trace untrusted PR/workflow inputs, least privilege, secret
+        custody, artifact provenance and exact-image verification. Preserve offline
+        VM deployment, containment, fail-closed checks and separation of candidate
+        creation, security admission, promotion and deployment authorization.
+        CI success or a configuration file does not establish live production facts.
+    - path: "{docs/**,README.md,CONTRIBUTING.md,DESIGN.md}"
+      instructions: >-
+        Check materially changed claims against current code and the effective,
+        explicitly scoped source of authority. Keep specified, implemented,
+        author-verified, independently accepted and deployed states distinct.
+        Preserve immutable originals and approval provenance; do not turn dated
+        evidence, a proposal or an unresolved decision into current acceptance.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    custom: []
+  pre_merge_checks:
+    title:
+      mode: "off"
+    description:
+      mode: "off"
+    issue_assessment:
+      mode: "off"
+    custom_checks: []
+  post_merge_actions: []
+  tools:
+    eslint:
+      e18e:
+        enabled: false
+
+chat:
+  art: false
+  auto_reply: false
+
+knowledge_base:
+  # Keep review guidance above separate from agent-operation instruction files.
+  code_guidelines:
+    enabled: false
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+  automatic_linking_mode: disabled
+  linked_repositories: []
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+    auto_planning:
+      enabled: false
+  labeling:
+    auto_apply_labels: false

@@ -6,7 +6,7 @@ shared transport, routing, resource ownership and authoring workflows. The numbe
 ADRs remain authoritative for their own contracts; these records retain only their
 original delegated scope, provenance, supersession and exclusions.
 
-The records below were relocated from `docs/setup.md` at
+The original records below were relocated from `docs/setup.md` at
 `e14b16832875a44f70fa92b95c0c184858f304cc`. Relocation does not grant a new approval,
 ratify an implementation, or resolve an independent review. Dates, old branch/PR
 states, relative words such as “above”, and pending gates inside preserved records
@@ -21,12 +21,21 @@ for the session clauses it supersedes.
 - [FE14 Markdown and surviving composition owner](#fe14-markdown-and-surviving-composition-owner)
 - [FE16 and FE17 bounded delivery decisions](#fe16-and-fe17-bounded-delivery-decisions)
 - [FE11 operation status and shared host decisions](#fe11-operation-status-and-shared-host-decisions)
+- [Lesson Q&A](#fe13-production-qa-integration--29-november-2026)
+- [Course administration and moderation](#fe21-administrator-course-administration--29-november-2026)
+- [Graph, mapping and settings](#fe18-production-graph-mapping-and-settings--29-november-2026)
+- [Quiz routes and supporting seams](#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026)
+- [Moderation deadlines and departure recovery](#moderation-operation-lifecycle-and-remaining-bound)
 
 The CT16 route table specifies allowed destinations; it does not assert production
 activation. `WORKSPACE_ROUTES` and its delivered screen bindings establish current
 registration under the recorded activation rule. Historical memory-only reload,
 no-cookie/no-refresh and client-only logout descriptions are superseded only as
 ADR014 §11 specifies. CT37 embed/file-widget extensions remain in ADR006/ADR010.
+
+New bounded records were reconciled from main `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`.
+Historical statements inside excerpts remain revision-specific; current workflows
+are summarized in [setup](../setup.md#delivered-production-workflows).
 
 ## CT16 foundations and approval lineage
 
@@ -1931,3 +1940,308 @@ feature and container integration still require the appropriate QA01/QA02/QA07/D
 verification. No production origin, deployment, secret value or academic submission
 is authorized or established by this handoff. Codex assisted this scoped SH01
 implementation and validation.
+
+
+## FE13 production Q&A integration — 29 November 2026
+
+Refs #198, PR #271. The Project Leader explicitly authorized completion,
+production composition, bounded technical decisions and direct remediation.
+The existing FE13 history is retained; OpenAI Codex performed this implementation
+and author-side audit under the agreed task-scoped contributor metadata.
+
+- Learner Q&A mounts only after FE08 admits and renders the Lesson. Route-owned
+  composition uses its `discussion` and `reportAction` seams; report failures
+  remain local to Interaction. No preview data enters these routes.
+- `/teach/courses/:courseId/qa` shares FE14's Course editor provider, owned tree
+  and navigation guards. `lessonId` is FE13's query key: absent selects the first
+  canonical Lesson, a supplied invalid/duplicate value selects none, and deliberate
+  selection participates in Back/Forward. Hidden Lessons are marked `(hidden)`.
+- **FE13-DECISIONS-2026-11-29-r1:** CT30 grants the same creation/report operations
+  to admitted Learners and owning Instructors. S18c therefore exposes the question
+  composer and Lesson report as well as replies/post reports, rather than imposing
+  an undocumented Instructor-only restriction. These are presentation/composition
+  choices under the explicit task delegation; no public contract is amended.
+- Every operation owns its Course, Lesson, session, effect lifetime and request.
+  Synchronous admission serializes competing mutations. Stopping a request never
+  means rollback. Unknown outcomes retain drafts and require a deliberate
+  `Allow another attempt`; nothing is replayed automatically.
+- **Independent-review remediation:** reply drafts now live in the keyed discussion
+  panel across transient list remounts, and are cleared after a confirmed current
+  success. Concealed targets have no controls; Course/Lesson/session replacement
+  still disposes the scope. Nonblank text matches the CT30 Java producer rather
+  than ECMAScript `trim`: FEFF is valid content, NEL and U+001C–001F are whitespace.
+  Text is never normalized and NUL/unpaired-surrogate protections remain.
+- Successful posts reconcile from page zero. `Show more questions` re-reads the
+  requested offset-page prefix, checking changed totals, duplicate identities and
+  ordering; observed movement asks for refresh. CT30 supplies no cross-request
+  snapshot, so undetectable changes between reads remain possible. `Refresh
+  questions` provides explicit re-admission after external moderation; no polling,
+  push channel or frontend moderation model is introduced.
+
+
+## FE21 Administrator course administration — 29 November 2026
+
+Refs #206; implementation and author verification in PR #317. The Project Leader's
+explicit FE21 full-implementation instruction authorizes the existing branch's
+replacement, supporting shared-file/test changes, synchronization and publication.
+It grants no merge, deployment, independent acceptance or Issue/Project completion.
+
+
+### FE21 supporting scope and attribution
+
+- IN20 (#188), CT31 audit, CT01 user summaries, CT16/ADR014, FE32 (#224) and FE34
+  (#255) already provide the required upstream capabilities on baseline
+  `7a2639dd66cd28d61cad75ab7cadf1401de85e94`. No supplemental upstream feature,
+  backend change, OpenAPI amendment, normative decision or dependency is required.
+  Shared dialog options are ordinary FE21 supporting composition, not a new
+  authentication, transport, authorization or cancellation policy.
+- OpenAI Codex implemented and performed the author self-audit, with Graphify for
+  orientation, Impeccable for design checks and Playwright for controlled browser
+  verification. Author/Committer metadata uses the original PR's verified Git
+  Author name/email under explicit confirmed-consent delegation; publication uses
+  `chi-thanh-nguyen`. This is metadata attribution, not proof of legal identity or
+  a claim that heizseung personally implemented or independently reviewed the work.
+
+No environment variable, setup step, backend schema or runtime privilege changes.
+See the FE21 record in [testing](../testing.md) for actual execution, sibling snapshot
+identities, limitations and the separate review, CI, QA and protected-integration gates.
+
+
+### FE22 independent-review remediation — 29 November 2026
+
+Refs #207, PR #319. The Leader's comprehensive independent-review task authorizes
+FE22 corrections, supporting regression tests and necessary bounded representation
+corrections. The initial independently reviewed revision is `3b388c668584175daebffbb1ba62b791b6670143`.
+Subsequent implementation and tests are Codex author-side remediation verification;
+they do not independently accept the resulting revision.
+
+- Each queue selection owns a fresh instance and exact authoritative page snapshot.
+  Close and decide callbacks must still own that instance. Each nested decision
+  confirmation additionally owns a unique snapshot and mounted-component lifetime;
+  cancellation invalidates it synchronously. Reopening the same report or switching
+  the decision cannot revive an earlier callback. Reads and writes retain separate
+  controllers; an old session's settlement cannot release another write's gate.
+- When a decision removes its row action, the queue heading recovers focus only if
+  overlay cleanup left focus on the document body. Surviving triggers and deliberate
+  user focus retain precedence.
+- The signed-in phone header reuses the existing compact brand lockup, including
+  Administrator without a notification bell, to preserve reflow at large text size.
+- **FE22-D1 — bounded CT30/CT32 Unicode reason representation correction.**
+  Fresh real IN06 POST and IN21 GET demonstrate that U+FEFF is accepted and stored
+  verbatim. The producer requires Unicode scalar text without NUL, and rejects text
+  consisting solely of Java `Character.isWhitespace`, `Character.isSpaceChar` or
+  U+0085. JavaScript `trim` and the OpenAPI shorthand `\S` differ: they reject
+  U+FEFF but omit some producer whitespace. Under the task's explicit necessary
+  technical-correction delegation, the decoder and the two `reason` schema patterns
+  (`B7ContentReportWrite`, `B7ModerationReport`) now spell out the existing producer
+  predicate. This corrects an inaccurate representation constraint; it changes no
+  endpoint, DTO field, backend admission, persisted value, transaction or audit
+  contract. No backend code or sibling implementation is absorbed. At the initial FE13
+  head `182c2a9`, its input controls were stricter for invisible-only text. The
+  concurrent sibling update `22231ac` now matches the producer too; that
+  implementation remains solely in FE13, outside this FE22 delta.
+
+Detailed independent findings, regression sensitivity and newly executed checks
+are recorded in [testing](../testing.md). CODEOWNER review, independent delta review,
+hosted gates, protected integration, QA and deployment remain separate.
+
+
+### FE22/FE21 targeted follow-up — 29 November 2026
+
+The Leader explicitly authorizes FE21-VQA-01 follow-up within PR #319 (Refs #206,
+#207). Current main's FE21/FE13 implementation is integrated; Administrator
+navigation is Courses → Reports → Catalogue in one group. Shared segments retain
+36px visible pills inside real 44px targets and preserve intrinsic widths while
+their track scrolls. Mobile brand compaction follows measured remaining space,
+retaining the home name; FE18's separately owned utility amendment composes cleanly.
+During publication FE18 merged into main as `d7518c4`; that actual protected main
+was integrated, with the rehearsed source tree preserved. The decoder replaces Sonar typescript:S6324's scalar regex
+with equivalent iteration. See the dated testing record for actual pane geometry,
+Unicode parity, untouched independent evidence and blocked Chromium/WebKit reruns.
+This is author-side remediation, not completed presentation acceptance or Done.
+
+
+## FE18 production graph, mapping and settings — 29 November 2026
+
+Refs #203; ADR005 §18 (`FE18-N7-2026-11-29-r1`,
+`FE18-SETTINGS-2026-11-29-r1`). The full FE18 instruction explicitly authorizes
+implementation and these bounded supporting decisions. OpenAI Codex performed
+the implementation and author-side audit under the task's agreed Git metadata;
+that arrangement proves neither legal identity nor independent acceptance.
+
+
+## FE10 Quiz integration and delegated URL decisions — 30 November 2026
+
+PR [#294](https://github.com/chi-thanh-nguyen/codemastery/pull/294),
+Refs [#195](https://github.com/chi-thanh-nguyen/codemastery/issues/195).
+The Project Leader's instruction of 29 November 2026, **“CodeMastery — PR #294
+Full-Scope FE10 Completion, Bounded Upstream Integration, Delegated Contract
+Reconciliation, Comprehensive Self-Audit and Playwright CLI Verification”**,
+authorizes implementation, compatible supporting changes, bounded upstream work,
+technical decisions and necessary narrow contract corrections, commits and push.
+It does not authorize merge, independent acceptance, release or deployment.
+OpenAI Codex performed this implementation and author self-audit under that
+instruction; Git author/committer metadata uses the original contributor by the
+explicit consent arrangement, and the authenticated pusher is the Leader.
+
+### G3/G6 technical disposition
+
+The effective basis is DESIGN-2026-11-21-r13, D9-4/D12-1, and CT16.routes:
+query parameters belong to the screen-owning Issue. Use **`quizId`** on every
+`/courses/:courseId/attempts/:attemptId` result link and **`attemptId`** on every
+`/courses/:courseId/quizzes/:quizId/attempt` link. Values are UUIDs. This is a
+compatible internal URL decision under the above delegated technical authority,
+not a REST/path/schema amendment or a claim that `heizseung` personally confirmed
+it. The historical owner-confirmation notes remain history; personal owner
+confirmation has not been obtained. The explicit Leader delegation resolves the
+technical selection needed for FE10 route implementation; independent review of
+the delivered route remains required.
+
+Alternatives: starting from a Quiz-only Resume can create a retake after a stale
+history snapshot; relying on navigation state fails reload/direct links; a new
+single-attempt global API or changing the approved paths would expand contracts.
+The selected query identities preserve every approved path and the existing
+course/Quiz/Attempt backend isolation. Malformed result identities are handled
+locally; a well-formed foreign pair receives the concealed API 404. An attempt
+link without `attemptId` reads history page 0, size 1 and never starts.
+
+Navigation summaries are complete only for the current document and authenticated
+session generation/user, with matching Course/Quiz identity and all summary fields.
+S10 and the intro share a session-scoped document cache. A complete navigation
+summary carries `{docInstance, sessionGeneration, userId, quizSummary}`.
+A recommended-practice handoff may provide
+`{docInstance, sessionGeneration, userId, courseId, quizId, provisionalTitle, difficulty}`; its title and
+`easy|medium|hard` difficulty are display hints only. Missing summary fields still
+require the bounded list lookup. This does not activate the undelivered FE09
+recommended-practice producer or permit the client to select a Quiz.
+
+### Preserved contracts and supporting seams
+
+ADR007 §§7–11 and ADR011 §5 remain effective without behavioral amendment.
+The shared transport's explicitly selected `json-with-status` mode returns
+`{body,status}` only after the existing status/media/decoder/session checks; it
+distinguishes start 200 from 201 without replay or duplicated transport. Existing
+JSON, ETag metadata, no-content and binary consumers retain their modes.
+`AuthContext.sessionSignal` exposes only the existing session's AbortSignal,
+allowing document-memory answers and submitted selections to be purged
+synchronously when that session ends. It exposes no credentials and adds no
+storage or authentication system.
+
+The effective FE10 implementation activates the Quiz intro, exact-identity Focus
+attempt, paginated history and result under Learner guards, while retaining
+FE11's production S10 Assignments and independent resource pagination. FE08's
+learning/Lesson routes and FE34's shared Theme control remain in place.
+Diagnostic and Mastery Map links check the production route tree; no placeholder
+route or production fixture is registered. The result reads current guidance
+through the existing decoded `b6ReadAdaptiveGuidance` composition and uses only
+current-document Quiz metadata, own selections and server correctness/score.
+
+The attempt record is owned by document/session/Course/Quiz/Attempt, separately
+from its mounted view. It sequences full-set saves, preserves edits during a
+save, records already-dispatched outcomes after unmount, re-reads on remount,
+and requires explicit reconciliation after differing server evidence. Submit
+reserves synchronously, waits for any save, always sends a separate final save,
+and submits the same confirmed set only after 200. Expiry and server `overdue`
+lock mutation admission; the client never finalizes or polls results. None of
+this provides a cross-tab transaction, version token or isolation between the
+final save and submission (ADR011 §5's conditional guarantee is unchanged).
+
+### Upstream assessment and bounded contribution register
+
+| Owning Issue / module | Missing capability needed by FE10 | Cumulative scope estimate and basis | Files, verification and remaining scope |
+| --- | --- | --- | --- |
+| FE03 #56 / shared transport and Auth composition | Validated status metadata for start 200/201, and immediate session-lifetime cleanup of document-private state | Approximately 2–5% of FE03's effective behavior: two narrow seams within an already delivered HTTP/Auth/router foundation. Registration, forms, token handling, restore, renewal, Web Lock, BroadcastChannel, cookie scoping and guards are already implemented and are not reimplemented | `httpClient.ts`, `AuthProvider.tsx`; transport/Auth/route regression suites and real browser session restoration/sign-out. No remaining FE10 transport dependency; independent review remains |
+| FE09 #194 / learning adaptive guidance | Complete production S9 offer/exposure, eligible server-selected diagnostic, skip/canonical-path entry, history-dependent start/resume/overdue/refusal handling and its course-entry composition | Excluded: approximately 30–40% of FE09's effective behavioral responsibility, including the complete diagnostic journey and its admission/lifecycle integration. Existing presentation (`PlacementPrompt`) is not a production implementation; FE08 supplies course/progress/prerequisite projections, while production current guidance and recommended-practice composition remain separate FE09 work. The missing S9 admission/composition cannot safely be represented by a link alone | No FE09 production source absorbed. `b6ReadAdaptiveGuidance` and diagnostic backend binding exist, but `/diagnostic` is not activated. S10/intro handoffs remain unavailable, rather than starting a diagnostic from a generic list. FE09 must deliver and qualify that journey |
+| FE12 #197 / mastery UI | Production map data/lifecycle orchestration, skill/related-Lesson identity and titles, graph/list parity, selection/deep-link behavior, recommendation placement, session change tracking and failures | Excluded: approximately 60–75% of FE12's effective implementation and verification. `MasteryMapPage` and graph presentation exist, but `useMasteryMap.ts` is empty and no production route is registered; rendering components alone do not supply the missing read/interaction ownership | No FE12 production source absorbed. Existing `masteryApi.ts` decoders are available; result guidance and explanatory text are FE10-owned, but the map destination remains gated pending FE12 |
+| CT34 testing support / E2E fixture | A real local server-expiry scenario needs an explicitly enabled test scheduler | Test support only; no missing upstream production capability is implemented and no production percentage is claimed | `local-stack.ts` adds an exact true/false `E2E_QUIZ_AUTO_SUBMIT_ENABLED` fixture switch; `local-stack.test.mjs` verifies it. Existing ownership, fencing, resources and recovery are unchanged |
+
+Already satisfied on the refreshed main: AS06 learner Quiz list; AS08 lifecycle
+and expiry; AS09 assignment list; AS12 synchronous event publication; AD13/AD10
+atomic execution and diagnostic initialization; AD16 guidance/map reads; CO15
+progress participant; FE08 learning workspace; FE11 S10 Assignments; FE34 global
+themes. Assessment grading/persistence calls synchronous `QuizSubmittedEvent`,
+whose listener joins the active transaction; mastery execution, Course progress
+skips and recommendation recording run in that transaction and exceptions
+propagate to rollback. These source facts supersede stale AS08 integration-blocked
+OpenAPI metadata; only descriptions/status extensions were updated, with no path,
+request, response, security or status-code contract change. Source availability
+is not independent acceptance or operational qualification.
+
+The explicit disposable scheduler case uses enabled `true`, 1000 ms delay and
+batch size 2 only for the local test. Production still requires explicit
+`APP_QUIZ_AUTO_SUBMIT_ENABLED`, `APP_QUIZ_AUTO_SUBMIT_DELAY_MS` and
+`APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE`, runtime activation and operator qualification.
+No production defaults, credentials, resources or residual-risk acceptance were
+selected here. See the FE10 evidence section in [testing](../testing.md).
+
+
+## PR #319 CodeRabbit remediation — author verification, 29 November 2026
+
+### Authority, revision and finding inventory
+
+The Project Leader explicitly authorized investigation, bounded correction, regression
+coverage, documentation, commit and normal push to PR #319. This record is author-side
+verification by Codex, not independent approval. No merge, Issue acceptance/Project
+write, protection change, deployment, CodeRabbit Autofix/Autopilot or review-thread
+resolution was performed.
+
+Incoming PR HEAD: `7674cee77073d69c635167276e14d561ed7ff5b4`; refreshed main:
+`d7518c4f980c213498dc6694b53d0e8c27e40aac`, an ancestor (17 commits, 20 PR-owned
+files at intake). GitHub review `6102057860` and summary comment `7252957184` both
+cover that complete revision: 11 inline findings, one embedded nitpick, one retained
+architecture concern. Paginated REST collections and GraphQL review threads were
+retrieved: one review, 11 threads, all initially unresolved/not outdated, two
+conversation comments, no further page. Generated bot sections are preserved.
+
+
+### Moderation operation lifecycle and remaining bound
+
+CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
+ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
+without replacing generation/signal; its existing real-provider renewal test is
+included. The new queue tests bind synthetic A/B captures to the actual shared HTTP
+client: expiry rejects A's completion even while B keeps the owning session current.
+No shared HTTP/authentication source, backend authorization or moderation transaction
+was changed.
+
+Each GET and admitted PUT has a **30,000ms total client liveness budget** from start
+through fetch, response body and asynchronous decode completion. It is a feature
+policy selected under this task's explicit technical authorization, not a measured
+server SLA or a shared transport default. CT16 explicitly permits an authorized
+operation-specific deadline. No effective repository total moderation deadline or
+explicit ingress total deadline was found. Nginx inactivity/default behavior, fetch
+headers, Spring READ COMMITTED transactions and row locks do not establish one.
+Thirty seconds bounds an interactive stall while permitting ordinary lock/network
+latency; it never establishes that the server transaction rolled back.
+
+The timer rejects distinctly before aborting the transport. The ownership controller
+stays current for warning/reconciliation, and completion/abort releases the timer and
+listener. A current cancelled read exposes explicit retry; a current uncertain write
+clears pending, warns and requests one authoritative GET, without PUT replay. A
+stalled reconciliation GET reaches retry after its own deadline. Late fetch/body
+completion cannot publish success, release a newer reservation or cross sessions.
+The exact 409 text remains `This report was already decided.`
+
+A departure receipt stores only provider-predicate identity, generation and original
+deadline in a feature-local WeakMap: no bearer, report ID/content or durable storage.
+On same-session re-entry, GET may initially return pre-commit state; the receipt
+blocks new write admission until the original deadline and then invalidates that
+snapshot before the single follow-up GET. Further departure retains the original
+budget; replacement generations ignore/delete the receipt. Cleanup before dispatch
+creates neither PUT nor uncertainty receipt. This is bounded same-document recovery,
+not durable transaction tracking: a full reload discards it, a backgrounded timer
+runs when the event loop resumes, and a server commit later than the client budget
+can still require explicit Refresh. The warning persists; no result or rollback is
+invented. An eventual-completion guarantee would require a separately specified
+server budget/status mechanism. There is no polling or automatic write replay.
+
+
+### FE18 review-task ratification provenance
+
+The independent review includes inherited graph/mapping, A14, Course ownership,
+conditional Settings, N7 producers/transport, and the complete original PR diff.
+Prior author reports were hypotheses and historical evidence. Their local browser
+artifacts and original author-session delegation prompt were unavailable; none
+was represented as independently reproduced. The current task explicitly
+ratifies the bounded technical decisions and implementation/publication authority.
+That authority does not establish independent acceptance.

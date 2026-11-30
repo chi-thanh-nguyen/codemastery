@@ -1,7 +1,7 @@
 import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
-import { control, radius, roles } from '../../app/theme/theme';
+import { control, focusRing, radius, roles, shadow } from '../../app/theme/theme';
 import { CircleAction } from './Tile';
 
 export interface SegmentOption<T extends string> { value: T; label: string; count?: number; icon?: PresentationIconName }
@@ -15,12 +15,48 @@ export interface SegmentedControlProps<T extends string> {
     /** Id of the region whose content the selection replaces (aria-controls). */
     controls?: string;
 }
+/** Keep the active segment and its 2px/2px ring inside this track only. */
+function exposeFocusedSegment(track: HTMLElement) {
+    const button = track.ownerDocument.activeElement;
+    if (button?.parentElement !== track) return;
+    const target = button.getBoundingClientRect(), viewport = track.getBoundingClientRect();
+    if (target.left - 4 < viewport.left) track.scrollLeft += Math.floor(target.left - 4 - viewport.left);
+    else if (target.right + 4 > viewport.right) track.scrollLeft += Math.ceil(target.right + 4 - viewport.right);
+}
+
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
     return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
-        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', flexWrap: { xs: 'nowrap', sm: 'wrap' }, '& .MuiToggleButton-root': fullWidth ? { flex: 1 } : {} }}>
+        onFocusCapture={(event) => {
+            // Pointer focus must not move the target between pointer-down and click.
+            if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget);
+        }}
+        onKeyDownCapture={(event) => {
+            // Native button activation also supports modified Space (for example Ctrl+Space).
+            const activation = event.key === 'Enter' || event.key === ' ';
+            const navigation = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+                ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key);
+            // Reflow, text updates or deliberate scrolling can hide a retained focus without
+            // another focus event. Revalidate before native activation / MUI navigation;
+            // navigation to a different segment is then covered by onFocusCapture.
+            if (activation || navigation) exposeFocusedSegment(event.currentTarget);
+        }}
+        sx={{ display: fullWidth ? 'flex' : 'inline-flex', maxWidth: '100%', minWidth: 0, overflowX: 'auto', py: 0, px: '4px',
+            // One row's endcap radius also leaves lower wrapped rows' focus paint unclipped.
+            borderRadius: '22px', flexWrap: { xs: 'nowrap', sm: 'wrap' },
+            // Overlay scrollbars must not intercept the bottom edge of the 44px targets.
+            scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' },
+            '& .MuiToggleButton-root': fullWidth ? { flex: '1 0 auto' } : {} }}>
         {options.map((option) => <ToggleButton key={option.value} value={option.value} disableRipple aria-controls={controls}
-            sx={{ gap: .75, '& svg': { fontSize: 18 } }}>
+            sx={{ position: 'relative', zIndex: 0, flexShrink: 0, minWidth: 44, minHeight: 44, py: .5, gap: .75,
+                // Full-height, non-overlapping buttons own the 44px track; only the visual pill is inset.
+                '&::before': { content: '\"\"', position: 'absolute', zIndex: -1, inset: '4px 0', borderRadius: `${radius.pill}px` },
+                '&:hover': { bgcolor: 'transparent', '&::before': { bgcolor: roles.bg.hover } },
+                '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent', boxShadow: 'none', '&::before': { bgcolor: roles.bg.raised, boxShadow: shadow.control } },
+                // Frame the inset visible pill so the scroll track contains the entire focus ring.
+                '&.Mui-focusVisible, &:focus-visible': { outline: 'none', '&::before': focusRing,
+                    '@media (forced-colors: active)': { '&::before': { outlineColor: 'Highlight' } } },
+                '& svg': { fontSize: 18 } }}>
             {option.icon && <PresentationIcon name={option.icon} />}
             {option.label}
             {option.count !== undefined && <Box component="span" className="cm-tabular" sx={{ ml: .25, color: roles.text.secondary, fontWeight: 500 }}>{option.count}</Box>}
