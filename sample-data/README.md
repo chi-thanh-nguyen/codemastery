@@ -26,9 +26,9 @@ The complete content and its boundaries are listed under
 > taking any lock or writing anything.
 
 The decisions behind this dataset are recorded in
-[ADR002 CT15.I-data](../docs/decisions/002-interim-delegated-contracts.md#ct15i-data--delegated_approved)
+[ADR002 CT15.I-data](../docs/decisions/verification-and-evaluation.md#adr002-ct15i-data--delegated_approved)
 and the
-[SD01/SD02 completion record](../docs/decisions/002-interim-delegated-contracts.md#sd01sd02-sample-data-completion--delegated-approval-30-october-2026).
+[SD01/SD02 completion record](../docs/decisions/verification-and-evaluation.md#adr002-sd01sd02-sample-data-completion--delegated-approval-30-october-2026).
 Automated verification is described in
 [docs/testing.md](../docs/testing.md#sd01sd02-seed-verification--30-october-2026).
 
@@ -873,7 +873,7 @@ domain and cannot reach a real mailbox.
 
 ## Final dataset `final-v1`
 
-[ADR013 §§3–4](../docs/decisions/013-batch-08-contract-approvals.md#3-ct15f-admin-account--trial-accounts-per-role)
+[ADR013 §§3–4](../docs/decisions/verification-and-evaluation.md#adr013-ct15f-admin-account--trial-accounts-per-role)
 approves the Final dataset contract (`CT15-F-ADMIN-ACCOUNT-2026-11-15-r1`,
 `CT15-F-ASSESSMENT-2026-11-15-r2` and `CT15-F-ADAPTIVE-2026-11-15-r1`, completed by
 r2 in §16.1). **SD01–SD04 are implemented**: the accounts in `01`,

@@ -1,5 +1,7 @@
 # Mastery-based adaptive learning
 
+## Overview
+
 This guide explains the course-scoped adaptive model, its effective algorithms and
 the boundaries between implemented foundations and the integrated learning flow.
 It is for Adaptive, Assessment, Course and frontend contributors. Public payloads
@@ -8,7 +10,9 @@ belong to [OpenAPI](api/openapi.yaml); persistence belongs to the
 [Testing](testing.md). The [decision index](decisions/README.md) owns approval
 navigation. This guide changes no contract or approval.
 
-## Implementation boundary
+<a id="implementation-boundary"></a>
+
+## Responsibilities and boundaries
 
 Reviewed implementation baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`.
 The selected advanced component is rule-based, inside the Spring Boot modular
@@ -28,7 +32,7 @@ monolith. It uses no ML model, external AI service or separate Python service.
 | Final evaluation, independent acceptance, release and deployment | Separate obligations; no result follows from the classes, approved contracts or this refactor. |
 
 The implemented backend reads are documented in
-[ADR011 §§22–24](decisions/011-batch-06-contract-approvals.md#22-ct33-mapping-ancestry-assertion--28-november-2026).
+[ADR011 §§22–24](decisions/adaptive-learning.md#adr011-ct33-mapping-ancestry-assertion--28-november-2026).
 Do not describe a read projection, empty scaffold or preview as a completed learner
 journey. Source entry points are under
 [`modules/adaptive/`](../backend/src/main/java/com/codemastery/modules/adaptive/).
@@ -55,7 +59,7 @@ Manual assignment grading contributes assessment information but never directly
 updates mastery or `LessonProgress`. Completing content does not prove mastery.
 Adaptive does not reorder the Course structure or deny advanced lessons solely
 because prerequisite mastery is missing. Cross-module calls follow
-[ADR001](decisions/001-modular-monolith-module-boundaries.md); foreign repositories
+[ADR001](decisions/architecture.md); foreign repositories
 and entities are not integration seams.
 
 ## Skills, prerequisites and mappings
@@ -78,7 +82,7 @@ read-write READ COMMITTED transaction. Every participating writer must use the
 guard; raw SQL/imports are not qualified writers. Concurrent inverse edges must
 serialize so that the second writer observes the cycle. Exact commands, deletion
 conflicts and provider obligations are in
-[ADR005 §§3–5](decisions/005-batch-01-contract-approvals.md#4-ct05-graph-behavior).
+[ADR005 §§3–5](decisions/adaptive-learning.md#adr005-ct05-graph-behavior).
 
 ## Mastery evidence and classification
 
@@ -88,7 +92,7 @@ An explicit stored Unknown row is permitted and differs from an absent row for
 placement eligibility. No numeric mastery accumulator is persisted.
 
 Production evidence policy is
-[CT06.production, ADR005 §6](decisions/005-batch-01-contract-approvals.md#6-ct06-production-mastery-policy):
+[CT06.production, ADR005 §6](decisions/adaptive-learning.md#adr005-ct06-production-mastery-policy):
 
 1. Use server-accepted, submitted, fully graded quiz/diagnostic evidence with
    complete captured question membership/order, nonnull authoritative correctness
@@ -152,7 +156,7 @@ skills without published lessons still require coverage. Coverage is not proof
 of a published executable quiz. Incomplete/unavailable providers fail closed.
 
 Implemented settings GET/PUT use the guarded conditional HTTP contract in
-[ADR005 §§13–18](decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026).
+[ADR005 §§13–18](decisions/adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026).
 GET returns stored intent/policy and a strong state ETag, not a durable readiness
 promise. PUT requires matching `If-Match`; successful transformed PUT emits no
 validator, so clients GET again for the canonical representation/tag. The ETag is
@@ -182,7 +186,7 @@ without changing stored intent. Legacy history must not be deleted to bypass the
 barrier. Post-history policy repair requires separate authorization.
 
 Settings-only execution bounds are selected by
-[ADR005 §17](decisions/005-batch-01-contract-approvals.md#17-ad08-bounded-execution-and-explainable-errors--29-november-2026):
+[ADR005 §17](decisions/adaptive-learning.md#adr005-ad08-bounded-execution-and-explainable-errors--29-november-2026):
 2,000 ms per PostgreSQL statement and 10,000 ms per transaction by default,
 configurable through the setup guide. They apply only to the settings entry,
 including compatible outer completion, and preserve shorter existing limits; a
@@ -201,14 +205,14 @@ public readiness/freeze/busy errors follow ADR005 §18; arbitrary diagnostics ar
 never forwarded. Reclassification, automatic mutation replay and catch-up are absent.
 
 The Final demonstration selects weak `1/2`, mastered `4/5`,
-`n=6` under [ADR013 §16.1](decisions/013-batch-08-contract-approvals.md#161-ct15-f-adaptive-2026-11-15-r2--demonstration-policy-resolves-141),
+`n=6` under [ADR013 §16.1](decisions/verification-and-evaluation.md#adr013-ct15-f-adaptive-2026-11-15-r2--demonstration-policy-resolves-141),
 not application defaults or empirical learning thresholds.
 
 ## Lesson routing and explainability
 
 The implemented pure
 [`AdaptiveDecisionEngine`](../backend/src/main/java/com/codemastery/modules/adaptive/application/decision/AdaptiveDecisionEngine.java)
-follows [ADR011 §§6–9](decisions/011-batch-06-contract-approvals.md#7-ct07routing):
+follows [ADR011 §§6–9](decisions/adaptive-learning.md#adr011-ct07routing):
 
 1. In published canonical Lesson order, test out incomplete Lessons with a
    nonempty mapped-skill set whose every skill is Mastered. Treat these as
@@ -240,7 +244,7 @@ collation is substituted. Exact templates stay in that implementation and ADR011
 Unknown/Weak target Easy, Learning targets Medium and Mastered targets Hard.
 Fallback orders are `Easy → Medium → Hard`, `Medium → Easy → Hard`, and
 `Hard → Medium → Easy`. Under Leader decision E02,
-[ADR013 §19](decisions/013-batch-08-contract-approvals.md#19-leader-decision-e02-and-practice-difficulty-consumption--15-november-2026),
+[ADR013 §19](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#19-leader-decision-e02-and-practice-difficulty-consumption--15-november-2026),
 this selects a **whole published practice Quiz**, without filtering captured
 questions or changing evidence/grading rules.
 
@@ -293,7 +297,7 @@ submitted quiz evidence for each skill.”
 ## Submission transaction and failure semantics
 
 The integration in
-[ADR011 §§3–5, 24](decisions/011-batch-06-contract-approvals.md#4-ct08execution)
+[ADR011 §§3–5, 24](decisions/adaptive-learning.md#adr011-ct08execution)
 is implemented by `MasteryUpdateService` and `QuizSubmittedEventListener`.
 Assessment flushes grading/terminal rows, then
 publishes `QuizSubmittedEvent` synchronously. Exactly one Adaptive
@@ -337,7 +341,7 @@ policy; it cannot repair policy/evidence/classification/mastery-write failures.
 No manual DB edit, bypass, regrade or new repair capability is authorized here.
 ADR011 §5's operational risk acceptances remain separate from technical approval.
 
-IN15 implements [ADR012 §§8–9](decisions/012-batch-07-contract-approvals.md#8-event-execution-rules-shared-by-9):
+IN15 implements [ADR012 §§8–9](decisions/interaction-and-administration.md#adr012-event-execution-rules-shared-by-9):
 `NotificationEventListener` consumes content publication, Assignment grading,
 quiz submission and recommendation-created events with AFTER_COMMIT,
 REQUIRES_NEW and fallback execution disabled. Adaptive remains the only synchronous
@@ -362,7 +366,7 @@ pending operational-risk acceptance remain separate from implementation.
 The academic component must be integrated into the main flow, evaluated against
 the same Course's linear path and demonstrated live with at least two learners
 receiving different flows/maps. An isolated calculator, static map or single API
-call is insufficient. [ADR013 §§5–6](decisions/013-batch-08-contract-approvals.md#5-ct36f-scenarios)
+call is insufficient. [ADR013 §§5–6](decisions/verification-and-evaluation.md#adr013-ct36f-scenarios)
 owns the deterministic `final-v1` oracles: 20 skills, 24 prerequisite edges and one
 Lesson per skill. P1 tests out L01–L10 and continues to L11; P2 tests out L01–L07
 and receives L08 remedial for weak Loop Control; P3 receives L01 remedial.
@@ -389,7 +393,7 @@ defaults. <a id="19-ct06-reconciliation-and-completion-proposal"></a>
 
 The original CT06 proposal, PR #86 discrepancies, its 21-test historical
 execution and exact authority/exclusions are retained in
-[Adaptive policy provenance](decisions/adaptive-policy-provenance.md).
+[Adaptive policy provenance](decisions/adaptive-learning.md).
 
 For future capability work, update its owning topic here, the applicable effective
 decision, OpenAPI and source together under existing authorization. Put suite and

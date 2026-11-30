@@ -5,8 +5,8 @@ workflow for a complete local stack, or run the backend and frontend on the host
 against the same local PostgreSQL and MinIO services.
 
 [Testing](testing.md) owns suite selection, isolation, regression obligations and
-execution evidence. [Deployment](deployment.md) owns release artifacts, the VM,
-production identities, TLS and recovery. [Frontend contract records](decisions/frontend-contracts.md)
+execution evidence. [Release](release.md) owns artifact qualification; [Deployment](deployment.md) owns
+the VM, production identities and TLS; [Recovery](recovery.md) owns state protection. [Frontend contract records](decisions/frontend.md)
 own the relocated CT16/CT37 and bounded consumer decisions. Requirements,
 architecture and effective ADRs retain their existing authority.
 
@@ -97,7 +97,7 @@ Do not use `export` statements or source the file as a shell script.
 
 ### Required quiz-expiry inputs
 
-[ADR007 §3.2](decisions/007-batch-03-contract-approvals.md#32-ct38featurequiz-expiry)
+[ADR007 §3.2](decisions/assessment.md#adr007-32-ct38featurequiz-expiry)
 and `AppConfig.QuizExpirySettings` require:
 
 | Variable | Accepted value |
@@ -264,7 +264,7 @@ logical `pg_dump -Fc`, verify the dump inventory, and keep a byte-preserving cop
 of the stopped original volume. Restore into a separately initialized compatible
 cluster with `pg_restore --no-owner --exit-on-error`, then verify data and indexes
 before retiring anything. Do not remove the source volume to make a refused
-startup proceed. [ADR003](decisions/003-postgresql-alpine-su-exec-image.md) records
+startup proceed. [ADR003](decisions/runtime-and-storage.md) records
 the image boundary; VM migration/recovery is owned by [deployment.md](deployment.md).
 Catalogue queries explicitly using `COLLATE "C"` retain that ordering; other
 locale-dependent text order can change after logical restore.
@@ -365,65 +365,11 @@ Reports. Administrator starts at `/admin/courses`; Overview, Users and Audit are
 unregistered. Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
 
-FE13 Learner discussion/report slots mount only after FE08 Lesson admission.
-Instructor Q&A shares the Course provider/tree/guards. Its `lessonId` query is
-screen-owned: absence selects the first canonical Lesson, invalid/duplicate
-values select none, and selection participates in history. Reply drafts survive
-transient list remounts and clear only on confirmed current success. CT30 text
-matches Java whitespace/scalar rules, preserves FEFF verbatim and rejects NUL or
-lone surrogates. Changed offset prefixes request explicit refresh; the API does
-not offer a cross-request snapshot or polling. The bounded composition decision
-is [FE13-DECISIONS-2026-11-29-r1](decisions/frontend-contracts.md#fe13-production-qa-integration--29-november-2026).
-
-FE18 Skills contains Graph, Lesson mapping and Adaptive mode. The Course/session
-owner lazily retains Settings after first opening, pairing the exact decoded GET
-body/strong ETag and requiring one deliberate conditional PUT plus mandatory GET.
-Leaving a child retains sent outcomes/comparison; ordinary unsent edits need
-explicit Leave to discard. Graph sequences retain acknowledged/refused/unknown/
-unattempted steps, stop unsent steps on departure and show graph-specific results
-only in Graph. Mapping stays Saving/Refreshing until its eligible graph read,
-including failure recovery/focus. N7 admits only ADR005 §18's closed method/status/
-route-specific public text; unspecified errors remain safe generic messages.
-
-FE21 uses server paging/order and verbatim search. Hide owns a fresh confirmation
-instance and a synchronous write gate, which survives criteria changes during the
-PUT. It reconciles latest criteria by GET, never infers success from disappearance
-or replays the mutation. Obsolete-session callbacks cannot affect a replacement.
-FE22 uses CT32 status partitions and exact server representations; Hide can resolve
-all reports of a target, Dismiss only the selected report. Selection, authoritative
-snapshot and nested confirmation lifetime fence callbacks. Every settled current
-mutation reconciles, including unknown outcomes and 409. Audit remains backend-only.
-
-Moderation GET/PUT each has a feature-local 30,000 ms total client liveness budget
-covering fetch/body/decode. Timeout cannot prove rollback. Current cancellation
-exposes read retry or unknown-write feedback/reconciliation. A memory-only
-same-generation departure receipt blocks another write until the original deadline,
-then invalidates the entry snapshot and triggers one GET. Reload loses the receipt;
-background timers and commits beyond that budget remain explicitly uncertain and
-can require Refresh. This is neither a server SLA nor a shared transport default.
-See the [bounded authority](decisions/frontend-contracts.md#moderation-operation-lifecycle-and-remaining-bound).
-
-FE10 uses `quizId` on result links and `attemptId` on attempt links under the
-[delegated G3/G6 selection](decisions/frontend-contracts.md#g3g6-technical-disposition).
-Missing attempt identity reads history and never starts. Canonical identity plus
-document/session ownership sequences full-set answers; each mounted view must
-admit from its own GET. Submit always performs a distinct final save and submits
-the same confirmed set after 200. Denial purges private data/timers; server overdue
-locks editing and displays zero. Unknown saves/submission require authoritative
-read and deliberate comparison, with no replay or browser result polling.
-Navigation summaries/hints require current document, user and session generation;
-only a cache miss accepts navigation seed. Unload protection includes unconfirmed
-sent answers even after local reversion. ADR011 §5's cross-document/full-set and
-separate-save/submit limitations remain; no new risk acceptance is supplied.
-
-The shared transport's explicit `json-with-status` mode returns `{body,status}`
-after status/media/decode/currentness checks, distinguishing start 200/201.
-`AuthContext.sessionSignal` exposes only the existing AbortSignal for immediate
-private-state purge. Standalone FE09 diagnostic and FE12 Mastery Map journeys
-remain unregistered; `masteryApi.ts` supplies real projection clients but
-`useMasteryMap.ts` is empty. Available backend/projection source does not deliver
-those excluded UI journeys. No extra environment variable is needed by these UI
-features.
+Detailed feature state, conditional writes, private-data purge, unknown outcomes,
+route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
+Available backend clients do not deliver the standalone FE09 placement or FE12
+Mastery Map journeys; `useMasteryMap.ts` remains empty. No additional environment
+variable is required by the delivered UI workflows. The [release ingress limitation](deployment.md#limitations-and-related-references) is separate from direct local-backend behavior.
 
 ### Local authentication behavior
 
@@ -436,7 +382,7 @@ Reload makes one session check, except in an isolated preview document. Protecte
 routes wait for restoration. Renewal occurs before access expiry; sign-out clears
 the tab and coordinates other tabs, with the existing pending-sign-out recovery
 marker if server logout is uncertain. Idle and absolute refresh-session limits
-are 24 hours and seven days, respectively. See [ADR014](decisions/014-hybrid-refresh-session-authentication.md)
+are 24 hours and seven days, respectively. See [ADR014](decisions/authentication.md)
 for rotation, revocation, concurrency and exact limits.
 
 Only public POST login/refresh/logout requests include browser credentials;
@@ -561,7 +507,7 @@ and production bindings remain separate evidence/authority gates.
 
 ### Required deadline-reminder inputs
 
-IN08 implements [ADR012 §3.5](decisions/012-batch-07-contract-approvals.md#35-ct38featuredeadline-reminders).
+IN08 implements [ADR012 §3.5](decisions/interaction-and-administration.md#adr012-ct38featuredeadline-reminders).
 The template, Spring configuration, local Compose, VM release path and E2E fixture
 use these exact inputs. All four are required and eagerly validated even disabled:
 
@@ -586,7 +532,7 @@ Do not copy credentials or real environment values into evidence.
 `ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS` to `10000`. Both are positive integer
 milliseconds and transaction must exceed statement. Compose forwards them. These
 bound only AD08's fail-fast Course settings write transaction; they do not provide
-a global transaction SLA or default mastery policy. [ADR005 §17](decisions/005-batch-01-contract-approvals.md)
+a global transaction SLA or default mastery policy. [ADR005 §17](decisions/adaptive-learning.md)
 owns compatible outer transactions, PostgreSQL cancellation and pool cleanup.
 Changed budgets require workload qualification; timeout failures are not retried.
 
@@ -687,10 +633,10 @@ fixture/CT19 owners must reconcile that gate.
 
 ## Technical records
 
-The relocated [frontend contract reference](decisions/frontend-contracts.md)
+The relocated [frontend contract reference](decisions/frontend.md)
 contains exact CT16 approval lineage, Profile/routing/Learner-home/Markdown
 policies and bounded FE14/FE16/FE17/FE11/FE13/FE18/FE21/FE22/FE10 decisions. Current sessions use
-[ADR014](decisions/014-hybrid-refresh-session-authentication.md); conditional
+[ADR014](decisions/authentication.md); conditional
 settings use ADR005; file transport/widget use ADR010. These sources distinguish
 technical decisions from implementation and acceptance.
 
@@ -709,67 +655,67 @@ These anchors retain links from existing governance and design sources.
 
 <a id="ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026).
+See [the relocated technical record](decisions/frontend.md#ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026).
 
 <a id="adr014-hybrid-authentication-session--16-november-2026"></a>
 
-See [the relocated technical record](decisions/014-hybrid-refresh-session-authentication.md).
+See [the relocated technical record](decisions/authentication.md).
 
 <a id="ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct37markdown--ct37-markdown-2026-11-08-r1--delegated_approved).
+See [the relocated technical record](decisions/frontend.md#ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026).
 
 <a id="ct16-delegated-technical-approval--24-october-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-delegated-technical-approval--24-october-2026).
+See [the relocated technical record](decisions/frontend.md#ct16-delegated-technical-approval--24-october-2026).
 
 <a id="ct16-interim-technical-coverage-certification--24-october-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-interim-technical-coverage-certification--24-october-2026).
+See [the relocated technical record](decisions/frontend.md#ct16-interim-technical-coverage-certification--24-october-2026).
 
 <a id="ct16-consolidation-and-bounded-final-approvals--25-october-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
 
 <a id="ct16-bounded-profile-extension--25-october-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-bounded-profile-extension--25-october-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-bounded-profile-extension--25-october-2026).
 
 <a id="ct16routes--ct16-routes-2026-11-08-r1--delegated_approved"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16routes--ct16-routes-2026-11-08-r1--delegated_approved).
+See [the relocated technical record](decisions/frontend.md#ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026).
 
 <a id="ct16learner-home--ct16-learner-home-2026-11-08-r1--delegated_approved"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16learner-home--ct16-learner-home-2026-11-08-r1--delegated_approved).
+See [the relocated technical record](decisions/frontend.md#ct16-route-map-learner-home-composition-and-ct37-markdown-policy--8-november-2026).
 
 <a id="ct16-frontend-contract-proposal--18-october-2026-historical-record"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
 
 <a id="fe11-learner-assignment-completion-and-bounded-composition--27-november-2026"></a>
 
-See [the relocated technical record](decisions/frontend-contracts.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
 
 <a id="fe13-production-qa-integration--29-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe13-production-qa-integration--29-november-2026).
+See [the owning topic](decisions/frontend.md#fe13-production-qa-integration--29-november-2026).
 
 <a id="fe21-administrator-course-administration--29-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe21-administrator-course-administration--29-november-2026).
+See [the owning topic](decisions/frontend.md#fe21-administrator-course-administration--29-november-2026).
 
 <a id="fe22-content-moderation-workspace--29-november-2026"></a>
 
-See [the owning topic](setup.md#delivered-production-workflows).
+FE22 workspace: PR #319, original scoped route activation and review provenance. See the [complete original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#fe22-content-moderation-workspace--29-november-2026).
 
 <a id="fe22-independent-review-remediation--29-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe22-independent-review-remediation--29-november-2026).
+See [the owning topic](decisions/frontend.md#fe22-independent-review-remediation--29-november-2026).
 
 <a id="fe22fe21-targeted-follow-up--29-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe22fe21-targeted-follow-up--29-november-2026).
+See [the owning topic](decisions/frontend.md#fe22fe21-targeted-follow-up--29-november-2026).
 
 <a id="ad08-settings-execution-budgets--29-november-2026"></a>
 
@@ -777,32 +723,32 @@ See [the owning topic](setup.md#adaptive-settings-execution-budgets).
 
 <a id="fe18-production-graph-mapping-and-settings--29-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe18-production-graph-mapping-and-settings--29-november-2026).
+See [the owning topic](decisions/frontend.md#fe18-production-graph-mapping-and-settings--29-november-2026).
 
 <a id="fe18-independent-review-lifecycle-corrections--29-november-2026"></a>
 
-See [the owning topic](setup.md#delivered-production-workflows).
+FE18 lifecycle corrections: reviewed revision `7f3dbde`, FIXED_AUTHOR_VERIFIED; independent closure remains separate. See the [complete original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#fe18-independent-review-lifecycle-corrections--29-november-2026).
 
 <a id="fe10-quiz-integration-and-delegated-url-decisions--30-november-2026"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026).
+See [the owning topic](decisions/frontend.md#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026).
 
 <a id="g3g6-technical-disposition"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#g3g6-technical-disposition).
+See [the owning topic](decisions/frontend.md#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026).
 
 <a id="preserved-contracts-and-supporting-seams"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#preserved-contracts-and-supporting-seams).
+See [the owning topic](decisions/frontend.md#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026).
 
 <a id="upstream-assessment-and-bounded-contribution-register"></a>
 
-See [the owning topic](decisions/frontend-contracts.md#upstream-assessment-and-bounded-contribution-register).
+See [the owning topic](decisions/frontend.md#fe10-quiz-integration-and-delegated-url-decisions--30-november-2026).
 
 <a id="independent-review-remediation--30-november-2026"></a>
 
-See [the owning topic](setup.md#delivered-production-workflows).
+FE10 independent incoming review and author remediation. See the [complete original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#independent-review-remediation--30-november-2026).
 
 <a id="targeted-coderabbit-delta-remediation--30-november-2026"></a>
 
-See [the owning topic](setup.md#delivered-production-workflows).
+FE10 targeted CodeRabbit delta remediation. See the [complete original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#targeted-coderabbit-delta-remediation--30-november-2026).

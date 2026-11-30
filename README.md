@@ -52,7 +52,7 @@ publication and deployment are separate states.
 
 | Area | Implemented | Remaining work or limitation |
 | --- | --- | --- |
-| Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/014-hybrid-refresh-session-authentication.md). |
+| Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, protected Assignment submissions and Instructor grading | Dedicated placement-diagnostic UI and independent end-to-end acceptance. |
 | Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization and admitted map/insight/guidance reads | Standalone Mastery Map, adaptive Home and Instructor insights UI; comparative evaluation and operational-risk acceptance. |
@@ -78,13 +78,14 @@ database and capture/TLS-renewal timers disabled. It preserves the deployed sour
 tooling revision, image/schema/readiness checks and acceptance limits. This dated
 record does not establish deployment of current `main`, current VM health, measured
 recovery, independent application acceptance or lecturer acceptance.
-See [Deployment](docs/deployment.md) for operating procedures and remaining gates.
+See [Release](docs/release.md), [Deployment](docs/deployment.md) and
+[Recovery](docs/recovery.md) for their operating procedures and remaining gates.
 
 ## Stack and architecture
 
 One Spring Boot modular monolith contains `auth`, `course`, `assessment`,
 `adaptive`, `interaction` and `admin`. Cross-module access follows approved public
-interfaces, ports and events; [ADR001](docs/decisions/001-modular-monolith-module-boundaries.md)
+interfaces, ports and events; [ADR001](docs/decisions/architecture.md)
 defines ownership and transaction boundaries.
 Shared REST support provides problem details, validated pagination, correlation
 IDs and password validation.
@@ -148,8 +149,8 @@ performs admission-gated promotion into draft releases. [Deploy](.github/workflo
 provides manually dispatched SSH operations with production-environment gates.
 Their path-filtered PR jobs test the tooling; merging a PR does not deploy it.
 Use [Testing](docs/testing.md) for commands, evidence and coverage limits, and
-[Deployment](docs/deployment.md#phase-4-release-pipeline--23-november-2026) for
-release verification, authority and operating procedures.
+[Release](docs/release.md), [Deployment](docs/deployment.md) and
+[Recovery](docs/recovery.md) for qualification, authority and operating procedures.
 
 ## Documentation index
 
@@ -158,7 +159,7 @@ release verification, authority and operating procedures.
 | Requirements and authority | [Course brief (PDF)](docs/references/originals/project-requirements.pdf), [requirements](docs/requirements.md), [AGENTS.md](AGENTS.md) |
 | System design | [Approved architecture (DOCX)](docs/references/originals/approved-architecture.docx), [architecture](docs/architecture.md), [repository structure](docs/repository-structure.md), [decision index](docs/decisions/README.md) |
 | Features and contracts | [OpenAPI](docs/api/openapi.yaml), [data model](docs/data-model.md), [adaptive learning](docs/adaptive-learning.md), [UI/UX design](DESIGN.md) |
-| Development and operations | [Setup](docs/setup.md), [environment template](.env.example), [testing](docs/testing.md), [deployment](docs/deployment.md), [sample data](sample-data/README.md) |
+| Development and operations | [Setup](docs/setup.md), [environment template](.env.example), [testing](docs/testing.md), [release](docs/release.md), [deployment](docs/deployment.md), [recovery](docs/recovery.md), [sample data](sample-data/README.md) |
 
 README is an entry point. Source precedence and the Blocker Protocol are defined
 in AGENTS.md; immutable originals and effective scoped decisions retain their authority.
@@ -180,7 +181,7 @@ third-party content. Those retain their existing rights and permissions.
 Bundled fonts retain their notices: [Google Sans Flex](frontend/public/google-sans-flex-OFL.txt),
 [JetBrains Mono](frontend/public/jetbrains-mono-OFL.txt) and [Poppins](frontend/public/poppins-OFL.txt).
 Libraries and container components keep their own licenses, including the
-[modified MinIO Client's AGPL and Corresponding Source obligations](docs/deployment.md#minio-client-licence-and-corresponding-source).
+[modified MinIO Client's AGPL and Corresponding Source obligations](docs/decisions/release-and-deployment.md#minio-client-source-and-distribution-obligations).
 The MIT grant does not relicense these components or assets.
 
 ## Academic context and credits
@@ -203,7 +204,7 @@ only; configured password-recovery email is a separate authentication capability
 
 Contributors are credited in the [contribution history](https://github.com/chi-thanh-nguyen/codemastery/graphs/contributors).
 The frontend visual reference and its non-reuse boundaries are credited in
-[frontend provenance](docs/decisions/frontend-contracts.md#historical-design-and-development-provenance); sample material provenance is
+[frontend provenance](docs/decisions/frontend.md#historical-design-and-development-provenance); sample material provenance is
 recorded in the [sample-data guide](sample-data/README.md#content-provenance).
 
 ## AI and third-party service disclosure
@@ -241,8 +242,8 @@ audit error precedence, flush/date-time corrections, public-name/atomicity tests
 r10 privileges and test placement
 ([PR #276](https://github.com/chi-thanh-nguyen/codemastery/pull/276)). Release and SSH
 deployment/recovery assistance is recorded in
-[ADR015](docs/decisions/015-release-pipeline.md) and
-[ADR017](docs/decisions/017-ssh-continuous-deployment.md).
+[ADR015](docs/decisions/release-and-deployment.md) and
+[ADR017](docs/decisions/release-and-deployment.md).
 Attributable verification records remain in [Testing](docs/testing.md) and its
 revision-pinned sources. Author audits and AI assistance are not independent approval.
 

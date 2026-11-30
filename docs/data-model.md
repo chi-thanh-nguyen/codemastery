@@ -1,5 +1,7 @@
 # Data model and persistence
 
+## Overview
+
 This reference is for contributors changing domain persistence, module integration
 or migrations. It separates the approved conceptual model from the physical schema
 and application-enforced behavior. [Architecture](architecture.md) owns the system
@@ -16,7 +18,9 @@ Adaptive settings and the quiz-to-mastery/progress/history transaction now have
 production consumers. Their implementation and verification boundaries are
 described in the adaptive guide; no schema addition was needed.
 
-## Storage and module ownership
+<a id="storage-and-module-ownership"></a>
+
+## Responsibilities and boundaries
 
 PostgreSQL stores relational domain data. MinIO through the approved S3 abstraction
 stores file bytes; PostgreSQL keeps opaque object keys and original filenames.
@@ -41,6 +45,8 @@ entities. The architecture's Assignment `Course/Lesson` relationship is implemen
 as required Course and optional Lesson. Learner, Instructor and Administrator are
 User roles, not separate persistent entities; stored role literals are
 `learner`, `instructor`, `admin`.
+
+<a id="10-physical-schema-and-migration-policy"></a>
 
 ## Schema conventions and evolution
 
@@ -152,7 +158,7 @@ unanswered, no partial credit, percentage 0–100 rounded half-up to two decimal
 It is not the mastery formula. Captured Question membership/order is fixed at
 start; used definitions and submitted answers must remain immutable. Automatic
 submission uses logical expiry as `submitted_at`; DTO overdue/status values do
-not add database enums. See [ADR007](decisions/007-batch-03-contract-approvals.md).
+not add database enums. See [ADR007](decisions/assessment.md).
 
 Manual completion preserves an earned mastery skip and never writes mastery.
 Required Lessons are current published Lessons in canonical order; missing
@@ -181,10 +187,10 @@ one User-first transaction. The opaque 32-byte random token uses unpadded
 Base64url; only SHA-256 persists. The selected TTL is PT30M. Its explicit Leader
 approvals are `AU07-IMPL-2026-11-13-r1` and
 `CT17-P6-PRIVILEGES-2026-11-13-r2`,
-[ADR006 §10.2](decisions/006-batch-02-contract-approvals.md#102-leader-decisions--au07-impl-2026-11-13-r1-and-ct17-p6-privileges-2026-11-13-r2).
+[ADR006 §10.2](decisions/authentication.md#adr006-10-au07-implementation-record-and-gate-status--1213-november-2026).
 Delivery and public exposure retain their separate configuration/review gates.
 
-V008 is [ADR014](decisions/014-hybrid-refresh-session-authentication.md)'s
+V008 is [ADR014](decisions/authentication.md)'s
 `AUTH-SESSION-2026-11-16-r1` delegated approval under the Leader's explicit
 16 November instruction. User → zero or more sessions → one or more token rows
 is technical Auth state. Session expiry is at most seven days; tokens expire
@@ -291,7 +297,8 @@ not the DDL catalogue.
 ## Runtime privileges and capability boundaries
 
 Migrations grant nothing. Runtime SQL privileges are separately versioned in
-[Deployment](deployment.md) and its CT17-P6 matrix, through r19 on this baseline.
+[runtime and storage decisions](decisions/runtime-and-storage.md) and the
+[CI-compatible CT17-P6 matrix](deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026), through r19 on this baseline.
 AD08 adds UPDATE only on `courses.adaptive_enabled` and `courses.adaptive_settings`
 to the prior Course row; AD13, IN15 and IN08 reuse the existing matrix. Actual
 grants remain a separate operator action.
@@ -315,7 +322,7 @@ contracts/migrations. No scaffold or existing JSONB column supplies that approva
 ## Decision provenance
 
 The CT01/CT03 completion scopes and approval provenance remain in
-[ADR001 §§11–12](decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration),
+[ADR001 §§11–12](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration),
 including the bounded 18 October identity-only sign-off, 21 October completion
 and personal risk acceptance. Later CT22, Assessment, file, Adaptive, Interaction
 and refresh-session contracts are ADR006/007/010/011/012/014 respectively; their
@@ -325,23 +332,10 @@ original dated implementation reports do not replace the current source baseline
 
 The historical CT06 production/enablement proposal introduced no schema change.
 Its original scope and predecessor chain are retained in
-[Adaptive policy provenance](decisions/adaptive-policy-provenance.md#19-ct06-reconciliation-and-completion-proposal).
+[Adaptive policy provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/adaptive-policy-provenance.md#19-ct06-reconciliation-and-completion-proposal).
 ADR005 supersedes its policy/readiness recommendations in the expressly approved
 scope; V002/V003/V004/V005 ownership and categorical persistence remain intact.
 
-The following unique field-set disposition is retained verbatim as a dated record.
-Its “Still pending” list describes 8 November, not current implementation; ADR012
-later supplies the remaining CT11 contracts. This relocation within the guide
-adds no approval and does not widen the bounded field-set decision.
-
-### Notification fields — `CT11.read` (field set only) — CT11-READ-FIELDS-2026-11-08-r1 — DELEGATED_PARTIALLY_APPROVED
-
-Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
-
-**Decision.** The notification representation keeps the approved V006 baseline: message, read state and creation time (with the identifier that CT11.read selects). No `type` and no `link`/source field are added, and no migration is required. Messages are plain text written by the creating module through CT11.create and name the course or lesson in words where useful. The frontend renders them as plain text and never infers a type or link from the text.
-
-**Effect on DESIGN r6 S15.** Final notification rows are message-only with one neutral glyph and the unread indicator; the per-type tint circles and source links stay Preview.
-
-**Alternatives considered.** A `type` enum column (rejected now: migration for presentation only); `type` plus a stored internal link (rejected now: migration and an open-redirect validation surface); deriving the type in the UI from the text (rejected: fragile, invented semantics). Either column may be proposed later as a CT11 amendment with its migration.
-
-**Still pending in CT11.** List, paging and mark-read operations (rest of CT11.read), CT11.create and CT11.reminders. **Owners for review.** Interaction, frontend lane, Leader. **Unlocks.** FE28 presentation; IN07 representation.
+Notification field-set authority and its exact partial approval are owned by
+[Interaction decisions](decisions/interaction-and-administration.md#notification-field-authority).
+The dated pending list is historical; later CT11 revisions retain their own scope.

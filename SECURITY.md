@@ -50,4 +50,4 @@ credential rotation remain the operator's responsibility.
 
 Vulnerability reporting does not grant release security admission, residual-risk
 acceptance or production deployment approval. Those decisions follow the separate
-[release and deployment procedures](docs/deployment.md#phase-4-release-pipeline--23-november-2026).
+[release and deployment procedures](docs/release.md#operational-workflow).
