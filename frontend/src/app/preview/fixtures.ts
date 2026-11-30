@@ -81,7 +81,7 @@ export const learnerSkills: SkillView[] = [
 ];
 
 export const sampleRecommendation: RecommendationView = {
-    id: 'rec-1', type: 'remedial', targetLessonId: 'l5', targetLessonTitle: 'If Statements', skillId: 'conditionals', createdAtLabel: 'Thu 5 Nov, 21:12',
+    id: 'rec-1', type: 'remedial', targetLessonId: 'l5', targetLessonTitle: 'If Statements', createdAtLabel: 'Thu 5 Nov, 21:12',
     reason: 'For loops is Weak and its prerequisite Conditionals is not mastered yet. Review If Statements before continuing with loops.',
 };
 

@@ -221,7 +221,8 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { cour
     const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';
     const recommendation = <Box>
         {guidanceError ? <Alert severity="warning" action={<Button onClick={() => retryGuidance(n => n + 1)}>Try again</Button>}>Couldn't load adaptive guidance.</Alert> : !guidance ? <Typography role="status">Loading next step…</Typography> : !guidance.adaptiveEnabled ? <Typography>Adaptive guidance is off for this course. Follow the lessons in order.</Typography> : rec ? <><Typography variant="h3">{rec.type === 'remedial' ? 'Recommended review' : 'Continue learning'}</Typography><Typography sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>{rec.targetCompleted && <Typography>You've completed this lesson. Reviewing it again is still recommended.</Typography>}{isDestinationLive(lessonPath, 'Learner') && <Button component={Link} to={lessonPath}>Open lesson</Button>}</> : <Typography>No current recommendation.</Typography>}
-        {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath}>Open Mastery Map</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
+        {/* S9: a diagnostic result leads with the map, where the covered skills now have states. */}
+        {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath} variant={summary?.kind === 'diagnostic' ? 'contained' : undefined}>{summary?.kind === 'diagnostic' ? 'See your Mastery Map' : 'Open Mastery Map'}</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
     </Box>;
     const correctCount = result.answers.filter((a) => a.correct).length;
     const reviewItems: ReviewItemView[] = result.answers

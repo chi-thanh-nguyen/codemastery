@@ -1,180 +1,146 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { ApiError } from '../../../shared/types/apiTypes';
 import type { MasteryState } from '../../../shared/components/StatusPill';
-import {
-    readAdaptiveGuidance,
-    readCourseLessonTitlesForMap,
-    readCourseProgressForMap,
-    readMasteryMap,
-} from '../api/masteryApi';
+import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../api/masteryApi';
 import type {
+    AdaptiveGuidanceResponse,
     LessonProgressLabel,
+    MasteryCourseLessons,
+    MasteryCourseProgress,
+    MasteryMapReaders,
+    MasteryMapResponse,
     RecommendationView,
     SkillView,
 } from '../types/masteryTypes';
 
-// Session-only memory for "Updated" marks (D8-14: never persisted to browser storage)
-const sessionPreviousStates = new Map<string, { generation: number; states: Map<string, MasteryState> }>();
+export interface MasteryMapData {
+    courseTitle: string;
+    adaptiveEnabled: boolean;
+    placementOffered: boolean;
+    skills: SkillView[];
+    recommendation: RecommendationView | null;
+    /** Skills whose state differs from the previous successful read in this session (D8-14). */
+    updatedIds: string[];
+}
 
-export function useMasteryMap(courseId: string | undefined) {
-    const auth = useAuth();
-    const [courseTitle, setCourseTitle] = useState('');
-    const [adaptiveEnabled, setAdaptiveEnabled] = useState(true);
-    const [placementOffered, setPlacementOffered] = useState(false);
-    const [skills, setSkills] = useState<SkillView[]>([]);
-    const [recommendation, setRecommendation] = useState<RecommendationView | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [errorStatus, setErrorStatus] = useState<number | null>(null);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+/** Independently read responses that do not describe one course state; a fresh read may agree. */
+export class MasterySnapshotMismatch extends Error {
+    constructor() { super('The course changed while the Mastery Map was loading.'); }
+}
 
-    const alive = useRef(true);
-    const work = useRef<AbortController | null>(null);
+const key = (id: string) => id.toLowerCase();
+const timestamp = (value: string) => new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
-    // Clear stale session memory on auth generation change
-    useEffect(() => {
-        for (const [key, entry] of sessionPreviousStates.entries()) {
-            if (entry.generation !== auth.generation) {
-                sessionPreviousStates.delete(key);
-            }
-        }
-    }, [auth.generation]);
-
-    useEffect(() => {
-        alive.current = true;
-        return () => {
-            alive.current = false;
-            work.current?.abort();
-        };
-    }, []);
-
-    const loadMap = useCallback(async () => {
-        if (!courseId || !auth.isAuthenticated) {
-            setLoading(false);
-            return;
-        }
-
-        const controller = new AbortController();
-        work.current?.abort();
-        work.current = controller;
-        const gen = auth.generation;
-        const opts = { signal: controller.signal, isCurrent: () => alive.current && auth.generation === gen };
-
-        setLoading(true);
-        setErrorStatus(null);
-        setErrorMessage(null);
-
-        try {
-            const [mapRes, guidanceRes, courseRes, progressRes] = await Promise.all([
-                readMasteryMap(courseId, opts),
-                readAdaptiveGuidance(courseId, opts),
-                readCourseLessonTitlesForMap(courseId, opts),
-                readCourseProgressForMap(courseId, opts),
-            ]);
-
-            if (!alive.current || work.current !== controller || controller.signal.aborted) return;
-
-            const titleByLesson = new Map(courseRes.lessons.map((l) => [l.id, l.title]));
-            const statusByLesson = new Map(progressRes.map((p) => [p.lessonId, p]));
-            const targetLessonId = guidanceRes.currentRecommendation?.targetLessonId ?? null;
-
-            // D8-14: detect state changes since previous read in this session
-            const cacheKey = `${courseId}:${gen}`;
-            const prevEntry = sessionPreviousStates.get(cacheKey);
-            const prevMap = prevEntry && prevEntry.generation === gen ? prevEntry.states : null;
-            const nextMap = new Map<string, MasteryState>();
-
-            const mappedSkills: SkillView[] = mapRes.skills.map((s) => {
-                nextMap.set(s.id, s.state);
-                const wasUpdated = prevMap !== null && prevMap.has(s.id) && prevMap.get(s.id) !== s.state;
-
-                return {
-                    id: s.id,
-                    name: s.name,
-                    description: s.description ?? undefined,
-                    state: s.state,
-                    prerequisiteIds: s.prerequisiteSkillIds,
-                    latestScore: s.latestScore,
-                    latestAssessedAtLabel: s.latestAssessedAt
-                        ? new Date(s.latestAssessedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
-                        : undefined,
-                    updated: wasUpdated,
-                    relatedLessons: s.relatedLessonIds.map((lid) => {
-                        const p = statusByLesson.get(lid);
-                        const progressLabel: LessonProgressLabel = p?.masterySkipped
-                            ? 'Mastered'
-                            : p?.completed
-                                ? 'Completed'
-                                : 'Not started';
-                        return {
-                            id: lid,
-                            title: titleByLesson.get(lid) ?? 'Lesson',
-                            progress: progressLabel,
-                            recommended: targetLessonId === lid, // D12-4: mark target Lesson
-                        };
-                    }),
-                };
-            });
-
-            sessionPreviousStates.set(cacheKey, { generation: gen, states: nextMap });
-
-            setCourseTitle(courseRes.courseTitle);
-            setAdaptiveEnabled(mapRes.adaptiveEnabled);
-            setPlacementOffered(guidanceRes.placementOffered);
-            setSkills(mappedSkills);
-
-            if (guidanceRes.currentRecommendation) {
-                const rec = guidanceRes.currentRecommendation;
-                setRecommendation({
-                    id: `${rec.type}-${rec.targetLessonId}`,
-                    type: rec.type,
-                    targetLessonId: rec.targetLessonId,
-                    targetLessonTitle: titleByLesson.get(rec.targetLessonId) ?? 'Recommended Lesson',
-                    reason: rec.reason,
-                    targetCompleted: rec.targetCompleted,
-                    createdAtLabel: new Date(rec.recommendedAt).toLocaleString('en-US', {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                    }),
-                });
-            } else {
-                setRecommendation(null);
-            }
-        } catch (err: unknown) {
-            if (
-                !alive.current ||
-                work.current !== controller ||
-                controller.signal.aborted ||
-                (err instanceof ApiError && err.kind === 'cancelled')
-            ) {
-                return;
-            }
-            if (err instanceof ApiError) {
-                setErrorStatus(err.status ?? null);
-                setErrorMessage(err.message);
-            } else {
-                setErrorMessage("Couldn't load the Mastery Map. Try again.");
-            }
-        } finally {
-            if (alive.current && work.current === controller) {
-                setLoading(false);
-            }
-        }
-    }, [courseId, auth.isAuthenticated, auth.generation]);
-
-    useEffect(() => {
-        void loadMap();
-    }, [loadMap]);
-
+/**
+ * Joins the four approved reads into one view. The CT33 decoders already validate each response;
+ * this checks only that the independent responses describe the same course and publication.
+ * Nothing is calculated: states, scores, recommendation and lesson status are the server's values.
+ */
+export function reconcileMasteryMap(courseId: string, map: MasteryMapResponse, guidance: AdaptiveGuidanceResponse,
+    course: MasteryCourseLessons, progress: MasteryCourseProgress): Omit<MasteryMapData, 'updatedIds'> {
+    const lessons = course.syllabus.flatMap((chapter) => chapter.lessons);
+    const titles = new Map(lessons.map((lesson) => [key(lesson.id), lesson.title]));
+    const status = new Map(progress.lessons.map((lesson) => [key(lesson.lessonId), lesson]));
+    const skillIds = new Set(map.skills.map((skill) => key(skill.id)));
+    const sameLessons = (ids: string[]) => ids.length === titles.size && new Set(ids.map(key)).size === ids.length && ids.every((id) => titles.has(key(id)));
+    if ([map.courseId, guidance.courseId, course.id, progress.courseId].some((id) => key(id) !== key(courseId))
+        || titles.size !== lessons.length
+        || !sameLessons(progress.lessons.map((lesson) => lesson.lessonId))
+        || !sameLessons(guidance.lessons.map((lesson) => lesson.lessonId))
+        || map.adaptiveEnabled !== guidance.adaptiveEnabled
+        || map.skills.some((skill) => skill.relatedLessonIds.some((id) => !titles.has(key(id))))
+        || guidance.lessons.some((lesson) => lesson.unmasteredPrerequisiteSkillIds.some((id) => !skillIds.has(key(id))))) {
+        throw new MasterySnapshotMismatch();
+    }
+    const progressLabel = (lessonId: string): LessonProgressLabel => {
+        const entry = status.get(key(lessonId))!;
+        return entry.masterySkipped ? 'Mastered' : entry.completed ? 'Completed' : 'Not started';
+    };
+    const skills: SkillView[] = map.skills.map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        description: skill.description ?? undefined,
+        state: skill.state,
+        prerequisiteIds: skill.prerequisiteSkillIds,
+        latestScore: skill.latestScore,
+        latestAssessedAtLabel: skill.latestAssessedAt === null ? undefined : timestamp(skill.latestAssessedAt),
+        relatedLessons: skill.relatedLessonIds.map((id) => ({ id, title: titles.get(key(id))!, progress: progressLabel(id) })),
+    }));
+    const current = guidance.currentRecommendation;
     return {
-        courseTitle,
-        adaptiveEnabled,
-        placementOffered,
+        courseTitle: course.title,
+        adaptiveEnabled: map.adaptiveEnabled,
+        placementOffered: guidance.placementOffered,
         skills,
-        recommendation,
-        loading,
-        errorStatus,
-        errorMessage,
-        refresh: loadMap,
+        recommendation: current && {
+            id: `${current.type}|${key(current.targetLessonId)}|${current.recommendedAt}`,
+            type: current.type,
+            targetLessonId: current.targetLessonId,
+            targetLessonTitle: titles.get(key(current.targetLessonId))!,
+            reason: current.reason,
+            createdAtLabel: timestamp(current.recommendedAt),
+            targetCompleted: current.targetCompleted,
+        },
+    };
+}
+
+/**
+ * D8-14 comparison evidence: the states of the last successful Mastery Map read for one
+ * session generation, learner and course. Document memory only (never browser storage), purged
+ * when the session ends and whenever a read commits under a newer generation.
+ */
+const previousReads = new Map<string, { generation: number; states: Map<string, MasteryState> }>();
+const readKey = (generation: number, learnerId: string, courseId: string) => `${generation}|${key(learnerId)}|${key(courseId)}`;
+function rememberRead(generation: number, entryKey: string, states: Map<string, MasteryState>, lifetime?: AbortSignal) {
+    if (lifetime?.aborted) return;
+    for (const [other, entry] of previousReads) if (entry.generation !== generation) previousReads.delete(other);
+    if (!previousReads.has(entryKey)) lifetime?.addEventListener('abort', () => previousReads.delete(entryKey), { once: true });
+    previousReads.set(entryKey, { generation, states });
+}
+
+interface ReadState { owner: string; data: MasteryMapData | null; error: unknown; loading: boolean }
+
+/** Route/session-owned S14 reads. Results of an earlier owner, request or session are never shown or remembered. */
+export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
+    const auth = useAuth(), generation = auth.generation, learnerId = auth.user?.id ?? '', isCurrent = auth.isCurrent;
+    const owner = `${generation}|${key(learnerId)}|${key(courseId)}`;
+    const [revision, retry] = useState(0);
+    const [state, setState] = useState<ReadState>({ owner: '', data: null, error: null, loading: true });
+    const ownerRef = useRef(owner);
+    useLayoutEffect(() => { ownerRef.current = owner; }, [owner]);
+    const { readCourse, readProgress } = readers, lifetime = auth.sessionSignal;
+    useEffect(() => {
+        if (!learnerId) return;
+        const controller = new AbortController();
+        const current = () => !controller.signal.aborted && ownerRef.current === owner && isCurrent(generation);
+        const options = { signal: controller.signal, isCurrent: current };
+        setState({ owner, data: null, error: null, loading: true });
+        const readAll = () => Promise.all([b6ReadMasteryMap(courseId, learnerId, options), b6ReadAdaptiveGuidance(courseId, options),
+            readCourse(courseId, options), readProgress(courseId, options)])
+            .then(([map, guidance, course, progress]) => reconcileMasteryMap(courseId, map, guidance, course, progress));
+        // A concurrent server change between the independent reads gets one fresh read; it is never patched up.
+        void readAll().catch((error: unknown) => { if (error instanceof MasterySnapshotMismatch && current()) return readAll(); throw error; })
+            .then((composed) => {
+                if (!current()) return;
+                const entryKey = readKey(generation, learnerId, courseId), previous = previousReads.get(entryKey)?.states;
+                const updatedIds = previous ? composed.skills.filter((skill) => previous.has(key(skill.id)) && previous.get(key(skill.id)) !== skill.state).map((skill) => skill.id) : [];
+                rememberRead(generation, entryKey, new Map(composed.skills.map((skill) => [key(skill.id), skill.state])), lifetime);
+                setState({ owner, data: { ...composed, updatedIds }, error: null, loading: false });
+            })
+            .catch((error: unknown) => { if (current()) setState({ owner, data: null, error, loading: false }); });
+        return () => controller.abort();
+    }, [owner, revision, courseId, learnerId, generation, isCurrent, readCourse, readProgress, lifetime]);
+    const refresh = useCallback(() => retry((value) => value + 1), []);
+    // A changed owner never exposes the previous owner's content during render.
+    const visible = state.owner === owner && isCurrent(generation);
+    const error = visible ? state.error : null;
+    return {
+        data: visible ? state.data : null,
+        loading: !visible || state.loading,
+        errorStatus: error instanceof ApiError ? error.status ?? null : null,
+        errorMessage: !error ? null : error instanceof MasterySnapshotMismatch
+            ? 'The course changed while your map was loading. Try again.' : "Couldn't load your Mastery Map. Try again.",
+        refresh,
     };
 }

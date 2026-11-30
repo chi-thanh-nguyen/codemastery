@@ -16,13 +16,14 @@ export interface MasteryGraphProps {
     skills: GraphSkill[];
     selectedId: string | null;
     onSelect: (id: string | null) => void;
-    /** @deprecated No recommendation marker is rendered on skill nodes per DESIGN.md D12-4. */
-    recommendedSkillId?: string;
-    /** Skills changed by the latest result (temporary "Updated" ring and tag per D8-14). */
+    /** Skills whose state changed since the previous read in this session ("Updated" ring and tag, D8-14). */
     updatedIds?: string[];
     label: string;
+    /** Canvas height; defaults to the graph's own height at the reading zoom (capped). */
     height?: number | string;
+    /** Smallest initial zoom. The map fits when it stays readable; otherwise it starts at the beginning of the path. */
     zoom?: number;
+    /** Edit mode (Instructor graph editor): same canvas, no learner state. */
     hideStates?: boolean;
 }
 
@@ -43,16 +44,12 @@ const SkillNode = memo(function SkillNode({ data }: NodeProps<Node<SkillNodeData
     return <>
         <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0, left: 0 }} />
         <ButtonBase onClick={() => onSelect(skill.id)} aria-pressed={selected} aria-label={name} className="nodrag"
-            sx={{
-                position: 'relative', width: NODE_WIDTH, height: NODE_HEIGHT, borderRadius: `${radius.lg}px`, bgcolor: roles.bg.raised, justifyContent: 'flex-start', gap: 1.5, px: 1.5, textAlign: 'left',
+            sx={{ position: 'relative', width: NODE_WIDTH, height: NODE_HEIGHT, borderRadius: `${radius.lg}px`, bgcolor: roles.bg.raised, justifyContent: 'flex-start', gap: 1.5, px: 1.5, textAlign: 'left',
                 boxShadow: selected ? `0 0 0 2px ${roles.accent.progress}, ${shadow.raised}` : updated ? `0 0 0 2px ${skill.state === 'mastered' ? roles.tone.mint.strong : roles.tone.butter.strong}` : `inset 0 0 0 1px ${roles.line.hairline}`,
-                transition: 'box-shadow 200ms', '&:hover': { boxShadow: selected ? `0 0 0 2px ${roles.accent.progress}, ${shadow.raised}` : shadow.hover },
-                '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: 3 }
-            }}>
-            {!hideStates && <Box aria-hidden sx={{
-                width: 40, height: 40, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: tone.bg, color: tone.fg,
-                border: tone.dashed ? `1.5px dashed ${roles.line.strong}` : 0, '& svg': { fontSize: 20 }
-            }}><PresentationIcon name={meta.icon} /></Box>}
+                transition: 'box-shadow 200ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' }, '&:hover': { boxShadow: selected ? `0 0 0 2px ${roles.accent.progress}, ${shadow.raised}` : shadow.hover },
+                '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: 3 } }}>
+            {!hideStates && <Box aria-hidden sx={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: tone.bg, color: tone.fg,
+                border: tone.dashed ? `1.5px dashed ${roles.line.strong}` : 0, '& svg': { fontSize: 20 } }}><PresentationIcon name={meta.icon} /></Box>}
             <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography component="span" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', fontWeight: 600, fontSize: '0.9375rem', lineHeight: 1.25, color: roles.text.primary }}>{skill.name}</Typography>
                 <Typography component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, color: roles.text.secondary, mt: .25 }}>
@@ -76,23 +73,20 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         const byId = new Map(skills.map((skill) => [skill.id, skill]));
         const nodes: Node<SkillNodeData>[] = order.map((id) => {
             const skill = byId.get(id)!, position = positions.get(id)!;
-            return {
-                id, type: 'skill', position: { x: position.x, y: position.y }, draggable: false, selectable: false, focusable: false,
-                data: { skill, selected: id === selectedId, updated: updatedIds.includes(id), hideStates, onSelect: select, prerequisiteCount: skill.prerequisiteIds.filter((p) => byId.has(p)).length }
-            };
+            return { id, type: 'skill', position: { x: position.x, y: position.y }, draggable: false, selectable: false, focusable: false,
+                data: { skill, selected: id === selectedId, updated: updatedIds.includes(id), hideStates, onSelect: select, prerequisiteCount: skill.prerequisiteIds.filter((p) => byId.has(p)).length } };
         });
         const edges: Edge[] = skills.flatMap((skill) => skill.prerequisiteIds.filter((p) => byId.has(p)).map((prerequisite) => {
             const active = selectedId !== null && (prerequisite === selectedId || skill.id === selectedId);
-            return {
-                id: `${prerequisite}->${skill.id}`, source: prerequisite, target: skill.id, type: 'smoothstep', focusable: false, selectable: false,
+            return { id: `${prerequisite}->${skill.id}`, source: prerequisite, target: skill.id, type: 'smoothstep', focusable: false, selectable: false,
                 style: { stroke: active ? roles.accent.progress : roles.line.strong, strokeWidth: 2, strokeDasharray: active ? undefined : pathLine.dasharray },
-                markerEnd: { type: MarkerType.ArrowClosed, color: active ? roles.accent.link : roles.line.strong, width: 16, height: 16 }
-            };
+                markerEnd: { type: MarkerType.ArrowClosed, color: active ? roles.accent.link : roles.line.strong, width: 16, height: 16 } };
         }));
         return { nodes, edges, rows, extent: graphExtent(positions), positions };
     }, [skills, selectedId, updatedIds, hideStates, select]);
     const extent = layoutExtent;
     const autoHeight = Math.min(560, Math.max(280, Math.round(rows * (NODE_HEIGHT + 28) * zoom + 96)));
+    // Fit once the canvas has a measured width; later resizes and the rail controls never fight the user's pan and zoom.
     const container = useRef<HTMLDivElement>(null), placed = useRef(false), [ready, setReady] = useState(false);
     useEffect(() => {
         const element = container.current;
@@ -111,10 +105,8 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
         observer.observe(element);
         return () => observer.disconnect();
     }, [flow, extent, zoom, selectedId, layoutPositions]);
-    return <Box ref={container} role="group" aria-label={label} data-ready={ready || undefined} sx={{
-        height: height ?? autoHeight, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden', position: 'relative',
-        '& .react-flow__node': { cursor: 'default' }, '& .react-flow__attribution': { display: 'none' }
-    }}
+    return <Box ref={container} role="group" aria-label={label} data-ready={ready || undefined} sx={{ height: height ?? autoHeight, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden', position: 'relative',
+        '& .react-flow__node': { cursor: 'default' }, '& .react-flow__attribution': { display: 'none' } }}
         onKeyDown={(event) => { if (event.key === 'Escape' && selectedId) { event.stopPropagation(); onSelect(null); } }}>
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} defaultViewport={{ x: 32, y: 32, zoom }} minZoom={0.4} maxZoom={1.6}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
@@ -123,7 +115,12 @@ const Canvas = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function Canvas
     </Box>;
 });
 
-/** Read-only course skill graph (React Flow) in shared/. Always paired with the list view and legend. */
+/**
+ * Read-only course skill graph (React Flow), shared by the Learner map and Instructor insights
+ * (STRUCT-MASTERY-MAP-2026-11-08-r1); data comes through props only. Nodes carry no recommendation
+ * marker: a recommendation names a Lesson, which can relate to several skills or none (D12-4).
+ * Always paired with the list view and legend.
+ */
 export const MasteryGraph = forwardRef<MasteryGraphHandle, MasteryGraphProps>(function MasteryGraph(props, ref) {
     return <ReactFlowProvider><Canvas ref={ref} {...props} /></ReactFlowProvider>;
 });

@@ -11,7 +11,8 @@ export function recommendationEntry(recommendation: RecommendationView, onOpen?:
         id: recommendation.id, tone: 'lilac', icon: meta.icon, type: `Recommended · ${meta.label}`, meta: recommendation.createdAtLabel,
         body: <>
             <Typography sx={{ fontWeight: 600 }}>{recommendation.targetLessonTitle}</Typography>
-            <Typography variant="body2" sx={{ mt: .5, color: 'text.secondary' }}>{recommendation.reason}</Typography>
+            <Typography variant="body2" sx={{ mt: .5, color: 'text.secondary', whiteSpace: 'pre-wrap' }}>{recommendation.reason}</Typography>
+            {recommendation.targetCompleted && <Typography variant="body2" sx={{ mt: .5 }}>You've completed this lesson. Reviewing it again is still recommended.</Typography>}
         </>,
         action: onOpen ? { label: 'Open lesson', onClick: () => onOpen(recommendation.targetLessonId) } : undefined,
     };

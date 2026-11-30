@@ -17,6 +17,7 @@ import { Link, useNavigate } from 'react-router';
 import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
+import { isDestinationLive } from '../../../routes/routePaths';
 
 export interface CourseLearningPageProps {
     courseTitle: string;
@@ -118,6 +119,7 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
 
     const targetLessonId = resume.resumeLessonId ?? progress.nextLessonId;
     const openLesson = (lessonId: string) => navigate(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`);
+    const mapHref = `/courses/${encodeURIComponent(courseId)}/mastery`, mapLive = isDestinationLive(mapHref, 'Learner');
 
     return <CourseLearningPage
         courseTitle={course.title}
@@ -131,7 +133,11 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
         primaryLabel={resume.resumeLessonId ? 'Resume' : progress.completedLessons > 0 ? 'Continue course' : 'Start course'}
         complete={progress.isComplete && !progress.nextLessonId}
         lessonHref={id=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`}
-        sectionNav={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>}
+        sectionNav={<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
+            {mapLive && <Button component={Link} to={mapHref} variant="outlined" startIcon={<PresentationIcon name="map" />}>Mastery Map</Button>}
+            <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>
+        </Box>}
+        onOpenMap={mapLive ? () => navigate(mapHref) : undefined}
         back={{ label: 'My courses', href: '/my-courses' }}
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
         projectionFeedback={projectionError?<Alert severity="warning" action={<Button onClick={refreshProjection}>Try again</Button>}>Couldn't load course skills and prerequisite advice.</Alert>:undefined}

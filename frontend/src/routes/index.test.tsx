@@ -1389,3 +1389,39 @@ describe('FE10 production routing', () => {
     });
 });
 it('FE10 malformed result identity is contained locally without an operation dispatch',async()=>{await mount('/courses');await login();fetcher.mockClear();await go(`/courses/${id}/attempts/not-a-uuid?quizId=${id}`);expect(host.textContent).toContain("We can't show this result from this link");expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/attempts/'))).toBe(false);});
+
+describe('FE12 production Mastery Map and FE09 diagnostic activation', () => {
+    const lessonId = '00000000-0000-4000-8000-000000000031', skillId = '00000000-0000-4000-8000-000000000041';
+    const mapPath = `/courses/${id}/mastery`, diagnosticPath = `/courses/${id}/diagnostic`;
+    function masteryResponses(placementOffered = false) {
+        fetcher.mockImplementation((url: string) => {
+            const path = new URL(url).pathname;
+            if (path === `/api/courses/${id}/mastery-map`) return Promise.resolve(json({ courseId: id, learnerId: id, adaptiveEnabled: true, skills: [{ id: skillId, name: 'Production loops', description: null, state: 'weak', prerequisiteSkillIds: [], relatedLessonIds: [lessonId], latestScore: 40, latestAssessedAt: '2026-10-24T10:00:00Z' }] }));
+            if (path === `/api/courses/${id}/adaptive-guidance`) return Promise.resolve(json({ courseId: id, adaptiveEnabled: true, placementOffered, placementQuizId: placementOffered ? skillId : null, currentRecommendation: null, lessons: [{ lessonId, unmasteredPrerequisiteSkillIds: [] }] }));
+            if (path === `/api/courses/${id}/progress`) return Promise.resolve(json({ courseId: id, title: 'Course details', membershipStatus: 'active', completedLessons: 0, totalLessons: 1, progressPercentage: 0, isComplete: false, nextLessonId: lessonId, lessons: [{ lessonId, completed: false, masterySkipped: false }] }));
+            if (path === `/api/courses/${id}/quizzes/${skillId}/attempts`) return Promise.resolve(json({ content: [], page: 0, size: 1, totalElements: 0, totalPages: 0 }));
+            if (path === `/api/courses/${id}`) return Promise.resolve(json({ ...detail, syllabus: [{ id, title: 'Chapter', position: 1, lessons: [{ id: lessonId, title: 'Production lesson', position: 1 }] }] }));
+            if (path === '/api/me/notifications/unread-count') return Promise.resolve(json({ unreadCount: 0 }));
+            return Promise.resolve(json(page));
+        });
+    }
+    const requested = () => fetcher.mock.calls.map(([url]) => new URL(url).pathname);
+    it.each([mapPath, diagnosticPath])('anonymous direct entry %s requires login without a protected read', async (path) => {
+        await mount(path); expect(location.pathname).toBe('/login'); expect(requested().some((p) => p.includes('mastery-map') || p.includes('adaptive-guidance'))).toBe(false);
+    });
+    it.each(['Instructor', 'Administrator'])('excludes %s from S14 and S9 without adaptive reads', async (role) => {
+        await mount('/login'); await login('Other role', role); fetcher.mockClear();
+        for (const path of [mapPath, diagnosticPath]) { await go(path); expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page"); }
+        expect(requested().some((p) => p.includes('mastery-map') || p.includes('adaptive-guidance'))).toBe(false);
+    });
+    it('a Learner reaches the decoded live map under My courses with heading focus, and the diagnostic offer opens live S9', async () => {
+        await mount('/login'); await login(); masteryResponses(true); await go(mapPath);
+        for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+        expect(host.querySelector('main h1')?.textContent).toBe('Mastery Map'); expect(document.activeElement).toBe(host.querySelector('main h1'));
+        expect(host.textContent).toContain('Production loops'); expect(host.textContent).toContain('Mastery states reflect the latest submitted quiz evidence for each skill.');
+        expect(currentSection(mapPath, 'Learner')).toBe('/my-courses'); expect(currentSection(diagnosticPath, 'Learner')).toBe('/my-courses');
+        await click('Start diagnostic'); for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+        expect(location.pathname).toBe(diagnosticPath); expect(host.querySelector('main h1')?.textContent).toBe('Placement diagnostic');
+        expect(requested()).toContain(`/api/courses/${id}/quizzes/${skillId}/attempts`); expect(fetcher.mock.calls.filter(([url, init]) => new URL(url).pathname.includes('/quizzes/') && (init as RequestInit | undefined)?.method !== 'GET')).toEqual([]);
+    });
+});

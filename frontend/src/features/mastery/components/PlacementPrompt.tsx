@@ -10,7 +10,7 @@ export function PlacementPrompt({ onStart, onSkip, busy }: PlacementPromptProps)
         <PresentationIcon name="quiz" sx={{ fontSize: 24, color: roles.tone.lilac.strong, mt: .25 }} />
         <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
             <Typography variant="h4" component="h2" id="placement-title">Take a short placement diagnostic</Typography>
-            <Typography sx={{ mt: .5, color: roles.text.strongSecondary }}>CodeMastery uses it to mark what you already know, so you can skip it. You can also start from the beginning.</Typography>
+            <Typography sx={{ mt: .5, color: roles.text.strongSecondary }}>CodeMastery uses it to mark what you already know, so the course can count those lessons as complete.</Typography>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignSelf: 'center' }}>
             {/* Secondary: the course title row keeps the page's one primary action (Start or Resume course). */}
