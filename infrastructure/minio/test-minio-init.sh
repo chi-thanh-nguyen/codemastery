@@ -919,7 +919,7 @@ pass "an unreachable server fails after the readiness deadline"
 
 section "VM Compose contract and failure propagation"
 # Qualify this generated fixture, never inherited CT38 inputs from the caller.
-unset APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE
+unset APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE
 cat > "${WORK}/compose.env" <<EOF
 POSTGRES_DB=codemastery
 POSTGRES_USER=bootstrap
@@ -935,6 +935,10 @@ SPRING_FLYWAY_PASSWORD=unused-in-this-test
 APP_QUIZ_AUTO_SUBMIT_ENABLED=false
 APP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000
 APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2
+APP_DEADLINE_REMINDER_ENABLED=false
+APP_DEADLINE_REMINDER_DELAY_MS=1000
+APP_DEADLINE_REMINDER_LEAD_MINUTES=90
+APP_DEADLINE_REMINDER_BATCH_SIZE=2
 EOF
 # Compose's env file is not shell-quoted; pass credentials through the environment.
 export MINIO_ROOT_USER="${ROOT_USER}" MINIO_ROOT_PASSWORD="${ROOT_PASS}"
@@ -987,7 +991,11 @@ check_quiz_env() {  # compose-command...
 import json, pathlib, sys
 expected = {"APP_QUIZ_AUTO_SUBMIT_ENABLED": "false",
             "APP_QUIZ_AUTO_SUBMIT_DELAY_MS": "1000",
-            "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE": "2"}
+            "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE": "2",
+            "APP_DEADLINE_REMINDER_ENABLED": "false",
+            "APP_DEADLINE_REMINDER_DELAY_MS": "1000",
+            "APP_DEADLINE_REMINDER_LEAD_MINUTES": "90",
+            "APP_DEADLINE_REMINDER_BATCH_SIZE": "2"}
 lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
 for key, value in expected.items():
     definitions = [line for line in lines if line.split("=", 1)[0] == key]

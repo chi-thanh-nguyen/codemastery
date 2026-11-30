@@ -1308,3 +1308,27 @@ locked mutation revalidates it. Course context/hide still uses §§3.1/10.2, wit
 Course root first; §7.2 atomicity, §12 precedence and §19.2 privileges are unchanged.
 This supplements the lookup omission only; no independent review, personal Leader
 approval, protected integration or runtime acceptance is asserted.
+
+## 24. IN08 implementation decisions — 29 November 2026
+
+**Authority.** The Project Leader's explicit task, “CodeMastery — PR #323 Full-Scope
+IN08 Implementation Completion, Bounded Upstream Remediation, Delegated Technical
+Decisions and Post-Implementation Audit”, authorizes implementation, necessary
+supporting files, upstream slices below approximately 30% of the owning Issue,
+local verification, and publication on the existing PR. These are author-side
+implementation decisions, not an independent review, approval of the author's
+changes, protected integration, deployment, or operational risk acceptance.
+Sections 3–5 and 21 remain effective; no contract is superseded.
+
+| Decision | Evidence and selected implementation | Alternatives and scope |
+|---|---|---|
+| IN08-D01: scheduling isolation | Spring Framework 7.0.9's default scheduler fallback can serialize unrelated jobs. Give the reminder and quiz-expiry tasks explicit, separately named Spring-managed `ThreadPoolTaskScheduler` executors, each with one thread. Each feature creates its executor and task only when enabled. Keep fixed-delay full passes and the framework-managed shutdown/cancellation lifecycle. | A shared single thread delays quiz expiry during a blocked reminder; a shared multi-thread pool does not reserve a worker for either feature. No arbitrary run budget, page skipping, production tuning value, or shared Clock is introduced. AS08 #159's annotation-only routing correction is below 5% of its lifecycle/assessment scope. |
+| IN08-D02: single-statement fan-out | The IN07 adapter issued one INSERT per recipient despite §5's one-statement lock-duration description. Use one fixed-size `INSERT SELECT` over four bound PostgreSQL arrays, with `ORDER BY id` and `ON CONFLICT (id) DO NOTHING`. Preserve the service's first-wins duplicate collapse, exact inserted count, one timestamp per call, and caller-owned transaction. Flush pending JPA changes first, preserving the former adapter's explicit automatic flush. | A generated VALUES list grows SQL/parameter count with the audience; independent batches/commits break atomicity and admission lifetime. Bound arrays keep SQL length and parameter count constant without truncating the audience. This is an IN07 #182 persistence slice estimated at 10–15% of its complete create/read/paging/mark-read/REST scope, not an implementation of the whole Issue. No new grant is needed. |
+| IN08-D03: context identity | Independently verify that the bound Lesson projection names the locked Assignment's Course and Lesson; reject a mismatched projection. V004's independent Course/Lesson FKs alone cannot enforce ancestry. | Merely checking publication could name a published foreign Course after a corrupt binding. Skip that candidate without exposing titles; retain unlocked Course/Lesson/membership snapshots and never take a Course-root lock. No new interface or schema. |
+| IN08-D04: discovery isolation | §3 specifies READ COMMITTED for the actorless prerequisite reads outside an existing caller transaction. AS09's discovery annotation used REPEATABLE READ. Narrow only `findReminderCandidates` to read-only READ COMMITTED, leaving caller participation, keyset SQL, shared admission locks and every authoring/submission operation intact. | Weakening §3 is unnecessary. This is below 2% of AS09 #160's authoring, submission/storage, grading/event and REST scope. The candidate remains a separate read-write READ COMMITTED unit. |
+
+Verification and the requirement-to-code/test matrix are recorded in the
+[IN08 author verification ledger](../testing.md#in08-pr-323-author-verification--29-november-2026).
+The admission oracle observes real PostgreSQL locks and independent committed reads;
+the scheduling oracle blocks a reminder while quiz passes continue. These records
+preserve QA06's broader independent acceptance ownership.

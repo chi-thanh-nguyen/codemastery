@@ -21,12 +21,12 @@ jobs:
   e2e:
     name: E2E
     runs-on: ubuntu-24.04
-    # Outer budget (ADR008 §10.5). The step budgets below sum to 98 minutes and
+    # Outer budget (ADR008 §10.5). The step budgets below sum to 113 minutes and
     # leave 12 for checkout, Node setup, post steps and termination grace, so
     # recovery and the summary keep their own time after a timed-out suite.
     # First measured run (ubuntu-24.04, cold image builds): browsers 66 s,
     # lifecycle tests 33 s, suite 5.2 min, recovery 1 s, whole job about 7 min.
-    timeout-minutes: 110
+    timeout-minutes: 125
     defaults:
       run:
         working-directory: e2e
@@ -90,7 +90,10 @@ jobs:
           echo "CODEMASTERY_MAVEN_LAYER_CACHE=$RUNNER_TEMP/maven-layer" >> "$GITHUB_ENV"
       - name: Run the E2E suite on all five projects
         id: e2e
-        timeout-minutes: 25
+        # Successful recent suites take about 21–22 minutes; 25-minute interruptions
+        # have occurred on the same revisions. Allow 40 minutes without changing
+        # per-test timeouts, project coverage, failure propagation or recovery budgets.
+        timeout-minutes: 40
         shell: bash
         run: |
           set -euo pipefail

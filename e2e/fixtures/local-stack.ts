@@ -377,8 +377,11 @@ export default async function globalSetup() {
     let preview: ChildProcess | undefined;
     try {
         // Shared by Compose rendering and backend launch: future CT38 consumers
-        // require all three even when the disposable scheduler is disabled.
-        const quizExpiryFixture = quizExpiryCase();
+        // require explicit values even when the disposable schedulers are disabled.
+        const quizExpiryFixture = {
+            ...quizExpiryCase(),
+            APP_DEADLINE_REMINDER_ENABLED: 'false', APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2',
+        };
         const secrets = {
             POSTGRES_DB: 'codemastery_e2e', POSTGRES_USER: 'codemastery_e2e', POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
             JWT_SECRET: randomBytes(32).toString('hex'),

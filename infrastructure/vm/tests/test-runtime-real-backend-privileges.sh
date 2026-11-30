@@ -87,7 +87,7 @@ provision_db_roles >/dev/null
 umask 077
 { printf 'DB_HOST=postgres\nDB_PORT=5432\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\n' "$(env_get DB_NAME)" "$(env_get DB_USER)" "$(env_get DB_PASSWORD)"
   printf 'SPRING_FLYWAY_URL=%s\nSPRING_FLYWAY_USER=%s\nSPRING_FLYWAY_PASSWORD=%s\n' "$(env_get SPRING_FLYWAY_URL)" "$(env_get SPRING_FLYWAY_USER)" "$(env_get SPRING_FLYWAY_PASSWORD)"
-  printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
+  printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
 } > "$work/backend.env"
 # Read the whole log before matching: `docker logs | grep -q` fails under pipefail
 # (docker logs gets SIGPIPE, status 141) once the log outgrows the pipe buffer.
@@ -733,11 +733,67 @@ check "locked account receives no capability" "$(token_count learner.c@example.t
 check "only the two eligible capabilities exist" "$(psql_admin <<<"SELECT count(*) FROM public.password_reset_tokens;")" 2
 check "backend log never contains a recipient address" "$(docker logs "$backend" 2>&1 | grep -ciE 'learner\.[abc]@example\.test|nobody@example\.test' || true)" 0
 
+echo "== IN08 scheduled production workflow under the unchanged runtime role"
+# New, isolated fixture Course: no operator configuration or real data is used.
+psql_admin >/dev/null <<'SQL'
+INSERT INTO users VALUES
+ ('10000000-0000-0000-0000-0000000000f1','in08.active@example.test','not-a-login-hash','IN08 active','learner','active'),
+ ('10000000-0000-0000-0000-0000000000f2','in08.completed@example.test','not-a-login-hash','IN08 completed','learner','active'),
+ ('10000000-0000-0000-0000-0000000000f3','in08.left@example.test','not-a-login-hash','IN08 left','learner','active'),
+ ('10000000-0000-0000-0000-0000000000f4','in08.submitted@example.test','not-a-login-hash','IN08 submitted','learner','active'),
+ ('10000000-0000-0000-0000-0000000000f5','in08.new@example.test','not-a-login-hash','IN08 new','learner','active');
+INSERT INTO courses VALUES ('20000000-0000-0000-0000-0000000000f8','10000000-0000-0000-0000-0000000000a1','IN08 Runtime Course','Fixture',NULL,'published',false,NULL);
+INSERT INTO chapters VALUES ('30000000-0000-0000-0000-0000000000f8','20000000-0000-0000-0000-0000000000f8','IN08 Chapter',1);
+INSERT INTO lessons VALUES ('40000000-0000-0000-0000-0000000000f8','30000000-0000-0000-0000-0000000000f8','IN08 Lesson','Body',1,'published');
+INSERT INTO enrollments(id,user_id,course_id,status) SELECT gen_random_uuid(),id,'20000000-0000-0000-0000-0000000000f8',CASE WHEN display_name='IN08 left' THEN 'left' WHEN display_name='IN08 completed' THEN 'completed' ELSE 'active' END FROM users WHERE email IN ('in08.active@example.test','in08.completed@example.test','in08.left@example.test','in08.submitted@example.test');
+INSERT INTO assignments VALUES ('50000000-0000-0000-0000-0000000000f8','20000000-0000-0000-0000-0000000000f8','40000000-0000-0000-0000-0000000000f8','IN08 Runtime Lab','Instructions',date_trunc('second',now())+interval '10 minutes','published');
+INSERT INTO submissions VALUES ('60000000-0000-0000-0000-0000000000f8','50000000-0000-0000-0000-0000000000f8','10000000-0000-0000-0000-0000000000f4','fixture/key','work.pdf',now(),NULL,NULL,NULL);
+SQL
+# Preserve the existing AU07 permission gate before discarding that container's logs.
+denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
+check "AU07 recovery backend permission errors before reminder restart" "$denials" 0
+cleanup_backend
+# The generated file is synthetic and private; override only this test feature's inputs.
+sed -e 's/^APP_DEADLINE_REMINDER_ENABLED=false$/APP_DEADLINE_REMINDER_ENABLED=true/' \
+    -e 's/^APP_DEADLINE_REMINDER_DELAY_MS=1000$/APP_DEADLINE_REMINDER_DELAY_MS=100/' \
+    "$work/backend.env" > "$work/reminder.env"
+start_backend "$work/reminder.env"
+reminder_count() { psql_admin <<<"SELECT count(*) FROM notifications WHERE message='Reminder: the assignment \"IN08 Runtime Lab\" in \"IN08 Runtime Course\" is due soon. Open the assignment to see its deadline.';"; }
+await_reminders() {
+  local expected="$1" actual
+  for _ in $(seq 1 30); do
+    actual="$(reminder_count)"; [[ "$actual" == "$expected" ]] && return 0
+    sleep 1
+  done
+  check "IN08 committed reminder cardinality" "$(reminder_count)" "$expected"
+}
+await_reminders 2
+check "IN08 active and completed only, excluding left and submitted" \
+  "$(psql_admin <<<"SELECT string_agg(user_id::text,',' ORDER BY user_id) FROM notifications WHERE message LIKE '%IN08 Runtime Course%';")" \
+  '10000000-0000-0000-0000-0000000000f1,10000000-0000-0000-0000-0000000000f2'
+deadline="$(psql_admin <<<"SELECT to_char(deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM assignments WHERE id='50000000-0000-0000-0000-0000000000f8';")"
+for learner in 10000000-0000-0000-0000-0000000000f1 10000000-0000-0000-0000-0000000000f2; do
+  derived="$(python3 - "$learner" "$deadline" <<'PYID'
+import hashlib,sys,uuid
+name='codemastery/notification/deadline-reminder/50000000-0000-0000-0000-0000000000f8/'+sys.argv[1]+'/'+sys.argv[2]
+print(uuid.UUID(bytes=hashlib.md5(name.encode()).digest(),version=3))
+PYID
+)"
+  check "IN08 exact derived identity" "$(psql_admin <<<"SELECT count(*) FROM notifications WHERE id='$derived' AND is_read=false;")" 1
+done
+psql_admin >/dev/null <<<"INSERT INTO enrollments(id,user_id,course_id,status) VALUES (gen_random_uuid(),'10000000-0000-0000-0000-0000000000f5','20000000-0000-0000-0000-0000000000f8','active');"
+await_reminders 3
+check "IN08 repeat runs add only the newly eligible learner" "$(reminder_count)" 3
+psql_admin >/dev/null <<<"UPDATE assignments SET deadline_at=deadline_at+interval '1 minute' WHERE id='50000000-0000-0000-0000-0000000000f8';"
+await_reminders 6
+check "IN08 changed deadline creates one new reminder for each eligible learner" "$(reminder_count)" 6
+check "IN08 runtime matrix unchanged" "$(verify_runtime_privileges complete >/dev/null && echo exact)" exact
+
 echo "== no permission failure anywhere, and the matrix is unchanged"
 denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
 check "backend log entries reporting permission denied / SQLSTATE 42501" "$denials" 0
 verify_runtime_privileges complete >/dev/null
-echo "RUNTIME_CONSUMER_TESTS_PASS: real Auth, ADR014 refresh sessions, AU07 request worker and reset confirmation, catalogue/detail, CT22 membership, CO08 progress/resume, the AD07 skill graph, the AS05 question bank, AS06 quiz composition, CO06 Instructor authoring, CO09 relational materials, AS09 owner assignments, the IN10 audit read, IN07 notifications and IN06 discussion/report intake under the matrix"
+echo "RUNTIME_CONSUMER_TESTS_PASS: real Auth, ADR014 refresh sessions, AU07 request worker and reset confirmation, catalogue/detail, CT22 membership, CO08 progress/resume, the AD07 skill graph, the AS05 question bank, AS06 quiz composition, CO06 Instructor authoring, CO09 relational materials, AS09 owner assignments, the IN10 audit read, IN07 notifications, IN06 discussion/report intake and IN08 scheduled reminders under the matrix"
 BASH
 PGTEST_CONTAINER="$container" PGTEST_NETWORK="$network" \
   BACKEND_IMAGE="${BACKEND_IMAGE:-codemastery-backend:privilege-test}" \
@@ -777,7 +833,7 @@ provision_db_roles >/dev/null
 umask 077
 { printf 'DB_HOST=postgres\nDB_PORT=5432\nDB_NAME=%s\nDB_USER=%s\nDB_PASSWORD=%s\n' "$(env_get DB_NAME)" "$(env_get DB_USER)" "$(env_get DB_PASSWORD)"
   printf 'SPRING_FLYWAY_URL=%s\nSPRING_FLYWAY_USER=%s\nSPRING_FLYWAY_PASSWORD=%s\n' "$(env_get SPRING_FLYWAY_URL)" "$(env_get SPRING_FLYWAY_USER)" "$(env_get SPRING_FLYWAY_PASSWORD)"
-  printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
+  printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=https://codemastery.example.test\nSTORAGE_ACCESS_KEY=unused-in-this-test\nSTORAGE_SECRET_KEY=unused-in-this-test\nSPRING_PROFILES_ACTIVE=prod\nAPP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n' "$(openssl rand -hex 32)"
 } > "$work/upgrade.env"
 { cat "$work/upgrade.env"; printf 'SPRING_FLYWAY_TARGET=8\n'; } > "$work/upgrade-v008.env"
 # This build's entities expect V009, so schema validation stops it once Flyway has
