@@ -14,18 +14,18 @@ scoped successor resolves them.
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
-| [005-batch-01-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
-| [006-batch-02-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [007-batch-03-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
-| [008-batch-04-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 9 topic slices; unrelated decisions stay with their owning domain |
-| [010-batch-05-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
-| [011-batch-06-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
-| [012-batch-07-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
-| [013-batch-08-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 23 topic slices; unrelated decisions stay with their owning domain |
-| [014-hybrid-refresh-session-authentication.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [016-ad06-mastery-history-persistence.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/016-ad06-mastery-history-persistence.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [testing-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 16 topic slices; unrelated decisions stay with their owning domain |
+| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [005-batch-01-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [006-batch-02-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [007-batch-03-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
+| [008-batch-04-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 9 topic slices; unrelated decisions stay with their owning domain |
+| [010-batch-05-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [011-batch-06-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
+| [012-batch-07-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
+| [013-batch-08-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 23 topic slices; unrelated decisions stay with their owning domain |
+| [014-hybrid-refresh-session-authentication.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [016-ad06-mastery-history-persistence.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [testing-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 16 topic slices; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -42,7 +42,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 ## B1-O17 verification cases and CT14 handoff
 
-Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L1093-L1111).
+Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1093-L1111).
 
 These are required future implementation oracles in the existing suites allocated
 in docs/testing.md, supplemented by current documentation/model checks only:
@@ -65,7 +65,7 @@ no implementation, merge, bypass, release, deployment or risk acceptance is auth
 
 ## Required oracles (specification, not executed tests)
 
-Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L541-L563).
+Original record: [ADR005 §8.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L541-L563).
 
 | ID | Deterministic case and required result |
 | --- | --- |
@@ -95,7 +95,7 @@ the new production and integrated oracle obligations.
 
 ## Verification, direct consumers and retained gates
 
-Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L931-L983).
+Original record: [ADR005 §13.5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L931-L983).
 
 **B1-O10 is superseded**: equivalent ratios are unchanged; pre-history threshold
 edits succeed; post-submission or any stored-mastery threshold change returns 409
@@ -152,7 +152,7 @@ submission/progress/system-actor integration remains CT04/CT08/CT22-owned.
 
 ## CT14 acceptance oracles and direct-consumer traceability
 
-Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L1342-L1362).
+Original record: [ADR005 §16.3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1342-L1362).
 
 These are required implementation tests, **not executed endpoint/client changes**.
 Keep all existing B1-O01–O17 and F3 lock/rollback/deadline obligations.
@@ -177,7 +177,7 @@ CT08/CT22/CT23/CT36 gates remain exactly as recorded in §13.
 
 ## Verification obligations and retained gates
 
-Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L1535-L1548).
+Original record: [ADR005 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L1535-L1548).
 
 Use the existing `AdaptiveSettingsServiceTest`, `AdaptiveLearningFlowIntegrationTest`
 and `AdaptivePersistenceIntegrationTest` locations. Verify real SQLSTATE 57014
@@ -195,7 +195,7 @@ protected integration, AD13/QA04 and release/deployment gates remain separate.
 
 ## Authority, baseline and provenance
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L8-L58).
+Original record: [ADR008 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L8-L58).
 
 Recorded **9 November 2026 (Asia/Ho_Chi_Minh)** under the Project Leader
 @chi-thanh-nguyen's instruction **“CodeMastery — Batch 4 | Complete Contract
@@ -254,7 +254,7 @@ assessment guard/quiz-expiry approvals authorize broader work here.
 
 ## Inventory and dependency disposition
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L59-L79).
+Original record: [ADR008 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L59-L79).
 
 This is the original 9 November inventory. The pending CP-033/034 rows describe
 that date; the [r2 successors](release-and-deployment.md#adr009-authority-and-exact-revised-disposition)
@@ -284,7 +284,7 @@ No additional prerequisite slice is necessary or approved.
 
 ## CT34.runner
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L80-L129).
+Original record: [ADR008 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L80-L129).
 
 **Adopt the runner configuration already on starting main**, including the
 infrastructure introduced by merged [PR #209](https://github.com/chi-thanh-nguyen/codemastery/pull/209)
@@ -338,7 +338,7 @@ which cases represent Final acceptance; adopting the runner approves none of the
 
 ## CT34.fixtures
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L130-L209).
+Original record: [ADR008 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L130-L209).
 
 **Select a disposable stack per test run**, reusing the existing
 `e2e/fixtures/local-stack.ts`, `auth-fixture.ts`, `catalogue-fixture.sql` and
@@ -426,7 +426,7 @@ dummy storage env values here prove no MinIO integration.
 
 ## CT14.coverage
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L210-L256).
+Original record: [ADR008 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L210-L256).
 
 Approve **placement and the explicit coverage-gap inventory**, with per-feature
 oracle rows bound to their own effective revisions. This does not activate the
@@ -477,7 +477,7 @@ complete placement/gap map, not a claim all Final coverage is executable or read
 
 ## CT39.binding and CT39.consumers
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L257-L290).
+Original record: [ADR008 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L257-L290).
 
 **Select no global production Clock bean and no shared Clock consumer API.**
 The optional SH04 shared binding is not selected for implementation. This is a
@@ -515,7 +515,7 @@ This preserves ADR007's explicit regression handling rather than replacing it.
 
 ## CT34.ci
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L291-L344).
+Original record: [ADR008 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L291-L344).
 
 Approve the future **SH07 executable E2E job contract**, after §§3–4, separately
 from implementation and from making any check required by branch protection.
@@ -573,7 +573,7 @@ this contract changes no protections and grants no CI/risk/QA acceptance.
 
 ## Compatibility, handoffs and verification responsibilities
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L375-L412).
+Original record: [ADR008 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L375-L412).
 
 No public REST endpoint/payload, database mapping/migration, application module,
 event schema or runtime configuration changes. OpenAPI, data-model and architecture
@@ -615,7 +615,7 @@ decisions/documentation under the explicit delegation; no AI runtime is introduc
 
 ## F1/F2 fixture amendment — 10 November 2026
 
-Original record: [ADR008 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/008-batch-04-contract-approvals.md#L413-L623).
+Original record: [ADR008 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md?plain=1#L413-L623).
 
 <a id="adr008-101-authority-revision-and-bounded-supersession"></a>
 
@@ -841,7 +841,7 @@ not establish an implemented or qualified recovery protocol.
 
 ## CT07.binding-oracles
 
-Original record: [ADR011 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md#L516-L546).
+Original record: [ADR011 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L516-L546).
 
 Consumed shapes: §6's engine, CT06's calculator/classifier with explicit policy, §3's
 Course states, §12's Assessment evidence and ADR005 §3.3's coverage. These
@@ -876,7 +876,7 @@ rules; the routing target is an evaluation target, never a routing threshold.
 
 ## CT08.verification-plan
 
-Original record: [ADR011 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md#L804-L844).
+Original record: [ADR011 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L804-L844).
 
 The following real-PostgreSQL cases are **specified, NOT_RUN**. QA04 owns atomicity in
 `integration/MasteryProgressTransactionIntegrationTest.java`; QA03 owns flows in
@@ -921,7 +921,7 @@ Passing doubles never substitutes for these cases.
 
 ## Acceptance oracles — specified, NOT_RUN
 
-Original record: [ADR012 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#L934-L963).
+Original record: [ADR012 §15 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md?plain=1#L934-L963).
 
 Placement follows ADR008 §5: existing `NotificationEventListenerTest`,
 `DeadlineReminderSchedulerTest`, `UserManagementServiceTest`,
@@ -955,7 +955,7 @@ privilege test under the extension procedure.
 
 ## CT14-INTEGRATION-PLACEMENT-2026-11-15-r1 — Interaction/Admin and storage suites
 
-Original record: [ADR012 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#L1079-L1102).
+Original record: [ADR012 §19.3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md?plain=1#L1079-L1102).
 
 ADR008 §5 left dedicated Interaction/Admin and storage integration placements as gaps
 needing a bounded structural decision; ADR010 §14 approved no MinIO test container.
@@ -983,7 +983,7 @@ artifact.
 
 ## Authority, stacking and provenance
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L3-L40).
+Original record: [ADR013 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L3-L40).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED** (one checkpoint first
 **DELEGATED_PARTIALLY_APPROVED**, completed by r2 in §16.1), 15 November 2026 (Asia/Ho_Chi_Minh), under the
@@ -1025,7 +1025,7 @@ authored this record; no AI runtime is added.
 
 ## Inventory, dependency order and dispositions
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L41-L68).
+Original record: [ADR013 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L41-L68).
 
 | CP | Checkpoint / Issue | Revision | Disposition | Section |
 | --- | --- | --- | --- | --- |
@@ -1057,7 +1057,7 @@ CT15-SD r3 effective (ADR004).
 
 ## CT15.F-admin-account — trial accounts per role
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L69-L99).
+Original record: [ADR013 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L69-L99).
 
 Requirement §8.4 asks for trial accounts for each role; §10.7 for credentials in a
 secure location. Selected:
@@ -1107,7 +1107,7 @@ or script.
 
 ## Final datasets
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L100-L189).
+Original record: [ADR013 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L100-L189).
 
 <a id="adr013-41-common-rules"></a>
 
@@ -1212,7 +1212,7 @@ approved `minimumQuestionsPerSkill` ≤ 6.
 
 ## CT36.F-scenarios
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L190-L247).
+Original record: [ADR013 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L190-L247).
 
 **Baseline.** The fixed linear path of the same Course: L01–L20 in canonical order,
 no test-out and no remedial step (path length 20).
@@ -1274,7 +1274,7 @@ target (§6) is an evaluation target, never a mastery threshold.
 
 ## CT36.F-measures
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L248-L264).
+Original record: [ADR013 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L248-L264).
 
 All measures run against an exact commit on a disposable PostgreSQL instance with
 `final-v1` and the recorded policy values.
@@ -1295,7 +1295,7 @@ personal learning data and needs consent and a Leader decision (§14.2).
 
 ## CT19 — learner E2E suite (F20)
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L265-L361).
+Original record: [ADR013 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L265-L361).
 
 <a id="adr013-71-ct19cases-ld-12d-adopt-the-merged-learner-cases"></a>
 
@@ -1402,7 +1402,7 @@ either run; a backend log tail contains no generated storage secret.
 
 ## CT35 — adaptive E2E suite (F21)
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L362-L399).
+Original record: [ADR013 §8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L362-L399).
 
 <a id="adr013-81-ct35cases"></a>
 
@@ -1448,7 +1448,7 @@ values satisfy.
 
 ## Responsibilities unlocked
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L400-L407).
+Original record: [ADR013 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L400-L407).
 
 After ADR012 and this record are integrated and reviewed: SD01 (admin account
 extension), SD03, SD04, QA05 (evaluation execution and report), FE25 (L-N3/L-N4 also
@@ -1460,7 +1460,7 @@ its implementation, execution and the reviews in §13.
 
 ## Verification data obligations
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L408-L415).
+Original record: [ADR013 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L408-L415).
 
 `AdaptiveProfileScenarioTest` (existing) holds the rule-level P, G and M cases; the
 existing `AdaptiveLearningFlowIntegrationTest` holds the integrated P1–P3, G10/G14/G24
@@ -1472,7 +1472,7 @@ dependency or result is claimed; all cases are specified, NOT_RUN.
 
 ## CT20.F — Final coverage allocation (U33/U34)
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L416-L434).
+Original record: [ADR013 §11 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L416-L434).
 
 | Final obligation | Evidence that represents it | Release-blocking? |
 | --- | --- | --- |
@@ -1495,7 +1495,7 @@ unchanged.
 
 ## Retained gates
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L478-L491).
+Original record: [ADR013 §13 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L478-L491).
 
 **Start prerequisites:** independent CODEOWNER and module review of this record —
 Adaptive and scenarios @thanhtran0311, Assessment @minhtan29042006, Course
@@ -1513,7 +1513,7 @@ credential handling or risk acceptance is implied.
 
 ## CT15-F-ADAPTIVE-2026-11-15-r2 — demonstration policy (resolves §14.1)
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L543-L568).
+Original record: [ADR013 §16.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L543-L568).
 
 `course/python` uses `weak = 1/2`, `mastered = 4/5`, `minimumQuestionsPerSkill = 6`.
 These are **demonstration-course data** (Instructor-owned Course configuration under
@@ -1543,7 +1543,7 @@ is now **DELEGATED_APPROVED**. The seed still takes the three values as load-tim
 
 ## Learning-gain evaluation — no real-student pilot (resolves §14.2)
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L569-L579).
+Original record: [ADR013 §16.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L569-L579).
 
 Requirement §5.3 requires modelling skills and prerequisites, adapting difficulty **or**
 the next lesson, a Mastery Map and a flow change across at least two profiles; §5 asks
@@ -1558,7 +1558,7 @@ decision.
 
 ## LD-09, LD-11 and review routes
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L602-L624).
+Original record: [ADR013 §16.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L602-L624).
 
 - **LD-09 (technical part):** the live `main-quality-gates` ruleset requires one approving
   review, CODEOWNER review, approval after the last push, resolved threads and the
@@ -1585,7 +1585,7 @@ Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Security and operational risk register
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L625-L639).
+Original record: [ADR013 §16.5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L625-L639).
 
 This is the 15 November risk-register snapshot. ADR014 later supersedes the AU07 pre-reset-token assertion by revoking password-reset sessions; use the [authentication decisions](authentication.md) for the effective session contract. The pedagogical E02 acceptance and unresolved security/operational risks remain separately scoped.
 
@@ -1608,7 +1608,7 @@ No risk is accepted and no exposure or deployment is approved by this record.
 
 ## Other residual rows of §12
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L640-L654).
+Original record: [ADR013 §16.6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L640-L654).
 
 - CT14 Interaction/Admin and storage integration placement: **resolved** by
   `CT14-INTEGRATION-PLACEMENT-2026-11-15-r1` (ADR012 §19.3).
@@ -1627,7 +1627,7 @@ Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Updated reconciliation
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L655-L663).
+Original record: [ADR013 §16.7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L655-L663).
 
 The 15 November 2026 §16.1 reconciliation recorded technical approval for all
 100 roadmap checkpoints: CP-001–063 were integrated on `main` (ADR004–ADR011),
@@ -1643,7 +1643,7 @@ Current review and integration require exact-revision evidence.
 
 ## CT15-F-ASSESSMENT-2026-11-15-r2 — SD04 per-difficulty practice Quizzes
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L982-L1010).
+Original record: [ADR013 §19.6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L982-L1010).
 
 r1 is unchanged. In addition, `04-questions-quizzes-assignments.sql` adds, for every
 skill Sk, three published `practice` Quizzes:
@@ -1676,7 +1676,7 @@ learner with 3 or 4 of 6 correct on `quiz/practice/Sk`; it gives Medium.
 
 ## E2E: CT35-CASES/FIXTURES-2026-11-15-r2 and CT20-F-2026-11-15-r2
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L1011-L1021).
+Original record: [ADR013 §19.7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L1011-L1021).
 
 - **CT35-CASES r2** adds A-4 (§8.1). **CT35-FIXTURES r2** adds the question
   difficulties, the per-difficulty E2E practice Quizzes and the named test policy
@@ -1691,7 +1691,7 @@ Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Verification oracles — specified, NOT_RUN
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L1022-L1043).
+Original record: [ADR013 §19.8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L1022-L1043).
 
 Placement: the existing `PracticeDifficultySelectorTest` (rule), the Adaptive and
 Assessment service unit tests, `AuthorizationIntegrationTest` (admission),
@@ -1717,7 +1717,7 @@ Assessment service unit tests, `AuthorizationIntegrationTest` (admission),
 
 ## Handoffs
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L1060-L1077).
+Original record: [ADR013 §19.10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L1060-L1077).
 
 The responsible members confirm scope in their Issues; Issue file lists are planning
 records and do not limit these contracts.
@@ -1739,7 +1739,7 @@ ADR012 and then this record.
 
 ## Final residual-decision delegation
 
-Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L531-L542).
+Original record: [ADR013 §16 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L531-L542).
 
 **Authority.** The Project Leader's later explicit instruction of 15 November 2026,
 **“CodeMastery — Final Contract Resolution & Comprehensive Independent Re-Audit of PR
@@ -1749,13 +1749,13 @@ deployment, credential or live-privilege changes, human review, residual-risk
 acceptance or silent amendment of effective Leader-reserved approvals. Decisions
 below are **DELEGATED_APPROVED** under it unless stated otherwise; none is personal
 Leader approval. Shared decisions consumed here (CT17-P6 plan, CT14 placement, LD-02,
-delivery semantics) are recorded in [ADR012 §19](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#19-continuation-decisions--15-november-2026-second-instruction).
+delivery semantics) are recorded in [ADR012 §19](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#19-continuation-decisions--15-november-2026-second-instruction).
 
 <a id="adr016-d2--ct14-ad06-placement-2026-11-23-r1-test-placement"></a>
 
 ## D2 — `CT14-AD06-PLACEMENT-2026-11-23-r1`: test placement
 
-Original record: [ADR016 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/016-ad06-mastery-history-persistence.md#L116-L132).
+Original record: [ADR016 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L116-L132).
 
 Exactly two test files are added inside existing directories (recorded in
 [repository structure](../repository-structure.md#ad06-test-placement--23-november-2026)):
@@ -1776,7 +1776,7 @@ suites the integration test matches no rule.
 
 ## Authorized Interim verification contracts
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L123-L134).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3185-L3195).
 
 > **Dated records.** This section and those after it keep the wording of their
 > date. Statements in them such as "scaffolds remain empty" or "CI runs install
@@ -1792,7 +1792,7 @@ independent verification and external deployment remain separate obligations.
 
 ## SH01 delegated verification organization
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L135-L161).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3197-L3222).
 
 The current SH01 implementation instruction delegates this local test placement
 within existing directories. It does not amend CT14 for other contributors or add
@@ -1823,7 +1823,7 @@ applicable downstream QA checkpoints remain necessary.
 
 ## Approved AU03 persistence regression-test placement
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L162-L232).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3224-L3293).
 
 **Leader technical approval, 2026-10-22 (Asia/Ho_Chi_Minh); protected integration
 pending.** In the instruction “CodeMastery — AU03 B2: Approve and Record Bounded
@@ -1898,7 +1898,7 @@ authorization provenance. All unrelated pending CT14 proposals and the outstandi
 
 ## Approved AU04 password-validation regression-test placement
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L233-L277).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3295-L3338).
 
 **Explicit Leader technical approval and prospective implementation authorization,
 2026-10-22 (Asia/Ho_Chi_Minh).** In “CodeMastery — PR #95: Direct B2
@@ -1947,7 +1947,7 @@ remains Leader-maintained and is not changed by this remediation.
 
 ## Approved Interim FE03/FE07 verification contract — 24 October 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L452-L588).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3514-L3649).
 
 <a id="testing-authority-exact-revision-and-pending-dependencies"></a>
 
@@ -2098,7 +2098,7 @@ checkboxes/whole-Issue completion remain unchanged.
 
 ## Enrollment unit-test placement amendment — 29 October 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L589-L600).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3651-L3661).
 
 During PR #114 review/remediation, the Project Leader explicitly authorized
 retaining the existing relocation and synchronizing documentation. The canonical
@@ -2114,7 +2114,7 @@ executed test result; only one canonical test class is retained.
 
 ## CT14 consolidation and bounded Final approvals — 25 October 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L601-L728).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3663-L3789).
 
 <a id="testing-authority-predecessor-and-canonical-scope"></a>
 
@@ -2257,7 +2257,7 @@ self-approved or satisfied by an unrelated non-owner review/push alone.
 
 ## CT14 Profile and Auth UI verification extension — 25 October 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L729-L874).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3791-L3933).
 
 <a id="testing-authority-revision-and-behavioral-dependency"></a>
 
@@ -2413,7 +2413,7 @@ confirms why DOM results cannot replace independent real-browser evidence.
 
 ## SD01–SD03 Final dataset completion and author self-audit — 28 November 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L875-L912).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L4366-L4415).
 
 Scope: SD01 #59, SD02 #60 and SD03 #190 in PR #310, under the Project Leader's
 “Comprehensive Implementation Completion and Remediation Audit — PR #310”
@@ -2456,7 +2456,7 @@ changes no schema, API, ADR or application behavior. `03` and `05` are
 
 ## UI/UX r1 implementation verification — 6 November 2026
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L913-L942).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L5294-L5321).
 
 <a id="testing-authority-and-scope"></a>
 
@@ -2493,7 +2493,7 @@ approval is implied.
 
 ## FE01 bounded regression placement
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L28-L45).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2875-L2889).
 
 **Authority and timing.** Project Leader/Owner @chi-thanh-nguyen explicitly
 delegated D1–D4 in “CodeMastery — Authorized FE01 Remediation and Professional
@@ -2515,7 +2515,7 @@ unrelated CT14 proposals and the remaining CT37 family unchanged.
 
 ## FE01 test tooling and historical harness replacement
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L68-L110).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2913-L2954).
 
 **D3 — Bounded verification.** Vitest/jsdom with real React DOM, `act` and controlled
 timers avoids a second renderer and keeps production dependencies unchanged. These
@@ -2564,7 +2564,7 @@ Report unavailable checks explicitly; successful build/CI is not a substitute.
 
 ## CT14 proposal authority and bounded scope
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L278-L296).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3340-L3356).
 
 <a id="testing-authority-and-historical-reconciliation"></a>
 
@@ -2589,7 +2589,7 @@ separate facts.
 
 ## CT14.coverage — placement, ownership and prerequisites
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L312-L366).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3374-L3427).
 
 Paths below are relative to `backend/src/test/java/com/codemastery/`. All named
 existing Java paths were inventoried; the two **approved additions** are absent on
@@ -2648,7 +2648,7 @@ The remaining approved inventory is preserved, without selecting new behavior:
 
 ## Isolation and feature configuration selections
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L367-L411).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3429-L3472).
 
 Retain the existing singleton and profile unchanged. Prefer per-test Spring
 rollback for synchronous persistence work that actually joins the test-managed
@@ -2697,7 +2697,7 @@ choice; the unchanged shared base uses MOCK and does not start a server.
 
 ## Evidence, alternatives and consumer gates
 
-Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#L412-L451).
+Original record: [TESTING clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L3474-L3512).
 
 Select layer-specific evidence instead of a single large mocked suite: mocks
 cannot prove PostgreSQL constraints, MVC dispatch cannot prove browser networking,
@@ -2741,7 +2741,7 @@ and [Testcontainers singleton lifecycle](https://java.testcontainers.org/test_fr
 
 ## CT15.I-data — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L132-L143).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L132-L143).
 
 Use a versioned English synthetic dataset interim-v1. UUIDv5 using standard URL namespace and name https://codemastery.test/interim-v1/<logical-key>. Identities: user/instructor, instructor@example.test, Instructor Demo, instructor/active; user/learner, learner@example.test, Learner Demo, learner/active. No seeded Administrator or real person. Courses course/intro=Introduction to Programming and course/practice=Programming Practice published; course/draft=Instructor Draft unpublished, all owned by synthetic instructor. Set adaptive_enabled=false and adaptive_settings=NULL; draft publication_status=hidden; published lesson publication_status=published. Each published course has fully course-qualified keys <course-key>/chapter/1 Getting Started and <course-key>/chapter/1/lesson/1 Concepts, <course-key>/chapter/1/lesson/2 Practice, positions1/2; course descriptions Demo course for the Interim catalogue, prerequisiteDescription No prerequisites. Other required lifecycle fields/timestamps are supplied explicitly by the versioned seed generator, fixed2026-10-11T00:00:00Z where schema consumes timestamps. Use existing sample-data/seed files, not migrations; generate password hashes locally from operator-supplied synthetic runtime password satisfying CT01. No committed plaintext/hashes/real credentials. Explicit transaction loader skips exact matching rows and stops on conflicting IDs/content; no reset/truncate/overwrite. Pure mastery fixtures are independent in-memory approved counts/policies, not learner DB records.
 
@@ -2757,7 +2757,7 @@ Deferred: Actual dataset/generator/loader implementation and independent fixture
 
 ## CT14.interim — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L144-L181).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L144-L181).
 
 Retain Boot-managed JUnit Jupiter6/Mockito, Maven Wrapper, existing disposable PostgreSQL test harness, rollback/explicit cleanup for committed HTTP/thread work. Auth unit tests in existing AuthServiceTest.java and JwtTokenProviderTest.java; extracted internal password utility covered through Auth service behavior initially, separate test files require approved path decision. Course service unit tests in backend/src/test/java/com/codemastery/modules/course/application/service/CourseServiceTest.java and repository/access/pagination PostgreSQL integration in backend/src/test/java/com/codemastery/integration/CourseCatalogueIntegrationTest.java; these two precise test-file additions within existing approved test subtrees are approved as B5 placement decisions for a later separately authorized implementation task; backend authorization in existing integration/AuthorizationIntegrationTest.java. Pure mastery tests in existing mastery/MasteryCalculatorTest.java and MasteryStateClassifierTest.java, no DB/event/clock. Existing feature unit tests plus approved integration harness support catalogue; do not put unrelated tests into EnrollmentServiceTest. QA07 independent browser protocol proves browser→REST→real PG and hidden course filtering; unit tests alone do not. Cover password15-codepoint/72-byte boundaries, Unicode, canonical-email races, invalid JWT claims/expiry/locked account, no token persistence,401/403, pagination1/100/invalid/end, hidden404, DTO privacy and exact mastery boundaries. No new framework, threshold coverage percentage or invented script.
 
@@ -2799,7 +2799,7 @@ Deferred: No other new test locations approved; actual test runs/feature impleme
 
 ## CT36.I-results — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L182-L193).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L182-L193).
 
 INTERIM_ONLY_DELEGATED_APPROVAL for prototype oracle. Record explicit inputs/policy/expected state for0/0 Unknown;0/1 Weak;1/2 Learning;49/100 Weak;50/100 Learning;74/100 Learning;75/100 Mastered;100/100 Mastered. Alternate policy weak1/3/mastered2/3:1/3 Learning,2/3 Mastered. Reject negative counts, successes>answers, zero/negative threshold denominator, unordered/equal/out-of-range thresholds, nulls. Counts2147483647/2147483647→Mastered exercise overflow boundary. Expected outcomes are self-authored arithmetic, not independently verified. Before accepted Interim results: reviewer other than implementation/oracle author checks arithmetic and boundary table, actual test execution records command/revision/environment/stdout/result, reviewer signs identity/time and reproduces independently. Preserve adverse cases and failures. No claimed implementation run in this contract task.
 
@@ -2815,7 +2815,7 @@ Deferred: Actual independent reviewer, actual executed implementation results, f
 
 ## NC-EVIDENCE-MODE — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L194-L205).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L194-L205).
 
 Minimum evidence uses backend automated unit/PG tests plus an independently performed manual browser protocol for real Auth and catalogue; record browser/OS/revision/API and redacted PG query evidence with timestamps and outcomes. Local mastery requires independently reviewed expected outputs and actual execution. External access is a separate independently verified gate. Playwright remains approved Final E2E framework; this selection is not a waiver of required testing or Final E2E delivery.
 
@@ -2831,7 +2831,7 @@ Deferred: Actual tester/contributions/results; automated frontend/E2E setup and 
 
 ## SD01/SD02 sample data completion — delegated approval, 30 October 2026
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L411-L652).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L411-L652).
 
 Revision `CT15-SD-2026-10-30-r3` is **LEADER_APPROVED**.
 Authorization: Project Leader @chi-thanh-nguyen's explicit “CodeMastery — Complete
@@ -3094,7 +3094,7 @@ operator procedure in [sample-data/README.md](../../sample-data/README.md).
 
 ## Shared errors, acceptance oracles and remaining gates
 
-Original record: [ADR006](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L365-L417).
+Original record: [ADR006 §8](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L365-L417).
 
 All new operations reuse CT18.minimum ProblemDetail and PageResponse, JSON DTOs,
 safe no-store protected responses and CT16 shared transport. Protected identity
@@ -3152,7 +3152,7 @@ reported in the PR; no implementation/integration results are claimed here.
 
 ## Deterministic acceptance obligations and retained gates
 
-Original record: [ADR007](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L508-L559).
+Original record: [ADR007 §14](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L508-L559).
 
 At the 9 November 2026 approval, these oracles were **specified, NOT_RUN**.
 Actual later execution must be established from revision-bound [testing evidence](../testing.md),
@@ -3212,7 +3212,7 @@ The project retains PostgreSQL 17 and existing Spring dependencies; no upgrade i
 
 ## Preparation validation — 9 November 2026
 
-Original record: [ADR007](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L560-L574).
+Original record: [ADR007 §15](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L560-L574).
 
 The 9 November preparation checked documentation and specification structure;
 it executed no Batch 3 application, database, scheduler, browser or atomic-event
@@ -3224,7 +3224,7 @@ and transaction timing remain qualification gates.
 
 ## Errors, acceptance obligations and retained gates
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L597-L682).
+Original record: [ADR010 §14](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L597-L682).
 
 Errors follow CT18.minimum plus §3.2: 401 authentication; 403 role, published
 non-owner or missing membership; 404 hidden, missing or foreign scope; 400 malformed
@@ -3315,7 +3315,7 @@ publicly exposed. No deployment, exposure or risk acceptance is implied.
 
 ## Preparation validation — 12 November 2026
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L683-L690).
+Original record: [ADR010 §15](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L683-L690).
 
 The 12 November preparation checked documentation and specification structure.
 It supplied no runtime, storage-qualification or independent-review evidence;
@@ -3325,7 +3325,7 @@ complete execution details remain at the original above.
 
 ## Independent review corrections — 12 November 2026
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L691-L708).
+Original record: [ADR010 §16](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L691-L708).
 
 Under the Leader's explicit PR #235/#236 remediation instruction, the
 12 November corrections were incorporated before integration within the same
@@ -3338,7 +3338,7 @@ The original above preserves the reviewed revision and finding history.
 
 ## Final technical review remediation — 13 November 2026
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L709-L730).
+Original record: [ADR010 §17](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L709-L730).
 
 The Leader's “CodeMastery — Batch 5 & 6 Final Technical Findings Remediation”
 instruction authorized the 13 November pre-integration corrections within the
@@ -3352,7 +3352,7 @@ finding history; checkpoint membership and unrelated contracts are unchanged.
 
 ## Comprehensive independent review remediation — 13 November 2026
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L731-L755).
+Original record: [ADR010 §18](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L731-L755).
 
 The Leader's “CodeMastery — Execute All Independent Review Findings Remediation”
 instruction authorized the 13 November pre-integration N-B5-01/N-B5-02 corrections
@@ -3366,7 +3366,7 @@ contract, storage type, authorization or residual-risk acceptance changed.
 
 ## `CT14-SESSION-2026-11-16-r1` — verification obligations
 
-Original record: [ADR014](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L245-L277).
+Original record: [ADR014 §9](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L245-L277).
 
 Required automated evidence (all at existing or §10-approved locations):
 
@@ -3409,13 +3409,13 @@ The effective `CT19-FIXTURES-2026-11-15-r2` explicitly selects `STORAGE_BUCKET=c
 
 ## CT19 r2 fixture and case amendment authority
 
-Original record: [bounded authority](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L693-L708).
+Original record: [bounded authority](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L693-L708).
 
 The Project Leader's explicit instruction of 15 November 2026, **“CodeMastery —
 Independent Review Findings Verification & Direct Remediation on Existing PR
 #244/#245”**, provided a separate read-only review of this PR at
 `2806b926dec5cf49104191211bb397eb90534025` (R06, E01, E02 here; R01–R05 in
-[ADR012 §21](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#21-independent-review-remediation--15-november-2026-third-instruction))
+[ADR012 §21](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#21-independent-review-remediation--15-november-2026-third-instruction))
 and authorized verification, bounded technical decisions and corrections in this PR.
 It excludes overriding Leader-reserved decisions, weakening the approved architecture,
 accepting residual risk and bypassing review. Findings were re-derived from the
@@ -3430,15 +3430,15 @@ Leader approval or a GitHub, CODEOWNER or human review.
 
 ## Historical allocation traceability
 
-The original Batch 1 allocation in `testing-contracts.md` is consolidated into the exact B1-O01–O19/N1 oracle clauses and amendment provenance here. No new path or runner is introduced. The hybrid-authentication allocation is consolidated with `CT14-SESSION-2026-11-16-r1`; it supersedes only the old session/cookie/reload expectations, and the [original full layer allocation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#adr014-hybrid-authentication-verification--16-november-2026) remains the precise inventory for existing suites, E2E, ingress and runtime-role probes.
+The original Batch 1 allocation in `testing-contracts.md` is consolidated into the exact B1-O01–O19/N1 oracle clauses and amendment provenance here. No new path or runner is introduced. The hybrid-authentication allocation is consolidated with `CT14-SESSION-2026-11-16-r1`; it supersedes only the old session/cookie/reload expectations, and the [original full layer allocation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#adr014-hybrid-authentication-verification--16-november-2026) remains the precise inventory for existing suites, E2E, ingress and runtime-role probes.
 
-The IN06 implementation decisions and test placement derive from the Leader's “Comprehensive IN06 Completion, Bounded Upstream Implementation, Technical Decision Reconciliation and Post-Implementation Audit on Existing PR #303” instruction. OpenAI Codex performed the follow-up implementation and author-side verification; this is not independent acceptance. Task-specific Git metadata `tihh647-ui <tihh647@gmail.com>` and authenticated GitHub login `chi-thanh-nguyen` are provenance fields, not proof of personal execution or legal identity. The [original baselines and attribution record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#in06-complete-code-scope-and-implementation-side-audit--27-november-2026) is retained at its exact revision.
+The IN06 implementation decisions and test placement derive from the Leader's “Comprehensive IN06 Completion, Bounded Upstream Implementation, Technical Decision Reconciliation and Post-Implementation Audit on Existing PR #303” instruction. OpenAI Codex performed the follow-up implementation and author-side verification; this is not independent acceptance. Task-specific Git metadata `tihh647-ui <tihh647@gmail.com>` and authenticated GitHub login `chi-thanh-nguyen` are provenance fields, not proof of personal execution or legal identity. The [original baselines and attribution record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in06-complete-code-scope-and-implementation-side-audit--27-november-2026) is retained at its exact revision.
 
 ## Session verification allocation
 
 | Record | Authority and scope |
 | --- | --- |
-| [ADR014 allocation](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L6123-L6152) | CT14-SESSION-2026-11-16-r1, DELEGATED_APPROVED; existing files only, exact layer boundaries. Later scoped session corrections remain effective. |
+| [ADR014 allocation](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md?plain=1#L6123-L6152) | CT14-SESSION-2026-11-16-r1, DELEGATED_APPROVED; existing files only, exact layer boundaries. Later scoped session corrections remain effective. |
 
 `CT14-SESSION-2026-11-16-r1` (**DELEGATED_APPROVED**,
 [ADR014 §9](#adr014-9-ct14-session-2026-11-16-r1--verification-obligations))
@@ -3466,15 +3466,15 @@ session check. The earlier records above keep their dated wording.
 
 ## AS05 question-bank unit placement
 
-Source: [AS05 authority and placement, lines6830–6854](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L6830-L6854). The Project Leader authorized the bounded `SecurityConfig` change and placement on 20 November 2026 for PR #259. `backend/src/test/java/com/codemastery/modules/assessment/QuestionBankServiceTest.java` is the specific bounded placement exception closing ADR008’s dedicated question-bank unit-suite gap for this PR; it does not approve broad CT14, new integration paths or QA acceptance. Existing integration allocation is `backend/src/test/java/com/codemastery/integration/AuthorizationIntegrationTest.java` and `backend/src/test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java`. The original says recording the placement in repository-structure.md requires separate governance authorization; the current Leader-authorized repository-wide documentation synchronization supplies permission to record the existing decision, not new implementation authority.
+Source: [AS05 authority and placement, lines6830–6854](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md?plain=1#L6830-L6854). The Project Leader authorized the bounded `SecurityConfig` change and placement on 20 November 2026 for PR #259. `backend/src/test/java/com/codemastery/modules/assessment/QuestionBankServiceTest.java` is the specific bounded placement exception closing ADR008’s dedicated question-bank unit-suite gap for this PR; it does not approve broad CT14, new integration paths or QA acceptance. Existing integration allocation is `backend/src/test/java/com/codemastery/integration/AuthorizationIntegrationTest.java` and `backend/src/test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java`. The original says recording the placement in repository-structure.md requires separate governance authorization; the current Leader-authorized repository-wide documentation synchronization supplies permission to record the existing decision, not new implementation authority.
 
 ## AS06 composition/publication placement confirmation
 
-Source: [AS06 placement, lines7564–7568](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L7564-L7568). The Project Leader confirmed on 21 November 2026 for this remediation that unit cases use existing `backend/src/test/java/com/codemastery/modules/assessment/AttemptServiceTest.java`; real endpoint cases use existing `backend/src/test/java/com/codemastery/integration/AuthorizationIntegrationTest.java`, following ADR008 §5. No new test file is approved. The 22 November producer-integration extension [lines7615–7618](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L7615-L7618) keeps integrated HTTP effects there and allocates cross-module flow/Course-root races to existing `backend/src/test/java/com/codemastery/integration/AdaptiveLearningFlowIntegrationTest.java` as Assessment participation in the adaptive flow.
+Source: [AS06 placement, lines7564–7568](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md?plain=1#L7564-L7568). The Project Leader confirmed on 21 November 2026 for this remediation that unit cases use existing `backend/src/test/java/com/codemastery/modules/assessment/AttemptServiceTest.java`; real endpoint cases use existing `backend/src/test/java/com/codemastery/integration/AuthorizationIntegrationTest.java`, following ADR008 §5. No new test file is approved. The 22 November producer-integration extension [lines7615–7618](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md?plain=1#L7615-L7618) keeps integrated HTTP effects there and allocates cross-module flow/Course-root races to existing `backend/src/test/java/com/codemastery/integration/AdaptiveLearningFlowIntegrationTest.java` as Assessment participation in the adaptive flow.
 
 ## AS07 bounded unit placements
 
-Source: [AS07 PR #287 placement, lines8967–8971](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md#L8967-L8971), within the 25 November 2026 implementation record. The two bounded unit-test placements authorized on PR #287 are `backend/src/test/java/com/codemastery/modules/assessment/QuestionSelectionServiceTest.java` and `backend/src/test/java/com/codemastery/modules/assessment/PracticeQuizProfilesTest.java`. Existing `backend/src/test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java` owns real PostgreSQL persistence, query-count, snapshot and privilege assertions. The original requires a separate repository-structure governance update to record the two new unit filenames; current documentation-only authorization permits synchronization, without inventing a broad CT14 approval. AS07 port and question-level selection retain zero production callers under Leader E02; the profile read is the bounded Final consumer. Original executions are author/remediation evidence, not independent QA/CODEOWNER/release acceptance.
+Source: [AS07 PR #287 placement, lines8967–8971](https://github.com/chi-thanh-nguyen/codemastery/blob/e14b16832875a44f70fa92b95c0c184858f304cc/docs/testing.md?plain=1#L8967-L8971), within the 25 November 2026 implementation record. The two bounded unit-test placements authorized on PR #287 are `backend/src/test/java/com/codemastery/modules/assessment/QuestionSelectionServiceTest.java` and `backend/src/test/java/com/codemastery/modules/assessment/PracticeQuizProfilesTest.java`. Existing `backend/src/test/java/com/codemastery/integration/repository/AssessmentPersistenceIntegrationTest.java` owns real PostgreSQL persistence, query-count, snapshot and privilege assertions. The original requires a separate repository-structure governance update to record the two new unit filenames; current documentation-only authorization permits synchronization, without inventing a broad CT14 approval. AS07 port and question-level selection retain zero production callers under Leader E02; the profile read is the bounded Final consumer. Original executions are author/remediation evidence, not independent QA/CODEOWNER/release acceptance.
 
 ## Related records
 

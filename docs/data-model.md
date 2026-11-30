@@ -82,9 +82,9 @@ to `admin`; `administrator` is invalid. This historical approval remains unchang
 | V004 | Assessment | Questions, quiz membership/captured answers, attempts, assignments/submissions. |
 | V005 | Adaptive | Categorical mastery and recommendation history. |
 | V006 | Interaction/Admin | Discussion, notification, reports and audit. |
-| V007 | Auth | One SHA-256 reset capability per User; CT02-TOKEN r1, ADR006 §9.2. No grants. |
-| V008 | Auth | Refresh sessions/rotating token digests; AUTH-SESSION-2026-11-16-r1, ADR014 §4. No grants. |
-| V009 | Course | Nullable `enrollments.last_visited_at timestamptz`, no default/backfill; CT22-RESUME-SCHEMA-2026-11-09-r1, ADR006 §7.2. No grants. |
+| V007 | Auth | One SHA-256 reset capability per User; CT02-TOKEN r1, [ADR006 §9.2](decisions/authentication.md#adr006-9-ct02-recovery-chain--approved-after-the-explicit-exception). No grants. |
+| V008 | Auth | Refresh sessions/rotating token digests; AUTH-SESSION-2026-11-16-r1, [ADR014 §4](decisions/authentication.md#adr014-4-refresh-tokens-sessions-and-schema-v008). No grants. |
+| V009 | Course | Nullable `enrollments.last_visited_at timestamptz`, no default/backfill; CT22-RESUME-SCHEMA-2026-11-09-r1, [ADR006 §7.2](decisions/course.md#adr006-72-bounded-visit-time-schema-and-learner-level-resume-read). No grants. |
 
 <a id="11-approved-initial-postgresql-physical-baseline"></a>
 
@@ -135,7 +135,7 @@ business eligibility. Important distinctions are:
 | Ordering | Positive 1-based sibling positions; unique Chapter/Course, Lesson/Chapter and QuizQuestion/Quiz positions; gaps allowed. | Course ordering and immutable ancestry; material display UUID order because materials have no position. |
 | Membership/progress | Unique User/Course and Enrollment/Lesson; `mastery_skipped` implies `completed`; independent resume/progress FKs. | Same-Course ancestry, admission, true-only completion, Course-root synchronization. Leave preserves history; rejoin reuses the row as active without recalculating completion in membership PUT. ADR006 CT22 governs later reconciliation; its FE08 filtered progress read intersects self ACTIVE/published Courses before count/order/paging, without a schema change. |
 | Skills | Course-qualified prerequisite endpoint FKs, unique edge, no self-edge; unique Lesson/Skill pair. | Arbitrary cycle rejection under shared Course-root guard; Lesson mapping same-Course ancestry; stable referenced identities. SQL has no DAG trigger. |
-| Policy | NULL or JSON object, non-NULL object required when enabled. | Implemented closed schema/rational validation, readiness, guarded conditional writes and pre-history threshold barrier: ADR005 §§6–7, 13–18. DDL supplies no keys/defaults/readiness guarantee. |
+| Policy | NULL or JSON object, non-NULL object required when enabled. | Implemented closed schema/rational validation, readiness, guarded conditional writes and pre-history threshold barrier: [ADR005 §§6–7, 13–18](decisions/adaptive-learning.md#adr005-ct06-production-mastery-policy). DDL supplies no keys/defaults/readiness guarantee. |
 | Questions | Finite kind/difficulty; one-dimensional arrays with lower bound 1, equal lengths ≥2, no null elements; key cardinality; exact True/False labels. | Nonblank option labels; same-Course skills/membership; immutable used Question definitions including skill tags. No Question publication column exists. |
 | Attempts/answers | Positive unique learner/quiz attempt number; captured positive unique positions/Question IDs; valid mask shape; expiry after start; submitted time/score both absent or present; score range. | Complete immutable capture, mask/Question compatibility, expiry/deadline admission, terminal immutability and authoritative exact-mask grading. A boolean answer may be NULL before grading; incomplete submitted evidence fails integrity. |
 | Assignments/submissions | Required Course/optional Lesson; one current Submission per assignment/User; grade/feedback/time all absent or present, range and temporal checks. | Same-Course Lesson, exclusive deadline under row lock, ungraded replacement, opaque `submitted_at` grading precondition, atomic grade/feedback/time and file lifecycle. No submission-history table. ADR010. |
@@ -204,7 +204,7 @@ expiry and token session; SQL files retain exact names.
 
 Logout, replay, password reset and the ten-active-session cap revoke the session
 family. The current account filter denies locked accounts; refresh also revokes
-their session. ADR014 §6 binds future CT12.user locking to revoking all sessions,
+their session. [ADR014 §6](decisions/authentication.md#adr014-6-lifecycle-interactions-errors-and-abuse-controls) binds future CT12.user locking to revoking all sessions,
 but the Admin lock application/controller remains an empty scaffold at this
 baseline. Expired sessions/tokens are purged after sign-in, at most 100
 sessions per sign-in. ADR014 supersedes the earlier CT01 stateless-token reset/
@@ -245,7 +245,7 @@ application services. Course hide takes the root first, reconciles joined progre
 and records `course_hidden` only for an actual change; already hidden is a no-op
 without audit. Plain resource admission before body validation takes no lock and
 cannot promise later mutation success. Moderation uses an exact nonlocking report
-lookup (ADR012 §23); its advisory status is revalidated by the locked mutation.
+lookup ([ADR012 §23](decisions/interaction-and-administration.md#adr012-in21-exact-report-lookup--29-november-2026)); its advisory status is revalidated by the locked mutation.
 Hiding a Lesson takes the Course root before report locks. Hide resolves all open
 reports on the target and audits each; dismiss changes/audits only the selected
 report. Action, content and audit rows share Admin's read-write READ COMMITTED
@@ -322,7 +322,7 @@ contracts/migrations. No scaffold or existing JSONB column supplies that approva
 ## Decision provenance
 
 The CT01/CT03 completion scopes and approval provenance remain in
-[ADR001 §§11–12](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration),
+[ADR001 §§11–12](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration),
 including the bounded 18 October identity-only sign-off, 21 October completion
 and personal risk acceptance. Later CT22, Assessment, file, Adaptive, Interaction
 and refresh-session contracts are ADR006/007/010/011/012/014 respectively; their
@@ -332,7 +332,7 @@ original dated implementation reports do not replace the current source baseline
 
 The historical CT06 production/enablement proposal introduced no schema change.
 Its original scope and predecessor chain are retained in
-[Adaptive policy provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/adaptive-policy-provenance.md#19-ct06-reconciliation-and-completion-proposal).
+[Adaptive policy provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/adaptive-learning.md#19-ct06-reconciliation-and-completion-proposal).
 ADR005 supersedes its policy/readiness recommendations in the expressly approved
 scope; V002/V003/V004/V005 ownership and categorical persistence remain intact.
 

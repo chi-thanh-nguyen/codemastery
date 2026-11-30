@@ -201,7 +201,7 @@ Unknown commit outcomes require a fresh authorized GET and deliberate reconcilia
 
 FE18 preserves a paired GET body/strong ETag snapshot separately from its draft,
 submits one deliberate PUT and obtains a new pair after acknowledgement. Bounded
-public readiness/freeze/busy errors follow ADR005 §18; arbitrary diagnostics are
+public readiness/freeze/busy errors follow [ADR005 §18](decisions/frontend.md#adr005-18-fe18-bounded-public-errors-and-production-settings--29-november-2026); arbitrary diagnostics are
 never forwarded. Reclassification, automatic mutation replay and catch-up are absent.
 
 The Final demonstration selects weak `1/2`, mastered `4/5`,
@@ -237,14 +237,14 @@ Reasons are fixed English templates in
 [`RecommendationReasonBuilder`](../backend/src/main/java/com/codemastery/modules/adaptive/application/recommendation/RecommendationReasonBuilder.java).
 Skill names are inserted verbatim in quotes, sorted by case-sensitive Java
 `String.compareTo`, then lowercase UUID for equal names; no normalization or locale
-collation is substituted. Exact templates stay in that implementation and ADR011 §9.
+collation is substituted. Exact templates stay in that implementation and [ADR011 §9](decisions/adaptive-learning.md#adr011-ct07reasons).
 
 ## Practice difficulty
 
 Unknown/Weak target Easy, Learning targets Medium and Mastered targets Hard.
 Fallback orders are `Easy → Medium → Hard`, `Medium → Easy → Hard`, and
 `Hard → Medium → Easy`. Under Leader decision E02,
-[ADR013 §19](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#19-leader-decision-e02-and-practice-difficulty-consumption--15-november-2026),
+[ADR013 §19](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#19-leader-decision-e02-and-practice-difficulty-consumption--15-november-2026),
 this selects a **whole published practice Quiz**, without filtering captured
 questions or changing evidence/grading rules.
 
@@ -315,7 +315,7 @@ left/absent membership get mastery only under a valid policy; disabled Courses
 skip readiness/coverage/routing calls. Malformed policy is failure, not Unknown.
 For joined, enabled execution, Course
 proves every persisted mapping target's ancestry under the held root before
-publication filtering (ADR011 §24). Valid hidden same-Course mappings stay invisible;
+publication filtering ([ADR011 §24](decisions/adaptive-learning.md#adr011-ad13-execution-mapping-ancestry-and-completion--29-november-2026)). Valid hidden same-Course mappings stay invisible;
 foreign or missing targets roll back the whole unit. Disabled, unconfigured and
 LEFT/absent-membership cases do not call this readiness assertion.
 
@@ -339,7 +339,7 @@ next pass; deterministic corruption keeps failing. Disabling through an approved
 settings operation can avoid routing-stage failures only, with unchanged valid
 policy; it cannot repair policy/evidence/classification/mastery-write failures.
 No manual DB edit, bypass, regrade or new repair capability is authorized here.
-ADR011 §5's operational risk acceptances remain separate from technical approval.
+[ADR011 §5](decisions/adaptive-learning.md#adr011-ct08failure)'s operational risk acceptances remain separate from technical approval.
 
 IN15 implements [ADR012 §§8–9](decisions/interaction-and-administration.md#adr012-event-execution-rules-shared-by-9):
 `NotificationEventListener` consumes content publication, Assignment grading,
@@ -356,7 +356,7 @@ publication is checked at consumption; a remedial or single-skip message also
 requires its target Lesson to remain published. Multiple skips use the Course-only
 aggregate. Exact derived IDs/messages and other event-specific eligibility remain
 in ADR012; [the data model](data-model.md#interaction-and-audit-lifecycle) summarizes
-their persistence and transaction boundaries. Independent QA and ADR011 §5's
+their persistence and transaction boundaries. Independent QA and [ADR011 §5](decisions/adaptive-learning.md#adr011-ct08failure)'s
 pending operational-risk acceptance remain separate from implementation.
 
 <a id="18-interim-only-local-calculation-approval"></a>
@@ -375,7 +375,7 @@ G′01–G′24 and P2-R; mastery correctness uses M01–M11.
 
 The ≥80% routing-correctness figure is an evaluation target, never a mastery
 threshold. Learning gain is a labelled simulation/procedure demonstration, not
-real-student evidence; ADR013 §16.2 selects no pilot. The architecture's approximate
+real-student evidence; [ADR013 §16.2](decisions/verification-and-evaluation.md#adr013-learning-gain-evaluation--no-real-student-pilot-resolves-142) selects no pilot. The architecture's approximate
 20–25 skills/120 questions are content expectations, not current seed counts or
 per-skill readiness. Inspect actual [sample data](../sample-data/README.md).
 

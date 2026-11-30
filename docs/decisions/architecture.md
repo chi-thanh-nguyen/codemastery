@@ -8,11 +8,11 @@ Read module-boundary decisions with their later scope-specific companions. The s
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR014 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [frontend-contracts original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR014 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [frontend-contracts original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -22,7 +22,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 | Record | Authority and scope |
 | --- | --- |
-| [1. Status and Scope](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L3-L169) | ADR001 §§1–10: Approved architecture; implementation evidence is separate. |
+| [1. Status and Scope](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L3-L169) | ADR001 §§1–10: Approved architecture; implementation evidence is separate. |
 
 **Status: Approved.** This ADR records the already-approved CodeMastery Modular
 Monolith module-boundary decision. It is the project record for these boundaries
@@ -193,7 +193,7 @@ documents or immutable reference artifacts.
 
 ## CT18.minimum — DELEGATED_APPROVED
 
-Original record: [CT18.minimum — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L23-L34).
+Original record: [CT18.minimum — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L23-L34).
 
 Use Spring-native RFC9457 ProblemDetail and application/problem+json: type=about:blank; title=standard HTTP reason; status=HTTP status; detail=safe English text; instance=request path without query. Validation extension errors=[{field,code,message}] sorted by field then code; no rejected values, secrets, database details or stack traces. Validation/malformed UUID/body/pagination400; missing/invalid credentials401 with generic authentication failure; authenticated forbidden403; unavailable public resource404; duplicate canonical email409; unexpected500 generic. Framework405/415 retain proper HTTP semantics and safe problem representation. PageResponse<T>={content,page,size,totalElements,totalPages}; zero-based page default0, size default20 range1..100, negatives/invalid bounds400; beyond-last-page200 empty content; totalPages=ceil(totalElements/size), empty=0. No undocumented fields/automatic mutation retries.
 
@@ -209,7 +209,7 @@ Deferred: Final search/filter APIs and unrelated contracts; rate-limiting policy
 
 ## CT18.b5-errors
 
-Original record: [3.2 CT18.b5-errors](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L110-L122).
+Original record: [3.2 CT18.b5-errors](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L110-L122).
 
 **`CT18-B5-ERRORS-2026-11-12-r1` — DELEGATED_APPROVED**, [CT18 #20](https://github.com/chi-thanh-nguyen/codemastery/issues/20).
 CT18.minimum already keeps framework 405/415 with proper HTTP semantics and a safe
@@ -226,7 +226,7 @@ a generic transport failure for clients. No other status or exception file.
 
 ## `STRUCT-AUTH-SESSION-2026-11-16-r1` — file additions
 
-Original record: [10. `STRUCT-AUTH-SESSION-2026-11-16-r1` — file additions](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L278-L290).
+Original record: [10. `STRUCT-AUTH-SESSION-2026-11-16-r1` — file additions](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L278-L290).
 
 Within existing Auth directories and the migration directory, covered by existing
 CODEOWNERS rules:
@@ -245,7 +245,7 @@ environment variable. Tests were added to existing test files only.
 
 | Record | Authority and scope |
 | --- | --- |
-| [SH01 shared REST infrastructure handoff](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#L1904-L1944) | SH01 delegated implementation choices under explicit Leader instruction; consumes CT18.minimum/CT38.core, no blanket contract approval. |
+| [SH01 shared REST infrastructure handoff](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md?plain=1#L1560-L1598) | SH01 delegated implementation choices under explicit Leader instruction; consumes CT18.minimum/CT38.core, no blanket contract approval. |
 
 SH01 consumes the existing CT18.minimum and CT38.core decisions without changing
 ADR002. The current Leader implementation instruction separately delegates the

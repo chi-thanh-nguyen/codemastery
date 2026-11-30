@@ -625,7 +625,7 @@ execution, and a historical successful rerun does not erase an earlier failure.
 | Wrapper fails before Maven starts | Check committed URL/pins/newlines and required checksum tooling; do not remove integrity declarations |
 | Browser or Docker lifecycle cannot establish ownership | Preserve inventory/resources and follow `npm run stack:down` and the testing recovery protocol; never force a complete record |
 
-One known acceptance discrepancy remains: ADR013 §7.3 specifies CT19 L-N3 fixtures
+One known acceptance discrepancy remains: [ADR013 §7.3](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20) specifies CT19 L-N3 fixtures
 with bucket `codemastery-e2e` and explicit `MAX_UPLOAD_SIZE=1MB`, while the integrated
 shared fixture uses `codemastery` and the application fallback 20MB. Source reconciliation at `490f7bf` confirms both actual values remain unchanged;
 no scoped supersession was found. IN08 and FE10 fixture changes supply scheduler
@@ -677,11 +677,11 @@ See [the relocated technical record](decisions/frontend.md#ct16-interim-technica
 
 <a id="ct16-consolidation-and-bounded-final-approvals--25-october-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
 
 <a id="ct16-bounded-profile-extension--25-october-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-bounded-profile-extension--25-october-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-bounded-profile-extension--25-october-2026).
 
 <a id="ct16routes--ct16-routes-2026-11-08-r1--delegated_approved"></a>
 
@@ -693,11 +693,11 @@ See [the relocated technical record](decisions/frontend.md#ct16-route-map-learne
 
 <a id="ct16-frontend-contract-proposal--18-october-2026-historical-record"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
 
 <a id="fe11-learner-assignment-completion-and-bounded-composition--27-november-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/frontend-contracts.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
+See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
 
 <a id="fe13-production-qa-integration--29-november-2026"></a>
 

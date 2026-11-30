@@ -1219,7 +1219,7 @@ read) and `frontend/src/features/instructor/course-management/pages/adaptiveSett
 (Settings component/state regressions). Existing skillGraphApi, course-authoring,
 HTTP transport, PostgreSQL flow and instructor-authoring E2E suites hold the other
 regressions. No architecture-level directory, runtime dependency or parallel
-state/transport system is introduced. Authority: ADR005 §18 / Issue #203 task.
+state/transport system is introduced. Authority: [ADR005 §18](decisions/frontend.md#adr005-18-fe18-bounded-public-errors-and-production-settings--29-november-2026) / Issue #203 task.
 
 <a id="bounded-fe11-verification-inventory--27-november-2026"></a>
 
@@ -1397,7 +1397,7 @@ file additions for AU07
 | File | Purpose |
 | --- | --- |
 | `backend/src/main/java/com/codemastery/modules/auth/infrastructure/email/SmtpPasswordResetEmailAdapter.java` | Auth-owned implementation of the CT02 delivery port: plain-text SMTP submission with mandatory STARTTLS, in a new `infrastructure/email/` directory of the owning Auth module |
-| `backend/src/main/resources/db/migration/V007__create_password_reset_tokens.sql` | The NEW migration for the ADR006 §9.2 `password_reset_tokens` design, with no grant |
+| `backend/src/main/resources/db/migration/V007__create_password_reset_tokens.sql` | The NEW migration for the [ADR006 §9.2](decisions/authentication.md#adr006-9-ct02-recovery-chain--approved-after-the-explicit-exception) `password_reset_tokens` design, with no grant |
 
 Both files are shown in the tree below. The existing Auth-module and migration-directory
 CODEOWNERS rules cover them and are unchanged. The immutable canonical tree remains
@@ -1473,7 +1473,7 @@ The approved `sample-data/` inventory is unchanged: `README.md`,
 `CT14-INTEGRATION-PLACEMENT-2026-11-15-r1` is **DELEGATED_APPROVED** under the Project
 Leader's explicit instruction of 15 November 2026, “CodeMastery — Final Contract
 Resolution & Comprehensive Independent Re-Audit of PR #244 and #245”, which delegated
-the bounded test-structure decision for the gaps ADR008 §5 recorded
+the bounded test-structure decision for the gaps [ADR008 §5](decisions/verification-and-evaluation.md#adr008-ct14coverage) recorded
 ([ADR012 §19.3](decisions/verification-and-evaluation.md#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites)).
 Exactly these two test files may be added; they are not yet created:
 
@@ -1494,14 +1494,14 @@ is an explicit addition.
 **[LEADER_APPROVED](decisions/README.md#approval-status-labels)**: the Project Leader
 approved it on 18 November 2026 (Asia/Ho_Chi_Minh), in response to the placement question
 raised during the instruction "CodeMastery — PR #250 Complete Remediation, Git Attribution
-& Cross-PR Integration". ADR008 §5 records Q&A and reporting test inventories as a gap,
-and ADR012 §19.3's `InteractionAdminIntegrationTest.java` has a different responsibility
+& Cross-PR Integration". [ADR008 §5](decisions/verification-and-evaluation.md#adr008-ct14coverage) records Q&A and reporting test inventories as a gap,
+and [ADR012 §19.3](decisions/verification-and-evaluation.md#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites)'s `InteractionAdminIntegrationTest.java` has a different responsibility
 (B7-O01–O03 and O06–O11). Exactly these two test files are added inside existing directories:
 
 | File | Responsibility |
 | --- | --- |
 | `backend/src/test/java/com/codemastery/modules/interaction/InteractionMapperTest.java` | Unit tests of `InteractionMapper`: entity/domain round trips and exact V006 report status codes |
-| `backend/src/test/java/com/codemastery/integration/repository/InteractionRepositoryIntegrationTest.java` | Real-PostgreSQL IN06.repo regression: insert and permitted updates, immutable-field rejection, hidden-post filtering before paging and counting, caller-provided ordering, V006 checks, and execution under a transaction-scoped role that holds exactly the ADR012 §19.2 ceiling for `discussion_posts` and `content_reports`; extends `AbstractIntegrationTest` |
+| `backend/src/test/java/com/codemastery/integration/repository/InteractionRepositoryIntegrationTest.java` | Real-PostgreSQL IN06.repo regression: insert and permitted updates, immutable-field rejection, hidden-post filtering before paging and counting, caller-provided ordering, V006 checks, and execution under a transaction-scoped role that holds exactly the [ADR012 §19.2](decisions/runtime-and-storage.md#adr012-ct17-p6-plan-2026-11-15-r2--least-privilege-ceiling-for-batch-27-consumers) ceiling for `discussion_posts` and `content_reports`; extends `AbstractIntegrationTest` |
 
 CODEOWNERS is unchanged: the existing Interaction test rule (@tihh647-ui,
 @chi-thanh-nguyen) covers the unit test; like other unlisted integration suites, the
@@ -1518,7 +1518,7 @@ unchanged; this is an explicit addition.
 explicit instruction of 23 November 2026, “CodeMastery — PR #263 Full AD06 Completion,
 Comprehensive Technical Audit, Remediation & Git Attribution”, which delegated the bounded
 AD06 test-placement decision ([ADR016 §4](decisions/verification-and-evaluation.md#adr016-d2--ct14-ad06-placement-2026-11-23-r1-test-placement)).
-ADR008 §5 lists no standalone Adaptive repository placement, and the two existing Adaptive
+[ADR008 §5](decisions/verification-and-evaluation.md#adr008-ct14coverage) lists no standalone Adaptive repository placement, and the two existing Adaptive
 integration suites cover the AD13 flow and atomicity, not isolated repository behaviour.
 Exactly these two test files are added inside existing directories:
 
@@ -1540,8 +1540,8 @@ The canonical tree above is unchanged; this is an explicit addition.
 **[LEADER_APPROVED](decisions/README.md#approval-status-labels)**: the Project Leader
 approved it on 24 November 2026 (Asia/Ho_Chi_Minh), in response to the placement question
 raised during the instruction "CodeMastery — PR #276: Complete IN10 Implementation, Resolve
-Bounded Upstream Gaps, and Perform Comprehensive Code Review". ADR008 §5 records the audit unit
-and integration test inventories as a gap, and ADR012 §19.3 approves only the shared
+Bounded Upstream Gaps, and Perform Comprehensive Code Review". [ADR008 §5](decisions/verification-and-evaluation.md#adr008-ct14coverage) records the audit unit
+and integration test inventories as a gap, and [ADR012 §19.3](decisions/verification-and-evaluation.md#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites) approves only the shared
 `InteractionAdminIntegrationTest.java` (audit atomicity among B7-O01–O03 and O06–O11) and
 `AuthorizationIntegrationTest.java` (authorization matrices). Exactly these five test files are
 added; four go into existing directories, and `AuditLogServiceTest.java` adds `application/service/`
@@ -1549,7 +1549,7 @@ under the existing Admin test package (`modules/admin/`):
 
 | File | Responsibility |
 | --- | --- |
-| `backend/src/test/java/com/codemastery/modules/admin/application/service/AuditLogServiceTest.java` | Unit tests of `AuditLogService` (Mockito, fixed `Clock`): recorded row content, microsecond truncation, Administrator-only recording and reading, ADR012 §12 stage order (invalid values before the role, both before any lookup), filter and paging hand-off, actor names including a missing account |
+| `backend/src/test/java/com/codemastery/modules/admin/application/service/AuditLogServiceTest.java` | Unit tests of `AuditLogService` (Mockito, fixed `Clock`): recorded row content, microsecond truncation, Administrator-only recording and reading, [ADR012 §12](decisions/interaction-and-administration.md#adr012-errors-precedence-and-representation) stage order (invalid values before the role, both before any lookup), filter and paging hand-off, actor names including a missing account |
 | `backend/src/test/java/com/codemastery/modules/admin/AuditActionTest.java` | Unit tests of `AuditAction`: the closed nine-code CT31 catalogue with its target types; exact-match code lookup |
 | `backend/src/test/java/com/codemastery/modules/admin/AuditLogMapperTest.java` | Unit tests of `AuditLogMapper`: field-for-field domain/entity mapping |
 | `backend/src/test/java/com/codemastery/modules/admin/AdminRequestsTest.java` | Unit tests of the CT31.read query parsing in `AdminRequests`: known single-valued parameters, UUID text, RFC 3339 date-time grammar, digit-only paging |
@@ -1601,7 +1601,7 @@ Exactly one addition is selected:
 
 The original `AdminCourseRequestsTest.java` is consolidated into the approved
 `modules/admin/AdminRequestsTest.java`; the original `AdminCourseIntegrationTest.java`
-is consolidated and strengthened in ADR012 §19.3's `InteractionAdminIntegrationTest`.
+is consolidated and strengthened in [ADR012 §19.3](decisions/verification-and-evaluation.md#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites)'s `InteractionAdminIntegrationTest`.
 No meaningful case is dropped: the real hide, no-op, denial, missing, rollback and
 list cases remain, with committed reads, actual audit INSERT fault, root contention,
 snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
@@ -1628,7 +1628,7 @@ projection and failure rules, and `modules/admin/AdminModerationRequestsTest.jav
 strict CT32 request parsing. Paths are relative to `backend/src/test/java/com/codemastery/`.
 IN06 lookup tests extend its existing `ContentReportServiceTest`; real PostgreSQL,
 rollback, concurrency and runtime-role cases extend `InteractionAdminIntegrationTest`,
-and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
+and real MVC/Security matrices extend `AuthorizationIntegrationTest` ([ADR012 §19.3](decisions/verification-and-evaluation.md#adr012-ct14-integration-placement-2026-11-15-r1--interactionadmin-and-storage-suites)).
 No additional suite/directory, dependency or immutable original changes; existing
 CODEOWNERS apply. Author verification does not confer independent acceptance.
 
@@ -1813,7 +1813,7 @@ adds exactly these files and two directories under the existing `infrastructure/
 | `infrastructure/vm/cd/known_hosts` | The VM's ED25519 host-key pin |
 | `infrastructure/vm/host/codemastery-ops`, `infrastructure/vm/host/codemastery-ssh-gate` | Root entry point and forced command installed on the VM |
 | `infrastructure/vm/host/ops.py`, `infrastructure/vm/host/recovery.py` | VM operations; recovery capture and workstation publication (stdlib Python) |
-| `infrastructure/vm/host/authorize.py` | Fixed operator-installed GitHub OIDC command verifier, outside uploaded tooling; added under the Leader's explicit PR #274 review/remediation authorization (ADR017 §11) |
+| `infrastructure/vm/host/authorize.py` | Fixed operator-installed GitHub OIDC command verifier, outside uploaded tooling; added under the Leader's explicit PR #274 review/remediation authorization ([ADR017 §11](decisions/release-and-deployment.md#adr017-pr-274-review-remediation--23-november-2026)) |
 | `infrastructure/vm/host/systemd/codemastery-capture.service`, `.timer`, `codemastery-tls-renew.service`, `.timer` | Timers installed disabled |
 | `infrastructure/vm/host/launchd/app.codemastery.recovery-publisher.plist` | Workstation publisher template |
 | `infrastructure/vm/tests/test_phase5_units.py`, `test-phase5-ssh-gates.sh`, `test-phase5-recovery-roundtrip.sh` | Tests (one new job in `ci-vm.yml`: `VM continuous deployment and recovery`) |

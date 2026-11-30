@@ -8,7 +8,7 @@ when you load it:
 
 - **`interim-v1`** (ADR002 CT15.I-data): SD01 Instructor and Learner, SD02 Courses,
   Chapters, Lessons and text materials. Loading it is unchanged.
-- **`final-v1`** (ADR013 §§3–4): everything in `interim-v1`, plus the SD01
+- **`final-v1`** ([ADR013 §§3–4](../docs/decisions/verification-and-evaluation.md#adr013-ct15f-admin-account--trial-accounts-per-role)): everything in `interim-v1`, plus the SD01
   Administrator and three profile Learners, the adaptive Course “Python
   Fundamentals” with its twenty text materials (SD02), its skill graph and Lesson
   mapping and one Enrollment per profile Learner (SD03), plus 120 Questions, 82
@@ -222,7 +222,7 @@ unset CODEMASTERY_SEED_PASSWORD
 ```
 
 For `final-v1` only, also generate the hashes of `admin@example.test` and of the
-profile Learners `p1@`, `p2@` and `p3@example.test`. ADR013 §3 requires a
+profile Learners `p1@`, `p2@` and `p3@example.test`. [ADR013 §3](../docs/decisions/verification-and-evaluation.md#adr013-ct15f-admin-account--trial-accounts-per-role) requires a
 **different password for every account**; the seed rejects a hash reused for two
 accounts, but it cannot see the passwords, so choosing six different ones is your
 responsibility:
@@ -310,9 +310,9 @@ done
 ```
 
 The three adaptive values are the approved demonstration policy of
-`course/python` (ADR013 §16.1); they are not secrets, not a system default, and no
+`course/python` ([ADR013 §16.1](../docs/decisions/verification-and-evaluation.md#adr013-ct15-f-adaptive-2026-11-15-r2--demonstration-policy-resolves-141)); they are not secrets, not a system default, and no
 number is committed in the seed. `weak` and `mastered` are
-`numerator/denominator`; the seed checks the ADR005 §6.2 rules
+`numerator/denominator`; the seed checks the [ADR005 §6.2](../docs/decisions/adaptive-learning.md#adr005-ct06-production-mastery-policy) rules
 (`0 < weak < mastered <= 1`, integers up to 2147483647) before any lock or write
 and stores each fraction reduced. Reuse the same values on a re-run: another policy
 conflicts with the stored Course. To load `interim-v1` into another database from
@@ -439,7 +439,7 @@ for executed evidence and its limits.
 
 ## Step 6 — Provision the L01 slides (`final-v1`)
 
-ADR013 §4.2 gives Lesson L01 of `course/python` the sample PDF as a file material.
+[ADR013 §4.2](../docs/decisions/verification-and-evaluation.md#adr013-final-datasets) gives Lesson L01 of `course/python` the sample PDF as a file material.
 It is uploaded through the application's CT09 operations, so the backend chooses
 the material ID and the object key, stores the bytes in MinIO before it commits the
 row, and enforces access on download. Never write the object to MinIO directly or
@@ -831,7 +831,7 @@ file row (`course/intro/chapter/1/lesson/1/material/2`,
 creates its own ID, and ADR013 places the slides on L01 of `course/python`.
 
 The deck's topic (variables and naming) is closer to L02 than to L01 “Program
-Output”; L01 follows the approved ADR013 §4.2 placement.
+Output”; L01 follows the approved [ADR013 §4.2](../docs/decisions/verification-and-evaluation.md#adr013-final-datasets) placement.
 
 No external-video material is seeded, because no approved video URL exists.
 
@@ -890,12 +890,12 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
   passed in through the environment; nothing is committed.
 - **Course (`02`–`03`).** “Python Fundamentals”: six Chapters, twenty published
   Lessons L01–L20 with text materials, twenty skills S01–S20 mapped one to one, and
-  the twenty-four prerequisite edges listed in ADR013 §4.2. The PDF material on L01
+  the twenty-four prerequisite edges listed in [ADR013 §4.2](../docs/decisions/verification-and-evaluation.md#adr013-final-datasets). The PDF material on L01
   is uploaded through the application after loading.
 - **Assessment (`04`).** 120 questions (six per skill: two easy, two medium, two
   hard), a placement quiz over S01–S10, one mixed practice quiz per skill, three
   per-difficulty practice quizzes per skill (Easy, Medium, Hard; two questions each,
-  sixty in total, ADR013 §19.6), one final test and two file assignments whose
+  sixty in total, [ADR013 §19.6](../docs/decisions/verification-and-evaluation.md#adr013-ct15-f-assessment-2026-11-15-r2--sd04-per-difficulty-practice-quizzes)), one final test and two file assignments whose
   deadlines are load-time inputs. Totals: 82 published Quizzes and 280 ordered
   memberships. Placement uses first Easy/Medium of S01–S10; mixed practice uses
   all six per skill; uniform practice reuses the two existing questions of that
@@ -905,9 +905,9 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
 - **Profiles (`05`).** Accounts and active enrolments only. Mastery, progress and
   recommendations are produced by taking the quizzes in the application, never
   seeded.
-- **Adaptive policy.** Three load-time inputs validated by ADR005 §6.2. The approved
+- **Adaptive policy.** Three load-time inputs validated by [ADR005 §6.2](../docs/decisions/adaptive-learning.md#adr005-ct06-production-mastery-policy). The approved
   demonstration values are `weak 1/2`, `mastered 4/5` and
-  `minimumQuestionsPerSkill 6` (ADR013 §16.1); they are demonstration-course data,
+  `minimumQuestionsPerSkill 6` ([ADR013 §16.1](../docs/decisions/verification-and-evaluation.md#adr013-ct15-f-adaptive-2026-11-15-r2--demonstration-policy-resolves-141)); they are demonstration-course data,
   not a system default.
 - **Deployed trial accounts.** Seeding a deployment target needs the Leader's
   authorization, and the current seeds cannot run there: they execute only against a

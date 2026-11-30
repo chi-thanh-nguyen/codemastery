@@ -220,7 +220,7 @@ supported. Image rollback never reverses a migration.
 3. Transfer the archive with `mc-source.tar.gz` (the AGPL Corresponding Source of the
    initializer's `mc`). The channel and custody remain P8 inputs; nothing here selects
    them.
-4. Use the `deploy.sh` checkout of the same `source_revision` (ADR009 §9.3). On a host
+4. Use the `deploy.sh` checkout of the same `source_revision` ([ADR009 §9.3](decisions/runtime-and-storage.md#adr009-runtime-custody-tls-renewal-and-resource-admission)). On a host
    with existing containers or volumes, `deploy.sh` still requires the four P9 update
    attestations (`--recovery-artifact-verified`, `--schema-image-compatibility-verified`,
    `--persistent-state-preserved`, `--update-authorization`). `release.json` lists the
@@ -275,7 +275,7 @@ No ingress or conditional-write contract is changed by this guide.
 The dated records below do not establish current health, deployment of current
 `main`, accepted PF-1 risk, qualified capture/renewal timers, measured recovery,
 full product acceptance or release publication. Historical operator setup on
-23 November is retained at its [original revision](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026).
+23 November is retained at its [original revision](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026).
 It records bootstrap/key/escrow creation and disabled timers, without retroactively
 granting deployment or TLS-staging authority. [Testing](testing.md) owns reusable
 suite/oracle guidance and dated evidence discovery; update the owning topic rather
@@ -636,7 +636,7 @@ See the [Leader-approved DP01 TLS path binding](decisions/release-and-deployment
 
 <a id="dp01-minio-community-initializer--31-october-2026"></a>
 
-See the [complete original initializer record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#dp01-minio-community-initializer--31-october-2026), [current initialization procedure](#runtime-topology-and-tooling) and effective [runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling). The dated qualification does not confer current artifact admission.
+See the [complete original initializer record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-minio-community-initializer--31-october-2026), [current initialization procedure](#runtime-topology-and-tooling) and effective [runtime containment](decisions/runtime-and-storage.md#release-runtime-containment-and-credential-handling). The dated qualification does not confer current artifact admission.
 
 <a id="dp01-reference-map"></a>
 

@@ -8,12 +8,12 @@ CT03 r1 predicates remain effective. Batch 1 completes only the named U07/struct
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
-| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
-| [ADR006 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 6 topic slices; unrelated decisions stay with their owning domain |
-| [ADR007 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR005 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
-| [ADR011 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
+| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
+| [ADR006 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 6 topic slices; unrelated decisions stay with their owning domain |
+| [ADR007 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR005 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
+| [ADR011 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -23,11 +23,11 @@ Original section numbers inside retained clauses identify the linked original re
 
 | Record | Authority and scope |
 | --- | --- |
-| [12. CT03 access and consumer contract reconciliation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L488-L880) | CT03-2026-10-21-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED. U07 is subsequently completed only within the Batch 1 amendment scope. |
+| [12. CT03 access and consumer contract reconciliation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L488-L880) | CT03-2026-10-21-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED. U07 is subsequently completed only within the Batch 1 amendment scope. |
 
 > **Focused amendment:** [CT03-B1-2026-11-08-r3](adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026) adds expected-state settings storage and fail-fast settings admission on the same Course guard, with explicit transaction/cache/rollback acceptance. The r2 U07/structure and seven original assertions remain unchanged; only the named r2 write signature is superseded.
 
-> **8 November 2026 amendment:** [ADR005 §§3/5/7/9](adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility), `CT03-B1-2026-11-08-r2` (DELEGATED_APPROVED), completes the former U07 structural/no-extra-read gate and adds only the named Course structure/guard/settings boundaries. The original r1 text below is preserved; its U07 pending and combined checklist dispositions are historical where replaced by that amendment. All seven assertions, U03/U04, access/error policy and approval provenance remain unchanged. The amendment was pending integration when written; the [9 November integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L3-L7) records its later integration. ADR004 retains r1's earlier effectiveness.
+> **8 November 2026 amendment:** [ADR005 §§3/5/7/9](adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility), `CT03-B1-2026-11-08-r2` (DELEGATED_APPROVED), completes the former U07 structural/no-extra-read gate and adds only the named Course structure/guard/settings boundaries. The original r1 text below is preserved; its U07 pending and combined checklist dispositions are historical where replaced by that amendment. All seven assertions, U03/U04, access/error policy and approval provenance remain unchanged. The amendment was pending integration when written; the [9 November integration confirmation](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L3-L7) records its later integration. ADR004 retains r1's earlier effectiveness.
 
 ### Status, authority and inspected baseline
 
@@ -409,7 +409,7 @@ are retained; none was performed by this documentation change.
 
 | Record | Authority and scope |
 | --- | --- |
-| [14. Batch 2 Course contract supplement — 9 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L905-L919) | Delegated supplementary boundaries; substantive contracts follow in this document. |
+| [14. Batch 2 Course contract supplement — 9 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L905-L919) | Delegated supplementary boundaries; substantive contracts follow in this document. |
 
 [ADR006](course.md) records the exact eight-checkpoint
 Batch 2 dispositions under Codex's explicit delegated technical authority.
@@ -427,7 +427,7 @@ remain independent gates.
 
 ## Assessment and expiry companion boundary lineage
 
-Original record: [14. Batch 3 companion boundaries — 9 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L920-L932).
+Original record: [14. Batch 3 companion boundaries — 9 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L920-L932).
 
 [CT03 Assessment guard](#adr007-31-ct03assessment-guard) and
 [Quiz-expiry configuration](assessment.md#adr007-32-ct38featurequiz-expiry)
@@ -449,7 +449,7 @@ implementation, real transaction verification, independent review or protected i
 
 ## CT03.catalogue — DELEGATED_APPROVED
 
-Original record: [CT03.catalogue — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L82-L93).
+Original record: [CT03.catalogue — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L82-L93).
 
 Anonymous read-only published Course catalogue and detail are allowed. Filter publication in backend repository/application query. Missing and unpublished course detail return the same404. Public syllabus includes published lesson headings only, excluding chapters without published lessons. Expose no unpublished title, lesson content, protected materials, storage URLs, enrolment/progress or adaptive_settings. Instructor/learner modification and learning-content access are outside this read contract.
 
@@ -465,7 +465,7 @@ Deferred: Protected learning content, enrolment/ownership write policies and Fin
 
 ## CT21.catalogue — DELEGATED_APPROVED
 
-Original record: [CT21.catalogue — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L94-L105).
+Original record: [CT21.catalogue — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L94-L105).
 
 GET /api/courses?page=0&size=20 returns PageResponse<CourseSummaryResponse>. CourseSummaryResponse={id:UUID,title:string,description:string,instructorId:UUID}. GET /api/courses/{courseId} returns CourseDetailResponse={id,title,description,instructorId,prerequisiteDescription:string|null,syllabus:[{id:UUID,title:string,position:integer,lessons:[{id:UUID,title:string,position:integer}]}]}. List order title ascending with PostgreSQL COLLATE C then UUID ascending tie-break; course order is not learning-path order. Syllabus sorted chapter.position then lesson.position, preserving canonical course sequence. DTO mapping stays in Course; do not join Auth entities/internals. Full human-readable instructor display requires separately approved CT01.identity and is not claimed satisfied by instructorId. Reject unsupported query parameters with400; no selected search/filter/sort parameter in this Interim slice.
 
@@ -483,7 +483,7 @@ Deferred: Instructor displayName lookup and full US-02 acceptance; Final search/
 
 | Record | Authority and scope |
 | --- | --- |
-| [FE07 full implementation — delegated approval, 27 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L300-L410) | FE07-2026-10-27-r1: LEADER_APPROVED via the bounded effectiveness decision. |
+| [FE07 full implementation — delegated approval, 27 October 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L300-L410) | FE07-2026-10-27-r1: LEADER_APPROVED via the bounded effectiveness decision. |
 
 Revision `FE07-2026-10-27-r1`, recorded in PR #101, is
 **LEADER_APPROVED**. Authorization: Project Leader
@@ -599,7 +599,7 @@ the committed origin/configuration defaults.
 
 | Record | Authority and scope |
 | --- | --- |
-| [1. Authority, baseline and exact scope](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L3-L81) | DELEGATED_TECHNICAL_APPROVAL; exact CP-011–CP-018 scope. Personal Leader exceptions remain separately identified. |
+| [1. Authority, baseline and exact scope](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L3-L81) | DELEGATED_TECHNICAL_APPROVAL; exact CP-011–CP-018 scope. Personal Leader exceptions remain separately identified. |
 
 **DELEGATED_TECHNICAL_APPROVAL**, 9 November 2026 (Asia/Ho_Chi_Minh).
 Codex independently selects the decisions below under the Project Leader
@@ -666,7 +666,7 @@ consumer relies on those operations. ADR004 resolves the former HC-U20 condition
 
 ## CT22.progress
 
-Original record: [3. CT22.progress](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L82-L151).
+Original record: [3. CT22.progress](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L82-L151).
 
 **Selected contract.** Course owns the calculation and manual completion.
 For a published Course and current Learner membership ACTIVE or COMPLETED,
@@ -740,7 +740,7 @@ The separate summary read preserves existing client decoders and FE07 semantics.
 
 ## CT22.resume — per-Course visit and resume
 
-Original record: [4. CT22.resume — per-Course visit and resume](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L152-L181).
+Original record: [4. CT22.resume — per-Course visit and resume](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L152-L181).
 
 A visit is an **explicit successful authenticated PUT**, after the Lesson view has
 loaded, to `/api/courses/{courseId}/resume` with only `{lessonId:UUID}`. Merely
@@ -774,7 +774,7 @@ implementation and privilege qualification before the FE33 Continue tile can act
 
 ## CT21.authoring
 
-Original record: [5. CT21.authoring](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L182-L249).
+Original record: [5. CT21.authoring](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L182-L249).
 
 Instructor identity comes from unchanged CT01 facade; Course fixes instructorId
 from trusted self at creation. No supplied owner/role/adaptive configuration is
@@ -846,7 +846,7 @@ No duplicate cross-module facade, new production dependency or new file is appro
 
 ## Bounded visit-time schema and learner-level resume read
 
-Original record: [7.2 Bounded visit-time schema and learner-level resume read](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L318-L364).
+Original record: [7.2 Bounded visit-time schema and learner-level resume read](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L318-L364).
 
 **CT22-RESUME-SCHEMA-2026-11-09-r1 — DELEGATED_APPROVED**, following the Leader's
 explicit answer **“Authorize bounded resume schema contract and read”** to the
@@ -897,7 +897,7 @@ clause is amended outside these two explicitly authorized, bounded exceptions.
 
 ## FE08 task amendment — CT22-PROGRESS-FILTER-2026-11-29-r1
 
-Original record: [FE08 task amendment — CT22-PROGRESS-FILTER-2026-11-29-r1](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L812-L827).
+Original record: [FE08 task amendment — CT22-PROGRESS-FILTER-2026-11-29-r1](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L812-L827).
 
 Under the Project Leader's explicit PR #286 implementation and contract-correction
 delegation, `listMyCourseProgress` additionally accepts optional repeated `courseId`
@@ -918,7 +918,7 @@ consumers. This task decision claims no independent review or operational accept
 
 ## CT03.assessment-guard
 
-Original record: [3.1 CT03.assessment-guard](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L70-L118).
+Original record: [3.1 CT03.assessment-guard](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L70-L118).
 
 **CT03-ASSESSMENT-GUARD-2026-11-09-r1; DELEGATED_APPROVED**, [CT03 #22](https://github.com/chi-thanh-nguyen/codemastery/issues/22).
 This is a new bounded companion boundary, not a replacement for any CT03 assertion
@@ -973,7 +973,7 @@ This does not approve CT08.execution or CT22.atomic participation.
 
 | Record | Authority and scope |
 | --- | --- |
-| [3.1 Course lesson identities and structure](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L95-L132) | CT40-LESSON-READ-2026-11-08-r1: DELEGATED_APPROVED; authority and full Batch 1 revision map in adaptive-learning.md. |
+| [3.1 Course lesson identities and structure](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L95-L132) | CT40-LESSON-READ-2026-11-08-r1: DELEGATED_APPROVED; authority and full Batch 1 revision map in adaptive-learning.md. |
 
 For a mapping with known Course/Lesson UUIDs, **no additional structural lookup is
 required**: Adaptive `SkillGraphService` calls the unchanged
@@ -1018,7 +1018,7 @@ excluded until its owning execution contract approves that distinct context.
 
 | Record | Authority and scope |
 | --- | --- |
-| [5. Explicit concurrency and ownership mechanism](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L263-L327) | CT03-B1-2026-11-08-r2/r3 and Batch 1 contracts: original authority in adaptive-learning.md; F3 enforcement below governs. |
+| [5. Explicit concurrency and ownership mechanism](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L263-L327) | CT03-B1-2026-11-08-r2/r3 and Batch 1 contracts: original authority in adaptive-learning.md; F3 enforcement below governs. |
 
 > Read with [§13.3](course.md#adr005-133-course-transaction-enforcement-and-contention-f3): the
 > Course boundary and default graph-lock behavior remain; settings gain fail-fast
@@ -1089,7 +1089,7 @@ These justify feasibility; they do not prove application participation or tests.
 
 | Record | Authority and scope |
 | --- | --- |
-| [13.3 Course transaction enforcement and contention (F3)](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/005-batch-01-contract-approvals.md#L867-L911) | CT03-B1-2026-11-08-r3: DELEGATED_APPROVED under the named focused-corrections instruction. |
+| [13.3 Course transaction enforcement and contention (F3)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md?plain=1#L867-L911) | CT03-B1-2026-11-08-r3: DELEGATED_APPROVED under the named focused-corrections instruction. |
 
 Retain Course ownership, READ COMMITTED, one physical database transaction and the
 same Course-row lock until outer commit/rollback. Implement both guard entries using
@@ -1140,7 +1140,7 @@ These are acceptance obligations; specification alone does not establish guard i
 
 | Record | Authority and scope |
 | --- | --- |
-| [3. CT22.atomic — Course participation and execution reads](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/011-batch-06-contract-approvals.md#L84-L128) | CT22-ATOMIC-2026-11-12-r1: DELEGATED_APPROVED; exact Batch 6 authority and execution consumer in adaptive-learning.md. |
+| [3. CT22.atomic — Course participation and execution reads](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md?plain=1#L84-L128) | CT22-ATOMIC-2026-11-12-r1: DELEGATED_APPROVED; exact Batch 6 authority and execution consumer in adaptive-learning.md. |
 
 Course owns enrollments, progress and Course settings. The following public methods
 are added to existing `modules/course/application/service/LessonProgressService.java`,

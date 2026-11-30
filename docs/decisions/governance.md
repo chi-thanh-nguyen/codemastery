@@ -8,8 +8,8 @@ A technical approval, its effectiveness on main, implementation authorization, i
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [ADR004 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/004-leader-approval-of-delegated-records.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 4 topic slices; unrelated decisions stay with their owning domain |
+| [ADR004 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 4 topic slices; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -19,7 +19,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 | Record | Authority and scope |
 | --- | --- |
-| [Status and authority](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/004-leader-approval-of-delegated-records.md#L3-L120) | LEADER-APPROVED-2026-11-08-r1: LEADER_APPROVED; exact bounded records only. |
+| [Status and authority](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md?plain=1#L3-L120) | LEADER-APPROVED-2026-11-08-r1: LEADER_APPROVED; exact bounded records only. |
 
 `LEADER-APPROVED-2026-11-08-r1`. **LEADER_APPROVED**, recorded on 8 November 2026
 (Asia/Ho_Chi_Minh).
@@ -144,7 +144,7 @@ quotes the label for the CT17 records, is renamed with them.
 
 | Record | Authority and scope |
 | --- | --- |
-| [Status and authority](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L3-L8) | DECISION_AUTHORIZED; explicit Leader selection of CT20.I on 11 October 2026. |
+| [Status and authority](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L3-L8) | DECISION_AUTHORIZED; explicit Leader selection of CT20.I on 11 October 2026. |
 
 DECISION_AUTHORIZED. The Project Leader explicitly selected CT20.I and activated Level B for the bounded contracts below on2026-10-11 Asia/Ho_Chi_Minh. This ADR is proposed through protected review; it is not evidence that canonical main has merged it, that application features exist, or that implementation has been authorized. Once merged it records the specified approved slices. The isolated execution ledger preserves all58 source dispositions and exact instruction provenance; no entire contract family is approved by its slice label.
 
@@ -154,7 +154,7 @@ Sources: official project-requirements PDF; approved architecture/data model; AD
 
 ## CT20.I — LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION
 
-Original record: [CT20.I — LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L11-L22).
+Original record: [CT20.I — LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L11-L22).
 
 Core Authentication/Authorization; real browser → backend REST → PostgreSQL Course catalogue/detail; deterministic local mastery calculation/classification with executed and independently verifiable results. Integrated quiz → grading → persisted mastery/progress → recommendation → map is Stretch. Preserve English Interim report (six required sections, maximum10 pages), weekly contributions, evaluation plans/results, lecturer-accessible prototype, external verification and required submission documentation. Deadline2026-11-01 23:59 Asia/Ho_Chi_Minh. No direct conflict found in the official Interim requirements; this does not waive full Final requirements.
 
@@ -172,7 +172,7 @@ Deferred: Unselected Stretch/Final capabilities; actual deployment, report, cont
 
 | Record | Authority and scope |
 | --- | --- |
-| [Verification and integration gates](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L230-L235) | Historical baseline gates; later effective amendments resolve only their named scope. |
+| [Verification and integration gates](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L230-L235) | Historical baseline gates; later effective amendments resolve only their named scope. |
 
 These decisions are contracts, not delivered features. Validate OpenAPI and contract consistency in this documentation change; run the relevant approved feature tests in a separately authorized implementation task. Protect all immutable Flyway/reference artifacts. Auth logout/revocation remains a security decision; the selected core Auth flow cannot be declared wholly accepted while its required logout semantics are unresolved. Human-readable instructor identity requires approved module-boundary design before that criterion can be satisfied. Current catalogue DTOs remain bounded and partial against full US-02. The local mastery policy has no authority over Final settings, grading, persistence or routing.
 
@@ -184,7 +184,7 @@ Independently reviewed arithmetic and actual executable prototype results remain
 
 | Record | Authority and scope |
 | --- | --- |
-| [Full source disposition inventory](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L236-L299) | 11 October 2026 inventory; retained as provenance, with later amendments linked by topic. DEFERRED here never overrides a subsequently authorized scoped decision. |
+| [Full source disposition inventory](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L236-L299) | 11 October 2026 inventory; retained as provenance, with later amendments linked by topic. DEFERRED here never overrides a subsequently authorized scoped decision. |
 
 | Decision | Disposition | Scope |
 | --- | --- | --- |

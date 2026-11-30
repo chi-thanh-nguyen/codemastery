@@ -8,10 +8,10 @@ Artifact admission, signed provenance, SSH deployment, coordinated recovery and 
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
-| [009-ct17-final-runtime-recovery.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 7 topic slices; unrelated decisions stay with their owning domain |
-| [015-release-pipeline.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
-| [017-ssh-continuous-deployment.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 10 topic slices; unrelated decisions stay with their owning domain |
+| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
+| [009-ct17-final-runtime-recovery.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 7 topic slices; unrelated decisions stay with their owning domain |
+| [015-release-pipeline.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
+| [017-ssh-continuous-deployment.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 10 topic slices; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -33,7 +33,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 ## CT17 recovery policy
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L186-L281).
+Original record: [ADR009 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L186-L281).
 
 **Design targets selected under L5: RPO 24 hours, RTO 48 hours; coordinated capture
 every 8 hours; 7 daily and 4 weekly qualified recovery points, plus three rolling
@@ -137,7 +137,7 @@ a release freeze alone is not zero data loss or a substitute for backups.
 
 ## Complete recovery sets and consistency
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L282-L347).
+Original record: [ADR009 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L282-L347).
 
 F1's PostgreSQL 17 compatible `pg_dump` custom archive and F2's coordinated,
 fail-closed qualification interface remain unchanged. Include full application
@@ -207,7 +207,7 @@ and successful security/QA/runtime gates, never merely because containers are he
 
 ## Recovery qualification obligations
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L462-L485).
+Original record: [ADR009 §7.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L462-L485).
 
 After separate authorization for appropriate disposable local resources/file scope,
 record exact source, image/platform and tool versions; use only synthetic data and
@@ -235,7 +235,7 @@ executed cases or a substitute for the class B approval-level evidence.
 
 ## Recovery destinations, scheduling and custody
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L666-L736).
+Original record: [ADR009 §9.4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L666-L736).
 
 Retain **24h RPO / 48h RTO targets, 8h coordinated capture, 3 intraday + 7 daily +
 4 weekly qualified points** and pre-change/migration/demo points. Daily capture
@@ -310,7 +310,7 @@ requires measured S, total estimate, actual funding/expiry and explicit cost aut
 
 ## Cold storage capture, encryption and trusted publication
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L737-L812).
+Original record: [ADR009 §9.5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L737-L812).
 
 **MinIO:** approve opaque complete **cold** `/data` volume capture, including
 `.minio.sys`, restored with numeric UID/GID/modes into an empty volume with the
@@ -390,7 +390,7 @@ must rerun these faults. It is not falsely marked implemented or cloud-tested.
 
 ## Authority and exact revised disposition
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L537-L568).
+Original record: [ADR009 §9.1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L537-L568).
 
 On **10 November 2026**, the same Project Leader explicitly delegated **all remaining
 compatible technical decisions** in CP-033/034, including runtime conventions,
@@ -426,7 +426,7 @@ approvals**. Neither PR is claimed merged or independently approved.
 
 ## Evidence reconciliation and blocker classification
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L569-L617).
+Original record: [ADR009 §9.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L569-L617).
 
 **Evidence timing:** the ledger below preserves the r2 publication-time evidence.
 Its missing credit balance/expiration statements are superseded for the dated
@@ -479,7 +479,7 @@ selected below is a **new design choice**, not a claim about the VM's region.
 
 ## Release pipeline authority and scope
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L3-L32).
+Original record: [ADR015 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L3-L32).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 23 November 2026
 (Asia/Ho_Chi_Minh). The Project Leader and repository Owner @chi-thanh-nguyen gave
@@ -513,7 +513,7 @@ application or to the release pipeline.
 
 ## Baseline and consumed contracts
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L33-L52).
+Original record: [ADR015 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L33-L52).
 
 Starting `main`: `257a9152e16c8ba4fae467242ccad964e1d899b4`, re-read on
 22–23 November 2026 (four workflows; `main-quality-gates` requires ten contexts:
@@ -537,10 +537,10 @@ name and assertion are unchanged. One existing test script gains an optional inp
 
 ## Problem
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L53-L61).
+Original record: [ADR015 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L53-L61).
 
 No pipeline produced release artifacts. The one recorded package
-(`061102e3`, [ADR009 §2.3](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#23-exact-local-historical-release-identities))
+(`061102e3`, [ADR009 §2.3](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md#23-exact-local-historical-release-identities))
 was built by hand on a workstation; its admission named build-host image IDs that
 `deploy.sh` cannot use, its integrity rested on a local `SHA256SUMS`, and nothing
 tied archive, admission and source together verifiably. F6 left signing and
@@ -550,7 +550,7 @@ provenance `PENDING_LEADER_APPROVAL`.
 
 ## Release pipeline decisions
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L62-L374).
+Original record: [ADR015 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L62-L374).
 
 <a id="adr015-d1--one-workflow-two-manual-stages-and-a-pull-request-rehearsal"></a>
 
@@ -893,7 +893,7 @@ commit; `actions/checkout@v7` follows the existing workflows' tag convention.
 
 ## Threats addressed
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L375-L390).
+Original record: [ADR015 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L375-L390).
 
 | Threat | Control |
 | --- | --- |
@@ -913,7 +913,7 @@ Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Residual risks (not accepted by the Leader)
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L391-L424).
+Original record: [ADR015 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L391-L424).
 
 1. Trust in GitHub Actions, the GitHub OIDC issuer, Sigstore and the runner image;
    a compromise of `main` or of the workflow could produce valid attestations.
@@ -951,7 +951,7 @@ Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Supersession and amendments
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L425-L455).
+Original record: [ADR015 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L425-L455).
 
 - **Focused review, 23 November 2026 (same session, not independent):** D2 tree
   binding and refusal of any unsuccessful run, D3 exact signer identity and source
@@ -986,7 +986,7 @@ Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Release pipeline verification
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L456-L459).
+Original record: [ADR015 §8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L456-L459).
 
 Recorded in [testing.md](../testing.md#phase-4-release-pipeline-verification--23-november-2026).
 
@@ -994,7 +994,7 @@ Recorded in [testing.md](../testing.md#phase-4-release-pipeline-verification--23
 
 ## Release pipeline remaining gates
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L460-L469).
+Original record: [ADR015 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L460-L469).
 
 | Gate | Owner |
 | --- | --- |
@@ -1008,7 +1008,7 @@ Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Amendment A1 — Authenticated admission without a pull request per candidate (23 November 2026)
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L470-L657).
+Original record: [ADR015 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L470-L657).
 
 <a id="adr015-a11-authority-and-status"></a>
 
@@ -1220,7 +1220,7 @@ Recorded in [testing.md](../testing.md#release-admission-redesign-verification--
 
 ## Amendment A2 — Latest authenticated CI evaluation (24 November 2026)
 
-Original record: [ADR015 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/015-release-pipeline.md#L658-L945).
+Original record: [ADR015 §11 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md?plain=1#L658-L945).
 
 <a id="adr015-a21-authority-and-status"></a>
 
@@ -1537,7 +1537,7 @@ Independent re-review of this remediation is outstanding.
 
 ## SSH deployment authority and scope
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L8-L34).
+Original record: [ADR017 §1 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L8-L34).
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 23 November 2026
 (Asia/Ho_Chi_Minh). The Project Leader and repository Owner @chi-thanh-nguyen gave the
@@ -1562,7 +1562,7 @@ qualification on the real VM, deployment authority or recovery readiness (sectio
 
 The 23 November read-only discovery (host and Docker versions, the containerd image
 store, the then-running pre-release stack, volumes and custody paths) is dated VM
-evidence, not current state; its observations remain in [ADR017 §3](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L44-L65).
+evidence, not current state; its observations remain in [ADR017 §3](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L44-L65).
 
 Known AI use: Claude Code (Anthropic) inspected the VM read-only, analysed the
 repository, selected the design and wrote the implementation, tests and this record. No
@@ -1572,7 +1572,7 @@ AI service is added to the application, the release pipeline or the deployment.
 
 ## Consumed decisions (unchanged unless section 6 says otherwise)
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L35-L43).
+Original record: [ADR017 §2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L35-L43).
 
 | Decision | What Phase 5 preserves |
 | --- | --- |
@@ -1585,7 +1585,7 @@ Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## SSH deployment decisions
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L66-L243).
+Original record: [ADR017 §4 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L66-L243).
 
 <a id="adr017-d1--transport-openssh-with-a-pinned-host-key-and-a-forced-command-identity"></a>
 
@@ -1791,7 +1791,7 @@ newest point is not complete in Azure (if configured).
 
 ## Alternatives considered for the overall automation
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L244-L252).
+Original record: [ADR017 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L244-L252).
 
 | Option | Assessment |
 | --- | --- |
@@ -1804,7 +1804,7 @@ Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Amendments and refinements of earlier decisions
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L253-L281).
+Original record: [ADR017 §6 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L253-L281).
 
 <a id="adr017-61-ct17-p6-privileges-2026-11-23-r9--multi-version-predecessor-deferral"></a>
 
@@ -1843,7 +1843,7 @@ otherwise the observed location; moving it is an operator choice, not a precondi
 
 ## Threats addressed
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L282-L295).
+Original record: [ADR017 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L282-L295).
 
 | Threat | Control |
 | --- | --- |
@@ -1861,7 +1861,7 @@ Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Residual risks (not accepted by the Leader)
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L296-L304).
+Original record: [ADR017 §8 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L296-L304).
 
 1. Compromise of `main`, of GitHub Actions or of the authority's account yields root on the VM through an approved run (as deploy.sh already implies).
 2. The host-key pin's provenance is the operator's 31 October first connection; confirming it once through the Azure serial console would remove the TOFU residue.
@@ -1874,7 +1874,7 @@ Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## Remaining gates (none is granted by this record)
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L305-L316).
+Original record: [ADR017 §9 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L305-L316).
 
 | Gate | Owner |
 | --- | --- |
@@ -1890,7 +1890,7 @@ Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemaster
 
 ## SSH deployment verification
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L317-L320).
+Original record: [ADR017 §10 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L317-L320).
 
 Recorded in [testing.md](../testing.md#phase-5-ssh-deployment-verification--23-november-2026).
 
@@ -1898,7 +1898,7 @@ Recorded in [testing.md](../testing.md#phase-5-ssh-deployment-verification--23-n
 
 ## PR #274 review remediation — 23 November 2026
 
-Original record: [ADR017 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md#L321-L460).
+Original record: [ADR017 §11 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L321-L460).
 
 <a id="adr017-111-authority-and-trust-boundary"></a>
 
@@ -2051,7 +2051,7 @@ admitted new release is still required for V006→V009. No existing release was 
 
 ## CT17.I-scope — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L206-L217).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L206-L217).
 
 Deployment documentation must separate planned topology, prerequisite contract/artifact checks, non-secret config, local build/Compose validation, deployment/access authorization, health/API/browser checks, evidence and recovery. Retain approved one-VM Docker Compose topology and existing service definitions; do not require provisioned MinIO to be a demonstrated file feature. Only real selected Auth/catalogue functions count externally; local mastery evidence remains separately reproducible. No deployment performed or authorized by this slice.
 
@@ -2067,7 +2067,7 @@ Deferred: Provider/VM/budget/credentials/TLS/public exposure/deployment authoriz
 
 ## CT17.I-access — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L218-L229).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L218-L229).
 
 Verification methodology only: independently access actual Leader-approved external HTTPS endpoint from outside developer LAN; check existing /actuator/health without details, real browser Auth flow/catalogue/detail, hidden-course404 and real server/PG evidence, English demo content, role protections and absence of leaked secrets. Record URL, revision/build, UTC+ICT timestamps, tester identity, actual role used, browser and redacted outcomes. Health alone is insufficient. Stop on wrong origin/TLS failure, credential/data exposure, incorrect role access, placeholder app or local-only endpoint. No hostname/access credentials/provider selected here.
 
@@ -2098,13 +2098,13 @@ The first Q03 restore fixture granted database CREATE to the migrator and theref
 | Corrected `commands.jsonl` | `0dcda799e66623f8bc30fa8c8007a4aa89eda8cfb598ad0fc99bd43e64c569d0` |
 | Corrected 68,313-byte `postgres.dump` | `9fb8d496b12efd7a46c4e7f4427e45b395970a1d46ede2667c882b9e1d5f1634` |
 
-Original evidence identifiers are `/private/tmp/codemastery-ct17-qualification-20261110/` and `/private/tmp/codemastery-q03-p6-20261110/`; current availability has not been reverified. [Original qualification and correction](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#9-continuation-attestation-delegated-selections-and-executed-qualification) retain the complete tool identities, failure/negative controls and journal provenance. Incompatible-version recovery, actual full-product F2/Q08 and real RPO/RTO/Q07 remain **NOT_RUN**; no cloud, production, financial, risk or deployment authorization follows.
+Original evidence identifiers are `/private/tmp/codemastery-ct17-qualification-20261110/` and `/private/tmp/codemastery-q03-p6-20261110/`; current availability has not been reverified. [Original qualification and correction](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md#9-continuation-attestation-delegated-selections-and-executed-qualification) retain the complete tool identities, failure/negative controls and journal provenance. Incompatible-version recovery, actual full-product F2/Q08 and real RPO/RTO/Q07 remain **NOT_RUN**; no cloud, production, financial, risk or deployment authorization follows.
 
 <a id="ct17-leader-confirmations"></a>
 
 ## CT17 personal Leader confirmations
 
-Original record: [bounded authority](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L77-L91).
+Original record: [bounded authority](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L77-L91).
 
 The authorizing instruction personally confirms **L1** retention of the existing
 Azure VM; **L2** `codemastery.app`, intended origin **https://codemastery.app**;
@@ -2137,7 +2137,7 @@ Bind/provision the selected private destinations and independent device, authori
 | Authority | Leader's **“CodeMastery — Complete Interim Technical Contract Approvals (CT16, CT17, CT14)”** (24 October); **“CodeMastery — Consolidate Contract Approval PRs and Complete Eligible Final Technical Approvals”** (25 October); **“CodeMastery — PR #110: Delegated Technical Authority, Contract Approval & Complete Remediation”** (28 October). Codex acted as delegated technical decision-maker. |
 | Scope | immutable release/acceptance interfaces, bounded PostgreSQL backup/restore, fail-closed coordinated-recovery qualification and operation-reference requirements. Actual recovery liability/data loss, real secrets/resource/cost/custody and execution are not granted here. |
 | Supersession | F1/F2 resolve only their named earlier engineering deferrals. [CT17 recovery policy](release-and-deployment.md#ct17-recovery-policy) owns later ADR009 destination/crypto/cold-copy/scheduling decisions; [release admission](release-and-deployment.md#release-admission) and [SSH deployment](release-and-deployment.md#ssh-deployment) own ADR015/017. Their scoped amendments do not erase unaffected earlier constraints. |
-| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L728-L981), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1354-L1378). |
+| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L728-L981), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1354-L1378). |
 
 ### P8 — release transfer, persistence and restart behavior
 
@@ -2323,7 +2323,7 @@ Final resources/custody/exposure and RPO/RTO/retention/frequency/destinations mu
 | --- | --- |
 | Decision / revision | Leader's 31 October 2026 **“CodeMastery — PR #118 Independent Review Remediation”**. |
 | Status | exact location/mapping `LEADER_APPROVED`; no other actual custody/access/exposure authority follows. |
-| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2313-L2335). |
+| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2313-L2335). |
 
 ### Decision and constraints
 
@@ -2355,7 +2355,7 @@ records the tree addition.
 | Decision / revision | PR #132 project-built `mc`, adopted under the Leader's 3 November **“PR #132 Final Security Remediation and Delegated Technical Authorization”**, with second-pass source/notice corrections. |
 | Status | authorized engineering remediation; legal clearance and exact-image security admission remain separate. No general legal determination is asserted. |
 | Scope | the modified AGPL-3.0-or-later `mc` and any image/archive conveying it. The release pipeline must retain the same-revision Corresponding Source, rather than treating a later rebuild as sufficient custody. |
-| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L4145-L4278). |
+| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L4145-L4278). |
 
 ### Decision and constraints
 
@@ -2430,7 +2430,7 @@ The initializer identity suite rehashes every layer, requires the four-layer lay
 | Record | Authority and scope |
 | --- | --- |
 | Authority | Leader-directed DP01 qualification and remediation, 31 October–26 November 2026; no generalized production acceptance is inferred from any source merge or scanner count. |
-| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2673-L4728), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L4949-L5060), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5367-L5687), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5709-L5844). |
+| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2673-L4728), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L4949-L5060), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5340-L5660), [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5682-L5817). |
 
 ### Decision and constraints
 

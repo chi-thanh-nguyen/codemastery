@@ -8,15 +8,15 @@ Runtime custody, privilege ceilings and storage mechanism contracts. The deploym
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [001-modular-monolith-module-boundaries.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [003-postgresql-alpine-su-exec-image.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/003-postgresql-alpine-su-exec-image.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [009-ct17-final-runtime-recovery.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
-| [010-batch-05-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
-| [012-batch-07-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [014-hybrid-refresh-session-authentication.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [016-ad06-mastery-history-persistence.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/016-ad06-mastery-history-persistence.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [setup.md](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/setup.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [001-modular-monolith-module-boundaries.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [002-interim-delegated-contracts.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [003-postgresql-alpine-su-exec-image.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/003-postgresql-alpine-su-exec-image.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [009-ct17-final-runtime-recovery.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
+| [010-batch-05-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [012-batch-07-contract-approvals.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [014-hybrid-refresh-session-authentication.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [016-ad06-mastery-history-persistence.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [setup.md](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -37,7 +37,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 ## CT17 runtime policy
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L132-L185).
+Original record: [ADR009 §3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L132-L185).
 
 Approve the compatibility policy for the Leader-selected existing Azure VM and
 single intended origin. Retain one deployable Java 25/Spring Boot 4.1.1 backend,
@@ -88,7 +88,7 @@ the Leader's recovery decision. The existing script explicitly excludes Final
 backup/restore/renewal execution; this policy does not extend its implementation.
 
 **Historical r1 disposition, 9 November 2026:** whole CP-033 remained blocked
-on the [r1 resource, custody/access, origin/TLS and artifact inputs](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L76-L108),
+on the [r1 resource, custody/access, origin/TLS and artifact inputs](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L76-L108),
 even though L1–L4 were resolved. `CT17-F-RUNTIME-2026-11-10-r2` replaces that
 whole-checkpoint disposition with technical approval under the exact authority
 and [custody/admission scope below](#adr009-runtime-custody-tls-renewal-and-resource-admission).
@@ -99,7 +99,7 @@ acceptance remain execution gates; technical approval supplies none of them.
 
 ## Runtime custody, TLS renewal and resource admission
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L618-L665).
+Original record: [ADR009 §9.3 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L618-L665).
 
 - Retain §3's one-VM/private-services topology, sole frontend HTTPS 443 ingress,
   same-origin `/api`, exact `https://codemastery.app` origin, P6 separation and
@@ -151,7 +151,7 @@ an explicit execution gate, as do actual measurements, grants and Final admissio
 
 ## Dated Leader resource and credit evidence
 
-Original record: [ADR009 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/009-ct17-final-runtime-recovery.md#L952-L986).
+Original record: [ADR009 §10.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/009-ct17-final-runtime-recovery.md?plain=1#L952-L986).
 
 **Provenance: `LEADER_CONFIRMED`, not independently Azure-API-verified.** The
 Project Leader explicitly attests the following Azure Portal observations on
@@ -190,7 +190,7 @@ supplies no residual-risk or actual incident data-loss acceptance.
 
 ## CT17-P6-PLAN-2026-11-15-r2 — least-privilege ceiling for Batch 2–7 consumers
 
-Original record: [ADR012 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#L1024-L1078).
+Original record: [ADR012 §19.2 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md?plain=1#L1024-L1078).
 
 *Revision r2 (§21 R05) adds `enrollments.last_visited_at` and `quiz_questions.position`
 to the ceiling and states the scope of unlisted relations; r1 was otherwise identical.*
@@ -249,7 +249,7 @@ real host.
 
 ## D3 — `CT17-P6-PRIVILEGES-2026-11-23-r8`: runtime privileges
 
-Original record: [ADR016 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/016-ad06-mastery-history-persistence.md#L133-L143).
+Original record: [ADR016 §5 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md?plain=1#L133-L143).
 
 The normative record is
 [deployment.md](../deployment.md#ct17-p6-privileges-2026-11-23-r8--ad06-mastery-and-history-writes-within-the-adr012-192-ceiling-23-november-2026).
@@ -264,7 +264,7 @@ the adapters yet, so the real-backend runtime test gains no case; AD13 adds it.
 
 ## Batch 5 storage and learner-name boundaries — 12 November 2026
 
-Original record: [ADR001](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L933-L945).
+Original record: [ADR001 §15](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L933-L945).
 
 [ADR010](assessment.md) records the delegated Batch 5
 decisions. The shared `infrastructure/storage/FileStorage` port (§7 there) is used
@@ -281,7 +281,7 @@ architecture change is introduced; review, integration and implementation remain
 
 ## CT38.core — DELEGATED_APPROVED
 
-Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L70-L81).
+Original record: [ADR002](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L70-L81).
 
 Retain current names DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD, JWT_SECRET/JWT_EXPIRATION, CORS_ALLOWED_ORIGINS, VITE_API_BASE_URL and SCHEDULING_ENABLED; do not claim current placeholders implement validation. New Auth target JWT_EXPIRATION defaults PT15M and must equal PT15M for this Interim policy; audience codemastery-api and issuer codemastery are fixed to this single application. Fail consumed configuration binding on missing/placeholder secret, invalid hex key, invalid duration, malformed/empty API origin or invalid consumed datasource input. No secret defaults. Only public API address crosses into VITE_*; nothing sensitive. Host local ports/bindings remain existing8080/5173 and Compose service overrides; exact existing local CORS origin http://localhost:5173, no wildcard origins. Test secrets are generated ephemerally, not committed; disposable test database and scheduler disabled as documented. Validate optional integrations only when actually consumed; declaring placeholders alone is not proof of startup validation.
 
@@ -297,7 +297,7 @@ Deferred: Real secrets, production DNS/origins/credentials and runtime config ed
 
 ## CT09.authorization
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L123-L152).
+Original record: [ADR010 §4](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L123-L152).
 
 **Select backend-mediated streaming; reject pre-signed URLs.** The approved
 deployment keeps MinIO private behind one HTTPS origin (CT17-2026-10-24-r1 P1
@@ -331,7 +331,7 @@ never trusted. §14 fixes the complete error precedence.
 
 ## CT09.lifecycle
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L153-L229).
+Original record: [ADR010 §5](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L153-L229).
 
 **Object keys.** The backend generates every key; no client text enters it:
 `materials/{uuid}` for file materials and `submissions/{uuid}` for submissions,
@@ -412,7 +412,7 @@ failed operations times the size limit.
 
 ## CT09.config
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L230-L264).
+Original record: [ADR010 §6](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L230-L264).
 
 Reuse the existing names only; no new variable is introduced:
 `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`,
@@ -451,7 +451,7 @@ Reuse the existing names only; no new variable is introduced:
 
 ## CT09.interface
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L265-L329).
+Original record: [ADR010 §7](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L265-L329).
 
 Existing `backend/src/main/java/com/codemastery/infrastructure/storage/FileStorage.java`
 is the shared storage port; existing `infrastructure/storage/s3/S3FileStorage.java`
@@ -520,7 +520,7 @@ public interface FileStorage {
 
 ## CT09.rest
 
-Original record: [ADR010](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L412-L525).
+Original record: [ADR010 §11](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L412-L525).
 
 [OpenAPI](../api/openapi.yaml) owns the normative Batch 5 Course representations.
 At their 12 November 2026 approval, ADR010 recorded the operations below as
@@ -645,7 +645,7 @@ no cookie, no persistent storage of files or names, no service worker.
 
 ## Ingress and database privileges
 
-Original record: [ADR014](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L227-L244).
+Original record: [ADR014 §8](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L227-L244).
 
 **`CT17-INGRESS-COOKIE-2026-11-16-r1`.** The release image's HTTPS ingress keeps
 `proxy_pass_request_headers off` and its allowlist. Three exact locations,
@@ -667,7 +667,7 @@ privilege. r1 and r2 rows are unchanged. Details and synchronized tests:
 
 ## SH05 storage adapter limits and resource ownership
 
-Original record: [SH05 bounded configuration and custody](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/setup.md#storage-configuration-and-resource-ownership).
+Original record: [SH05 bounded configuration and custody](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#sh05-storage-adapter-configuration--25-november-2026).
 
 The implemented SH05 adapter validates `codemastery.storage.*` when a consumer
 creates its lazy S3 bean; invalid consumed settings fail with input names, not
@@ -705,9 +705,9 @@ exact timestamp text, including microseconds.
 
 | Record | Authority and scope |
 | --- | --- |
-| [ADR003 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/003-postgresql-alpine-su-exec-image.md) | `LEADER_APPROVED` technical decision, explicitly authorized by @chi-thanh-nguyen on 2 November 2026 after the vulnerability investigation; no production deployment or unrelated approval. |
-| [2 November audit amendment](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/003-postgresql-alpine-su-exec-image.md#amendment--2-november-2026-audit-remediation) | Leader-directed remediation of PR #131's independent `CHANGES_REQUIRED` audit at `b4c36bb`: withdraw release-model build permission, add the data-volume boundary and correct unsupported evidence/risk statements only. |
-| [3 November byte-clean amendment](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/003-postgresql-alpine-su-exec-image.md#amendment--3-november-2026-byte-clean-image) | Leader's “PR #132 Final Security Remediation and Delegated Technical Authorization”, F4, authorizes the qualified byte-clean replacement preserving the PostgreSQL/data-safety contract. It supersedes only the earlier byte-clean exclusion/deferral and inherited-gosu-bytes residual description. |
+| [ADR003 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/003-postgresql-alpine-su-exec-image.md) | `LEADER_APPROVED` technical decision, explicitly authorized by @chi-thanh-nguyen on 2 November 2026 after the vulnerability investigation; no production deployment or unrelated approval. |
+| [2 November audit amendment](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/003-postgresql-alpine-su-exec-image.md#amendment--2-november-2026-audit-remediation) | Leader-directed remediation of PR #131's independent `CHANGES_REQUIRED` audit at `b4c36bb`: withdraw release-model build permission, add the data-volume boundary and correct unsupported evidence/risk statements only. |
+| [3 November byte-clean amendment](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/003-postgresql-alpine-su-exec-image.md#amendment--3-november-2026-byte-clean-image) | Leader's “PR #132 Final Security Remediation and Delegated Technical Authorization”, F4, authorizes the qualified byte-clean replacement preserving the PostgreSQL/data-safety contract. It supersedes only the earlier byte-clean exclusion/deferral and inherited-gosu-bytes residual description. |
 
 ### Context
 
@@ -747,7 +747,7 @@ The flattened image loses shared base-layer identities. Its relationship to the 
 
 The recorded 3 November qualification compares complete merged filesystem and configuration against the layered stage under BuildKit and Testcontainers' classic builder, scans both detection modes, checks the exit-78 glibc-volume refusal, fresh-volume marker/restart/persistence, runs `./mvnw verify` through Testcontainers and checks the hardened five-image deployment path. CI fails on configuration/filesystem drift, more than one final layer or any layer containing `gosu`. These are **the original recorded qualification and continuing checks**, not reruns by this documentation consolidation.
 
-Full image/runtime/role/locale/layer findings and the `psqlVariablesKeepCredentialsOutOfProcessArguments` failure/root-cause record remain in the [original deployment qualification](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#dp01-postgresql-alpinesu-exec-image-hardening--2-november-2026) and [F4 byte-clean evidence](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#f4-3-november--byte-clean-postgresql-adopted). No current VM volume existence, live image identity or execution is inferred. The 2 November original statement that no release had run on the VM was not verified and is not asserted here.
+Full image/runtime/role/locale/layer findings and the `psqlVariablesKeepCredentialsOutOfProcessArguments` failure/root-cause record remain in the [original deployment qualification](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-postgresql-alpinesu-exec-image-hardening--2-november-2026) and [F4 byte-clean evidence](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#f4-3-november--byte-clean-postgresql-adopted). No current VM volume existence, live image identity or execution is inferred. The 2 November original statement that no release had run on the VM was not verified and is not asserted here.
 
 Production packaging, image security admission, deployment and any existing-volume migration remain separately controlled. The inherited-`gosu`-bytes residual no longer describes the adopted byte-clean build; **glibc/musl collation for pre-existing data remains `PENDING_LEADER_RISK_ACCEPTANCE`**. Technical authorization is not acceptance of that risk. The original Trivy-CI-automation deferral does not negate the later narrow build-time equivalence/layer check or authorize another CI change.
 
@@ -762,7 +762,7 @@ Owner: Leader @chi-thanh-nguyen. Consumers: `infrastructure/postgres/`, base and
 | Authority | Project Leader @chi-thanh-nguyen's 24 October **“CodeMastery — Bounded Technical Approval Under Explicit Leader Delegation”** (P1–P4); 24 October **“CodeMastery — Complete Interim Technical Contract Approvals (CT16, CT17, CT14)”** (P5–P10); 25 October **“CodeMastery — Complete Additional CT16, CT17 and CT14 Technical Approvals in Existing PRs”** (B1–B3). Codex acted as delegated technical decision-maker. |
 | Scope | one-VM Compose engineering policy and the expressly named technical bindings. Implementation, expenditure, actual resource/access/key custody, public exposure, personal residual-risk acceptance and operational execution are separate decisions. |
 | Supersession | the 18 October `PROPOSED_NOT_EFFECTIVE` plan was selected prospectively only for named P/B/F slices. P6 grants are refined by the dated matrix revisions below; ADR014 amends session/cookie behavior only; [CT17 runtime policy](runtime-and-storage.md#ct17-runtime-policy) carries ADR009's later Final bindings. Earlier pending statements describe their dates and do not reopen later approved slices. |
-| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L454-L1198). |
+| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L454-L1198). |
 
 ### P1–P4 — ingress, privacy, release identity and readiness
 
@@ -1040,7 +1040,7 @@ B1's workload/capacity admission, safe initializer re-execution, TLS identity an
 | Status | `DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED`. |
 | Authority | Claude Code under the Leader's 16 November **“CodeMastery — End-to-End Hybrid Authentication Upgrade with Delegated Technical Approval”**, recorded with ADR014 §§5 and 8. |
 | Scope | P7 header forwarding for three exact cookie operations; no new production variable or general cookie pass-through. |
-| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2260-L2287). |
+| Original record | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2260-L2287). |
 
 ### Decision and constraints
 
@@ -1082,7 +1082,7 @@ CODEOWNER review, protected integration and a separately authorized deployment.
 | Authority | Leader @chi-thanh-nguyen's **“CodeMastery — PR #110: Delegated Technical Authority, Contract Approval & Complete Remediation”**, 28 October 2026, for `CT17.I-runtime-privileges` and `CT17.I-operation-gates`; each consumer extension has its own authority below. |
 | Scope | technical PostgreSQL grants, fail-closed reconciliation and required evidence. Actual role names, secrets/custody and execution on shared/deployed databases remain separately authorized. |
 - Matrix owner and compatibility: the [deployment matrix](../deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026) retains r1's 24-row history and r2–r19 delta tables because the required contract test reads that exact path/headings. It is the single table owner; this record owns authority, rationale and constraints.
-- Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1199-L2259); late r15/r17–r19 and IN08 are pinned individually below.
+- Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1199-L2259); late r15/r17–r19 and IN08 are pinned individually below.
 
 ### Baseline policy and dated amendments
 
@@ -1247,7 +1247,7 @@ Original revision acceptance obligations:
 
 This approval executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1429-L1497); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1429-L1497); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-16-r3 — ADR014 refresh sessions (DELEGATED_APPROVED, 16 November 2026)
 
@@ -1279,7 +1279,7 @@ production database (Flyway applies V008 when any build containing it starts, so
 execution must be authorized before deploying such a build; Leader-reserved). This
 approval executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1498-L1553); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1498-L1553); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-17-r4 — CO08 progress and resume (within the ADR012 §19.2 ceiling, 17 November 2026)
 
@@ -1346,7 +1346,7 @@ grants on any shared or production database (Flyway applies V009 when any build
 containing it starts, so that execution must be authorized before deploying such a
 build; Leader-reserved). This revision executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1554-L1648); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1554-L1648); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-22-r5 — AD07 skill graph (within the ADR012 §19.2 ceiling, 22 November 2026)
 
@@ -1383,7 +1383,7 @@ independent Leader CODEOWNER review; protected integration; these grants on any 
 production database (Leader-reserved). This revision executes no provisioning on any real
 database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1649-L1714); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1649-L1714); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-22-r6 — AS05 question bank (within the ADR012 §19.2 ceiling, 22 November 2026)
 
@@ -1419,7 +1419,7 @@ independent Leader CODEOWNER review; protected integration (r5 is on `main` sinc
 `dfd816c`); these grants on any shared or production database (Leader-reserved). This revision
 executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1715-L1780); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1715-L1780); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-22-r7 — AS06 quiz composition (within the ADR012 §19.2 ceiling, 22 November 2026)
 
@@ -1457,7 +1457,7 @@ Course itself on a deployed VM also needs CO06's own CT17-P6 revision (`courses`
 `lessons` writes), which is not part of this record. This revision executes no provisioning on any
 real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1781-L1849); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1781-L1849); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-23-r8 — AD06 mastery and history writes (within the ADR012 §19.2 ceiling, 23 November 2026)
 
@@ -1497,7 +1497,7 @@ Original revision acceptance obligations: owning-module (Adaptive @thanhtran0311
 independent Leader CODEOWNER review; protected integration of PR #263; these grants on any shared or
 production database (Leader-reserved). This revision executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1850-L1913); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1850-L1913); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-23-r9 — multi-version predecessor deferral (DELEGATED_APPROVED, 23 November 2026)
 
@@ -1519,7 +1519,7 @@ a gap and a failed migration. Read-only evaluation on the VM on 23 November 2026
 v0.1.0-rc.1's `deploy.sh` (r4) the update of the deployed V006 database is refused by the
 Phase 5 plan gate before any change; with r9 it is an upgrade with V007–V009 pending.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1914-L1933); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1914-L1933); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-24-r10 — IN10 audit recording and read (within the ADR012 §19.2 ceiling, 24 November 2026)
 
@@ -1556,7 +1556,7 @@ Original revision acceptance obligations: owning-module (Admin @tihh647-ui), `@t
 Leader CODEOWNER review; protected integration of PR #276; these grants on any shared or production
 database (Leader-reserved). This revision executes no provisioning on any real database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1934-L1997); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1934-L1997); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-24-r11 — CO15 atomic progress (within the ADR012 §19.2 ceiling, 24 November 2026)
 
@@ -1611,7 +1611,7 @@ protected integration; AD13/AS12/QA04 real event/orchestration acceptance. Provi
 revision on any shared database or VM remains a separately authorized Leader operation. This
 change does not provision, deploy, alter credentials or mutate a real VM/database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L1998-L2062); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L1998-L2062); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-25-r12 — CO06 authoring and AS09 owner assignments (within the ADR012 §19.2 ceiling, 25 November 2026)
 
@@ -1684,7 +1684,7 @@ real-backend tests provision only disposable local or CI PostgreSQL containers.
 Provisioning this revision on any shared database or VM remains a separately authorized Leader
 operation. This change does not provision, deploy, alter credentials or mutate a real VM or database.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2063-L2178); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2063-L2178); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-25-r13 — IN07 notifications (25 November 2026)
 
@@ -1707,7 +1707,7 @@ Infrastructure and independent CODEOWNER review, required CI, and protected
 integration apply. Provisioning the revision on any shared database or VM
 requires separate Project Leader authorization.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2179-L2201); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2179-L2201); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-26-r14 — CO09 learning materials (within ADR012 §19.2, 26 November 2026)
 
@@ -1736,7 +1736,7 @@ record and its authorization remain intact. This r14 record is based on effectiv
 r13; it changes no privilege beyond the already authorized CO09 material extension.
 The previous independent review is historical evidence, not approval of this merge.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2202-L2230); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2202-L2230); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-26-r15 — AS08 timed attempts (26 November 2026)
 
@@ -1756,7 +1756,7 @@ or schema expansion is needed. The executable matrix, containment assertions and
 consumer tests ship together. AS12 publication, AD13 execution and operational
 statement/transaction deadline qualification remain separate gates.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5688-L5708); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5661-L5681); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-27-r16 — AS09 submissions (within ADR012 §19.2, 27 November 2026)
 
@@ -1785,7 +1785,7 @@ builds on it and changes only the Submission row. The AS09 candidate was formerl
 records remain historical evidence, not verification of this integrated candidate.
 No privilege authority or approved ceiling is expanded by the renumbering.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L2231-L2259); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L2231-L2259); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-27-r17 — IN06 discussion and reports (27 November 2026)
 
@@ -1807,7 +1807,7 @@ REST/orchestration/audit remains a downstream responsibility. Provisioning on ac
 hosts, independent infrastructure/CODEOWNER review, hosted CI and protected integration
 remain separate gates. Execution results are recorded in `docs/testing.md`.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5845-L5868); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5818-L5841); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-28-r18 — AD16 current guidance (28 November 2026)
 
@@ -1834,7 +1834,7 @@ SELECT columns are already granted by the effective matrix; r18 and every other
 privilege row remain unchanged. Restricted-role regression evidence belongs to
 the remediation record in `docs/testing.md`, not to actual VM provisioning.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5869-L5896); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5842-L5869); the original source preserves its exact-revision test evidence and review state.
 
 ### CT17-P6-PRIVILEGES-2026-11-29-r19 — AD08 adaptive settings (29 November 2026)
 
@@ -1868,13 +1868,13 @@ ADR011 §24 mapping-ancestry assertion reuses the existing `lessons`/`chapters`
 SELECT, like §22. The effective matrix is unchanged; no grant is applied to a
 shared or production database. Executed evidence and limits are in `docs/testing.md`.
 
-[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5897-L5930); the original source preserves its exact-revision test evidence and review state.
+[Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5870-L5903); the original source preserves its exact-revision test evidence and review state.
 
 ## IN08 scheduler runtime and privilege compatibility
 
 - Decision / revision: `CT38-DEADLINE-REMINDERS-2026-11-15-r1`, implemented in PR #323; no new matrix revision.
 - Authority and status: the Leader-authorized IN08 implementation consumes the effective reminder contract and r19 grants; author verification does not establish independent acceptance or QA06 completion.
-- Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L5931-L5964).
+- Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L5904-L5937).
 
 ### Decision and constraints
 
@@ -1918,7 +1918,7 @@ privilege change; see IN08-F10 in the testing ledger.
 | Decision / revision | CT17 P2/P6/P7/B3 controls and DP01 hardening under the Leader's 2–3 November 2026 PR #132 instructions; later image-package repairs preserve these controls. |
 | Authority | **“Comprehensive Pre-Release Security Remediation PR”** and its restrictive-runtime continuation (2 November), **“PR #132 Final Security Remediation and Delegated Technical Authorization”**, its second-pass continuation, and **“PR #132: Remediate Independent Review Findings”** (3 November). |
 | Scope | engineering controls and narrowly authorized remediation. The recorded bounded integration acceptance of MinIO-server, unsigned-image, Ubuntu, tmpfs and Alpine/musl limitations applies to source integration only; it grants no production admission, legal clearance, migration or deployment authority. |
-| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/deployment.md#L3802-L4797). |
+| Original records | [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md?plain=1#L3802-L4797). |
 
 ### Decision and constraints
 

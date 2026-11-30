@@ -363,7 +363,7 @@ production-image admission and operational recovery remain separate.
 
 The CT19 fixture discrepancy also remains: the disposable stack configures
 `STORAGE_BUCKET=codemastery` and inherits the backend's 20MB upload limit, while
-ADR013 §7.3 specifies `codemastery-e2e` and 1MB. Successful existing browser cases
+[ADR013 §7.3](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20) specifies `codemastery-e2e` and 1MB. Successful existing browser cases
 do not establish conformance to those two fixture inputs. This documentation
 reconciliation changes no runtime/test configuration.
 
@@ -641,7 +641,7 @@ after waits. Assert no child cascade, exact Enrollment reconciliation, one audit
 for a real hide and none for no-op, republish→hide auditing, and real failure after
 Course/Enrollment writes or audit with complete rollback. Configured security,
 pre-security form bypass and no-store apply only to the exact approved routes.
-IN21 exact report lookup is owned by ADR012 §23; privileged orchestration does not
+IN21 exact report lookup is owned by [ADR012 §23](decisions/interaction-and-administration.md#adr012-in21-exact-report-lookup--29-november-2026); privileged orchestration does not
 bypass concealment, terminal-state or exact-body admission rules.
 
 Reminder tests follow [ADR012 §24](decisions/interaction-and-administration.md#adr012-in08-implementation-decisions--29-november-2026).
@@ -726,7 +726,7 @@ atomic boundaries, not all profile-level evaluation.
 Settings tests use the exact normalized rational policy and canonical compact UTF-8
 GET body/strong ETag pair. Validate closed integer-only request/stored forms, GCD
 fractions and long cross-products without coercion/defaults. PUT follows effective
-ADR005 §§17–18: ownership, decoded semantic policy, required strong If-Match then
+[ADR005 §§17–18](decisions/adaptive-learning.md#adr005-ad08-bounded-execution-and-explainable-errors--29-november-2026): ownership, decoded semantic policy, required strong If-Match then
 optional weak If-None-Match against one fresh guarded state. Revalidate readiness
 for every true request, even no-op; false skips readiness, not a changed-threshold
 freeze. Any submitted Attempt or stored mastery, including explicit Unknown,
@@ -832,7 +832,7 @@ in the [record introduction](decisions/verification-and-evaluation.md).
 
 <a id="ct14-coverage-and-isolation-reconciliation--proposal"></a>
 
-- [CT14 coverage and isolation reconciliation — proposal](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#ct14-coverage-and-isolation-reconciliation--proposal).
+- [CT14 coverage and isolation reconciliation — proposal](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ct14-coverage-and-isolation-reconciliation--proposal).
 
 <a id="approved-au03-persistence-regression-test-placement"></a>
 
@@ -844,19 +844,17 @@ in the [record introduction](decisions/verification-and-evaluation.md).
 
 <a id="bounded-fe01-decisions-and-regression-coverage"></a>
 
-- [Bounded FE01 decisions and regression coverage](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/testing-contracts.md#bounded-fe01-decisions-and-regression-coverage).
+- [Bounded FE01 decisions and regression coverage](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#bounded-fe01-decisions-and-regression-coverage).
 
 
 <a id="latest-recorded-results"></a>
 
 ## Historical verification evidence
 
-Use the [complete revision-bound catalogue](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#historical-verification-evidence)
+Use the [complete original testing record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md)
 for exact runs, counts, revisions, negative controls, failures and actual AI/
-contributor/reviewer provenance. It consolidates the original pre-refactor
-`e14b16832875a44f70fa92b95c0c184858f304cc` evidence with main
-`490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`. Those are historical observations,
-not this PR's executions. Counts from overlapping selections are never additive;
+contributor/reviewer provenance; its dated sections are linked individually below.
+Those are historical observations, not this PR's executions. Counts from overlapping selections are never additive;
 isolated retries do not turn failed full runs into passes.
 
 | Evidence family | Material confidence boundary retained |
@@ -887,368 +885,368 @@ no current-head acceptance.
 
 <a id="fe03-implementation-regression-evidence--25-october-2026"></a>
 
-- [fe03 implementation regression evidence — 25 october 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe03-implementation-regression-evidence--25-october-2026).
+- [fe03 implementation regression evidence — 25 october 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe03-implementation-regression-evidence--25-october-2026).
 
 <a id="adr014-hybrid-authentication-verification--16-november-2026"></a>
 
-- [adr014 hybrid authentication verification — 16 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#adr014-hybrid-authentication-verification--16-november-2026).
+- [adr014 hybrid authentication verification — 16 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#adr014-hybrid-authentication-verification--16-november-2026).
 
 <a id="independent-review-remediation--17-november-2026"></a>
 
-- [independent review remediation — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#independent-review-remediation--17-november-2026).
+- [independent review remediation — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#independent-review-remediation--17-november-2026).
 
 <a id="second-independent-review-remediation--17-november-2026"></a>
 
-- [second independent review remediation — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#second-independent-review-remediation--17-november-2026).
+- [second independent review remediation — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#second-independent-review-remediation--17-november-2026).
 
 <a id="comprehensive-audit-remediation-a01-and-main-integration--17-november-2026"></a>
 
-- [comprehensive audit remediation a01 and main integration — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#comprehensive-audit-remediation-a01-and-main-integration--17-november-2026).
+- [comprehensive audit remediation a01 and main integration — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#comprehensive-audit-remediation-a01-and-main-integration--17-november-2026).
 
 <a id="uiux-r1-implementation-verification--6-november-2026"></a>
 
-- [uiux r1 implementation verification — 6 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#uiux-r1-implementation-verification--6-november-2026).
+- [uiux r1 implementation verification — 6 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#uiux-r1-implementation-verification--6-november-2026).
 
 <a id="production-activation-of-eligible-uiux-components--6-november-2026"></a>
 
-- [production activation of eligible uiux components — 6 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#production-activation-of-eligible-uiux-components--6-november-2026).
+- [production activation of eligible uiux components — 6 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#production-activation-of-eligible-uiux-components--6-november-2026).
 
 <a id="fe34-theme-system-verification--20-november-2026"></a>
 
-- [fe34 theme system verification — 20 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe34-theme-system-verification--20-november-2026).
+- [fe34 theme system verification — 20 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe34-theme-system-verification--20-november-2026).
 
 <a id="pr-273-u1u6-remediation-verification--25-november-2026"></a>
 
-- [pr 273 u1u6 remediation verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-273-u1u6-remediation-verification--25-november-2026).
+- [pr 273 u1u6 remediation verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-273-u1u6-remediation-verification--25-november-2026).
 
 <a id="fe15-consolidation-and-instructor-upstream-integration-verification--25-november-2026"></a>
 
-- [fe15 consolidation and instructor upstream integration verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe15-consolidation-and-instructor-upstream-integration-verification--25-november-2026).
+- [fe15 consolidation and instructor upstream integration verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe15-consolidation-and-instructor-upstream-integration-verification--25-november-2026).
 
 <a id="fe32-role-navigation-self-audit--25-november-2026"></a>
 
-- [fe32 role navigation self audit — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe32-role-navigation-self-audit--25-november-2026).
+- [fe32 role navigation self audit — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe32-role-navigation-self-audit--25-november-2026).
 
 <a id="fe32-r1b1-targeted-remediation--25-november-2026"></a>
 
-- [fe32 r1b1 targeted remediation — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe32-r1b1-targeted-remediation--25-november-2026).
+- [fe32 r1b1 targeted remediation — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe32-r1b1-targeted-remediation--25-november-2026).
 
 <a id="fe14-ir-04-storage-capability-gating--26-november-2026"></a>
 
-- [fe14 ir 04 storage capability gating — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe14-ir-04-storage-capability-gating--26-november-2026).
+- [fe14 ir 04 storage capability gating — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe14-ir-04-storage-capability-gating--26-november-2026).
 
 <a id="fe14-post-upstream-integration-verification--27-november-2026"></a>
 
-- [fe14 post upstream integration verification — 27 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe14-post-upstream-integration-verification--27-november-2026).
+- [fe14 post upstream integration verification — 27 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe14-post-upstream-integration-verification--27-november-2026).
 
 <a id="fe11-targeted-ir-01ir-02-remediation--28-november-2026"></a>
 
-- [fe11 targeted ir 01ir 02 remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe11-targeted-ir-01ir-02-remediation--28-november-2026).
+- [fe11 targeted ir 01ir 02 remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe11-targeted-ir-01ir-02-remediation--28-november-2026).
 
 <a id="fe13-final-targeted-remediation--29-november-2026"></a>
 
-- [fe13 final targeted remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe13-final-targeted-remediation--29-november-2026).
+- [fe13 final targeted remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe13-final-targeted-remediation--29-november-2026).
 
 <a id="fe13-independent-review-and-author-verified-remediation--29-november-2026"></a>
 
-- [fe13 independent review and author verified remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe13-independent-review-and-author-verified-remediation--29-november-2026).
+- [fe13 independent review and author verified remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe13-independent-review-and-author-verified-remediation--29-november-2026).
 
 <a id="fe13-production-completion-verification--29-november-2026"></a>
 
-- [fe13 production completion verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe13-production-completion-verification--29-november-2026).
+- [fe13 production completion verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe13-production-completion-verification--29-november-2026).
 
 <a id="fe18-ir-08-targeted-notice-scope-remediation--29-november-2026"></a>
 
-- [fe18 ir 08 targeted notice scope remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe18-ir-08-targeted-notice-scope-remediation--29-november-2026).
+- [fe18 ir 08 targeted notice scope remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe18-ir-08-targeted-notice-scope-remediation--29-november-2026).
 
 <a id="fe18-comprehensive-independent-review-and-remediation--29-november-2026"></a>
 
-- [fe18 comprehensive independent review and remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe18-comprehensive-independent-review-and-remediation--29-november-2026).
+- [fe18 comprehensive independent review and remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe18-comprehensive-independent-review-and-remediation--29-november-2026).
 
 <a id="fe18-graph-mapping-and-conditional-settings-author-verification--29-november-2026"></a>
 
-- [fe18 graph mapping and conditional settings author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe18-graph-mapping-and-conditional-settings-author-verification--29-november-2026).
+- [fe18 graph mapping and conditional settings author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe18-graph-mapping-and-conditional-settings-author-verification--29-november-2026).
 
 <a id="fe21-focused-final-delta-review-and-authorized-remediation--29-november-2026"></a>
 
-- [fe21 focused final delta review and authorized remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe21-focused-final-delta-review-and-authorized-remediation--29-november-2026).
+- [fe21 focused final delta review and authorized remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe21-focused-final-delta-review-and-authorized-remediation--29-november-2026).
 
 <a id="fe21-course-administration-author-verification--29-november-2026"></a>
 
-- [fe21 course administration author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe21-course-administration-author-verification--29-november-2026).
+- [fe21 course administration author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe21-course-administration-author-verification--29-november-2026).
 
 <a id="fe21-independent-review-and-authorized-remediation--29-november-2026"></a>
 
-- [fe21 independent review and authorized remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe21-independent-review-and-authorized-remediation--29-november-2026).
+- [fe21 independent review and authorized remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe21-independent-review-and-authorized-remediation--29-november-2026).
 
 <a id="fe22-moderation-author-verification--29-november-2026"></a>
 
-- [fe22 moderation author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe22-moderation-author-verification--29-november-2026).
+- [fe22 moderation author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe22-moderation-author-verification--29-november-2026).
 
 <a id="fe22-independent-review-and-targeted-remediation--29-november-2026"></a>
 
-- [fe22 independent review and targeted remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe22-independent-review-and-targeted-remediation--29-november-2026).
+- [fe22 independent review and targeted remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe22-independent-review-and-targeted-remediation--29-november-2026).
 
 <a id="fe22fe21-targeted-presentation-and-reliability-follow-up--29-november-2026"></a>
 
-- [fe22fe21 targeted presentation and reliability follow up — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe22fe21-targeted-presentation-and-reliability-follow-up--29-november-2026).
+- [fe22fe21 targeted presentation and reliability follow up — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe22fe21-targeted-presentation-and-reliability-follow-up--29-november-2026).
 
 <a id="pr-319-coderabbit-remediation--author-verification-29-november-2026"></a>
 
-- [pr 319 coderabbit remediation — author verification 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-319-coderabbit-remediation--author-verification-29-november-2026).
+- [pr 319 coderabbit remediation — author verification 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-319-coderabbit-remediation--author-verification-29-november-2026).
 
 <a id="fe10-pr-294-completion-and-author-self-audit--2930-november-2026"></a>
 
-- [fe10 pr 294 completion and author self audit — 2930 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe10-pr-294-completion-and-author-self-audit--2930-november-2026).
+- [fe10 pr 294 completion and author self audit — 2930 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe10-pr-294-completion-and-author-self-audit--2930-november-2026).
 
 <a id="fe10-pr-294-independent-incoming-review-and-direct-remediation--30-november-2026"></a>
 
-- [fe10 pr 294 independent incoming review and direct remediation — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe10-pr-294-independent-incoming-review-and-direct-remediation--30-november-2026).
+- [fe10 pr 294 independent incoming review and direct remediation — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe10-pr-294-independent-incoming-review-and-direct-remediation--30-november-2026).
 
 <a id="fe10-targeted-coderabbit-delta-remediation--30-november-2026"></a>
 
-- [fe10 targeted coderabbit delta remediation — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe10-targeted-coderabbit-delta-remediation--30-november-2026).
+- [fe10 targeted coderabbit delta remediation — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe10-targeted-coderabbit-delta-remediation--30-november-2026).
 
 <a id="as09-full-scope-author-verification--27-november-2026"></a>
 
-- [as09 full scope author verification — 27 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#as09-full-scope-author-verification--27-november-2026).
+- [as09 full scope author verification — 27 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#as09-full-scope-author-verification--27-november-2026).
 
 <a id="co09-protected-materials-qualification--25-november-2026"></a>
 
-- [co09 protected materials qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co09-protected-materials-qualification--25-november-2026).
+- [co09 protected materials qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#co09-protected-materials-qualification--25-november-2026).
 
 <a id="co12-publication-producer-qualification--25-november-2026"></a>
 
-- [co12 publication producer qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L2067-L2114).
+- [co12 publication producer qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md?plain=1#L2067-L2114).
 
 <a id="sh05-storage-adapter-qualification--25-november-2026"></a>
 
-- [sh05 storage adapter qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sh05-storage-adapter-qualification--25-november-2026).
+- [sh05 storage adapter qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#sh05-storage-adapter-qualification--25-november-2026).
 
 <a id="sd01sd02-seed-verification--30-october-2026"></a>
 
-- [sd01sd02 seed verification — 30 october 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sd01sd02-seed-verification--30-october-2026).
+- [sd01sd02 seed verification — 30 october 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#sd01sd02-seed-verification--30-october-2026).
 
 <a id="sd01sd03-final-dataset-completion-and-author-self-audit--28-november-2026"></a>
 
-- [sd01sd03 final dataset completion and author self audit — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sd01sd03-final-dataset-completion-and-author-self-audit--28-november-2026).
+- [sd01sd03 final dataset completion and author self audit — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#sd01sd03-final-dataset-completion-and-author-self-audit--28-november-2026).
 
 <a id="sd04-completion-and-author-self-audit--28-november-2026"></a>
 
-- [sd04 completion and author self audit — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sd04-completion-and-author-self-audit--28-november-2026).
+- [sd04 completion and author self audit — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#sd04-completion-and-author-self-audit--28-november-2026).
 
 <a id="pr-311-main-integration-and-independent-review--28-november-2026"></a>
 
-- [pr 311 main integration and independent review — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-311-main-integration-and-independent-review--28-november-2026).
+- [pr 311 main integration and independent review — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-311-main-integration-and-independent-review--28-november-2026).
 
 <a id="ft02-structural-fixture-verification--26-november-2026"></a>
 
-- [ft02 structural fixture verification — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#ft02-structural-fixture-verification--26-november-2026).
+- [ft02 structural fixture verification — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ft02-structural-fixture-verification--26-november-2026).
 
 <a id="co08-progress-completion-and-resume-verification--17-november-2026"></a>
 
-- [co08 progress completion and resume verification — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co08-progress-completion-and-resume-verification--17-november-2026).
+- [co08 progress completion and resume verification — 17 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#co08-progress-completion-and-resume-verification--17-november-2026).
 
 <a id="co03-and-co14-course-persistence-and-configuration-guard-verification--21-november-2026"></a>
 
-- [co03 and co14 course persistence and configuration guard verification — 21 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co03-and-co14-course-persistence-and-configuration-guard-verification--21-november-2026).
+- [co03 and co14 course persistence and configuration guard verification — 21 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#co03-and-co14-course-persistence-and-configuration-guard-verification--21-november-2026).
 
 <a id="co06-instructor-authoring-and-administrator-course-handoff-verification--22-november-2026"></a>
 
-- [co06 instructor authoring and administrator course handoff verification — 22 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co06-instructor-authoring-and-administrator-course-handoff-verification--22-november-2026).
+- [co06 instructor authoring and administrator course handoff verification — 22 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#co06-instructor-authoring-and-administrator-course-handoff-verification--22-november-2026).
 
 <a id="pr-265-independent-re-review-remediation-and-ct40-structure-projection--22-november-2026"></a>
 
-- [pr 265 independent re review remediation and ct40 structure projection — 22 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-265-independent-re-review-remediation-and-ct40-structure-projection--22-november-2026).
+- [pr 265 independent re review remediation and ct40 structure projection — 22 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-265-independent-re-review-remediation-and-ct40-structure-projection--22-november-2026).
 
 <a id="co15-atomic-lessonprogress-participant-verification--24-november-2026"></a>
 
-- [co15 atomic lessonprogress participant verification — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#co15-atomic-lessonprogress-participant-verification--24-november-2026).
+- [co15 atomic lessonprogress participant verification — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#co15-atomic-lessonprogress-participant-verification--24-november-2026).
 
 <a id="ad11-adaptive-decision-rules-verification--25-november-2026"></a>
 
-- [ad11 adaptive decision rules verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#ad11-adaptive-decision-rules-verification--25-november-2026).
+- [ad11 adaptive decision rules verification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ad11-adaptive-decision-rules-verification--25-november-2026).
 
 <a id="ad16-and-course-scope-author-verification--28-november-2026"></a>
 
-- [ad16 and course scope author verification — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
+- [ad16 and course scope author verification — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
 
 <a id="pr-314-ad08-completion-and-author-audit--29-november-2026"></a>
 
-- [pr 314 ad08 completion and author audit — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-314-ad08-completion-and-author-audit--29-november-2026).
+- [pr 314 ad08 completion and author audit — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-314-ad08-completion-and-author-audit--29-november-2026).
 
 <a id="pr-314-independent-review-main-integration-and-savepoint-remediation--29-november-2026"></a>
 
-- [pr 314 independent review main integration and savepoint remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-314-independent-review-main-integration-and-savepoint-remediation--29-november-2026).
+- [pr 314 independent review main integration and savepoint remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-314-independent-review-main-integration-and-savepoint-remediation--29-november-2026).
 
 <a id="pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026"></a>
 
-- [pr 321 ad13 and ad10 completion and author self audit — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026).
+- [pr 321 ad13 and ad10 completion and author self audit — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026).
 
 <a id="pr-321-final-independent-review-and-test-remediation--29-november-2026"></a>
 
-- [pr 321 final independent review and test remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-321-final-independent-review-and-test-remediation--29-november-2026).
+- [pr 321 final independent review and test remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-321-final-independent-review-and-test-remediation--29-november-2026).
 
 <a id="pr-321-targeted-coderabbit-remediation--29-november-2026"></a>
 
-- [pr 321 targeted coderabbit remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-321-targeted-coderabbit-remediation--29-november-2026).
+- [pr 321 targeted coderabbit remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-321-targeted-coderabbit-remediation--29-november-2026).
 
 <a id="pr-319-main-integration-and-ad321-final-d02-documentation-correction--29-november-2026"></a>
 
-- [pr 319 main integration and ad321 final d02 documentation correction — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-319-main-integration-and-ad321-final-d02-documentation-correction--29-november-2026).
+- [pr 319 main integration and ad321 final d02 documentation correction — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-319-main-integration-and-ad321-final-d02-documentation-correction--29-november-2026).
 
 <a id="in07-notifications--25-november-2026"></a>
 
-- [in07 notifications — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in07-notifications--25-november-2026).
+- [in07 notifications — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in07-notifications--25-november-2026).
 
 <a id="in20-pr-312-author-verification--28-november-2026"></a>
 
-- [in20 pr 312 author verification — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in20-pr-312-author-verification--28-november-2026).
+- [in20 pr 312 author verification — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in20-pr-312-author-verification--28-november-2026).
 
 <a id="in20-pr-312-independent-review-and-remediation--28-november-2026"></a>
 
-- [in20 pr 312 independent review and remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in20-pr-312-independent-review-and-remediation--28-november-2026).
+- [in20 pr 312 independent review and remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in20-pr-312-independent-review-and-remediation--28-november-2026).
 
 <a id="in15-full-scope-author-verification--29-november-2026"></a>
 
-- [in15 full scope author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in15-full-scope-author-verification--29-november-2026).
+- [in15 full scope author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in15-full-scope-author-verification--29-november-2026).
 
 <a id="in15-full-scope-independent-review-and-bounded-remediation--29-november-2026"></a>
 
-- [in15 full scope independent review and bounded remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in15-full-scope-independent-review-and-bounded-remediation--29-november-2026).
+- [in15 full scope independent review and bounded remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in15-full-scope-independent-review-and-bounded-remediation--29-november-2026).
 
 <a id="in15-targeted-coderabbit-remediation--29-november-2026"></a>
 
-- [in15 targeted coderabbit remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in15-targeted-coderabbit-remediation--29-november-2026).
+- [in15 targeted coderabbit remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in15-targeted-coderabbit-remediation--29-november-2026).
 
 <a id="in15-focused-final-micro-delta-independent-review--29-november-2026"></a>
 
-- [in15 focused final micro delta independent review — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in15-focused-final-micro-delta-independent-review--29-november-2026).
+- [in15 focused final micro delta independent review — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in15-focused-final-micro-delta-independent-review--29-november-2026).
 
 <a id="in15-late-coderabbit-dispatch-finding-and-bounded-author-remediation--29-november-2026"></a>
 
-- [in15 late coderabbit dispatch finding and bounded author remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in15-late-coderabbit-dispatch-finding-and-bounded-author-remediation--29-november-2026).
+- [in15 late coderabbit dispatch finding and bounded author remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in15-late-coderabbit-dispatch-finding-and-bounded-author-remediation--29-november-2026).
 
 <a id="in08-pr-323-author-verification--29-november-2026"></a>
 
-- [in08 pr 323 author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in08-pr-323-author-verification--29-november-2026).
+- [in08 pr 323 author verification — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in08-pr-323-author-verification--29-november-2026).
 
 <a id="in08-pr-323-latest-main-full-scope-independent-review--29-november-2026"></a>
 
-- [in08 pr 323 latest main full scope independent review — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in08-pr-323-latest-main-full-scope-independent-review--29-november-2026).
+- [in08 pr 323 latest main full scope independent review — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in08-pr-323-latest-main-full-scope-independent-review--29-november-2026).
 
 <a id="in08-pr-323-coderabbit-test-remediation-and-e2e-budget--30-november-2026"></a>
 
-- [in08 pr 323 coderabbit test remediation and e2e budget — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#in08-pr-323-coderabbit-test-remediation-and-e2e-budget--30-november-2026).
+- [in08 pr 323 coderabbit test remediation and e2e budget — 30 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#in08-pr-323-coderabbit-test-remediation-and-e2e-budget--30-november-2026).
 
 <a id="dp01-private-health-probe-verification--1-november-2026"></a>
 
-- [dp01 private health probe verification — 1 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-private-health-probe-verification--1-november-2026).
+- [dp01 private health probe verification — 1 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-private-health-probe-verification--1-november-2026).
 
 <a id="dp01-minimal-minio-server-qualification--1-november-2026"></a>
 
-- [dp01 minimal minio server qualification — 1 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-minimal-minio-server-qualification--1-november-2026).
+- [dp01 minimal minio server qualification — 1 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-minimal-minio-server-qualification--1-november-2026).
 
 <a id="dp01-minio-console-hardening-verification--2-november-2026"></a>
 
-- [dp01 minio console hardening verification — 2 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-minio-console-hardening-verification--2-november-2026).
+- [dp01 minio console hardening verification — 2 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-minio-console-hardening-verification--2-november-2026).
 
 <a id="dp01-pre-release-security-hardening-verification--2-november-2026"></a>
 
-- [dp01 pre release security hardening verification — 2 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-pre-release-security-hardening-verification--2-november-2026).
+- [dp01 pre release security hardening verification — 2 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-pre-release-security-hardening-verification--2-november-2026).
 
 <a id="dp01-independent-review-remediation-verification--3-november-2026"></a>
 
-- [dp01 independent review remediation verification — 3 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-independent-review-remediation-verification--3-november-2026).
+- [dp01 independent review remediation verification — 3 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-independent-review-remediation-verification--3-november-2026).
 
 <a id="dp01-post-merge-security-requalification--3-november-2026"></a>
 
-- [dp01 post merge security requalification — 3 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-post-merge-security-requalification--3-november-2026).
+- [dp01 post merge security requalification — 3 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-post-merge-security-requalification--3-november-2026).
 
 <a id="ct17-r2-executed-mechanism-qualification--10-november-2026"></a>
 
-- [ct17 r2 executed mechanism qualification — 10 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#ct17-r2-executed-mechanism-qualification--10-november-2026).
+- [ct17 r2 executed mechanism qualification — 10 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ct17-r2-executed-mechanism-qualification--10-november-2026).
 
 <a id="q03p6-focused-reproduction--10-november-2026"></a>
 
-- [q03p6 focused reproduction — 10 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#q03p6-focused-reproduction--10-november-2026).
+- [q03p6 focused reproduction — 10 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#q03p6-focused-reproduction--10-november-2026).
 
 <a id="fe24-ct34-r2-lifecycle-implementation--13-november-2026"></a>
 
-- [fe24 ct34 r2 lifecycle implementation — 13 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#fe24-ct34-r2-lifecycle-implementation--13-november-2026).
+- [fe24 ct34 r2 lifecycle implementation — 13 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#fe24-ct34-r2-lifecycle-implementation--13-november-2026).
 
 <a id="sh07-e2e-ci-first-executions--13-november-2026"></a>
 
-- [sh07 e2e ci first executions — 13 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#sh07-e2e-ci-first-executions--13-november-2026).
+- [sh07 e2e ci first executions — 13 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#sh07-e2e-ci-first-executions--13-november-2026).
 
 <a id="focused-review-remediation--23-november-2026"></a>
 
-- [focused review remediation — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#focused-review-remediation--23-november-2026).
+- [focused review remediation — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#focused-review-remediation--23-november-2026).
 
 <a id="independent-review-remediation--23-november-2026"></a>
 
-- [independent review remediation — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#independent-review-remediation--23-november-2026).
+- [independent review remediation — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#independent-review-remediation--23-november-2026).
 
 <a id="phase-4-release-pipeline-verification--23-november-2026"></a>
 
-- [phase 4 release pipeline verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#phase-4-release-pipeline-verification--23-november-2026).
+- [phase 4 release pipeline verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#phase-4-release-pipeline-verification--23-november-2026).
 
 <a id="release-admission-redesign-verification--23-november-2026"></a>
 
-- [release admission redesign verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#release-admission-redesign-verification--23-november-2026).
+- [release admission redesign verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#release-admission-redesign-verification--23-november-2026).
 
 <a id="dp01-release-image-security-remediation-verification--23-november-2026"></a>
 
-- [dp01 release image security remediation verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#dp01-release-image-security-remediation-verification--23-november-2026).
+- [dp01 release image security remediation verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#dp01-release-image-security-remediation-verification--23-november-2026).
 
 <a id="latest-authenticated-ci-evaluation-verification--24-november-2026"></a>
 
-- [latest authenticated ci evaluation verification — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#latest-authenticated-ci-evaluation-verification--24-november-2026).
+- [latest authenticated ci evaluation verification — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#latest-authenticated-ci-evaluation-verification--24-november-2026).
 
 <a id="review-remediation-f1-and-f2--24-november-2026"></a>
 
-- [review remediation f1 and f2 — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#review-remediation-f1-and-f2--24-november-2026).
+- [review remediation f1 and f2 — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#review-remediation-f1-and-f2--24-november-2026).
 
 <a id="second-independent-review-remediation-n1-and-n2--24-november-2026"></a>
 
-- [second independent review remediation n1 and n2 — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#second-independent-review-remediation-n1-and-n2--24-november-2026).
+- [second independent review remediation n1 and n2 — 24 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#second-independent-review-remediation-n1-and-n2--24-november-2026).
 
 <a id="phase-5-ssh-deployment-verification--23-november-2026"></a>
 
-- [phase 5 ssh deployment verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#phase-5-ssh-deployment-verification--23-november-2026).
+- [phase 5 ssh deployment verification — 23 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#phase-5-ssh-deployment-verification--23-november-2026).
 
 <a id="ci-package-index-remediation-qualification--25-november-2026"></a>
 
-- [ci package index remediation qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#ci-package-index-remediation-qualification--25-november-2026).
+- [ci package index remediation qualification — 25 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#ci-package-index-remediation-qualification--25-november-2026).
 
 <a id="pr-293-powershell-extraction-order-regression-remediation--26-november-2026"></a>
 
-- [pr 293 powershell extraction order regression remediation — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-293-powershell-extraction-order-regression-remediation--26-november-2026).
+- [pr 293 powershell extraction order regression remediation — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-293-powershell-extraction-order-regression-remediation--26-november-2026).
 
 <a id="pr-293-host-wrapper-pin-remediation-ir293-sec-01--26-november-2026"></a>
 
-- [pr 293 host wrapper pin remediation ir293 sec 01 — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-293-host-wrapper-pin-remediation-ir293-sec-01--26-november-2026).
+- [pr 293 host wrapper pin remediation ir293 sec 01 — 26 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-293-host-wrapper-pin-remediation-ir293-sec-01--26-november-2026).
 
 <a id="pr-312-backend-resource-lifecycle-remediation--28-november-2026"></a>
 
-- [pr 312 backend resource lifecycle remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-backend-resource-lifecycle-remediation--28-november-2026).
+- [pr 312 backend resource lifecycle remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-backend-resource-lifecycle-remediation--28-november-2026).
 
 <a id="pr-312-targeted-lifecycle-remediation--28-november-2026"></a>
 
-- [pr 312 targeted lifecycle remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-targeted-lifecycle-remediation--28-november-2026).
+- [pr 312 targeted lifecycle remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-targeted-lifecycle-remediation--28-november-2026).
 
 <a id="pr-312-main-integration--28-november-2026"></a>
 
-- [pr 312 main integration — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-main-integration--28-november-2026).
+- [pr 312 main integration — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-main-integration--28-november-2026).
 
 <a id="pr-312-integration-after-pr-313--28-november-2026"></a>
 
-- [pr 312 integration after pr 313 — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-integration-after-pr-313--28-november-2026).
+- [pr 312 integration after pr 313 — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-integration-after-pr-313--28-november-2026).
 
 <a id="pr-312-tinf-fd-01-direct-as08-settlement-remediation--28-november-2026"></a>
 
-- [pr 312 tinf fd 01 direct as08 settlement remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-tinf-fd-01-direct-as08-settlement-remediation--28-november-2026).
+- [pr 312 tinf fd 01 direct as08 settlement remediation — 28 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-tinf-fd-01-direct-as08-settlement-remediation--28-november-2026).
 
 <a id="pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026"></a>
 
-- [pr 312 jdbc lease retirement ci remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/testing.md#pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026).
+- [pr 312 jdbc lease retirement ci remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026).

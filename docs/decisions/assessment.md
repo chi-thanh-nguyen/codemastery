@@ -12,10 +12,10 @@ documentation assistance; no AI runtime was added.
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [ADR007 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
-| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
-| [ADR012 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR013 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR007 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
+| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 5 topic slices; unrelated decisions stay with their owning domain |
+| [ADR012 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR013 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -25,7 +25,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 | Record | Authority and scope |
 | --- | --- |
-| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L3-L67) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 9 November 2026; CP-019–CP-028 only. |
+| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L3-L67) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 9 November 2026; CP-019–CP-028 only. |
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 9 November 2026
 (Asia/Ho_Chi_Minh). Project Leader @chi-thanh-nguyen explicitly delegated technical
@@ -78,7 +78,7 @@ submission and before any future execution consumer. No Batch 2 member is repeat
 
 ## CT38.feature.quiz-expiry
 
-Original record: [3.2 CT38.feature.quiz-expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L119-L146).
+Original record: [3.2 CT38.feature.quiz-expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L119-L146).
 
 **CT38-QUIZ-EXPIRY-2026-11-09-r1; DELEGATED_APPROVED**, [CT38 #21](https://github.com/chi-thanh-nguyen/codemastery/issues/21).
 Strictly needed by CP-025; CT38.core supplies no quiz scheduling inputs. Approve
@@ -110,7 +110,7 @@ This specification task does not edit runtime configuration or .env.example.
 
 ## CT23.questions
 
-Original record: [4. CT23.questions](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L147-L180).
+Original record: [4. CT23.questions](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L147-L180).
 
 Assessment owns questions. Reuse V004 kinds/difficulties, nonblank prompt/options,
 ordered options and parallel correctOptions boolean mask; true_false uses exactly
@@ -148,7 +148,7 @@ fresh effective readiness, never rewrite stored settings/history/mastery.
 
 ## CT23.composition
 
-Original record: [5. CT23.composition](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L181-L203).
+Original record: [5. CT23.composition](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L181-L203).
 
 A Quiz belongs to one existing Course; title is nonblank, kind is exactly
 `diagnostic|practice|test`, timeLimitSeconds is a positive int. Create hidden, with
@@ -175,7 +175,7 @@ deferrable position uniqueness; no migration change.
 
 ## CT23.publication
 
-Original record: [6. CT23.publication](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L204-L223).
+Original record: [6. CT23.publication](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L204-L223).
 
 PUT publication uses the existing closed `PublicationWrite` request:
 `{"publicationStatus":"published"}` or `{"publicationStatus":"hidden"}`.
@@ -199,7 +199,7 @@ ACTIVE/COMPLETED self membership and published Quiz. No mastery gap hard-block.
 
 ## CT23.bindings and authoring API
 
-Original record: [7. CT23.bindings and authoring API](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L224-L266).
+Original record: [7. CT23.bindings and authoring API](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L224-L266).
 
 [OpenAPI](../api/openapi.yaml) owns the REST representations. ADR007's
 `APPROVED_NOT_IMPLEMENTED` label records the 9 November 2026 approval-time state.
@@ -250,7 +250,7 @@ AttemptService.hasSubmittedAttempts signatures/populations remain unchanged.
 
 ## CT04.start
 
-Original record: [8. CT04.start](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L267-L294).
+Original record: [8. CT04.start](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L267-L294).
 
 Self Learner only: CT01 trusted UUID, unchanged CT03 Course access, published Quiz
 within admitted Course. No instructor impersonation or body-supplied actor, time,
@@ -282,7 +282,7 @@ options, selected masks and timestamps; never correctOptions/isCorrect/score.
 
 ## CT04.submission and saved answers
 
-Original record: [9. CT04.submission and saved answers](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L295-L351).
+Original record: [9. CT04.submission and saved answers](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L295-L351).
 
 PUT answers and POST submit accept the same full `{answers:[{questionId,
 selectedOptions}]}` closed representation. Include exactly once **every captured
@@ -343,7 +343,7 @@ future mastery transaction; a compatible enclosing unit may include it later.
 
 ## CT04.expiry
 
-Original record: [10. CT04.expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L352-L385).
+Original record: [10. CT04.expiry](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L352-L385).
 
 Existing `AttemptAutoSubmitScheduler` discovers unsubmitted due attempts in
 ascending (expires_at, attempt UUID text), using server UTC and §3.2's explicit
@@ -381,7 +381,7 @@ worker behavior require real qualification; no latency SLA is fabricated.
 
 ## CT04.results
 
-Original record: [11. CT04.results](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L386-L411).
+Original record: [11. CT04.results](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L386-L411).
 
 Learner GET active attempt includes only captured question IDs/positions/prompts/
 options/selected masks and times. Derive display status from nullable submittedAt
@@ -411,7 +411,7 @@ Cache-Control no-store on all protected success/error responses.
 
 ## CT04.bindings, errors and compatibility
 
-Original record: [13. CT04.bindings, errors and compatibility](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/007-batch-03-contract-approvals.md#L461-L507).
+Original record: [13. CT04.bindings, errors and compatibility](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md?plain=1#L461-L507).
 
 Use existing QuizAttemptController, SubmitAttemptRequest and AttemptResponses;
 answer-save uses a nested request shape in SubmitAttemptRequest (no new file).
@@ -464,7 +464,7 @@ ETag/If-Match, which remain exclusive to that earlier operation.
 
 | Record | Authority and scope |
 | --- | --- |
-| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L3-L76) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 12 November 2026. Implementation-start permission is conditional on actual start prerequisites. |
+| [1. Authority, baseline and provenance](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L3-L76) | DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED, 12 November 2026. Implementation-start permission is conditional on actual start prerequisites. |
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 12 November 2026
 (Asia/Ho_Chi_Minh). Project Leader @chi-thanh-nguyen explicitly delegated technical
@@ -520,7 +520,7 @@ HARD predecessor. CT27 (graded event) and CT11.reminders stay in Batch 7.
 
 ## CT10.deadline
 
-Original record: [8. CT10.deadline](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L330-L363).
+Original record: [8. CT10.deadline](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L330-L363).
 
 `assignments.deadline_at` is an exclusive end instant. A submission or
 replacement is admitted only if **now < deadline_at**; equality is late.
@@ -558,7 +558,7 @@ these semantics.
 
 ## CT10.grading
 
-Original record: [9. CT10.grading](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L364-L395).
+Original record: [9. CT10.grading](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L364-L395).
 
 `grade_percentage` is a decimal from 0 to 100 inclusive with at most two fraction
 digits; more precision, strings, NaN or out-of-range values are 400 (never
@@ -594,7 +594,7 @@ belong to CT27 (Batch 7); no event payload or publication timing is approved her
 
 ## CT10.replacement
 
-Original record: [10. CT10.replacement](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L396-L411).
+Original record: [10. CT10.replacement](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L396-L411).
 
 One current submission per learner and assignment (V004 unique constraint).
 Before the deadline and while ungraded, `PUT` replaces the file: new key, new
@@ -614,7 +614,7 @@ admission remains a snapshot, as ADR001 §12.4 allows. No automatic retry.
 
 ## CT10.rest
 
-Original record: [12. CT10.rest](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L526-L561).
+Original record: [12. CT10.rest](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L526-L561).
 
 [OpenAPI](../api/openapi.yaml) owns the normative Batch 5 Assessment representations.
 `APPROVED_NOT_IMPLEMENTED` describes the 12 November 2026 approval-time state.
@@ -661,7 +661,7 @@ reported after commit.
 
 | Record | Authority and scope |
 | --- | --- |
-| [3.3 CT10.reminder-read — LD-07 option (a)](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#L155-L195) | CT10-REMINDER-READ-2026-11-15-r2: DELEGATED_APPROVED; complete authority and r1→r2 amendment scope in interaction-and-administration.md. |
+| [3.3 CT10.reminder-read — LD-07 option (a)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md?plain=1#L155-L195) | CT10-REMINDER-READ-2026-11-15-r2: DELEGATED_APPROVED; complete authority and r1→r2 amendment scope in interaction-and-administration.md. |
 
 **`CT10-REMINDER-READ-2026-11-15-r2` — DELEGATED_APPROVED** (r1 → r2, §21), [CT10 #136](https://github.com/chi-thanh-nguyen/codemastery/issues/136).
 Assessment owns deadlines (ADR001 producer ownership; ADR010 §8 left this choice to
@@ -708,7 +708,7 @@ REST exposure.
 
 | Record | Authority and scope |
 | --- | --- |
-| [19.3 CT23-PRACTICE-PROFILES-2026-11-15-r1 — Assessment read](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/013-batch-08-contract-approvals.md#L883-L906) | CT23-PRACTICE-PROFILES-2026-11-15-r1: DELEGATED_APPROVED under Leader E02 option (a) authorization; authority and consumer in adaptive-learning.md. |
+| [19.3 CT23-PRACTICE-PROFILES-2026-11-15-r1 — Assessment read](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md?plain=1#L883-L906) | CT23-PRACTICE-PROFILES-2026-11-15-r1: DELEGATED_APPROVED under Leader E02 option (a) authorization; authority and consumer in adaptive-learning.md. |
 
 **DELEGATED_APPROVED**, [CT23 #44](https://github.com/chi-thanh-nguyen/codemastery/issues/44).
 Add to existing `modules/assessment/application/service/QuizService.java`:

@@ -8,12 +8,12 @@ AUTH-SESSION-2026-11-16-r1 and its 16–17 November corrections govern session-b
 
 | Source | Revision and disposition | Effective scope |
 | --- | --- | --- |
-| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR006 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
-| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [ADR014 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
-| [ADR012 original](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR001 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR002 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR006 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 3 topic slices; unrelated decisions stay with their owning domain |
+| [ADR010 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
+| [ADR014 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 11 topic slices; unrelated decisions stay with their owning domain |
+| [ADR012 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -23,7 +23,7 @@ Original section numbers inside retained clauses identify the linked original re
 
 | Record | Authority and scope |
 | --- | --- |
-| [11. CT01 approved technical contract — protected integration pending](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/001-modular-monolith-module-boundaries.md#L172-L487) | CT01-2026-10-21-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED by the bounded effectiveness decision in governance.md. Session clauses are superseded only as AUTH-SESSION specifies. |
+| [11. CT01 approved technical contract — protected integration pending](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/001-modular-monolith-module-boundaries.md?plain=1#L172-L487) | CT01-2026-10-21-r1: DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED by the bounded effectiveness decision in governance.md. Session clauses are superseded only as AUTH-SESSION specifies. |
 
 ### Authority and unchanged baseline
 
@@ -324,7 +324,7 @@ service is added to the application.
 
 ## CT01.core — DELEGATED_APPROVED
 
-Original record: [CT01.core — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/002-interim-delegated-contracts.md#L35-L46).
+Original record: [CT01.core — DELEGATED_APPROVED](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md?plain=1#L35-L46).
 
 Registration/login email: trim outer whitespace, ASCII lowercase, require syntactically valid ASCII email with no remaining whitespace, consistent with V001 unique canonical email. Password: do not trim or normalize; minimum15 Unicode code points, maximum72 UTF-8 bytes; no character-class rules; reject overflow. displayName: trim, nonblank, maximum100 Unicode code points, no control characters. Learner self-registration only; no supplied role/status accepted. BCrypt $2b$, local work factor14: five measured verification samples median835.355ms, maximum836.828ms with Spring Security crypto7.1.1 on Java25; remeasure on target host before deployment. JJWT0.13.0 fixed HS256, hex-decoded JWT_SECRET exactly64 hexadecimal characters (32 random bytes supplied at runtime, no secret value here), issuer codemastery, audience codemastery-api, UUID subject, iat and exp required, lifetime PT15M, zero expiry clock skew; reject incorrect algorithm/signature/issuer/audience, future iat, expired token or absent claims. Effective account status and role are checked against Auth-owned data for each protected request; locked accounts cannot authenticate or use a token. POST /api/auth/register201 returns {id,displayName,role}; POST /api/auth/login200 returns {accessToken,tokenType:Bearer,expiresIn:900,user:{id,displayName,role}}. No registration auto-login. Role values Learner/Instructor/Administrator at public DTO boundary, mapped to existing learner/instructor/admin storage. Never log passwords/tokens. Generic401 for missing user, bad password or locked account; use an equally costly dummy verification for missing accounts. AuthService owns application orchestration, UserRepository stays inside Auth; transactional registration relies on DB uniqueness and safely maps races to409.
 
@@ -340,7 +340,7 @@ Deferred: Server logout/revocation and explicit acceptance of residual-token val
 
 ## Reset-only email architecture exception
 
-Original record: [7.1 Reset-only email architecture exception](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L288-L317).
+Original record: [7.1 Reset-only email architecture exception](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L288-L317).
 
 **ARCH-RESET-EMAIL-2026-11-09-r1 — LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION.**
 The Leader answered **“Authorize reset-only email exception and record”** after
@@ -374,7 +374,7 @@ contract is unchanged, including the explicit exposure gate in §9.4.
 
 ## CT02 recovery chain — approved after the explicit exception
 
-Original record: [9. CT02 recovery chain — approved after the explicit exception](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L418-L573).
+Original record: [9. CT02 recovery chain — approved after the explicit exception](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L418-L573).
 
 `CT02-DELIVERY-2026-11-09-r1`, `CT02-WORKFLOW-2026-11-09-r1`,
 `CT02-TOKEN-2026-11-09-r1` and `CT02-REST-2026-11-09-r1` are each
@@ -535,7 +535,7 @@ use; the exact CodeMastery values/semantics above come from this delegated decis
 
 ## AU07 implementation record and gate status — 12–13 November 2026
 
-Original record: [10. AU07 implementation record and gate status — 12–13 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/006-batch-02-contract-approvals.md#L574-L811).
+Original record: [10. AU07 implementation record and gate status — 12–13 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md?plain=1#L574-L811).
 
 This section records the AU07 implementation in
 [PR #239](https://github.com/chi-thanh-nguyen/codemastery/pull/239) and the Project
@@ -777,7 +777,7 @@ execution remains Leader-reserved under §10.2 item 2 and is not authorized.
 
 ## CT01.learner-names
 
-Original record: [3.1 CT01.learner-names](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/010-batch-05-contract-approvals.md#L79-L109).
+Original record: [3.1 CT01.learner-names](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md?plain=1#L79-L109).
 
 **`CT01-LEARNER-NAMES-2026-11-12-r1` — DELEGATED_APPROVED**, [CT01 #18](https://github.com/chi-thanh-nguyen/codemastery/issues/18).
 US-13 requires an Instructor to recognise who submitted; no approved read returns
@@ -814,7 +814,7 @@ Assessment. Auth @duyduyit and Course @TamiaoNguyen review.
 
 | Record | Authority and scope |
 | --- | --- |
-| [1. Authority, provenance and scope](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L3-L64) | AUTH-SESSION-2026-11-16-r1 and companions: DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED under the named Leader instruction. Dated branch-state observations are historical. |
+| [1. Authority, provenance and scope](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L3-L64) | AUTH-SESSION-2026-11-16-r1 and companions: DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED under the named Leader instruction. Dated branch-state observations are historical. |
 
 **DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED**, 16 November 2026
 (Asia/Ho_Chi_Minh). On that date the Project Leader and repository Owner
@@ -880,7 +880,7 @@ loopback ports.
 
 ## `AUTH-SESSION-2026-11-16-r1` — access JWT
 
-Original record: [3. `AUTH-SESSION-2026-11-16-r1` — access JWT](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L65-L73).
+Original record: [3. `AUTH-SESSION-2026-11-16-r1` — access JWT](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L65-L73).
 
 | Decision | Selection and rationale | Alternatives rejected |
 | --- | --- | --- |
@@ -893,7 +893,7 @@ Original record: [3. `AUTH-SESSION-2026-11-16-r1` — access JWT](https://github
 
 ## Refresh tokens, sessions and schema (V008)
 
-Original record: [4. Refresh tokens, sessions and schema (V008)](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L74-L134).
+Original record: [4. Refresh tokens, sessions and schema (V008)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L74-L134).
 
 **Token.** 32 bytes from `SecureRandom` (256 bits), carried only in the cookie as
 43-character unpadded base64url; only the canonical form is accepted. PostgreSQL stores
@@ -958,7 +958,7 @@ sign in again remain until another sign-in purges them (§12).
 
 ## Cookie transport, CSRF, Origin and CORS
 
-Original record: [5. Cookie transport, CSRF, Origin and CORS](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L135-L179).
+Original record: [5. Cookie transport, CSRF, Origin and CORS](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L135-L179).
 
 | Attribute | Selection |
 | --- | --- |
@@ -1007,7 +1007,7 @@ success or sign-in.
 
 ## Lifecycle interactions, errors and abuse controls
 
-Original record: [6. Lifecycle interactions, errors and abuse controls](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L180-L190).
+Original record: [6. Lifecycle interactions, errors and abuse controls](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L180-L190).
 
 | Event | Behavior |
 | --- | --- |
@@ -1022,7 +1022,7 @@ Original record: [6. Lifecycle interactions, errors and abuse controls](https://
 
 ## Supersession register
 
-Original record: [11. Supersession register](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L291-L310).
+Original record: [11. Supersession register](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L291-L310).
 
 Each entry supersedes only the quoted scope; the historical text stays in place.
 
@@ -1046,7 +1046,7 @@ Each entry supersedes only the quoted scope; the historical text stays in place.
 
 ## Residual risks, rollback and remaining gates
 
-Original record: [12. Residual risks, rollback and remaining gates](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L311-L352).
+Original record: [12. Residual risks, rollback and remaining gates](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L311-L352).
 
 Residual risks (**not accepted by the Leader**; recorded for review):
 
@@ -1096,7 +1096,7 @@ The following table records the original 16 November 2026 PR-branch disposition.
 Its pending-main wording is historical; it does not reverse the effective scoped
 session decisions above or establish independent acceptance.
 
-Original record: [13. Approval disposition](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L353-L369).
+Original record: [13. Approval disposition](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L353-L369).
 
 | Revision | Scope | Disposition |
 | --- | --- | --- |
@@ -1117,7 +1117,7 @@ Technical references (inform the analysis; approval comes from the authority in 
 
 ## Author self-review corrections — 16 November 2026
 
-Original record: [14. Author self-review corrections — 16 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L370-L403).
+Original record: [14. Author self-review corrections — 16 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L370-L403).
 
 The 16 November author self-review corrections keep all six revision IDs unchanged. Sign-in session locking and issuance are further refined by the 17 November rules below. Purge orders by expires_at/id and uses FOR UPDATE SKIP LOCKED. Trusted-origin comparison ignores ASCII case, matching Spring CORS. Secure __Host- mode applies whenever any configured origin is not HTTP loopback. Rollback through an older deploy.sh lacking r3 relation rows fails privilege verification and keeps ingress closed. Sign-out has the same 15-second request bound as refresh; a hung sign-in inside the Web Lock remains a recorded availability limitation. These are author corrections, not independent acceptance.
 
@@ -1125,7 +1125,7 @@ The 16 November author self-review corrections keep all six revision IDs unchang
 
 ## Independent review remediation — 17 November 2026
 
-Original record: [15. Independent review remediation — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L404-L489).
+Original record: [15. Independent review remediation — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L404-L489).
 
 The 17 November author remediation retains all revision IDs. BCrypt verification runs outside locks. Issuance locks exactly one User row FOR NO KEY UPDATE and then requires the stored hash to equal the verified hash and the account still to be active; a mismatch yields the generic 401 without issuance. The salted hash is the credential version. The same User-row lock serializes the 10-session cap. A same-account replacement occurs in that transaction; a cross-account replaced session is revoked first in its own single-row transaction, and issuance never locks a second User. Lock order is User → session → token; rotation, logout, purge and cross-account revoke lock session/token only and never wait for User. Password reset/request worker use FOR UPDATE on User; CT12 keeps its Administrator-id/target lock order, then revokes sessions. A reset/lock committed before issuance prevents issuance; an earlier session is revoked by reset; rotation versus reset ends revoked. No additional runtime grant is required beyond r2 UPDATE(password_hash). The cross-account availability residual remains unaccepted. F04/F05 frontend precedence and later N02/A01 recovery are retained in frontend.md. PostgreSQL/Vitest/native-Web-Lock failures and negative controls are dated original evidence, not independent acceptance of this consolidated text.
 
@@ -1133,7 +1133,7 @@ The 17 November author remediation retains all revision IDs. BCrypt verification
 
 ## Second independent review remediation — 17 November 2026
 
-Original record: [16. Second independent review remediation — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/014-hybrid-refresh-session-authentication.md#L490-L554).
+Original record: [16. Second independent review remediation — 17 November 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md?plain=1#L490-L554).
 
 Issuance time, session/token expiry and cookie Max-Age are sampled only after acquiring the User-row lock. The cap explicitly excludes the issuing session, retaining that session plus the newest nine others even on timestamp ties. A successful sign-in returns a session active at its transaction commit and never revoked by that same transaction; a later sign-in may revoke it normally. F01 credential revalidation, lock order and grants stay unchanged. The frontend N02 recovery is in frontend.md. Cross-account early revocation remains PENDING_LEADER_RISK_ACCEPTANCE: the browser holds A’s valid cookie, successfully verifies B’s password, then B issuance fails (reset, lock or stale verification); A remains revoked and must sign in again. The effect is availability only, not access gain. Moving revocation after commit could fail after success; locking both accounts reintroduces CT12 ordering risk. No acceptance is claimed.
 
@@ -1143,7 +1143,7 @@ Issuance time, session/token expiry and cookie Max-Age are sampled only after ac
 
 | Record | Authority and scope |
 | --- | --- |
-| [3.4 CT01.user-summaries](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/012-batch-07-contract-approvals.md#L196-L223) | CT01-USER-SUMMARIES-2026-11-15-r2: DELEGATED_APPROVED; full campaign authority and r2 refinement in interaction-and-administration.md. |
+| [3.4 CT01.user-summaries](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md?plain=1#L196-L223) | CT01-USER-SUMMARIES-2026-11-15-r2: DELEGATED_APPROVED; full campaign authority and r2 refinement in interaction-and-administration.md. |
 
 **`CT01-USER-SUMMARIES-2026-11-15-r2` — DELEGATED_APPROVED** (r1 → r2, §21), [CT01 #18](https://github.com/chi-thanh-nguyen/codemastery/issues/18).
 Q&A authors may be Learners or Instructors and audit actors are Administrators;
