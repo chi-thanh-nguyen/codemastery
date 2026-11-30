@@ -2753,9 +2753,12 @@ Scans validate pagination, identities and title/UUID order, reject observed
 population decreases, and allow Journey boundary repetition only when growth
 can shift the suffix. They inspect the initial page bound (at most 1000 pages),
 with a 30-second scan budget and reads capped at 10 seconds. Additional suffix
-pages cannot conceal a prefix-owned Course. Cleanup hides each registered Course
-through its owner API, independently verifies public 404 and catalogue exclusion,
-and preserves the non-journey identities and titles except those hidden. Baseline,
+pages cannot conceal a prefix-owned Course; this is not an atomic or global
+snapshot of the growing suffix. Cleanup hides each registered Course through its
+owner API, independently verifies public 404, and rejects hidden owned IDs in every
+scanned row regardless of title, including Courses hidden earlier in that cleanup.
+Rows shifted beyond the initial page range are outside the scan. Cleanup preserves
+the non-journey identities and titles except those hidden. Baseline,
 resource, reporting and lock-release failures remain observable; remaining cleanup
 steps are still attempted. External targets acquire no lock and run no cleanup.
 The helper regressions are in `fixtures/catalogue-isolation.test.mjs`.
