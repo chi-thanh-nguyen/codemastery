@@ -2734,19 +2734,53 @@ python3 fixtures/lifecycle.py inspect  # print this checkout's run record(s) (re
 node --test fixtures/*.test.mjs  # lifecycle regression tests (no real Docker, Vite or browser)
 ```
 
-**Shared catalogue isolation.** Population/pagination-sensitive cases use the
-`@catalogue-reader` tag; cases publishing a test-owned Course use
-`@catalogue-writer`. The automatic fixture in `auth-fixture.ts` uses
-`catalogue-isolation.mjs` to hold a shared/exclusive kernel lock in the disposable
-stack's temporary directory. Readers may overlap; publishers retain exclusivity
-through cleanup. Other cases retain normal parallel scheduling. Publishers register
-each created Course immediately with `catalogue.track(id, ownerHeaders)` and call
-`catalogue.recordPopulation()` after publication. Teardown hides every registered
-Course through the owner API, verifies public concealment and catalogue exclusion,
-and checks the original population. Test and cleanup errors are both retained.
-External targets never acquire this lock or run this cleanup. Kernel exclusion,
-cleanup failures/idempotency and method/path authorization classification are tested
-in `fixtures/catalogue-isolation.test.mjs` by the command above.
+**Shared catalogue isolation.** Population/pagination-sensitive cases use
+`@catalogue-reader`; non-journey publishers use `@catalogue-writer`. The automatic
+fixture in `auth-fixture.ts` holds a shared/exclusive kernel lock through
+`catalogue-isolation.mjs`: readers may overlap, and writers retain exclusivity
+through cleanup. Register every owned Course immediately with
+`catalogue.track(id, ownerHeaders)` and call `catalogue.recordPopulation()` after
+publication. Owned titles must sort before `~E2E Journey ` under `COLLATE "C"`.
+
+CT19/CT35 Journey Courses follow ADR013 §7.2: publish without this lock, do not
+register for per-Course cleanup, and keep the required title prefix, no
+`foundations` in title or description, and null prerequisite description. They
+form a concurrently growing suffix; a new Journey may interleave with existing
+Journeys. Exact population checks apply to the stable non-journey prefix, not
+the global total. The `catalogue-population` attachment records `fixtureRelative`.
+
+Scans validate pagination, identities and title/UUID order, reject observed
+population decreases, and allow Journey boundary repetition only when growth
+can shift the suffix. They inspect the initial page bound (at most 1000 pages),
+with a 30-second scan budget and reads capped at 10 seconds. Additional suffix
+pages cannot conceal a prefix-owned Course. Cleanup hides each registered Course
+through its owner API, independently verifies public 404 and catalogue exclusion,
+and preserves the non-journey identities and titles except those hidden. Baseline,
+resource, reporting and lock-release failures remain observable; remaining cleanup
+steps are still attempted. External targets acquire no lock and run no cleanup.
+The helper regressions are in `fixtures/catalogue-isolation.test.mjs`.
+
+**Selected learner cases (CT19).** `tests/learner-flow.spec.ts` implements L-A1–L-A5
+and L-N1–L-N4 under [ADR013 §§7, 18](decisions/013-batch-08-contract-approvals.md),
+retaining later session and authoring regressions. Preserve these discriminating
+oracles when changing fixtures: Resume targets a visited Lesson distinct from
+the first/completed and canonical-next Lessons; Quiz persistence and results
+cover every expected question ID and option vector, partial multiple-choice is
+incorrect, and the timer follows the actual attempt deadline. Assignment uses a
+generated PDF, a protected byte-identical storage round trip, the opaque grading
+precondition and an event-derived notification. Q&A checks the exact parent,
+reply/report target, receipt and reply-derived notification. Storage case inputs
+belong to [setup](setup.md#disposable-e2e-storage).
+
+**Unresolved catalogue contract wording.** ADR013 §7.2 still requires page 2 to
+use the same `N` as page 1. [PR #266, D-02](https://github.com/chi-thanh-nguyen/codemastery/pull/266)
+instead checks each render against its own total, with page 2's total no smaller,
+because Journey publication may occur between reads. This PR-specific decision
+is not a formal supersession of ADR013; an explicit scoped contract disposition
+remains required. Exact fixture order, search/filter and hidden-resource oracles
+remain unchanged. Review and execution evidence stay in the PR; implementation
+and documentation do not establish independent acceptance. CT20.F still requires
+evidence on the exact release commit; QA08 qualification remains separate.
 
 **Run lifecycle (`CT34-FIXTURES-2026-11-10-r2`).** `npm test`, `npm run test:chromium`
 and `npm run stack:down` enter through `fixtures/lifecycle.py` (Python 3, standard
@@ -3127,9 +3161,9 @@ test-count or coverage-percentage claim is made for them.
   above; the remaining scaffolds wait for their features and approved contracts.
 - **E2E.** The Playwright suite runs locally with Docker and in the required `E2E`
   check of the `CI E2E` workflow ([CI](#ci)), on all five projects against a disposable
-  stack. It covers the implemented learner flows and the Instructor course, skill-graph
-  and assessment authoring journey; `e2e/tests/adaptive-flow.spec.ts`
-  is empty, and new cases wait for their features and the CT19/CT35 selections.
+  stack. It implements the selected CT19 learner cases and the Instructor course,
+  skill-graph and assessment authoring journey; `e2e/tests/adaptive-flow.spec.ts`
+  remains empty. CT35 implementation and whole-suite acceptance are separate gaps.
   `firefox-desktop` first completed a recorded run in CI
   ([SH07 first executions](#sh07-e2e-ci-first-executions--13-november-2026)); it
   cannot launch on the recorded local macOS host.
@@ -6124,6 +6158,13 @@ Administrator mutation finishes without deadlock under `FOR NO KEY UPDATE`), B7-
 pointer and time and for `quiz_questions.position`). All remain specified, NOT_RUN.
 
 ## Batch 8 E2E selection, evaluation and Final coverage — specified, NOT_RUN
+
+This section preserves the 15 November 2026 specification baseline. Its
+implementation/execution statements are historical; current CT19 guidance is in
+[the E2E guide](#browser-harness-and-e2e-suite), with revision-specific evidence in
+[PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266). Effective
+selection and release obligations follow ADR013, including its later amendments;
+this historical summary does not supersede them.
 
 [ADR013](decisions/013-batch-08-contract-approvals.md) selects the Final E2E cases
 and evaluation procedures. **CT19:** the fourteen merged `learner-flow.spec.ts` tests

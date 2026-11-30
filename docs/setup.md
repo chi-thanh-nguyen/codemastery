@@ -698,6 +698,25 @@ PID-namespace identity); elsewhere automatic process recovery is unsupported and
 are preserved. Which hosts are actually qualified is recorded in
 [the FE24 testing record](testing.md#fe24-ct34-r2-lifecycle-implementation--13-november-2026).
 
+### Disposable E2E storage
+
+`e2e/fixtures/local-stack.ts` provisions one private MinIO and initializer pair per
+run using the digest-pinned images and unchanged initializer command from Compose
+([ADR013 §7.3](decisions/013-batch-08-contract-approvals.md)). The initializer and
+backend use `STORAGE_BUCKET=codemastery-e2e` and `STORAGE_REGION=us-east-1`; the
+backend also receives `STORAGE_ENDPOINT=http://minio:9000`,
+`STORAGE_PATH_STYLE_ACCESS=true` and explicit `MAX_UPLOAD_SIZE=1MB`. These are
+E2E case values, not production policy or changes to the application's `20MB` fallback.
+
+Root and application credentials are generated separately per run and passed
+through the environment. The backend receives only the application identity and
+starts after the initializer exits successfully; backend diagnostics redact generated
+database, JWT and storage credentials. Inventory-backed teardown and recovery own the pair
+and its anonymous volumes. External-target mode provisions no storage and skips
+fixture-dependent cases. See [the E2E guide](testing.md#browser-harness-and-e2e-suite)
+for commands, isolation and acceptance limits; execution evidence belongs to
+[PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266).
+
 ## CT17 Final binding status — 9 November 2026
 
 **10 November update:** [ADR009 §9](decisions/009-ct17-final-runtime-recovery.md#9-continuation-attestation-delegated-selections-and-executed-qualification)
@@ -3342,13 +3361,11 @@ duplicate direct bindings are unnecessary. Required validation, disabled behavio
 and production policy remain AS08-owned. The candidate's actual backend starts
 with these values; this does not qualify production scheduling or all AS08 flows.
 
-CT19 remains a separate discrepancy: ADR013 §7.3 requires bucket
-`codemastery-e2e` and explicit `MAX_UPLOAD_SIZE=1MB`; integrated shared storage
-uses `codemastery` and omits that explicit limit (application fallback `20MB`).
-No later scoped supersession was found in the current decision records or shared
-CI decisions. FE24/shared-fixture and FE25/CT19 owners must reconcile the learner
-L-N3 fixture before CT19/QA08 acceptance. FE14 small-PDF success does not establish
-that acceptance; this integration changes neither the contract nor shared policy.
+At this FE14 integration baseline, the shared bucket and implicit upload limit
+still differed from ADR013 §7.3. FE25 reconciles those inputs as described in
+[Disposable E2E storage](#disposable-e2e-storage); that discrepancy is
+historical, not a current setup instruction. FE14 small-PDF success alone does
+not establish CT19/QA08 acceptance or change production upload policy.
 
 All six original raw author/committer pairs already match the exact author of
 first FE14 commit `aba5e9ce879ef272e1ad4f2ded827ed7828ad6b3`:
