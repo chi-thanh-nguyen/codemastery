@@ -247,3 +247,69 @@ test('cleanup requires independent detail concealment and owned prefix membershi
     assert.deepEqual(await cleanup(owned, cleanupRequest(() => pageOf([]), { hide: async () => response({ id, title: journey(1).title }) })),
         [`Course ${id}: owned Course is not in the stable non-journey prefix`]);
 });
+
+// FE25-CRDELTA-01: exclusion is by identity, whatever title or classification a returned row carries.
+test('cleanup rejects a hidden owned identity returned under a journey title, on any scanned page and in any letter case', async () => {
+    const unrelated = Array.from({ length: 99 }, (_, n) => row(n));
+    const owned = { id, title: 'Owned Course' };
+    for (const [label, after] of [
+        ['first page', page => page === 0 ? pageOf([...unrelated, { id: id.toUpperCase(), title: `${JOURNEY_TITLE_PREFIX}L-N1 0` }], 101)
+            : pageOf([journey(100, 'L-N1 a')], 101, 1)],
+        ['later page', page => page === 0 ? pageOf([...unrelated, journey(100, 'L-N1 a')], 101)
+            : pageOf([{ id, title: `${JOURNEY_TITLE_PREFIX}L-N1 b` }], 101, 1)],
+    ]) {
+        const tracked = new OwnedCourses(); tracked.track(id, {});
+        let hidden = false;
+        const failures = await cleanup(tracked, cleanupRequest(page => hidden ? after(page)
+            : page === 0 ? pageOf([...unrelated, owned], 101) : pageOf([journey(100, 'L-N1 a')], 101, 1), {
+            hide: async () => { hidden = true; return response(owned); },
+        }));
+        assert.deepEqual(failures, [`Course ${id}: hidden Course remains in public catalogue`], label);
+    }
+});
+
+test('cleanup keeps every owned Course it already hid excluded while hiding the next one', async () => {
+    const unrelated = Array.from({ length: 98 }, (_, n) => row(n));
+    const first = { id, title: 'Owned Course A' }, second = { id: other, title: 'Owned Course B' };
+    const tracked = new OwnedCourses(); tracked.track(id, {}); tracked.track(other, {});
+    const hidden = new Set();
+    const failures = await cleanup(tracked, cleanupRequest(() => {
+        if (hidden.has(other)) return pageOf([...unrelated, { id: id.toUpperCase(), title: `${JOURNEY_TITLE_PREFIX}L-N1 x` }]);
+        return pageOf([...unrelated, ...[first, second].filter(course => !hidden.has(course.id))]);
+    }, { hide: async url => {
+        const owned = new URL(url).pathname.split('/')[4]; hidden.add(owned);
+        return response(owned === id ? first : second);
+    } }));
+    assert.deepEqual(failures, [`Course ${other}: hidden owned Course ${id} remains in public catalogue`]);
+});
+
+test('an identity repeated across pages after growth must keep its journey title', async () => {
+    const unrelated = Array.from({ length: 99 }, (_, n) => row(n)), a = journey(100, 'L-N1 a'), b = journey(101, 'L-N1 b');
+    // A non-journey identity reclassified as a journey row on a later page.
+    await assert.rejects(population(catalogue(page => page === 0 ? pageOf([...unrelated, a], 101)
+        : pageOf([{ id: unrelated[98].id, title: b.title }, journey(102, 'L-N1 c')], 102, 1))), /inconsistent catalogue identity/);
+    // A journey identity repeated under another journey title.
+    await assert.rejects(population(catalogue(page => page === 0 ? pageOf([...unrelated, a], 101)
+        : pageOf([{ id: a.id, title: `${JOURNEY_TITLE_PREFIX}L-N1 a2` }, b], 102, 1))), /inconsistent catalogue identity/);
+});
+
+test('realistic multi-resource cleanup removes each owned prefix identity amid journey growth and interleaving', async () => {
+    const unrelated = Array.from({ length: 98 }, (_, n) => row(n));
+    const first = { id, title: 'Owned Course A' }, second = { id: other, title: 'Owned Course B' };
+    const journeys = [journey(201, 'L-N1 b'), journey(202, 'L-N1 c')];
+    const tracked = new OwnedCourses(); tracked.track(id, {}); tracked.track(other.toUpperCase(), {});
+    const hidden = new Set(), calls = [];
+    const failures = await cleanup(tracked, cleanupRequest(page => {
+        calls.push(page);
+        // Read 4 is page 1 of the first verification: a journey Course published meanwhile sorts before b,
+        // so b is returned again at the page boundary, with the observed total grown from 101 to 102.
+        if (calls.length === 4) journeys.unshift(journey(200, 'L-N1 a'));
+        const rows = [...unrelated, ...[first, second].filter(course => !hidden.has(course.id)), ...journeys];
+        return pageOf(rows.slice(page * 100, page * 100 + 100), rows.length, page);
+    }, { hide: async url => {
+        const owned = new URL(url).pathname.split('/')[4].toLowerCase(); hidden.add(owned);
+        return response(owned === id ? first : second);
+    } }));
+    assert.deepEqual(failures, []);
+    assert.deepEqual(calls, [0, 1, 0, 1, 0, 1], 'baseline, then one complete verification per owned Course');
+});

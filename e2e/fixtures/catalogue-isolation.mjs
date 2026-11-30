@@ -106,10 +106,14 @@ const isJourney = course => course.title.startsWith(JOURNEY_TITLE_PREFIX);
  * Inspect only the initially observed pages: publications may insert anywhere in the journey
  * suffix, but cannot move the stable non-journey prefix. Newly added suffix pages are irrelevant
  * to that prefix. Bound even malformed/adversarial populations and every read's timeout.
- * Journey duplicates across page boundaries are possible ONLY when the population grew there.
+ * Journey duplicates across page boundaries are possible ONLY when the population grew there, and a
+ * repeated identity keeps its journey title. Returns the stable prefix (identity → title) and every
+ * identity in the scanned rows, whatever their title. Under the exclusive-writer invariant every
+ * non-journey row lies in a fixed prefix position inside the initial page range; a journey row shifted
+ * past that range by concurrent publications is outside this bounded scan.
  */
 async function catalogueSnapshot(request, api) {
-    const prefix = new Map();
+    const prefix = new Map(), seen = new Map();
     let pages = 1, previousTotal = null, last = null, journey = false;
     const deadline = Date.now() + 30_000;
     for (let page = 0; page < pages; page++) {
@@ -129,31 +133,36 @@ async function catalogueSnapshot(request, api) {
         const pageIds = new Set();
         let previous = null;
         for (const course of result.content) {
-            if (typeof course.title !== 'string' || pageIds.has(course.id.toLowerCase()))
+            const key = course.id.toLowerCase();
+            if (typeof course.title !== 'string' || pageIds.has(key))
                 throw new CleanupAssertionError('invalid catalogue pagination response');
-            pageIds.add(course.id.toLowerCase());
+            pageIds.add(key);
             if (previous && compare(previous, course) >= 0)
                 throw new CleanupAssertionError('invalid catalogue title/identity ordering');
             if (last && compare(last, course) >= 0 && !(grew && isJourney(last) && isJourney(course)))
                 throw new CleanupAssertionError('invalid catalogue page boundary ordering');
+            const earlier = seen.get(key);
+            // The boundary rule above admits a repeat only for journey rows after growth; it keeps its title.
+            if (earlier !== undefined && earlier !== course.title)
+                throw new CleanupAssertionError('inconsistent catalogue identity across pages');
+            seen.set(key, course.title);
             if (isJourney(course)) journey = true;
             else {
                 if (journey || Buffer.compare(Buffer.from(course.title), Buffer.from(JOURNEY_TITLE_PREFIX)) >= 0)
                     throw new CleanupAssertionError('a non-journey Course sorts after a journey Course; the fixture-relative population is undefined');
-                if (prefix.has(course.id.toLowerCase())) throw new CleanupAssertionError('duplicate non-journey Course identity');
-                prefix.set(course.id.toLowerCase(), course.title);
+                prefix.set(key, course.title);
             }
             previous = course;
             last = course;
         }
         previousTotal = result.totalElements;
     }
-    return prefix;
+    return { prefix, identities: new Set(seen.keys()) };
 }
 
 /** Exact population of the stable non-journey prefix; journey suffix order is not an invariant. */
 export async function fixtureRelativePopulation(request, api) {
-    return (await catalogueSnapshot(request, api)).size;
+    return (await catalogueSnapshot(request, api)).prefix.size;
 }
 
 export class OwnedCourses {
@@ -168,8 +177,9 @@ export class OwnedCourses {
         // Capture identities before hiding, so equal counts cannot conceal a replacement, growth
         // or loss of unrelated non-journey records. A failed baseline never prevents any hide.
         let expected = null;
+        const hiddenIds = new Set();
         if (this.#courses.size) {
-            try { expected = await catalogueSnapshot(request, api); }
+            try { expected = (await catalogueSnapshot(request, api)).prefix; }
             catch { failures.push('Catalogue cleanup baseline could not be established'); }
         }
         for (const [id, headers] of this.#courses) {
@@ -183,11 +193,15 @@ export class OwnedCourses {
                     || isJourney(course) || Buffer.compare(Buffer.from(course.title), Buffer.from(JOURNEY_TITLE_PREFIX)) >= 0)
                     throw new CleanupAssertionError('owned Course is not in the stable non-journey prefix');
                 expected?.delete(id.toLowerCase());
+                hiddenIds.add(id.toLowerCase());
                 const publicRead = await request.get(new URL(`/api/courses/${id}`, api).href, { timeout: 10_000 });
                 if (publicRead.status() !== 404) throw new CleanupAssertionError(`public detail returned ${publicRead.status()}, expected concealed 404`);
-                // Concealed detail alone does not prove exclusion; validate the complete stable prefix.
-                const actual = await catalogueSnapshot(request, api);
-                if (actual.has(id.toLowerCase())) throw new CleanupAssertionError('hidden Course remains in public catalogue');
+                // Concealed detail alone does not prove exclusion. Every Course this cleanup hid stays excluded
+                // by identity in every scanned row, whatever its title; then validate the stable prefix.
+                const { prefix: actual, identities } = await catalogueSnapshot(request, api);
+                if (identities.has(id.toLowerCase())) throw new CleanupAssertionError('hidden Course remains in public catalogue');
+                const remaining = [...hiddenIds].filter(key => identities.has(key));
+                if (remaining.length) throw new CleanupAssertionError(`hidden owned Course ${remaining.join(', ')} remains in public catalogue`);
                 if (expected && (actual.size !== expected.size || [...actual].some(([key, title]) => expected.get(key) !== title)))
                     throw new CleanupAssertionError('non-journey catalogue identities changed during cleanup');
             } catch (error) {

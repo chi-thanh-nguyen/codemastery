@@ -1063,10 +1063,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         };
         await expectResult();
         const result = await (await request.get(api(`${quizApi}/attempts/${attempt.attemptId}/result`), { headers: own })).json();
-        expect(result).toMatchObject({ attemptId: attempt.attemptId, status: 'submitted', scorePercentage: 75 });
-        expect(result.answers.map((answer: { questionId: string; prompt: string; correct: boolean; selectedOptions: boolean[] }) => ({
-            questionId: answer.questionId, prompt: answer.prompt, correct: answer.correct, selectedOptions: answer.selectedOptions,
-        }))).toEqual(plan.map((item, index) => ({ questionId: questionIds[index], prompt: item.prompt, correct: item.correct,
+        expect(result).toMatchObject({ attemptId: attempt.attemptId, quizId: quiz.id, courseId: course.id, attemptNumber: 1,
+            startedAt: attempt.startedAt, expiresAt: attempt.expiresAt, status: 'submitted', scorePercentage: 75 });
+        // The complete closed B3AttemptResult answer records, in captured position order (CT04).
+        expect(result.answers).toEqual(plan.map((item, index) => ({ questionId: questionIds[index], position: index + 1,
+            prompt: item.prompt, kind: item.kind, options: item.options, correct: item.correct,
             selectedOptions: item.options.map(option => item.choose.includes(option)),
         })));
 
@@ -1209,7 +1210,10 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         const receipt = await reportResponse.json();
         expect(receipt).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i),
             status: 'open', createdAt: expect.any(String) });
-        expect(Number.isFinite(Date.parse(receipt.createdAt)), 'report receipt has a valid creation instant').toBe(true);
+        // An RFC 3339 instant (OpenAPI date-time) from the server clock, not before the reported reply was created.
+        expect(receipt.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/);
+        expect(Date.parse(receipt.createdAt), 'the receipt is created for this report, after the reply').toBeGreaterThanOrEqual(Date.parse(reply.createdAt));
+        expect([asked.id, reply.id], 'the receipt identifies the report, not a post').not.toContain(receipt.id);
         await expect(dialog).toHaveCount(0);
         await expect(page.getByRole('status').filter({ hasText: 'Thanks. An administrator will review this report.' })).toBeVisible();
 
