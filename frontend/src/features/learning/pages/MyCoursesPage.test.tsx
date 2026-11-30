@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../app/providers/AuthProvider';
 import { CourseMembershipActions, MembershipTileMenu, MyCoursesPage } from './MyCoursesPage';
-import { getCourseMembership, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
+import { getCourseMembership, listMyCourseProgress, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
 import type { CourseMembership, MembershipPage } from '../types/learningTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
-vi.mock('../api/learningApi', () => ({ getCourseMembership: vi.fn(), getMyEnrolledCourses: vi.fn(), enrollInCourse: vi.fn(), leaveCourse: vi.fn() }));
+vi.mock('../api/learningApi', () => ({ getCourseMembership: vi.fn(), listMyCourseProgress: vi.fn(), getMyEnrolledCourses: vi.fn(), enrollInCourse: vi.fn(), leaveCourse: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const id = '00000000-0000-4000-8000-000000000001';
 const listing: MembershipPage = { content: [{ id, title: 'Programming', description: 'Foundations', instructorId: id, instructorDisplayName: 'Instructor', status: 'active' }], page: 0, size: 20, totalElements: 1, totalPages: 1 };
@@ -19,7 +19,8 @@ let host: HTMLDivElement, root: Root, auth: AuthContextValue;
 beforeEach(() => {
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     auth = { user: { id, displayName: 'Learner', role: 'Learner' }, generation: 1, isAuthenticated: true, restoring: false,
-        isCurrent: (generation) => generation === 1, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), consumeReturn: () => '/courses' };
+        isCurrent: (generation) => generation === 1, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/courses', consumeReturn: () => '/courses' };
+    vi.mocked(listMyCourseProgress).mockResolvedValue({content:[],page:0,size:100,totalElements:0,totalPages:0});
     vi.mocked(getCourseMembership).mockResolvedValue({ courseId: id, status: 'none' }); vi.mocked(getMyEnrolledCourses).mockResolvedValue(listing);
     vi.mocked(enrollInCourse).mockResolvedValue({ courseId: id, status: 'active' }); vi.mocked(leaveCourse).mockResolvedValue({ courseId: id, status: 'left' });
 });
@@ -55,7 +56,7 @@ it('offers sign-in to anonymous users and avoids calls for other roles', async (
 });
 it('shows actual My Courses results, refreshes and links to the membership detail', async () => {
     await mount(<MyCoursesPage />); expect(getMyEnrolledCourses).toHaveBeenCalledWith(0, 'joined', expect.objectContaining({ signal: expect.any(AbortSignal) })); expect(host.textContent).toContain('Programming');
-    expect(host.querySelector(`a[href="/courses/${id}"]`)).toBeTruthy(); vi.mocked(getMyEnrolledCourses).mockResolvedValue({ ...listing, content: [], totalElements: 0, totalPages: 0 });
+    expect(host.querySelector(`a[href="/courses/${id}/learn"]`)).toBeTruthy(); vi.mocked(getMyEnrolledCourses).mockResolvedValue({ ...listing, content: [], totalElements: 0, totalPages: 0 });
     await click('Refresh'); expect(host.textContent).toContain("You haven't joined a course yet");
 });
 it('suppresses stale My Courses responses after refresh and reports retryable failures', async () => {
@@ -253,3 +254,12 @@ describe('My courses page index follows the membership filter', () => {
         expect(where).toBe('/my-courses?status=left'); expect(pressed()).toBe('Left'); expect(shown()).toEqual(['left page 0']);
     });
 });
+
+it('joins one aggregate read for visible Active IDs despite mixed membership population',async()=>{
+    vi.mocked(getMyEnrolledCourses).mockResolvedValue({...listing,content:[listing.content[0],{...listing.content[0],id:'00000000-0000-4000-8000-000000000002',title:'Finished',status:'completed'},{...listing.content[0],id:'00000000-0000-4000-8000-000000000003',title:'Left course',status:'left'}],totalElements:3});
+    vi.mocked(listMyCourseProgress).mockResolvedValue({content:[{courseId:id,title:'Programming',membershipStatus:'active',completedLessons:1,totalLessons:2,progressPercentage:50,isComplete:false,nextLessonId:id}],page:0,size:100,totalElements:1,totalPages:1});
+    await mount(<MyCoursesPage/>);expect(listMyCourseProgress).toHaveBeenCalledExactlyOnceWith(0,100,expect.objectContaining({signal:expect.any(AbortSignal)}),[id]);expect(host.textContent).toContain('1 of 2 lessons · 50%');
+    expect(host.querySelector('a[href="/courses/00000000-0000-4000-8000-000000000003"]')).toBeTruthy();expect(host.querySelector('a[href="/courses/00000000-0000-4000-8000-000000000002/learn"]')).toBeTruthy();
+});
+it('progress failure leaves membership results and offers a real aggregate retry',async()=>{vi.mocked(listMyCourseProgress).mockRejectedValueOnce(new ApiError('network','failed'));await mount(<MyCoursesPage/>);expect(host.textContent).toContain('Programming');expect(host.textContent).toContain("Couldn't load course progress");await click('Try again');expect(listMyCourseProgress).toHaveBeenCalledTimes(2);expect(host.textContent).not.toContain("Couldn't load course progress");});
+it('does not request aggregate progress for Completed/Left-only pages',async()=>{vi.mocked(getMyEnrolledCourses).mockResolvedValue({...listing,content:[{...listing.content[0],status:'left'}]});await mount(<MyCoursesPage/>);expect(listMyCourseProgress).not.toHaveBeenCalled();});

@@ -10,6 +10,8 @@
 // It does not prove backend integration (see e2e/), screen-reader output or WCAG conformance.
 //
 // Usage (from frontend/):
+//   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
+//   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
 //   npm run test:browser                          # builds, serves on a free 127.0.0.1 port, Chromium
 //   npm run test:browser -- --engine all          # chromium, webkit and firefox in turn
 //   npm run test:browser -- --url http://127.0.0.1:4173/ --out /tmp/evidence --engine webkit
@@ -84,27 +86,45 @@ const courses = [
 ].sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 const summary = ({ prerequisiteDescription, ...rest }) => rest;
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function loginBody(role = 'Learner') {
+function loginBody(role = 'Learner', displayName = 'Harness Learner', sessionId = instructorId) {
     const iat = Math.floor(Date.now() / 1000);
-    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: instructorId, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`,
-        tokenType: 'Bearer', expiresIn: 900, user: { id: instructorId, displayName: 'Harness Learner', role } };
+    return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: instructorId, sid: sessionId, iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`,
+        tokenType: 'Bearer', expiresIn: 900, user: { id: instructorId, displayName, role } };
 }
 const problem = (status, detail, instance) => ({ status, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: { 400: 'Bad Request', 401: 'Unauthorized', 404: 'Not Found', 500: 'Internal Server Error' }[status], status, detail, instance }) });
 const ok = (value) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
 
 function createApi() {
-    const state = { requests: [], hold: null, fail: new Map(), memberships: new Map([[primaryId, 'active'], [courses[3].id, 'left']]) };
+    const state = { notifications: [], newAfterMarkAll: null, role: 'Learner', displayName: 'Harness Learner', sessionId: instructorId, restore: false, requests: [], hold: null, fail: new Map(), memberships: new Map([[primaryId, 'active'], [courses[3].id, 'left']]) };
     async function handle(route) {
         const request = route.request(), url = new URL(request.url()), p = url.pathname.replace(/^\/api/, '');
         state.requests.push(`${request.method()} ${url.pathname}${url.search}`);
         if (state.hold && state.hold.test(p)) { const release = await new Promise((resolve) => { state.release = resolve; }); if (release === 'abort') return route.abort(); }
         if (state.fail.has(p)) return route.fulfill(problem(state.fail.get(p), 'The request could not be completed.', url.pathname));
+        if (p === '/me/notifications/unread-count') return route.fulfill(ok({ unreadCount: state.notifications.filter((item) => !item.read).length }));
+        if (p === '/me/notifications' && request.method() === 'GET') {
+            const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('size'));
+            const rows = state.notifications.filter((item) => url.searchParams.get('unreadOnly') !== 'true' || !item.read);
+            return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
+        }
+        if (p === '/me/notifications/read-all' && request.method() === 'PUT') {
+            const markedCount = state.notifications.filter((item) => !item.read).length;
+            state.notifications.forEach((item) => { item.read = true; });
+            if (state.newAfterMarkAll) { state.notifications.unshift(state.newAfterMarkAll); state.newAfterMarkAll = null; }
+            return route.fulfill(ok({ markedCount }));
+        }
+        const notice = /^\/me\/notifications\/([^/]+)\/read$/.exec(p);
+        if (notice && request.method() === 'PUT') {
+            const item = state.notifications.find((item) => item.id === notice[1]);
+            if (!item) return route.fulfill(problem(404, 'Not found.', url.pathname));
+            item.read = true; return route.fulfill(ok(item));
+        }
         if (p === '/auth/login' && request.method() === 'POST') {
             const body = request.postDataJSON();
-            return body.password === 'wrong-password-123' ? route.fulfill(problem(401, 'Invalid email or password.', url.pathname)) : route.fulfill(ok(loginBody()));
+            return body.password === 'wrong-password-123' ? route.fulfill(problem(401, 'Invalid email or password.', url.pathname)) : route.fulfill(ok(loginBody(state.role, state.displayName, state.sessionId)));
         }
         // ADR014: the harness browser holds no refresh cookie, so the load-time session check is refused.
-        if (p === '/auth/refresh' && request.method() === 'POST') return route.fulfill(problem(401, 'Authentication failed.', url.pathname));
+        if (p === '/auth/refresh' && request.method() === 'POST') return state.restore ? route.fulfill(ok(loginBody(state.role, state.displayName, state.sessionId))) : route.fulfill(problem(401, 'Authentication failed.', url.pathname));
         if (p === '/courses' && request.method() === 'GET') {
             const q = (url.searchParams.get('q') || '').toLowerCase(), pre = url.searchParams.get('prerequisites') || 'any';
             const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20);
@@ -173,6 +193,64 @@ const sampleText = () => {
     return rows;
 };
 
+// Read painted pixels, not just computed outline properties: an ancestor can clip a valid outline.
+async function focusPaint(page, screenshotPath) {
+    await page.evaluate(() => document.fonts.ready);
+    // MUI focus state can settle after the key event. Read the pill that actually paints the ring.
+    await page.waitForFunction(() => {
+        const n = document.activeElement, pill = getComputedStyle(n, '::before');
+        return n.matches(':focus-visible') && getComputedStyle(n).outlineStyle === 'none' && pill.outlineStyle === 'solid' &&
+            Number.parseFloat(pill.outlineWidth) === 2 && Number.parseFloat(pill.outlineOffset) === 2;
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const readFocus = () => page.evaluate(() => {
+        const n = document.activeElement, r = n.getBoundingClientRect(), ring = getComputedStyle(n, '::before');
+        return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
+            width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
+            color: ring.outlineColor, style: ring.outlineStyle, ground: getComputedStyle(n.parentElement).backgroundColor };
+    });
+    // Screenshot capture can itself settle a pending font/layout update in WebKit. Discard only
+    // captures whose geometry/style changed during capture; missing paint never causes a retry.
+    let focus, png, settled = false, settlementAttempts = 0;
+    for (; settlementAttempts < 4; settlementAttempts++) {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const before = await readFocus();
+        png = (await page.screenshot({ path: screenshotPath, animations: 'disabled' })).toString('base64');
+        focus = await readFocus();
+        if (JSON.stringify(before) === JSON.stringify(focus)) { settled = true; break; }
+    }
+    assert(settled, 'focus geometry/style must settle across screenshot capture');
+    assert(focus.keyboard && focus.style === 'solid', 'a real keyboard focus indicator is active');
+    assert(focus.width >= 44 && focus.height >= 44, 'focus painting preserves the interactive target');
+    const painted = await page.evaluate(async ({ png, focus }) => {
+        const img = new Image(); img.src = `data:image/png;base64,${png}`; await img.decode();
+        const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+        const scaleX = img.naturalWidth / innerWidth, scaleY = img.naturalHeight / innerHeight;
+        const swatch = document.createElement('canvas'); swatch.width = swatch.height = 1;
+        const color = swatch.getContext('2d');
+        // System Highlight can be translucent; compare its painted composite on the track.
+        color.fillStyle = focus.ground; color.fillRect(0, 0, 1, 1);
+        const ground = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        color.fillStyle = focus.color; color.fillRect(0, 0, 1, 1);
+        const rgb = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        if (rgb.every((channel, index) => Math.abs(channel - ground[index]) <= 24)) throw new Error('Focus sampling cannot distinguish the ring from the track.');
+        const cx = (focus.x + focus.right) / 2, cy = (focus.y + focus.bottom) / 2;
+        const bands = { top: [cx - 1, focus.y, cx + 1, focus.y + 3], bottom: [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
+            left: [focus.x - 4, cy - 1, focus.x - 1, cy + 1], right: [focus.right + 1, cy - 1, focus.right + 3, cy + 1] };
+        return Object.fromEntries(Object.entries(bands).map(([edge, [left, top, right, bottom]]) => {
+            let found = false;
+            for (let y = Math.floor(top * scaleY); y <= Math.ceil(bottom * scaleY); y++) for (let x = Math.floor(left * scaleX); x <= Math.ceil(right * scaleX); x++) {
+                const pixel = ctx.getImageData(x, y, 1, 1).data;
+                if (rgb.every((channel, index) => Math.abs(channel - pixel[index]) <= 24)) found = true;
+            }
+            return [edge, found];
+        }));
+    }, { png, focus });
+    assert(Object.values(painted).every(Boolean), `${focus.label} has painted focus on all four edges: ${JSON.stringify({ focus, painted })}`);
+    return { ...focus, painted, settlementAttempts: settlementAttempts + 1 };
+}
+
 async function main() {
     const playwright = loadPlaywright();
     fs.mkdirSync(out, { recursive: true });
@@ -196,7 +274,14 @@ async function main() {
             dirty: (() => { try { return execFileSync('git', ['status', '--porcelain'], { cwd: frontendRoot, encoding: 'utf8' }).trim().length > 0; } catch { return null; } })(),
             baseUrl, api: 'Controlled page.route responses only; no backend', engines: [] };
         for (const engine of engines) {
-            const result = await runEngine(playwright, engine, baseUrl);
+            const fixtureUrl = flag('fixture-url');
+            if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
+            const result = args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            if (!result.launchError && result.passed.length + result.failed.length === 0) {
+                result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
+            }
+            // Error collection is a runner-wide gate even when --case excludes its named error check.
+            if (result.pageErrors?.length) result.failed.push({ name: 'uncaught page errors', error: JSON.stringify(result.pageErrors) });
             report.engines.push(result); failed += result.failed.length;
         }
     } finally {
@@ -1488,6 +1573,1294 @@ async function runEngine(playwright, engine, baseUrl) {
     return result;
 }
 
+
+/** Build the actual shell with synthetic route descriptors outside tracked source. */
+function createFE32Fixture(dist) {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'codemastery-fe32-fixture-'));
+    try {
+        fs.symlinkSync(path.join(frontendRoot, 'node_modules'), path.join(temp, 'node_modules'), 'dir');
+        const source = String.raw`import React, { useState, useEffect, useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ThemeProvider, CssBaseline, Button, MenuItem } from '@mui/material';
+import { BrowserRouter, useLocation, useNavigate } from 'react-router';
+import { DashboardLayout, Page } from '__FRONTEND__/src/layouts/DashboardLayout';
+import { AccountMenu, HeaderIconButton } from '__FRONTEND__/src/shared/components/AppHeader';
+import { PresentationIcon } from '__FRONTEND__/src/shared/components/PresentationIcon';
+import { roleNavigation, currentSection, notificationsAvailable } from '__FRONTEND__/src/routes/routePaths';
+import { appTheme, ThemePreferenceContext, readStoredThemePreference, readSystemScheme, applyThemeScheme, resolveThemeScheme, writeStoredThemePreference } from '__FRONTEND__/src/app/theme/theme';
+const paths:any = {
+ Learner:['/home','/my-courses','/courses/:courseId/learn'],
+ Instructor:['/teach','/teach/grading','/teach/grading/:submissionId','/teach/learners','/teach/courses/:courseId/learners'],
+ Administrator:['/admin','/admin/users','/admin/courses','/admin/reports','/admin/audit']
+};
+const routes:any = [{path:'/courses'},{path:'/courses/:courseId'},...Object.entries(paths).map(([role,ps]:any)=>({handle:{roles:[role]},children:ps.map((path:string)=>({path}))})),{path:'/notifications',handle:{roles:['Learner','Instructor']}}];
+function Shell(){
+ const location=useLocation(),navigate=useNavigate();const query=new URLSearchParams(location.search);const role:any=query.get('role')||'Administrator';
+ const long=query.get('name')!=='short';const name=long?'Alexandria Nguyễn Montgomery':'Alex Nguyen';
+ const selected=currentSection(location.pathname,role,routes);
+ const navItems=query.get('navigation')==='none'?[]:roleNavigation(role,routes).map(item=>({...item,icon:<PresentationIcon name={item.icon}/>}));
+ const go=(path:string)=>navigate(path+location.search);
+ return <DashboardLayout navItems={navItems} selectedNavId={selected} onNavSelect={go} brandHref={'/courses'+location.search} onBrandSelect={()=>go('/courses')}
+  headerUtilities={notificationsAvailable(role,routes)?<HeaderIconButton label="Notifications" icon="bell" href={'/notifications'+location.search} current={selected==='/notifications'} onClick={(e:any)=>{e?.preventDefault();go('/notifications')}}/>:undefined}
+  headerActions={<AccountMenu displayName={name} role={role} renderItems={close=><><MenuItem onClick={close}>Profile</MenuItem><MenuItem onClick={close}>Sign out</MenuItem></>}/>}
+ ><Page><h1>Future-capacity fixture: {role}</h1><p>Actual reviewed shell; synthetic delivered-route descriptors and content. No production activation.</p><Button onClick={()=>go('/unmatched')}>Unmatched fixture route</Button></Page></DashboardLayout>
+}
+function Fixture(){
+ const [preference,setPref]=useState(readStoredThemePreference),[systemScheme,setSystem]=useState(readSystemScheme);
+ const scheme=resolveThemeScheme(preference,systemScheme);
+ useLayoutEffect(()=>applyThemeScheme(scheme),[scheme]);
+ useEffect(()=>{let m=matchMedia('(prefers-color-scheme: dark)');let h=()=>setSystem(readSystemScheme());m.addEventListener('change',h);return()=>m.removeEventListener('change',h)},[]);
+ return <ThemePreferenceContext.Provider value={{preference,systemScheme,setPreference:(v:any)=>{setPref(v);writeStoredThemePreference(v)},previewPreference:null,setPreviewPreference:()=>{}}}><ThemeProvider theme={appTheme} defaultMode="light" storageManager={null} colorSchemeNode={null}><CssBaseline/><BrowserRouter><Shell/></BrowserRouter></ThemeProvider></ThemePreferenceContext.Provider>
+}
+createRoot(document.getElementById('root')!).render(<Fixture/>);
+`.replaceAll('__FRONTEND__', frontendRoot);
+        fs.writeFileSync(path.join(temp, 'fixture.tsx'), source);
+        fs.writeFileSync(path.join(temp, 'index.html'), fs.readFileSync(path.join(frontendRoot, 'index.html'), 'utf8').replace('/src/main.tsx', '/fixture.tsx'));
+        const config = `import { defineConfig } from ${JSON.stringify(path.join(frontendRoot, 'node_modules/vite/dist/node/index.js'))};
+import react from ${JSON.stringify(path.join(frontendRoot, 'node_modules/@vitejs/plugin-react/dist/index.js'))};
+export default defineConfig({root:${JSON.stringify(temp)},plugins:[react()],publicDir:${JSON.stringify(path.join(frontendRoot, 'public'))},build:{outDir:${JSON.stringify(dist)},emptyOutDir:true}});`;
+        fs.writeFileSync(path.join(temp, 'vite.config.mjs'), config);
+        execFileSync(process.execPath, [path.join(frontendRoot, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(temp, 'vite.config.mjs')], { cwd: frontendRoot, stdio: 'inherit' });
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+}
+
+/** B1-F01/F03: assert real rectangles and hit regions, not only document overflow. */
+async function workspaceGeometry(page) {
+    return page.evaluate(() => {
+        const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+        const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+        const header = document.querySelector('header');
+        const items = [...header.querySelectorAll('[data-nav-item]')].filter(visible);
+        const brand = header.querySelector('[aria-label="CodeMastery home"]');
+        const utilities = [...header.querySelectorAll('[aria-label^="Notifications"], [data-theme-control="button"], [data-account-menu]')].filter(visible);
+        const controls = [brand, ...items, ...utilities].filter((e) => e && visible(e));
+        const overlaps = [];
+        for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+            const a = box(controls[i]), b = box(controls[j]);
+            const width = Math.min(a.right, b.right) - Math.max(a.x, b.x), height = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+            if (width > .5 && height > .5) overlaps.push({ first: controls[i].getAttribute('aria-label') || controls[i].textContent, second: controls[j].getAttribute('aria-label') || controls[j].textContent, width, height });
+        }
+        const active = items.find((e) => e.getAttribute('aria-current') === 'page');
+        const reach = header.dataset.reachX === undefined ? null : Number(header.dataset.reachX);
+        const account = header.querySelector('[data-account-menu]');
+        return {
+            scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth,
+            effectiveScheme: document.documentElement.dataset.colorScheme,
+            frame: getComputedStyle(header).backgroundColor, fontsLoaded: document.fonts.check('16px "Google Sans Flex"'),
+            overlaps, reachError: active && reach !== null ? reach + 44 - (box(active).x - box(header).x + box(active).width / 2) : null,
+            reach, brand: brand && box(brand), utilities: utilities.map((e) => ({ name: e.getAttribute('aria-label'), box: box(e) })),
+            account: account && { box: box(account), role: account.children[1]?.lastElementChild?.textContent,
+                roleFits: account.children[1]?.lastElementChild?.scrollWidth <= account.children[1]?.lastElementChild?.clientWidth + 1 },
+            items: items.map((e) => {
+                const r = box(e);
+                const points = [[r.x + 1, r.y + r.height / 2], [r.x + r.width / 2, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2], [r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1]];
+                return { label: e.textContent.trim(), box: r, current: e.getAttribute('aria-current'), iconOnly: !!e.querySelector('.cm-visually-hidden'),
+                    clipped: e.scrollWidth > e.clientWidth + 1, hits: points.map(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit === e || e.contains(hit); }) };
+            }),
+        };
+    });
+}
+function assertWorkspaceGeometry(measured, width) {
+    assert(measured.scrollWidth <= measured.clientWidth + 1, 'horizontal document overflow');
+    assert.equal(measured.frame, 'rgb(10, 11, 15)');
+    assert(measured.fontsLoaded, 'font not loaded');
+    assert.deepEqual(measured.overlaps, [], 'overlapping shell controls');
+    if (width < 900) { assert.equal(measured.items.length, 0); assert.equal(measured.reach, null); return; }
+    for (const item of measured.items) {
+        assert(item.box.width >= 44 && item.box.height >= 44, `${item.label}: target below44x44`);
+        assert(Math.abs(item.box.height - 44) <= .5, `${item.label}: pill height`);
+        assert(item.hits.every(Boolean), `${item.label}: obstructed center/edge hit`);
+        assert(!item.clipped, `${item.label}: clipped`);
+        assert.equal(item.iconOnly, width < 1200 && item.current !== 'page', `${item.label}: responsive label`);
+    }
+    assert.equal(measured.items.filter((item) => item.current === 'page').length, 1);
+    assert(measured.reachError !== null && Math.abs(measured.reachError) <= 1, 'reach alignment');
+    if (measured.account) assert(measured.account.roleFits, 'account role clipped');
+}
+
+/** Focused FE32 regression mode; controlled APIs, actual production shell and a temporary full-capacity fixture. */
+async function runFE32Engine(playwright, engine, baseUrl, fixtureUrl, selection = 'all') {
+    const result = { engine, selection, version: null, passed: [], failed: [], notExercised: [], measurements: [] };
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const check = async (name, run) => {
+        try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); }
+        catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${String(error)}`); }
+    };
+    const ready = async (page) => { await page.locator('header').first().waitFor(); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); };
+    const longName = 'Alexandria Nguyễn Montgomery';
+    try {
+        for (const track of selection === 'focus' ? [] : ['production', 'future-fixture']) for (const role of track === 'production' ? ['Anonymous', 'Learner', 'Instructor', 'Administrator'] : ['Learner', 'Instructor', 'Administrator']) {
+            for (const width of [360, 899, 900, 1199, 1200, 1440]) for (const preference of ['light', 'dark', 'system']) {
+                const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: preference === 'system' ? 'dark' : 'light' });
+                await context.addInitScript((value) => localStorage.setItem('codemastery.theme', value), preference);
+                const api = createApi(); Object.assign(api.state, { role, displayName: longName, restore: role !== 'Anonymous' });
+                await context.route('**/api/**', api.handle);
+                const page = await context.newPage();
+                const route = track === 'production' ? '/courses' : (role === 'Learner' ? '/home' : role === 'Instructor' ? '/teach' : '/admin');
+                const name = `FE32 ${track} ${role} ${width} ${preference}`;
+                await check(name, async () => {
+                    await page.goto(new URL(route + (track === 'future-fixture' ? `?role=${role}` : ''), track === 'production' ? baseUrl : fixtureUrl).href);
+                    await ready(page);
+                    const measured = await workspaceGeometry(page);
+                    result.measurements.push({ name, track, role, width, height: 900, preference, route, measured });
+                    fs.writeFileSync(path.join(dir, `${track}-${role}-${width}-${preference}.json`), JSON.stringify(measured, null, 2));
+                    if ([360, 900, 1200, 1440].includes(width) && preference === 'light') await page.screenshot({ path: path.join(dir, `${track}-${role}-${width}.png`) });
+                    assertWorkspaceGeometry(measured, width);
+                    assert.equal(measured.effectiveScheme, preference === 'light' ? 'light' : 'dark');
+                    if (width < 900) {
+                        await page.getByRole('button', { name: 'Toggle navigation' }).click();
+                        await page.getByRole('radio', { name: 'Dark', exact: true }).scrollIntoViewIfNeeded();
+                        assert(await page.getByRole('radio', { name: 'Dark', exact: true }).isVisible());
+                        assert.equal(await page.locator('.MuiDrawer-paper [aria-current="page"]').count(), 1);
+                        await page.keyboard.press('Escape');
+                    }
+                });
+                await context.close();
+            }
+        }
+        // Every possible active full-menu item, with both short and long names, at the capacity boundaries.
+        for (const role of selection === 'focus' ? [] : ['Instructor', 'Administrator']) for (const width of [900, 1200]) for (const displayName of ['short', 'long']) {
+            const context = await browser.newContext({ viewport: { width, height: 900 } }), page = await context.newPage();
+            try {
+                await page.goto(new URL(`${role === 'Instructor' ? '/teach' : '/admin'}?role=${role}&name=${displayName}`, fixtureUrl).href); await ready(page);
+                const labels = await page.locator('header nav a').allTextContents();
+                for (const label of labels) await check(`FE32 active capacity ${role} ${width} ${displayName} ${label}`, async () => {
+                    const link = page.locator('header nav').getByRole('link', { name: label, exact: true });
+                    await link.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+                    const measured = await workspaceGeometry(page); assertWorkspaceGeometry(measured, width);
+                    result.measurements.push({ name: `active ${role} ${width} ${displayName} ${label}`, track: 'future-fixture', role, width, displayName, measured });
+                });
+            } finally { await context.close(); }
+        }
+        // The actual owned-Course route, with a held GET; a fixture heading cannot satisfy these checks.
+        for (const scenario of ['delayed', 'user-focus', 'user-input', 'navigation-away', 'session-replacement', 'background-refresh']) {
+            await check(`FE32 route focus ${scenario}`, async () => {
+                const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+                const api = createApi(); Object.assign(api.state, { role: 'Instructor', displayName: longName, restore: true });
+                await context.route('**/api/**', api.handle);
+                let hold = true, acknowledgeRead;
+                let readStarted = new Promise((done) => { acknowledgeRead = done; });
+                const heldReads = new Set();
+                const release = () => { hold = false; for (const done of heldReads) done(); heldReads.clear(); };
+                const armRead = () => { hold = true; readStarted = new Promise((done) => { acknowledgeRead = done; }); };
+                const waitForRead = async () => {
+                    let timeout;
+                    try {
+                        await Promise.race([readStarted, new Promise((_, reject) => {
+                            timeout = setTimeout(() => reject(new Error('owned Course GET did not start')), 7000);
+                        })]);
+                    } finally { clearTimeout(timeout); }
+                };
+                let course = { id: primaryId, title: 'Delayed owned Course', description: 'Synthetic Course for focus regression.', publicationStatus: 'hidden', prerequisiteDescription: null, chapters: [] };
+                await context.route('**/api/instructor/courses**', async (route) => {
+                    const p = new URL(route.request().url()).pathname;
+                    if (p === '/api/instructor/courses') return route.fulfill(ok({ content: [{ id: primaryId, title: course.title, description: course.description, publicationStatus: 'hidden' }], page: 0, size: 20, totalElements: 1, totalPages: 1 }));
+                    if (p.endsWith('/skill-graph')) return route.fulfill(ok({ courseId: primaryId, skills: [], prerequisites: [], mappings: [] }));
+                    if (p === `/api/instructor/courses/${primaryId}`) {
+                        if (route.request().method() === 'PUT') { course = { ...course, ...route.request().postDataJSON() }; return route.fulfill(ok(course)); }
+                        if (hold) await new Promise((done) => { heldReads.add(done); acknowledgeRead(); });
+                        return route.fulfill(ok(course)).catch(() => undefined);
+                    }
+                    return route.fallback();
+                });
+                const page = await context.newPage(); page.setDefaultTimeout(7000);
+                try {
+                    await page.goto(new URL('/teach', baseUrl).href); await page.getByRole('link', { name: new RegExp(course.title) }).click();
+                    // The route handler acknowledges its held request; no polling or timing guess.
+                    await waitForRead();
+                    const account = page.getByRole('button', { name: /^Account menu/ });
+                    if (scenario === 'user-focus' || scenario === 'user-input') {
+                        await account.focus();
+                        if (scenario === 'user-input') await page.keyboard.press('ArrowDown');
+                    }
+                    if (scenario === 'navigation-away') { await page.locator('header nav').getByRole('link', { name: 'Catalogue', exact: true }).click(); await ready(page); }
+                    if (scenario === 'session-replacement') {
+                        api.state.role = 'Learner'; api.state.sessionId = '00000000-0000-4000-8000-000000000099';
+                        // BroadcastChannel does not deliver to its sender, so send from a second document.
+                        const peer = await context.newPage(); await peer.goto(new URL('/preview', baseUrl).href);
+                        await peer.evaluate(() => { const channel = new BroadcastChannel('codemastery-auth'); channel.postMessage({ type: 'signed-in' }); channel.close(); }); await peer.close();
+                        await page.getByRole('heading', { name: "You don't have access to this page" }).waitFor();
+                    }
+                    release();
+                    if (scenario === 'navigation-away' || scenario === 'session-replacement') {
+                        await page.waitForTimeout(100); assert.equal(await page.getByRole('heading', { name: course.title, exact: true }).count(), 0);
+                    } else {
+                        const heading = page.getByRole('heading', { name: course.title, exact: true }); await heading.waitFor();
+                        const focused = await heading.evaluate((e) => e === document.activeElement);
+                        assert.equal(focused, scenario === 'delayed' || scenario === 'background-refresh');
+                        if (scenario === 'background-refresh') {
+                            await page.getByRole('button', { name: 'Settings', exact: true }).click();
+                            const description = page.getByLabel('Description');
+                            await description.fill('Acknowledged description');
+                            armRead();
+                            await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+                            await page.getByText('Settings saved. Refreshing course…', { exact: true }).waitFor();
+                            await waitForRead();
+                            await description.fill('Ongoing unsaved input');
+                            release();
+                            await page.waitForTimeout(150);
+                            assert(await description.evaluate((e) => e === document.activeElement), 'background GET stole input focus');
+                            assert.equal(await description.inputValue(), 'Ongoing unsaved input');
+                        }
+                    }
+                    await page.screenshot({ path: path.join(dir, `focus-${scenario}.png`) });
+                } finally { release(); await context.close(); }
+            });
+        }
+    } finally { await browser.close(); }
+    return result;
+}
+
+/** FE28: production notifications only, controlled REST doubles; backend evidence is separate. */
+async function runFE28Engine(playwright, engine, baseUrl) {
+    const result = { engine, version: null, passed: [], failed: [], measurements: [], notExercised: ['Real browser-to-backend delivery', 'VoiceOver/NVDA and physical devices'] };
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const check = async (name, run) => {
+        try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); }
+        catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${String(error)}`); }
+    };
+    const fixtures = () => Array.from({ length: 23 }, (_, index) => {
+        const date = new Date(); date.setDate(date.getDate() - (index < 2 ? 0 : index < 4 ? 1 : 7));
+        return { id: `00000000-0000-3000-8000-${String(index + 1).padStart(12, '0')}`, read: false, createdAt: date.toISOString(),
+            message: index === 0 ? `<b>Plain text</b>\n${'W'.repeat(180)} in "Course".` : `Notification ${index + 1} in "Programming".` };
+    });
+    const open = async (preference = 'light', width = 1280, role = 'Learner') => {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark' });
+        await context.addInitScript((value) => localStorage.setItem('codemastery.theme', value), preference);
+        const page = await context.newPage(), api = createApi(); api.state.role = role; api.state.notifications = fixtures();
+        await page.route('**/api/**', api.handle);
+        await page.goto(new URL('/login', baseUrl).href);
+        await page.locator('input[name="email"]').fill('synthetic@example.com'); await page.locator('input[name="password"]').fill('synthetic-password');
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await page.waitForURL((url) => url.pathname !== '/login');
+        return { context, page, api };
+    };
+    const ready = async (page) => { await page.locator('#notification-results').waitFor(); await page.waitForFunction(() => document.querySelector('#notification-results')?.getAttribute('aria-busy') === 'false'); await page.evaluate(() => document.fonts.ready); };
+    try {
+        await check('production journey: count-only shell, explicit reads, pagination, Unread and concurrent mark-all', async () => {
+            const { context, page, api } = await open();
+            try {
+                await page.getByRole('link', { name: 'Notifications, 23 unread', exact: true }).waitFor();
+                assert(!api.state.requests.some((value) => /GET \/api\/me\/notifications\?/.test(value)), 'Bell mounted without fetching a list');
+                await page.getByRole('link', { name: 'Notifications, 23 unread', exact: true }).click(); await ready(page);
+                assert.equal(await page.locator('h1').textContent(), 'Notifications');
+                assert.equal(await page.locator('header [aria-current="page"]').getAttribute('href'), '/notifications');
+                assert.equal(api.state.requests.filter((value) => value.startsWith('PUT ')).length, 0);
+                assert.equal(await page.locator('#notification-results li').count(), 20);
+                assert.equal(await page.locator('#notification-results a, #notification-results b').count(), 0);
+                assert.equal(await page.locator('#notification-results li p').first().evaluate((node) => getComputedStyle(node).fontSize), '18px');
+                await page.getByRole('button', { name: 'Go to page 2', exact: true }).click(); await ready(page);
+                assert.equal(await page.locator('#notification-results li').count(), 3);
+                await page.getByRole('button', { name: 'Unread', exact: true }).click(); await ready(page);
+                assert(api.state.requests.some((value) => value.includes('unreadOnly=true&page=0&size=20')));
+                await page.getByRole('button', { name: 'Mark as read', exact: true }).first().click();
+                await page.getByRole('link', { name: 'Notifications, 22 unread', exact: true }).waitFor(); await ready(page);
+                api.state.newAfterMarkAll = { id: '00000000-0000-3000-8000-999999999999', read: false, message: 'Concurrent new notification', createdAt: new Date().toISOString() };
+                await page.getByRole('button', { name: 'Mark all as read', exact: true }).click();
+                await page.getByText('Marked 22 notifications as read.', { exact: true }).waitFor();
+                await page.getByRole('link', { name: 'Notifications, 1 unread', exact: true }).waitFor(); await ready(page);
+                assert.equal(await page.locator('#notification-results li').count(), 1);
+                await page.getByRole('button', { name: 'All', exact: true }).click(); await ready(page);
+                assert.equal(await page.locator('#notification-results li p').nth(1).evaluate((node) => getComputedStyle(node).fontSize), '16px');
+                api.state.fail.set('/me/notifications/unread-count', 500);
+                await page.locator('header a[href="/courses"]').click();
+                await page.getByRole('link', { name: 'Notifications', exact: true }).waitFor();
+                assert.equal(await page.locator('header [aria-label*="unread"]').count(), 0);
+                assert.equal(await page.locator('[role="alert"]').count(), 0);
+            } finally { await context.close(); }
+        });
+        for (const preference of ['light', 'dark', 'system']) for (const width of [360, 768, 1024, 1280, 1440]) {
+            await check(`${preference} ${width}px: reflow, grouping, roles, keyboard and visible focus`, async () => {
+                const { context, page } = await open(preference, width);
+                try {
+                    await page.locator('header a[href="/notifications"]').click(); await ready(page);
+                    const overflow = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth, scheme: document.documentElement.dataset.colorScheme }));
+                    assert(overflow.scroll <= width + 1, JSON.stringify(overflow));
+                    assert.equal(overflow.scheme, preference === 'system' ? 'dark' : preference);
+                    assert.deepEqual(await page.locator('#notification-results h2').allTextContents(), ['Today', 'Yesterday', new Date(Date.now() - 7 * 86400000).toLocaleDateString('en-US', { dateStyle: 'medium' })]);
+                    const button = page.getByRole('button', { name: 'Unread', exact: true });
+                    await page.getByRole('button', { name: 'All', exact: true }).focus(); await page.keyboard.press('ArrowRight');
+                    await ready(page); assert.equal(await button.getAttribute('aria-pressed'), 'true');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Unread');
+                    const focus = await button.evaluate((node) => ({ outline: getComputedStyle(node).outlineStyle, width: getComputedStyle(node).outlineWidth, focus: node.matches(':focus-visible') }));
+                    assert(focus.focus && focus.outline !== 'none' && parseFloat(focus.width) >= 2, JSON.stringify(focus));
+                    const targets = await page.locator('#notification-results button').first().boundingBox(); assert(targets && targets.width >= 44 && targets.height >= 44);
+                    const colors = await page.evaluate(sampleText); const low = colors.filter((item) => contrast(item.color, item.bg) < (item.large ? 3 : 4.5)); assert.equal(low.length, 0, JSON.stringify(low));
+                    if (width >= 1024) {
+                        const order = await page.locator('header :is(a,button)[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')).filter((value) => /^(Notifications|Theme|Account menu)/.test(value)));
+                        assert(/^Notifications/.test(order[0]) && /^Theme/.test(order[1]) && /^Account menu/.test(order[2]), JSON.stringify(order));
+                    }
+                    await page.screenshot({ path: path.join(dir, `notifications-${preference}-${width}.png`), fullPage: true });
+                    result.measurements.push({ preference, width, overflow, focus });
+                } finally { await context.close(); }
+            });
+        }
+        await check('320px, System OS change, error/retry, zero-count disabling and preview isolation', async () => {
+            const { context, page, api } = await open('system', 320);
+            try {
+                await page.locator('header a[href="/notifications"]').click(); await ready(page);
+                await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+                api.state.fail.set('/me/notifications', 500); await page.getByRole('button', { name: 'Unread', exact: true }).click();
+                await page.getByRole('heading', { name: "Couldn't load notifications" }).waitFor(); api.state.fail.delete('/me/notifications');
+                await page.getByRole('button', { name: 'Try again', exact: true }).click(); await ready(page);
+                await page.getByRole('button', { name: 'Mark all as read', exact: true }).click(); await page.getByText('Marked 23 notifications as read.', { exact: true }).waitFor();
+                assert(await page.getByRole('button', { name: 'Mark all as read', exact: true }).isDisabled());
+                api.state.requests.length = 0;
+                await page.goto(new URL('/preview?screen=notifications', baseUrl).href); await page.locator('h1').filter({ hasText: 'Notifications' }).waitFor();
+                assert.equal(api.state.requests.length, 0); assert.equal(await page.locator('#notification-results a').count(), 0);
+            } finally { await context.close(); }
+        });
+        for (const role of ['Instructor', 'Administrator']) await check(`${role} production role boundary`, async () => {
+            const { context, page, api } = await open('light', 1280, role);
+            try {
+                if (role === 'Instructor') { await page.locator('header a[href="/notifications"]').click(); await ready(page); assert.equal(await page.locator('h1').textContent(), 'Notifications'); }
+                else { assert.equal(await page.locator('header a[href="/notifications"]').count(), 0); api.state.restore = true; api.state.requests.length = 0; await page.goto(new URL('/notifications', baseUrl).href); await page.getByRole('heading', { name: "You don't have access to this page" }).waitFor(); assert(!api.state.requests.some((value) => value.includes('/me/notifications'))); }
+            } finally { await context.close(); }
+        });
+    } finally { await browser.close(); }
+    return result;
+}
+
+/** Targeted FE28 independent-finding regressions, production build and controlled REST doubles. */
+async function runFE28RemediationEngine(playwright, engine, baseUrl) {
+    const result = { engine, version: null, passed: [], failed: [], measurements: [], focus: [], console: [], pageErrors: [], notExercised: ['Real backend (unchanged transport)', 'Screen readers, native zoom and physical devices'] };
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const baseline = args.includes('--reproduce');
+    const notice = (n) => ({ id: `00000000-0000-3000-8000-${String(n).padStart(12, '0')}`, message: `Remediation notification ${n}`, read: false, createdAt: new Date().toISOString() });
+    let serial = 0;
+    const check = async (name, run) => {
+        if (flag('case', '') && !name.includes(flag('case', ''))) { (result.skipped ??= []).push(name); return; }
+        try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); }
+        catch (error) { result.failed.push({ name, error: String(error), stack: error.stack }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+    };
+    const fresh = async ({ width = 1280, preference = 'light', role = 'Learner', count = undefined, size = 23 } = {}) => {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark' });
+        // A native modified click first opens an opaque about:blank document.
+        await context.addInitScript((value) => { if (location.protocol === 'http:' || location.protocol === 'https:') localStorage.setItem('codemastery.theme', value); }, preference);
+        await context.tracing.start({ screenshots: true, snapshots: true });
+        const api = createApi(); api.state.role = role; api.state.notifications = Array.from({ length: size }, (_, i) => notice(i + 1));
+        const page = await context.newPage(); page.setDefaultTimeout(7000);
+        const diagnostics = (tab) => {
+            tab.on('pageerror', (error) => result.pageErrors.push(String(error)));
+            tab.on('console', (message) => { if (message.type() === 'error') result.console.push(message.text()); });
+            tab.on('response', (response) => { if (response.status() >= 400) (result.httpErrors ??= []).push({ status: response.status(), path: new URL(response.url()).pathname }); });
+        };
+        diagnostics(page); context.on('page', diagnostics);
+        await context.route('**/api/**', api.handle);
+        const countState = { value: count };
+        await page.route('**/api/me/notifications/unread-count', (route) => countState.value === undefined ? route.fallback()
+            : countState.value === null ? route.fulfill(problem(500, 'Synthetic count failure', '/api/me/notifications/unread-count')) : route.fulfill(ok({ unreadCount: countState.value })));
+        await page.route(/\/api\/instructor\/courses(?:\?.*)?$/, (route) => route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })));
+        await page.goto(new URL('/login', baseUrl).href);
+        await page.locator('input[name="email"]').fill('synthetic@example.com'); await page.locator('input[name="password"]').fill('synthetic-password');
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.waitForURL((url) => url.pathname !== '/login');
+        // Successful ADR014 sign-in also installs a refresh-cookie session in a real browser.
+        api.state.restore = true;
+        await page.evaluate(() => document.fonts.ready);
+        return { context, page, api, countState, close: async (label) => { await context.tracing.stop({ path: path.join(dir, `${++serial}-${label}.zip`) }); await context.close(); } };
+    };
+    const ready = async (page) => { await page.locator('#notification-results').waitFor(); await page.waitForFunction(() => document.querySelector('#notification-results')?.getAttribute('aria-busy') === 'false'); };
+    const open = async (page) => { await page.locator('header a[href="/notifications"]').click(); await ready(page); };
+    const shot = (page, label) => page.screenshot({ path: path.join(dir, `${label}.png`), fullPage: true });
+    const focused = (page) => page.evaluate(() => { const el = document.activeElement, style = getComputedStyle(el); return { tag: el.tagName, id: el.id, label: el.getAttribute('aria-label'), text: el.textContent.slice(0, 100), visible: el.matches(':focus-visible'), outline: style.outlineStyle, outlineWidth: style.outlineWidth }; });
+    // Holds the next authoritative list read; release before closing the context even on assertion failure.
+    const holdList = async (page) => {
+        let release, started; const wait = new Promise((resolve) => { release = resolve; }), hit = new Promise((resolve) => { started = resolve; });
+        const handler = async (route) => { started(); await wait; await route.fallback().catch(() => undefined); };
+        await page.route('**/api/me/notifications?*', handler, { times: 1 });
+        return { release, hit };
+    };
+    const holdCount = async (page) => {
+        let release;
+        const wait = new Promise((resolve) => { release = resolve; });
+        const hit = page.waitForRequest('**/api/me/notifications/unread-count');
+        await page.route('**/api/me/notifications/unread-count', async (route) => { await wait; await route.fallback().catch(() => undefined); }, { times: 1 });
+        return { release, hit };
+    };
+    const keyboardFocus = async (page, target) => {
+        await target.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+        assert(await target.evaluate((node) => node === document.activeElement), 'keyboard traversal reaches the intended control');
+    };
+    try {
+        if (!baseline) await check('IR-FE28-D01 focused bell survives delayed count transitions and reconciliation', async () => {
+            const x = await fresh({ width: 360, size: 999 }); const { page, api } = x; let hold;
+            const verify = async (original, count, flow) => {
+                await page.getByRole('link', { name: count ? `Notifications, ${count} unread` : 'Notifications', exact: true }).waitFor();
+                const bell = page.locator('header a[href="/notifications"]');
+                const same = await bell.evaluate((node, old) => node === old && old.isConnected, original), focus = await focused(page);
+                result.focus.push({ scenario: 'IR-FE28-D01', flow, count, same, ...focus });
+                assert(same && focus.tag === 'A' && focus.label === (count ? `Notifications, ${count} unread` : 'Notifications'), JSON.stringify(focus));
+                assert(focus.visible && focus.outline !== 'none', 'asynchronous count updates preserve the visible bell focus');
+                assert.equal(await bell.getAttribute('aria-current'), new URL(page.url()).pathname === '/notifications' ? 'page' : null);
+                await page.keyboard.press('Tab'); assert.match((await focused(page)).label, /^Account menu,/, 'Tab continues to the next utility, without repeating the bell');
+                await original.dispose();
+            };
+            try {
+                // Settle bootstrap before installing a one-shot hold for the next supported refresh.
+                await page.getByRole('link', { name: 'Notifications, 999 unread', exact: true }).waitFor();
+                for (const count of [1000, 999, 1000, 0, 1000, null, 1000, 1001, 1100]) {
+                    if (count === null) api.state.fail.set('/me/notifications/unread-count', 500);
+                    else api.state.notifications = Array.from({ length: count }, (_, i) => notice(i + 1));
+                    hold = await holdCount(page);
+                    await page.locator(new URL(page.url()).pathname === '/notifications' ? 'header a[aria-label="CodeMastery home"]' : 'header a[href="/notifications"]').click();
+                    await hold.hit; await page.waitForFunction(() => document.activeElement?.tagName === 'H1');
+                    const bell = page.locator('header a[href="/notifications"]'); await keyboardFocus(page, bell);
+                    const original = await bell.elementHandle(); hold.release(); await verify(original, count, 'route refresh');
+                    api.state.fail.delete('/me/notifications/unread-count');
+                }
+                await ready(page); hold = await holdCount(page);
+                await keyboardFocus(page, page.getByRole('button', { name: 'Mark all as read', exact: true })); await page.keyboard.press('Space');
+                await hold.hit; await ready(page);
+                const bell = page.locator('header a[href="/notifications"]'); await keyboardFocus(page, bell);
+                const original = await bell.elementHandle(); hold.release(); await verify(original, 0, 'mark-all reconciliation');
+                assert.equal(api.state.requests.filter((request) => request.startsWith('PUT ')).length, 1, 'one explicit mutation, no replay');
+                await shot(page, 'D01-after-count-reconciliation');
+            } finally { hold?.release(); await x.close('D01-count-focus'); }
+        });
+        if (!baseline) await check('IR-FE28-D02 compact Home has a 44px target and operable edges', async () => {
+            for (const role of ['Learner', 'Instructor']) for (const preference of ['light', 'dark']) {
+                const x = await fresh({ width: 360, role, preference, count: 1000 });
+                try {
+                    await x.page.getByRole('link', { name: 'Notifications, 1000 unread', exact: true }).waitFor();
+                    for (const width of [320, 360, 389, 390, 400]) {
+                        await x.page.setViewportSize({ width, height: 900 }); await open(x.page);
+                        const geometry = await x.page.getByRole('link', { name: 'CodeMastery home', exact: true }).evaluate((home) => {
+                            const r = home.getBoundingClientRect(), point = { x: r.x + r.width / 2, y: r.y + 1 };
+                            return { x: r.x, y: r.y, width: r.width, height: r.height, point, hit: document.elementFromPoint(point.x, point.y)?.closest('a') === home };
+                        });
+                        result.measurements.push({ track: 'home-target', role, preference, width, count: 1000, home: geometry });
+                        assert(geometry.width >= 44 && geometry.height >= 44 && geometry.hit, JSON.stringify(geometry));
+                        await x.page.mouse.click(geometry.point.x, geometry.point.y);
+                        await x.page.waitForURL((url) => url.pathname === (role === 'Learner' ? '/home' : '/teach'));
+                        if (width === 360) await x.page.locator('header').first().screenshot({ path: path.join(dir, `D02-${role}-${preference}-360.png`) });
+                    }
+                } finally { await x.close(`D02-home-${role}-${preference}`); }
+            }
+        });
+        const themes = baseline ? ['light'] : ['light', 'dark', 'system'];
+        for (const role of baseline ? ['Learner'] : ['Learner', 'Instructor']) for (const preference of themes) {
+            await check(`IR-FE28-01 ${role} ${preference}: count geometry, hit testing and native navigation`, async () => {
+                const x = await fresh({ width: 360, preference, role, count: 100000 }); const { page, countState } = x;
+                const problems = [];
+                try {
+                    const counts = baseline ? [100000] : [0, 1, 9, 99, 999, 99999, 100000, 123456789, 2147483647, Number.MAX_SAFE_INTEGER, null];
+                    for (const width of baseline ? [360] : [320, 360, 390, 400, 599, 600, 768, 899, 900, 901, 1024, 1199, 1200, 1201, 1280, 1440]) {
+                        await page.setViewportSize({ width, height: 900 });
+                        // Full count matrix on narrow screens; breakpoint and desktop stress/zero/unknown fixtures.
+                        for (const count of counts.filter((n) => width <= 400 || [0, 100000, Number.MAX_SAFE_INTEGER, null].includes(n))) {
+                            countState.value = count;
+                            await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click();
+                            const bell = page.locator('header a[href="/notifications"]');
+                            await page.getByRole('link', { name: count ? `Notifications, ${count} unread` : 'Notifications', exact: true }).waitFor();
+                            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                            const measurement = await bell.evaluate((el) => {
+                                const rect = (node) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+                                const b = el.querySelector('span[aria-hidden]') || el.closest('[data-wide-header-badge]')?.querySelector(':scope > span[aria-hidden]'), badge = b && rect(b), target = rect(el), home = document.querySelector('header a[aria-label="CodeMastery home"]');
+                                const neighbors = [...el.closest('header').querySelectorAll('a,button')].filter((n) => n !== el && n.getBoundingClientRect().width > 0).map((n) => ({ name: n.getAttribute('aria-label') || n.textContent, rect: rect(n) }));
+                                const collisions = badge ? neighbors.filter(({ rect: r }) => Math.min(r.right, badge.right) - Math.max(r.x, badge.x) > .5 && Math.min(r.bottom, badge.bottom) - Math.max(r.y, badge.y) > .5) : [];
+                                const collision = collisions[0], point = collision && { x: (Math.max(collision.rect.x, badge.x) + Math.min(collision.rect.right, badge.right)) / 2, y: (Math.max(collision.rect.y, badge.y) + Math.min(collision.rect.bottom, badge.bottom)) / 2 };
+                                const text = b && document.createRange(); if (text) text.selectNodeContents(b);
+                                return { target, badge, badgeText: b?.textContent, textWidth: text?.getBoundingClientRect().width, home: rect(home), collisions, point, hit: point && document.elementFromPoint(point.x, point.y)?.closest('a')?.getAttribute('href'), scroll: document.documentElement.scrollWidth, width: innerWidth, scheme: document.documentElement.dataset.colorScheme,
+                                    order: [...el.closest('header').querySelectorAll(':is(a,button)[aria-label]')].map((n) => n.getAttribute('aria-label')).filter((name) => /^(Notifications|Theme|Account menu)/.test(name)) };
+                            });
+                            const receipt = { role, preference, count, width, ...measurement }; result.measurements.push(receipt);
+                            assert(measurement.target.width >= 44 && measurement.target.height >= 44, '44px bell target');
+                            assert(/^Notifications/.test(measurement.order[0]) && /^Account menu/.test(measurement.order.at(-1)), 'utility order');
+                            if (width >= 900) assert(/^Theme/.test(measurement.order[1]), 'Theme stays between bell and account');
+                            assert.equal(measurement.scheme, preference === 'system' ? 'dark' : preference);
+                            assert.equal(measurement.badgeText ?? null, count ? String(count) : null, 'exact visible count; zero/unknown hidden');
+                            if (measurement.badge) {
+                                assert(measurement.badge.x >= 0 && measurement.badge.right <= width + .5, 'badge inside viewport');
+                                assert(measurement.textWidth <= measurement.badge.width, 'digits not clipped');
+                            }
+                            assert(measurement.scroll <= width + 1, 'no horizontal overflow');
+                            if (measurement.collisions.length) {
+                                await shot(page, `before-collision-${width}-${count}`);
+                                await page.mouse.click(measurement.point.x, measurement.point.y);
+                                await page.waitForURL('**/notifications'); receipt.collisionClickPath = new URL(page.url()).pathname;
+                                problems.push(receipt); continue;
+                            }
+                            // Click the historical collision side of Home, not just its centre.
+                            const home = measurement.home;
+                            await page.mouse.click(home.right - 3, home.y + Math.min(11, home.height / 2));
+                            await page.waitForURL((url) => url.pathname === (role === 'Learner' ? '/home' : '/teach'));
+                            receipt.homeClickPath = new URL(page.url()).pathname;
+                            await bell.click(); await ready(page); receipt.bellClickPath = new URL(page.url()).pathname;
+                            assert.equal(await bell.getAttribute('aria-current'), 'page');
+                            if ([320, 360, 1280].includes(width) && count === 100000) await shot(page, `header-${role}-${preference}-${width}`);
+                        }
+                    }
+                    assert.equal(problems.length, 0, JSON.stringify(problems));
+                    if (preference === 'system' && !baseline) { await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(() => document.documentElement.dataset.colorScheme === 'light'); }
+                } finally { await x.close(`header-${role}-${preference}`); }
+            });
+        }
+        if (!baseline) await check('supplemental header containment and glyph at breakpoint boundaries', async () => {
+            for (const role of ['Learner', 'Instructor']) for (const preference of ['light', 'dark']) {
+                const x = await fresh({ role, preference, width: 320, count: Number.MAX_SAFE_INTEGER });
+                try {
+                    await x.page.getByRole('link', { name: `Notifications, ${Number.MAX_SAFE_INTEGER} unread`, exact: true }).waitFor();
+                    for (const width of [320, 360, 390, 400, 599, 600, 899, 900, 901, 1199, 1200, 1201, 1280, 1440]) {
+                        await x.page.setViewportSize({ width, height: 900 });
+                        await x.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                        const geometry = await x.page.locator('header a[href="/notifications"]').evaluate((button) => {
+                            const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+                            const intersects = (a,b) => Math.min(a.right,b.right)-Math.max(a.x,b.x) > .5 && Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y) > .5;
+                            const wrapper = button.closest('[data-wide-header-badge]'), badge = wrapper.querySelector(':scope > span[aria-hidden]'), b = rect(badge), target = rect(button), glyph = rect(button.querySelector('svg'));
+                            const neighbors = [...button.closest('header').querySelectorAll('a,button')].filter((n) => n !== button && n.getBoundingClientRect().width > 0).map((n) => ({ name: n.getAttribute('aria-label') || n.textContent, rect: rect(n) }));
+                            const points = [b.x+1,b.right-1].map((x) => ({ x, y: (b.y+b.bottom)/2 }));
+                            return { badge: b, target, glyph, wrapper: rect(wrapper), neighbors, collisions: neighbors.filter((n) => intersects(n.rect,b) || intersects(n.rect,target)), glyphCollision: intersects(b,glyph), hitEdges: points.map((p) => document.elementFromPoint(p.x,p.y)?.closest('a,button')?.getAttribute('aria-label') ?? null), scroll: document.documentElement.scrollWidth, width: innerWidth, glyphVisibility: getComputedStyle(button.querySelector('svg')).visibility };
+                        });
+                        result.measurements.push({ track: 'containment', role, preference, width, count: Number.MAX_SAFE_INTEGER, ...geometry });
+                        assert.equal(geometry.collisions.length, 0, JSON.stringify(geometry));
+                        assert(!geometry.glyphCollision && geometry.glyphVisibility === 'visible', 'full count cannot cover the bell glyph');
+                        assert(geometry.badge.x >= geometry.wrapper.x && geometry.badge.right <= geometry.wrapper.right+.5 && geometry.badge.y >= 0, 'badge contained in reserved space and header');
+                        assert(geometry.wrapper.right <= width+.5 && geometry.scroll <= width+1, 'reserved utility fits the viewport');
+                        assert(geometry.hitEdges.every((name) => name === null || name.startsWith('Notifications')), 'badge edges do not hit a neighbour');
+                        for (const neighbor of geometry.neighbors) assert(neighbor.rect.x >= -.5 && neighbor.rect.right <= width+.5, JSON.stringify(neighbor));
+                        if ([320,360,1280].includes(width)) await x.page.locator('header').first().screenshot({ path: path.join(dir, `header-stress-${role}-${preference}-${width}.png`) });
+                    }
+                } finally { await x.close(`containment-${role}-${preference}`); }
+            }
+        });
+        if (!baseline) await check('supplemental Instructor native modified click and dirty-editor interception', async () => {
+            const x = await fresh({ role: 'Instructor', width: 360, count: 100000 });
+            try {
+                await x.page.locator('main header').getByRole('link', { name: 'Create course', exact: true }).click();
+                await x.page.getByRole('textbox', { name: /Course title/ }).fill('Synthetic unsaved notification regression');
+                x.api.state.restore = true;
+                const bell = x.page.locator('header a[href="/notifications"]'), popup = x.context.waitForEvent('page');
+                await bell.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+                const other = await popup; await other.waitForURL('**/notifications'); await ready(other);
+                assert.equal(new URL(x.page.url()).pathname, '/teach/courses/new');
+                assert.equal(await x.page.getByRole('textbox', { name: /Course title/ }).inputValue(), 'Synthetic unsaved notification regression');
+                await other.close();
+                await bell.click(); await x.page.getByRole('dialog', { name: 'Leave without saving?', exact: true }).waitFor();
+                await x.page.getByRole('button', { name: 'Stay', exact: true }).click();
+                assert.equal(new URL(x.page.url()).pathname, '/teach/courses/new');
+                await bell.click(); await x.page.getByRole('button', { name: 'Leave', exact: true }).click(); await ready(x.page);
+                assert.equal(new URL(x.page.url()).pathname, '/notifications');
+            } finally { await x.close('native-and-guarded-navigation'); }
+        });
+        const scenarios = baseline ? ['single-all', 'mark-all-zero', 'pagination'] : ['single-all', 'single-unread', 'last-unread', 'mark-all-zero', 'mark-all-concurrent', 'pagination', 'shrink-page', 'mutation-failure', 'list-failure', 'move-focus', 'pointer-focus', 'navigate-away', 'logout', 'session-replacement', 'account-replacement', 'role-loss'];
+        for (const scenario of scenarios) await check(`FE28-R01 keyboard ${scenario}`, async () => {
+            const x = await fresh({ size: scenario === 'last-unread' ? 1 : ['pagination', 'shrink-page', 'mark-all-concurrent'].includes(scenario) ? 23 : 3, preference: scenario === 'pagination' ? 'dark' : 'light' });
+            const { page, api } = x; let hold, mutationRelease;
+            try {
+                await open(page);
+                if (['single-unread', 'last-unread', 'shrink-page'].includes(scenario)) { await page.getByRole('button', { name: 'All', exact: true }).focus(); await page.keyboard.press('ArrowRight'); await ready(page); }
+                if (scenario === 'shrink-page') { await page.getByRole('button', { name: 'Go to page 2', exact: true }).click(); await ready(page); api.state.notifications.slice(0, 3).forEach((n) => { n.read = true; }); }
+                if (scenario === 'mark-all-concurrent') api.state.newAfterMarkAll = notice(999);
+                if (scenario === 'mutation-failure') api.state.fail.set(`/me/notifications/${notice(1).id}/read`, 500);
+                const pagination = scenario === 'pagination', all = scenario.startsWith('mark-all');
+                const button = pagination ? page.getByRole('button', { name: 'Go to page 2', exact: true }) : all ? page.getByRole('button', { name: 'Mark all as read', exact: true }) : page.getByRole('button', { name: 'Mark as read', exact: true }).first();
+                await button.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); assert(await button.evaluate((n) => n === document.activeElement), 'keyboard order returns to action');
+                hold = await holdList(page);
+                if (scenario === 'list-failure') api.state.fail.set('/me/notifications', 500);
+                if (['single-all', 'mark-all-zero'].includes(scenario) && !baseline) {
+                    let begin; const hit = new Promise((resolve) => { begin = resolve; }), wait = new Promise((resolve) => { mutationRelease = resolve; });
+                    await page.route(all ? '**/api/me/notifications/read-all' : '**/api/me/notifications/*/read', async (route) => { begin(); await wait; await route.fallback().catch(() => undefined); }, { times: 1 });
+                    await page.keyboard.press(all ? 'Space' : 'Enter'); await Promise.race([hit, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('mutation hold did not start')), 7000); timer.unref(); })]);
+                    assert.equal((await focused(page)).id, 'notification-updates', 'focus survives mutation pending before reconciliation');
+                    assert.equal(await page.locator('#notification-results').getAttribute('aria-busy'), 'true');
+                    await shot(page, `after-focus-${scenario}-pending`); mutationRelease();
+                } else await page.keyboard.press(all ? 'Space' : 'Enter'); await Promise.race([hold.hit, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('list hold did not start')), 7000); timer.unref(); })]);
+                result.focus.push({ scenario, phase: 'loading', ...(await focused(page)) });
+                await shot(page, `${baseline ? 'before' : 'after'}-focus-${scenario}-loading`);
+                if (scenario === 'move-focus' || scenario === 'pointer-focus') {
+                    const other = page.getByRole('button', { name: 'Unread', exact: true });
+                    // Deliberate input elsewhere while the response is still pending.
+                    if (scenario === 'pointer-focus') await other.click();
+                    else { await page.keyboard.press('Shift+Tab'); assert.equal((await focused(page)).text, 'All'); }
+                } else if (scenario === 'navigate-away') { await page.getByRole('link', { name: 'CodeMastery home', exact: true }).click(); await page.waitForURL('**/home'); }
+                else if (['logout', 'session-replacement', 'account-replacement', 'role-loss'].includes(scenario)) {
+                    api.state.sessionId = notice(700).id;
+                    api.state.restore = scenario !== 'logout'; api.state.role = scenario === 'role-loss' ? 'Administrator' : 'Learner';
+                    if (scenario === 'account-replacement') await page.route('**/api/auth/refresh', (route) => {
+                        const response = loginBody('Learner', 'Replacement learner', api.state.sessionId), id = notice(901).id;
+                        const parts = response.accessToken.split('.'), payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+                        response.accessToken = `${parts[0]}.${encode({ ...payload, sub: id })}.${parts[2]}`; response.user.id = id;
+                        return route.fulfill(ok(response));
+                    });
+                    api.state.notifications = [notice(800)];
+                    await page.evaluate((type) => { const c = new BroadcastChannel('codemastery-auth'); c.postMessage({ type }); c.close(); }, scenario === 'logout' ? 'signed-out' : 'signed-in');
+                    if (scenario === 'logout') await page.waitForURL((url) => url.pathname !== '/notifications');
+                    else if (scenario === 'role-loss') { await page.getByRole('heading', { name: "You don't have access to this page" }).waitFor(); await page.getByRole('link', { name: 'Go to catalogue', exact: true }).focus(); }
+                    else { await page.getByText('Remediation notification 800', { exact: true }).waitFor(); await page.getByRole('button', { name: 'All', exact: true }).focus(); }
+                } else if (!baseline) {
+                    const focus = await focused(page); assert.equal(focus.id, 'notification-updates', 'stable named results region owns keyboard focus while loading');
+                    assert(focus.visible && focus.outline !== 'none' && parseFloat(focus.outlineWidth) >= 2, 'visible focus ring');
+                }
+                const beforeRelease = await focused(page); hold.release(); if (!['navigate-away', 'logout', 'role-loss'].includes(scenario)) await ready(page);
+                if (['navigate-away', 'logout', 'role-loss'].includes(scenario)) {
+                    if (scenario !== 'role-loss') assert.notEqual(new URL(page.url()).pathname, '/notifications'); assert.notEqual((await focused(page)).id, 'notification-updates');
+                    assert.equal(await page.locator('#notification-results').count(), 0, 'old page owner unmounted');
+                } else if (['session-replacement', 'account-replacement'].includes(scenario)) {
+                    assert.equal((await focused(page)).text, 'All', 'old operation cannot move focus in replacement session');
+                    assert.equal(await page.locator('#notification-results li').count(), 1);
+                    assert.equal(await page.getByText('Marked notification as read.', { exact: true }).count(), 0);
+                } else if (scenario === 'move-focus') { assert.equal((await focused(page)).text, 'All', 'late response must not steal focus'); }
+                else if (scenario === 'pointer-focus') { assert.equal((await focused(page)).text, 'Unread', 'late response respects pointer intent'); }
+                else {
+                    const focus = await focused(page); result.focus.push({ scenario, phase: 'settled', ...focus }); await shot(page, `${baseline ? 'before' : 'after'}-focus-${scenario}-settled`);
+                    assert.equal(focus.id, 'notification-updates', JSON.stringify(focus));
+                    assert.equal(await page.getByRole('region', { name: 'Notifications', exact: true }).count(), 1);
+                    if (scenario === 'last-unread' || scenario === 'mark-all-zero') { assert(await page.getByRole('button', { name: 'Mark all as read', exact: true }).isDisabled()); }
+                    if (scenario === 'mark-all-concurrent') { assert.equal(await page.locator('#notification-results li').count(), 20); await page.getByRole('link', { name: 'Notifications, 1 unread', exact: true }).waitFor(); }
+                    if (scenario === 'shrink-page') assert(api.state.requests.at(-1).includes('unreadOnly=true&page=0&size=20'), 'shrunk last page recovers to current page zero');
+                    if (scenario === 'pagination') assert.equal(await page.locator('#notification-results li').count(), 3);
+                    if (scenario === 'list-failure') { api.state.fail.delete('/me/notifications'); await page.keyboard.press('Tab'); assert.equal((await focused(page)).text, 'Try again'); await page.keyboard.press('Enter'); await ready(page); assert.equal((await focused(page)).id, 'notification-updates'); }
+                    await page.keyboard.press('Tab');
+                    const next = await focused(page); assert(['BUTTON', 'A'].includes(next.tag), JSON.stringify(next));
+                    if (scenario === 'single-all' || scenario === 'single-unread') assert.equal(next.text, 'Mark as read');
+                    if (scenario === 'mutation-failure') { api.state.fail.clear(); assert.equal(next.text, 'Mark as read'); await page.keyboard.press('Space'); await ready(page); await page.getByText('Marked notification as read.', { exact: true }).waitFor(); assert.equal((await focused(page)).id, 'notification-updates'); }
+                    assert.equal(api.state.requests.filter((r) => r.startsWith('PUT ')).length, pagination ? 0 : scenario === 'mutation-failure' ? 2 : 1, 'no mutation replay');
+                }
+                result.focus.push({ scenario, phase: 'release-owner', ...beforeRelease });
+            } finally { mutationRelease?.(); hold?.release(); await x.close(`focus-${scenario}`); }
+        });
+        // Diagnostics are unconditional and never count as substantive browser scenarios.
+        if (result.pageErrors.length || result.console.some(message => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(message)))
+            result.failed.push({ name: 'supplemental no uncaught page errors', error: JSON.stringify({ pageErrors: result.pageErrors, console: result.console }) });
+    } finally { await browser.close(); }
+    return result;
+}
+
 // Lifecycle helpers are exported for presentation.browser.test.ts; the harness runs only when executed directly.
-module.exports = { buildMarker, markBuild, waitForUrl };
+module.exports = { focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine };
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
+
+
+/** FE17 production workflows with controlled HTTP. Never represents real backend/storage integration. */
+async function runFE17Engine(playwright, engine, baseUrl) {
+    const result = { engine, version: null, passed: [], failed: [], measurements: [], notExercised: ['Real backend/storage integration', 'VoiceOver/NVDA and physical devices'] };
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const check = async (name, run) => { if (flag('case') && !name.includes(flag('case'))) return; try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); } };
+    const c = primaryId, a = '00000000-0000-4000-8003-000000000001', id = '00000000-0000-4000-8003-000000000002';
+    const query = `?courseId=${c}&assignmentId=${a}`, listPath = '/teach/grading' + query, gradePath = `/teach/grading/${id}` + query;
+    const open = async (width = 1280, preference = 'light', role = 'Instructor') => {
+        const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: 'dark', acceptDownloads: true });
+        await context.addInitScript(v => localStorage.setItem('codemastery.theme',v), preference);
+        const page = await context.newPage(), api = createApi(); page.setDefaultTimeout(7000); api.state.role = role; api.state.restore = true;
+        const state = { writes: [], reads: [], manyCourses: false, manyAssignments: false, long: false, ownerReads: [], conflict: false, unknown: false, empty: false, fail: null, hold: null,
+            row: { id, assignmentId: a, learnerId: instructorId, learnerDisplayName: 'Synthetic learner', originalFilename: 'submission.zip', submittedAt: '2026-11-20T09:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null } };
+        const assignment = () => ({ id:a, courseId:c, lessonId:null, title:state.long?'W'.repeat(201):'Programming lab', instructions:'Submit a ZIP.', deadlineAt:'2026-12-01T12:00:00Z', publicationStatus:'published', submissionCount:1, gradedCount:state.row.graded?1:0 });
+        const paged = (content,url) => { const page = +(url.searchParams.get('page') || 0), size = +(url.searchParams.get('size') || 20); return {content:content.slice(page*size,(page+1)*size),page,size,totalElements:content.length,totalPages:Math.ceil(content.length/size)}; };
+        await page.route('**/api/**', async route => {
+            const req=route.request(), url=new URL(req.url()), p=url.pathname;
+            if (p === '/api/instructor/courses') return route.fulfill(ok(paged([...(state.manyCourses ? Array.from({length:20},(_,i)=>({id:`00000000-0000-4000-8004-${String(i).padStart(12,'0')}`,title:`Other course ${i}`,description:'Programming',publicationStatus:'published'})) : []),{id:c,title:'Synthetic course',description:'Programming',publicationStatus:'published'}],url)));
+            if (p === `/api/instructor/courses/${c}`) { state.ownerReads.push(p); return route.fulfill(ok({id:c,title:'Synthetic course',description:'Programming',publicationStatus:'published',prerequisiteDescription:null,chapters:[]})); }
+            if (p.endsWith('/skill-graph')) return route.fulfill(ok({courseId:c,skills:[],prerequisites:[],mappings:[]}));
+            if (p === `/api/courses/${c}/owned-assignments`) return route.fulfill(ok(paged([...(state.manyAssignments?Array.from({length:20},(_,i)=>({...assignment(),id:`00000000-0000-4000-8005-${String(i).padStart(12,'0')}`,title:`Other assignment ${i}`})):[]),assignment()],url)));
+            if (p === `/api/courses/${c}/owned-assignments/${a}`) { state.ownerReads.push(p); return route.fulfill(ok(assignment())); }
+            if (p.includes('/submissions')) {
+                assert(req.headers().authorization?.startsWith('Bearer '), 'authenticated transport');
+                if (p.endsWith('/grade')) {
+                    state.writes.push(req.postDataJSON());
+                    if (state.hold) await state.hold;
+                    if (state.conflict) { state.row.submittedAt='2026-11-20T09:15:02.123457Z'; state.row.originalFilename='replacement.zip'; return route.fulfill({status:409,contentType:'application/problem+json',body:JSON.stringify({type:'about:blank',title:'Conflict',status:409,detail:'Changed',instance:p})}); }
+                    if (state.unknown) return route.abort();
+                    Object.assign(state.row,req.postDataJSON(),{graded:true,gradedAt:'2026-11-20T10:00:00Z'}); return route.fulfill(ok(state.row));
+                }
+                if (p.endsWith('/file')) return route.fulfill({status:200,headers:{'Content-Type':'application/zip','Content-Disposition':"attachment; filename=\"submission.zip\"; filename*=UTF-8''submission.zip"},body:Buffer.from([80,75,3,4])});
+                state.reads.push(url.search);
+                if (state.fail) return route.fulfill(problem(state.fail,'Failed',p));
+                return route.fulfill(ok(paged(state.empty?[]:[state.row],url)));
+            }
+            return api.handle(route);
+        });
+        return {context,page,state};
+    };
+    const goto = (page,path) => page.goto(new URL(path,baseUrl).href);
+    const fill = async page => { await page.getByLabel('Grade (0–100)').fill('82.25'); await page.getByRole('textbox',{name:/^Feedback/}).fill('  Good work.\nReview loops. '); };
+    const save = async page => { await page.getByRole('button',{name:'Save grade',exact:true}).click(); await page.getByRole('dialog',{name:'Save grade?'}).getByRole('button',{name:'Save grade',exact:true}).click(); };
+    const geometry = async page => {
+        await page.evaluate(() => document.fonts.ready);
+        const bad=await page.locator('main button, main input, main textarea, main h1').evaluateAll(nodes => nodes.filter(n => n.getClientRects().length).map(n=>({text:n.textContent?.slice(0,40),x:n.getBoundingClientRect().x,right:n.getBoundingClientRect().right})).filter(r=>r.x < -1 || r.right > innerWidth+1));
+        assert.deepEqual(bad,[],'no clipped controls/headings');
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),'no horizontal page scroll');
+    };
+    try {
+        await check('production course/assignment selection, API order, counts, protected ZIP and grading/regrading', async () => {
+            const x=await open(); const {page,state}=x;
+            try {
+                await goto(page,'/teach/grading'); await page.getByRole('combobox',{name:'Course'}).click(); await page.getByRole('option',{name:'Synthetic course',exact:true}).click(); await page.getByRole('button',{name:'View submissions: Programming lab'}).click();
+                await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click();
+                await page.getByLabel('Grade (0–100)').waitFor(); assert.equal(state.reads.length,1,'same-document row avoids scan');
+                const download=page.waitForEvent('download'); await page.getByRole('button',{name:'Download',exact:true}).click(); assert.equal((await download).suggestedFilename(),'submission.zip');
+                await fill(page); await save(page); await page.getByRole('status').filter({hasText:'Grade saved.'}).waitFor();
+                assert.equal(state.writes[0].submittedAt,'2026-11-20T09:15:02.123456Z'); assert.equal(state.writes[0].feedback,'  Good work.\nReview loops. ');
+                await page.getByRole('button',{name:'Update grade',exact:true}).waitFor();
+                await page.getByLabel('Grade (0–100)').fill('100'); await page.getByRole('button',{name:'Update grade',exact:true}).click(); await page.getByRole('dialog').getByRole('button',{name:'Update grade'}).click();
+                await page.getByText('Current grade: 100 / 100',{exact:false}).waitFor(); assert.equal(state.writes.length,2);
+                await page.getByRole('link',{name:'Back to submissions'}).click(); await page.getByText('100 / 100',{exact:true}).waitFor();
+            } finally {await x.context.close();}
+        });
+        for(const width of [360,768,1024,1280,1440]) for(const preference of ['light','dark','system']) await check(`S21 list/form/dialog ${width}px ${preference}`,async()=>{
+            const x=await open(width,preference); const {page}=x;
+            try {
+                await goto(page,listPath); await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).waitFor(); await geometry(page);
+                if(width>=900) assert.equal(await page.locator('header nav a[aria-current="page"][href="/teach/grading"]').count(),1);
+                await page.screenshot({path:path.join(dir,`list-${width}-${preference}.png`),fullPage:true});
+                await page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click(); await page.getByLabel('Grade (0–100)').waitFor(); await geometry(page);
+                await page.getByLabel('Grade (0–100)').focus(); await page.keyboard.press('Tab'); assert.equal(await page.getByRole('textbox',{name:/^Feedback/}).evaluate(n=>n===document.activeElement),true);
+                await fill(page); await page.getByRole('button',{name:'Save grade',exact:true}).click(); await page.getByRole('dialog').waitFor(); await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({state:'hidden'});
+                if(preference==='system') {await page.emulateMedia({colorScheme:'light'}); await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='light');}
+                await page.evaluate(()=>window.scrollTo(0,0)); await page.waitForFunction(()=>window.scrollY===0);
+                await page.screenshot({path:path.join(dir,`form-${width}-${preference}.png`),fullPage:true});
+                result.measurements.push({width,preference,scheme:await page.evaluate(()=>document.documentElement.dataset.colorScheme)});
+            } finally {await x.context.close();}
+        });
+
+        const actionGeometry = async (page, label, viewport, preference, stateName) => {
+            await page.locator('.MuiDialog-root').waitFor({state:'detached'});
+            await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0,0); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); });
+            const button=page.locator('button[type=submit][form]');
+            assert.equal(await button.count(),1,'one coherent submit action');
+            const bounds=await button.evaluate(b=>{
+                const r=b.getBoundingClientRect(),clips=[];
+                for(let n=b.parentElement;n;n=n.parentElement){const style=getComputedStyle(n),a=n.getBoundingClientRect();if(/hidden|clip|auto|scroll/.test(style.overflowY)&& (r.top<a.top-1||r.bottom>a.bottom+1))clips.push(n.tagName);}
+                return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,scrollY:window.scrollY,clips,associated:!!b.form};
+            });
+            assert.equal(bounds.scrollY,0); assert(bounds.y>=0&&bounds.bottom<=viewport.height&&bounds.x>=0&&bounds.right<=viewport.width,JSON.stringify(bounds));
+            assert.deepEqual(bounds.clips,[]); assert(bounds.associated,'native form association');
+            if(await button.isEnabled()) {const clear=await button.evaluate(b=>{const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});assert(clear,'action not obscured');}
+            result.measurements.push({kind:'primary-action',viewport,preference,state:stateName,...bounds});
+            if(label) await page.screenshot({path:path.join(dir,`action-${viewport.width}-${preference}-${label}.png`)});
+        };
+        for(const viewport of [{width:1280,height:720},{width:390,height:844}]) for(const preference of ['light','dark','system']) await check(`IR03 initial viewport ${viewport.width}x${viewport.height} ${preference}: initial/draft/busy/recovery/regrade/long`,async()=>{
+            const x=await open(viewport.width,preference);const {page,state}=x;let release;
+            try {
+                await page.setViewportSize(viewport);await goto(page,gradePath);await page.getByLabel('Grade (0–100)').waitFor();
+                await actionGeometry(page,'initial',viewport,preference,'initial');
+                // The external button remains an accessible keyboard-operated native submitter.
+                await page.getByRole('button',{name:'Save grade',exact:true}).focus();await page.keyboard.press('Enter');
+                await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-invalid')==='true');
+                await fill(page);await actionGeometry(page,null,viewport,preference,'populated-draft');
+                state.hold=new Promise(r=>{release=r;});await save(page);await page.getByRole('button',{name:'Saving grade…',exact:true}).waitFor();
+                await actionGeometry(page,null,viewport,preference,'busy');state.unknown=true;release();state.hold=null;
+                await page.getByRole('button',{name:'I have reviewed the current result'}).waitFor();await actionGeometry(page,'recovery',viewport,preference,'unknown-recovery');
+                state.unknown=false;await page.getByRole('button',{name:'I have reviewed the current result'}).click();await save(page);
+                await page.getByRole('button',{name:'Update grade',exact:true}).waitFor();await actionGeometry(page,null,viewport,preference,'regrading');
+                state.long=true;state.row.learnerDisplayName='Learner '.repeat(12);state.row.originalFilename='f'.repeat(250)+'.zip';
+                state.row.feedback='Long feedback with plain text.\n'.repeat(30);
+                await page.reload();await page.getByRole('heading',{level:1,name:'W'.repeat(201)}).waitFor();
+                await actionGeometry(page,'long',viewport,preference,'long-content');await geometry(page);
+                if(preference==='system'){await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='light');await actionGeometry(page,null,viewport,preference,'system-os-change');}
+            } finally {release?.();await x.context.close();}
+        });
+        await check('IR02 later-page selected labels survive pagination, S19 handoff, refresh, new tab and Back/Forward',async()=>{
+            const x=await open();const {page,state}=x;
+            try {
+                state.manyCourses=true;state.manyAssignments=true;
+                await goto(page,`/teach/courses/${c}/assignments/${a}`);await page.getByRole('link',{name:'Open grading',exact:true}).click();
+                const selected=async p=>{await p.getByRole('heading',{level:2,name:'Programming lab',exact:true}).waitFor();assert.equal(await p.getByRole('combobox',{name:'Course'}).innerText(),'Synthetic course');};
+                await selected(page);assert.equal(state.ownerReads.filter(p=>p===`/api/instructor/courses/${c}`).length,2,'editor + selected Course reads');
+                const count=state.ownerReads.length;
+                await page.getByRole('button',{name:'Go to page 2',exact:true}).nth(0).click();await selected(page);
+                await page.getByRole('button',{name:'Go to page 2',exact:true}).last().click();await selected(page);
+                await page.getByRole('button',{name:'Go to page 1',exact:true}).nth(0).click();await selected(page);
+                await page.getByRole('button',{name:'Go to page 1',exact:true}).last().click();await selected(page);
+                assert.equal(state.ownerReads.length,count,'paging never repeats selected-summary reads');
+                await page.reload();await selected(page);
+                await goto(page,'/teach/grading');await page.goBack();await selected(page);await page.goForward();await page.goBack();await selected(page);
+                // A fresh document/context resolves labels independently through the same production route.
+                const y=await open();try{y.state.manyCourses=true;y.state.manyAssignments=true;await goto(y.page,listPath);await selected(y.page);}finally{await y.context.close();}
+                assert(state.reads.every(q=>q.includes('size=20')));await page.screenshot({path:path.join(dir,'selection-later-page.png')});
+            }finally{await x.context.close();}
+        });
+        for(const sameName of [true,false]) await check(`IR01 unknown plus ${sameName?'same':'different'} filename replacement cannot grade before review`,async()=>{
+            const x=await open();const {page,state}=x;
+            try{
+                await goto(page,gradePath);await fill(page);state.unknown=true;await save(page);await page.getByRole('button',{name:'I have reviewed the current result'}).waitFor();
+                // A further read observes the replacement while unknown outcome remains unresolved.
+                state.row.submittedAt='2026-11-20T09:15:02.123457Z';if(!sameName)state.row.originalFilename='new.zip';state.fail=500;
+                // Trigger the recovery read while the mutation is still unknown, then retry the failed read.
+                await page.getByRole('button',{name:'I have reviewed the current result'}).click();await save(page);
+                await page.getByText("Submission couldn't be loaded.",{exact:true}).waitFor();state.fail=null;await page.getByRole('button',{name:'Try again',exact:true}).click();
+                const review=page.getByRole('button',{name:'I have reviewed the new file'});await review.waitFor();assert.equal(await review.isDisabled(),true);
+                assert.equal(await page.getByRole('button',{name:'Save grade',exact:true}).isDisabled(),true);assert.equal(state.writes.length,2);
+                await page.locator('form').evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(state.writes.length,2);
+                const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download',exact:true}).click();await download;
+                assert.equal(await page.getByRole('button',{name:'Save grade',exact:true}).isDisabled(),true);await review.click();state.unknown=false;await save(page);
+                await page.getByRole('status').filter({hasText:'Grade saved.'}).waitFor();assert.equal(state.writes[2].submittedAt,state.row.submittedAt);
+            }finally{await x.context.close();}
+        });
+        await check('409 refresh retains draft and requires new file review; no mutation replay',async()=>{
+            const x=await open();const {page,state}=x;
+            try {await goto(page,gradePath);await fill(page);state.conflict=true;await save(page);
+                await page.getByText('The learner replaced the file after you opened it. Review the new file before grading.',{exact:true}).waitFor();assert.equal(await page.getByLabel('Grade (0–100)').inputValue(),'82.25');
+                assert.equal(await page.getByRole('button',{name:'I have reviewed the new file'}).isDisabled(),true);
+                const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download',exact:true}).click();await download;await page.getByRole('button',{name:'I have reviewed the new file'}).click();assert.equal(state.writes.length,1);
+                state.conflict=false;await save(page);await page.getByRole('status').filter({hasText:'Grade saved.'}).waitFor();assert.equal(state.writes[1].submittedAt,'2026-11-20T09:15:02.123457Z');
+            }finally{await x.context.close();}
+        });
+        await check('unknown mutation outcome remains unconfirmed and is never replayed',async()=>{
+            const x=await open();try{await goto(x.page,gradePath);await fill(x.page);x.state.unknown=true;await save(x.page);await x.page.getByText(/We couldn't confirm whether your grade was saved/).waitFor();assert.equal(x.state.writes.length,1);assert.equal(await x.page.locator('button[type=submit][form]').isDisabled(),true);await x.page.getByRole('button',{name:'I have reviewed the current result'}).click();assert.equal(x.state.writes.length,1);}finally{await x.context.close();}
+        });
+        await check('reload rejects retained document state; direct scan size 100; unknown lookup and explicit retry',async()=>{
+            const x=await open();try{await goto(x.page,listPath);await x.page.getByRole('button',{name:"Grade Synthetic learner's submission"}).click();await x.page.getByLabel('Grade (0–100)').waitFor();await x.page.reload();await x.page.getByLabel('Grade (0–100)').waitFor();assert(x.state.reads.some(q=>q.includes('size=100')));x.state.empty=true;await goto(x.page,gradePath);await x.page.getByText(/We couldn't find this submission in the current list/).waitFor();assert.equal(await x.page.getByRole('button',{name:'Save grade',exact:true}).count(),0);x.state.empty=false;await x.page.getByRole('button',{name:'Try again',exact:true}).click();await x.page.getByLabel('Grade (0–100)').waitFor();}finally{await x.context.close();}
+        });
+        await check('owned-course pagination keeps a course chosen beyond the first page selected',async()=>{const x=await open();try{x.state.manyCourses=true;await goto(x.page,'/teach/grading');await x.page.getByRole('button',{name:'Go to page 2',exact:true}).click();await x.page.getByRole('combobox',{name:'Course'}).click();await x.page.getByRole('option',{name:'Synthetic course',exact:true}).click();await x.page.getByRole('button',{name:'View submissions: Programming lab'}).waitFor();assert.equal(await x.page.getByRole('combobox',{name:'Course'}).innerText(),'Synthetic course');}finally{await x.context.close();}});
+        await check('S19 Grade and Open grading handoffs preserve Course/Assignment identities',async()=>{
+            const x=await open();try{await goto(x.page,`/teach/courses/${c}/assessments?view=assignments`);const grade=x.page.getByRole('link',{name:'Grade: Programming lab',exact:true});await grade.waitFor();assert.equal(await grade.getAttribute('href'),listPath);await x.page.getByRole('link',{name:'Open assignment: Programming lab',exact:true}).click();await x.page.getByRole('link',{name:'Open grading',exact:true}).waitFor();assert.equal(await x.page.getByRole('link',{name:'Open grading',exact:true}).getAttribute('href'),listPath);}finally{await x.context.close();}
+        });
+        for (const role of ['Learner','Administrator']) await check(`role isolation ${role}`,async()=>{const x=await open(1280,'light',role);try{await goto(x.page,gradePath);await x.page.getByRole('heading',{name:"You don't have access to this page"}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
+        await check('invalid link offers Back to grading without a submission request',async()=>{const x=await open();try{await goto(x.page,`/teach/grading/${id}`);await x.page.getByRole('heading',{name:"We can't open this submission from this link."}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
+    } finally {await browser.close();}
+    return result;
+}
+
+// FE22-IR-04/05: real text geometry and hit targets in the production shell.
+async function runFE22TargetedEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    try {
+        for (const width of [390, 1024]) {
+            const name = `report details keyboard scroll ${width}px`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const api = createApi(); api.state.role = 'Administrator'; api.state.restore = true;
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const report = { reportId: instructorId, status: 'open', reason: 'Report reason\n'.repeat(50), createdAt: '2026-11-29T01:00:00Z', resolvedAt: null,
+                    reporterId: instructorId, reporterDisplayName: 'Synthetic reporter', targetType: 'discussion_post', postId: instructorId,
+                    postContent: 'Full reported content\n'.repeat(100) + 'REPORT CONTENT END', postAuthorId: instructorId, postAuthorDisplayName: 'Synthetic author', postHidden: true,
+                    lessonId: instructorId, lessonTitle: 'Lesson context', lessonPublicationStatus: 'published', courseId: instructorId, courseTitle: 'Course context' };
+                const requests = [];
+                await page.route('**/api/**', route => {
+                    requests.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+                    return new URL(route.request().url()).pathname === '/api/admin/content-reports'
+                        ? route.fulfill(ok({ content: [report], page: 0, size: 20, totalElements: 1, totalPages: 1 })) : api.handle(route);
+                });
+                await page.goto(new URL('/admin/reports', baseUrl).href);
+                const trigger = page.getByRole('button', { name: /^Review report/ }); await trigger.click();
+                const sheet = page.getByRole('dialog', { name: 'Report details', exact: true }), close = sheet.getByRole('button', { name: 'Close report details' });
+                const region = sheet.getByRole('region', { name: 'Report content and context', exact: true });
+                await close.focus(); await page.keyboard.press('Tab');
+                assert(await region.evaluate(n => n === document.activeElement), 'real Tab navigation reaches the actual scroll region');
+                const before = await region.evaluate(n => ({ top: n.scrollTop, height: n.clientHeight, total: n.scrollHeight, box: n.getBoundingClientRect().toJSON() }));
+                assert(before.total > before.height * 2 && before.top === 0, 'content genuinely exceeds the initial viewport');
+                const text = region.getByText(report.postContent, { exact: true });
+                const bottomBefore = await text.boundingBox(); assert(bottomBefore.y + bottomBefore.height > before.box.bottom, 'end of reported content is initially inaccessible without scrolling');
+                await page.keyboard.press('End');
+                await page.waitForFunction(() => document.querySelector('[role="region"][aria-label="Report content and context"]').scrollTop > 0);
+                // Native scrolling can animate even under reduced motion. Wait for its actual endpoint.
+                await page.waitForFunction(() => { const n = document.querySelector('[role="region"][aria-label="Report content and context"]'); return n.scrollTop + n.clientHeight >= n.scrollHeight - 1; });
+                const after = await region.evaluate(n => ({ top: n.scrollTop, box: n.getBoundingClientRect().toJSON(), focus: n === document.activeElement,
+                    outline: getComputedStyle(n).outlineStyle, offset: getComputedStyle(n).outlineOffset }));
+                const bottomAfter = await text.boundingBox();
+                assert(after.focus && after.top > before.top && bottomAfter.y + bottomAfter.height <= after.box.bottom + 1 && bottomAfter.y + bottomAfter.height >= after.box.y, 'keyboard reveals the complete end of reported content');
+                assert.equal(after.outline, 'solid'); assert.equal(after.offset, '-2px');
+                await page.screenshot({ path: path.join(dir, `report-scroll-${width}.png`), animations: 'disabled' });
+                await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Hide content');
+                const sheetNode = await sheet.elementHandle();
+                await page.keyboard.press('Enter');
+                const confirmation = page.getByRole('dialog', { name: 'Hide this content?', exact: true }); await confirmation.waitFor();
+                const confirmationNode = await confirmation.elementHandle();
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+                await page.keyboard.press('Escape');
+                // Role queries exclude aria-hidden retiring modals before their transition ends.
+                // Wait for physical removal before sending Escape to the underlying Drawer.
+                await page.waitForFunction(n => !n.isConnected, confirmationNode);
+                await page.waitForFunction(() => document.activeElement?.textContent === 'Hide content');
+                await page.keyboard.press('Escape'); await page.waitForFunction(n => !n.isConnected, sheetNode);
+                await page.waitForFunction(() => document.querySelector('button[aria-label^="Review report"]') === document.activeElement);
+                assert(await trigger.evaluate(n => n === document.activeElement), 'Escape restores the original Review trigger');
+                assert(!requests.some(r => r.startsWith('PUT ')), 'reading and cancellation never admit a write');
+                result.measurements.push({ name, before, after }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error), stack: error.stack }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        if (flag('fixture-url')) for (const [width, scale] of [[390, 1], [599, 1], [1280, 1], [390, 2]]) {
+            const name = `header no-navigation ${width}px ${scale * 100}%`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                await page.goto(new URL('/courses?role=Administrator&name=short&navigation=none', flag('fixture-url')).href);
+                const home = page.getByRole('link', { name: 'CodeMastery home', exact: true }); await home.waitFor();
+                await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForFunction(({ width, scale }) => Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('[data-wordmark]')).fontSize) - (width < 600 ? 22.5 : 25) * scale) < .1, { width, scale });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const data = await page.locator('header').evaluate(header => {
+                    const slot = header.querySelector('[data-brand-slot]'), word = header.querySelector('[data-wordmark]'), brand = header.querySelector('[aria-label="CodeMastery home"]');
+                    const r = n => n.getBoundingClientRect().toJSON(), style = getComputedStyle(word);
+                    const range = document.createRange(); range.selectNodeContents(word);
+                    const ink = range.getBoundingClientRect();
+                    return { slot: r(slot), brand: r(brand), word: r(word), ink: ink.toJSON(), compact: style.clip !== 'auto' || style.clipPath !== 'none',
+                        docWidth: document.documentElement.scrollWidth, viewport: innerWidth, nav: header.querySelectorAll('[data-nav-item]').length };
+                });
+                assert.equal(data.nav, 0); assert.equal(data.compact, scale === 2, 'wordmark compacts only when it genuinely cannot fit');
+                if (width === 390 && scale === 1) assert(data.slot.width >= data.brand.width - 1 && data.brand.width > data.slot.width / 2, 'brand fits all remaining space but cannot fit half of it');
+                assert(data.docWidth <= data.viewport + 1, 'no-navigation header remains contained');
+                await page.locator('header').screenshot({ path: path.join(dir, `header-empty-${width}-${scale}.png`) });
+                result.measurements.push({ name, ...data }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const preference of ['light', 'dark']) for (const forcedColors of engine === 'chromium' ? [false, true] : [false]) {
+            for (const caller of ['Course editor', 'Skills', 'wrapped Skills']) {
+                const name = `segmented focus ${caller} ${preference}${forcedColors ? ' forced colours' : ''}`;
+                if (flag('case') && !name.includes(flag('case'))) continue;
+                const wrapped = caller === 'wrapped Skills';
+                const context = await browser.newContext({ viewport: { width: wrapped ? 768 : 390, height: 1000 }, reducedMotion: 'reduce', forcedColors: forcedColors ? 'active' : 'none' });
+                try {
+                    await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+                    const page = await context.newPage(); page.setDefaultTimeout(6000);
+                    page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                    await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                    if (caller !== 'Course editor') {
+                        await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector('[aria-label="Course editor sections"] button[aria-pressed="true"]')?.textContent === 'Skills');
+                    }
+                    const group = page.getByRole('group', { name: caller === 'Course editor' ? 'Course editor sections' : 'Skill editor sections', exact: true });
+                    await group.waitFor();
+                    const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                    if (wrapped) {
+                        await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                        await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.querySelector('[aria-label="Skill editor sections"] button')).fontSize) === 30);
+                    }
+                    await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
+                    await page.evaluate(() => document.fonts.ready);
+                    assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
+                    await buttons.first().focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft');
+                    for (let i = 0; i < labels.length; i++) {
+                        if (i) await page.keyboard.press('ArrowRight');
+                        assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
+                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
+                        const target = await buttons.nth(i).evaluate(n => {
+                            const r = n.getBoundingClientRect(), g = n.parentElement.getBoundingClientRect();
+                            return { label: n.textContent, box: r.toJSON(), port: g.toJSON(), scroll: n.parentElement.scrollLeft,
+                                contained: r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
+                                edges: [[r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1], [r.x + 1, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2]]
+                                    .map(([x, y]) => ({ owned: n.contains(document.elementFromPoint(x, y)), owner: document.elementFromPoint(x, y)?.textContent })) };
+                        });
+                        assert(target.contained && target.edges.every(edge => edge.owned), `the focused target and its 4px paint clearance remain in the scrollport with cardinal-edge hit ownership: ${JSON.stringify(target)}`);
+                        result.measurements.push({ name, phase: i, focus });
+                    }
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
+                    // A caller may focus its newly selected region; re-enter the group by keyboard.
+                    await buttons.last().focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
+                    result.measurements.push({ name, phase: 'last selected', focus: await focusPaint(page, path.join(dir, `${name}-selected.png`)) });
+                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'selection stays exclusive');
+                    await page.keyboard.press('Home');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
+                    result.measurements.push({ name, phase: 'Home recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
+                    if (!wrapped) {
+                        const before = await group.evaluate(n => n.scrollLeft), label = await group.getAttribute('aria-label');
+                        await group.hover(); await page.mouse.wheel(120, 0);
+                        await page.waitForFunction(({ label, before }) => document.querySelector(`[aria-label="${label}"]`).scrollLeft > before, { label, before });
+                        await page.keyboard.press('End'); await page.keyboard.press('Home');
+                        result.measurements.push({ name, phase: 'keyboard recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel-recovery.png`)) });
+                        await buttons.first().click();
+                        await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels[0]);
+                    }
+                    const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+                    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert(boxes[i].right <= boxes[j].x || boxes[j].right <= boxes[i].x || boxes[i].bottom <= boxes[j].y || boxes[j].bottom <= boxes[i].y, 'targets do not overlap');
+                    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolling stays contained');
+                    result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+                } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+                finally { await context.close(); }
+            }
+        }
+        // FE22-IR-06: each key starts from its own retained-focus reflow. A navigation
+        // correction must never mask a broken activation-only path.
+        const retainedCases = [
+            ...['light', 'dark'].flatMap(preference => ['End', 'Enter', 'Space'].map(key => ({ key, preference, geometry: 'resize' }))),
+            { key: 'Control+Space', preference: 'light', geometry: 'resize' },
+            { key: 'End', preference: 'light', geometry: 'wrapped-to-scroll' },
+            { key: 'Home', preference: 'light', geometry: 'deliberate-scroll' },
+            { key: 'Space', preference: 'light', geometry: 'pointer-to-keyboard' },
+        ];
+        for (const { key, preference, geometry } of retainedCases) {
+            const name = `segmented retained focus ${geometry} ${key} ${preference}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 768, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const requests = [];
+                await page.route('**/api/**', route => { requests.push(route.request().url()); return route.abort(); });
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                const group = page.getByRole('group', { name: 'Skill editor sections', exact: true });
+                await group.waitFor();
+                await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
+                await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button');
+                if (geometry === 'wrapped-to-scroll') {
+                    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').clientHeight > 44);
+                }
+                // Tab into the real roving group; no programmatic refocus after reflow.
+                await buttons.first().click(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Skill graph');
+                await page.keyboard.press('End');
+                if (key === 'Home') await page.keyboard.press('Home');
+                const retained = await page.evaluateHandle(() => document.activeElement);
+                const snapshot = () => group.evaluate(track => {
+                    const n = track.ownerDocument.activeElement, r = n.getBoundingClientRect(), port = track.getBoundingClientRect();
+                    return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), box: r.toJSON(), port: port.toJSON(),
+                        scroll: track.scrollLeft, wrapped: track.clientHeight > r.height + 1, scrolling: track.scrollWidth > track.clientWidth,
+                        pageX: scrollX, pageY: scrollY, pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+                });
+                result.measurements.push({ name, phase: 'wide', ...(await snapshot()) });
+                await page.setViewportSize({ width: 390, height: 1000 });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                assert(await retained.evaluate(n => n === document.activeElement && n.isConnected), 'resize retains the exact focused DOM element');
+                const narrowed = await snapshot();
+                assert(narrowed.scrolling && !narrowed.wrapped, 'actual narrowed single-row scrolling layout');
+                result.measurements.push({ name, phase: 'retained after resize', ...narrowed });
+                if (geometry === 'deliberate-scroll') {
+                    await group.hover(); await page.mouse.wheel(120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft > 0);
+                }
+                if (geometry === 'pointer-to-keyboard') {
+                    // Adaptive mode is partly visible; press its exposed area without locator auto-scrolling.
+                    await buttons.first().click();
+                    const b = await buttons.last().boundingBox(), port = await group.boundingBox();
+                    assert(b.x < port.x + port.width && b.x + b.width > port.x + port.width, 'pointer target really is partially visible');
+                    await group.evaluate(track => {
+                        window.__segmentEvents = [];
+                        for (const type of ['pointerdown', 'pointerup', 'click']) track.addEventListener(type, event => {
+                            window.__segmentEvents.push({ type, label: event.target.closest('button')?.textContent, scroll: track.scrollLeft });
+                        });
+                    });
+                    const before = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.move(Math.min(port.x + port.width - 6, b.x + b.width / 2), b.y + b.height / 2);
+                    await page.mouse.down();
+                    const down = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.up();
+                    const events = await page.evaluate(() => window.__segmentEvents);
+                    assert.equal(down, before, 'pointer-down does not reposition the target');
+                    assert.deepEqual(events.map(e => [e.type, e.label, e.scroll]), ['pointerdown', 'pointerup', 'click'].map(type => [type, 'Adaptive mode', before]), 'pointer event ownership and geometry stay stable');
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true');
+                    result.measurements.push({ name, phase: 'pointer activation', events });
+                }
+                await group.evaluate(track => {
+                    window.__segmentFocusEvents = 0; window.__segmentClicks = 0;
+                    track.addEventListener('focusin', () => window.__segmentFocusEvents++);
+                    track.addEventListener('click', () => window.__segmentClicks++);
+                });
+                const beforeKey = await snapshot();
+                if (geometry === 'resize') assert(
+                    beforeKey.box.x - 4 < beforeKey.port.x - 1 || beforeKey.box.right + 4 > beforeKey.port.right + 1,
+                    'pre-key retained target lacks the same 4px clearance required after recovery');
+                result.measurements.push({ name, phase: 'before key', ...beforeKey });
+                const owner = await page.evaluateHandle(() => document.activeElement);
+                await page.keyboard.press(key);
+                assert(await owner.evaluate(n => n === document.activeElement), 'same-item interaction retains exact focus ownership');
+                const after = await snapshot();
+                result.measurements.push({ name, phase: `after ${key}`, ...after });
+                result.measurements.push({ name, phase: 'paint', focus: await focusPaint(page, path.join(dir, `${name}.png`)) });
+                assert(after.box.left - 4 >= after.port.left - 1 && after.box.right + 4 <= after.port.right + 1,
+                    `retained focus interaction exposes complete target and 4px clearance: ${JSON.stringify(after)}`);
+                assert.equal(after.pageX, beforeKey.pageX, 'no horizontal document scrolling');
+                assert.equal(after.pageY, beforeKey.pageY, 'no vertical document scrolling');
+                assert(after.pageWidth <= after.viewport + 1, 'no document overflow');
+                if (key === 'End') await page.keyboard.press('Space'); // Original End -> Space reproduction.
+                const expected = key === 'Home' ? 'Skill graph' : 'Adaptive mode';
+                if (key !== 'Home') await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"] button:last-child').getAttribute('aria-pressed') === 'true');
+                assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'exclusive selection');
+                assert.equal(await group.locator('button[aria-pressed="true"]').textContent(), expected);
+                assert(await owner.evaluate(n => n === document.activeElement), 'activation does not manufacture another focus event');
+                assert.equal(await page.evaluate(() => window.__segmentFocusEvents), 0, 'no blur/refocus workaround');
+                assert.equal(await page.evaluate(() => window.__segmentClicks), key === 'Home' ? 0 : 1, 'native activation dispatches exactly one click');
+                if (geometry === 'pointer-to-keyboard') {
+                    // A deliberate wheel away stays put until the next relevant key.
+                    await group.hover(); await page.mouse.wheel(-120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft === 0);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(await group.evaluate(n => n.scrollLeft), 0, 'no forced snap-back after deliberate scroll');
+                    assert(await owner.evaluate(n => n === document.activeElement), 'wheel does not change focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'same-item recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel.png`)) });
+                    await page.keyboard.press('ArrowLeft');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Lesson mapping');
+                    await page.keyboard.press('ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Adaptive mode');
+                    result.measurements.push({ name, phase: 'focus-changing navigation', focus: await focusPaint(page, path.join(dir, `${name}-arrows.png`)) });
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true', 'navigation does not select');
+                    await page.setViewportSize({ width: 768, height: 1000 });
+                    assert(await owner.evaluate(n => n === document.activeElement), 'narrow-to-wide retains focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'wide recovery', focus: await focusPaint(page, path.join(dir, `${name}-wide.png`)) });
+                }
+                assert.equal(requests.length, 0, 'preview remains isolated; exposure sends no API requests');
+                await owner.dispose(); await retained.dispose();
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const caller of ['FE21 filters', 'FE22 filters', 'horizontal ViewRail']) {
+            const name = `segmented shared caller ${caller}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                const api = createApi(); api.state.role = 'Administrator'; api.state.restore = true;
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const reads = [], writes = [], previewRequests = [], rail = caller === 'horizontal ViewRail';
+                const endpoint = caller === 'FE21 filters' ? '/api/admin/courses' : '/api/admin/content-reports';
+                await page.route('**/api/**', route => {
+                    const req = route.request(), url = new URL(req.url());
+                    if (rail) previewRequests.push(req.method() + ' ' + url.pathname);
+                    if (req.method() !== 'GET' && !url.pathname.startsWith('/api/auth/')) writes.push(req.method() + ' ' + url.pathname);
+                    if (url.pathname !== endpoint || rail) return api.handle(route);
+                    assert.equal(req.method(), 'GET'); reads.push(url.search);
+                    return route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+                });
+                const initial = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                await page.goto(new URL(rail ? '/preview?screen=mastery' : caller === 'FE21 filters' ? '/admin/courses' : '/admin/reports', baseUrl).href);
+                if (initial) await initial;
+                const group = page.getByRole('group', { name: rail ? 'Map view' : caller === 'FE21 filters' ? 'Publication' : 'Report status', exact: true });
+                await group.waitFor(); await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                const initialSelected = await group.locator('button[aria-pressed="true"]').textContent();
+                await buttons.first().focus(); await page.keyboard.press('End'); await page.keyboard.press('Home');
+                const selected = () => group.locator('button[aria-pressed="true"]').textContent();
+                assert.equal(await selected(), initialSelected);
+                const baselineReads = reads.length;
+                for (const [index, key] of [[rail ? 0 : 1, 'Enter'], [rail ? 1 : 2, 'Space']]) {
+                    const before = reads.length;
+                    await page.keyboard.press(index === 0 ? 'Home' : index === 2 ? 'End' : rail ? 'End' : 'ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[index]);
+                    assert.equal(reads.length, before, 'focus navigation never sends a filter request');
+                    const response = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                    await page.keyboard.press(key);
+                    if (response) await response;
+                    await page.waitForFunction(({ label, text }) => document.querySelector(`[aria-label="${label}"] button[aria-pressed="true"]`)?.textContent === text,
+                        { label: await group.getAttribute('aria-label'), text: labels[index] });
+                    if (!rail) {
+                        const status = caller === 'FE21 filters' ? ['all', 'published', 'hidden'][index] : ['open', 'resolved', 'dismissed'][index];
+                        assert.equal(reads.length, before + 1, 'one native activation sends exactly one authoritative filter request');
+                        assert.equal(new URLSearchParams(reads.at(-1)).get(caller === 'FE21 filters' ? 'publicationStatus' : 'status'), status);
+                    }
+                    await page.keyboard.press(key);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(reads.length, before + (rail ? 0 : 1), 'repeated activation retains exclusive selection without a duplicate request');
+                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1);
+                    result.measurements.push({ name, phase: `${labels[index]} ${key}`, focus: await focusPaint(page, path.join(dir, `${name}-${index}.png`)) });
+                }
+                assert.equal(baselineReads, rail ? 0 : 1, 'actual production initial request or network-free preview');
+                if (rail) assert.deepEqual(previewRequests, [], 'complete preview journey makes no API request');
+                assert.deepEqual(writes, [], 'keyboard exposure does not mutate data');
+                const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+                assert(boxes.every(b => b.width >= 44 && b.height >= 44), 'shared caller targets remain at least 44x44');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'caller overflow stays contained');
+                result.measurements.push({ name, reads, boxes });
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const role of [null, 'Administrator', 'Learner', 'Instructor']) for (const width of [359, 360, 389, 390, 599, 600]) {
+            for (const scale of width === 360 ? [1, 2] : [1]) for (const count of role === 'Learner' && width === 360 ? [0, 100000] : [0]) {
+                const name = `header ${role || 'anonymous'} ${width}px ${scale * 100}% count=${count}`;
+                if (flag('case') && !name.includes(flag('case'))) continue;
+                const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+                try {
+                    const api = createApi(); api.state.role = role; api.state.restore = !!role;
+                    const page = await context.newPage();
+                    page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                    await page.route('**/api/**', route => new URL(route.request().url()).pathname === '/api/me/notifications/unread-count'
+                        ? route.fulfill(ok({ unreadCount: count })) : api.handle(route));
+                    await page.goto(new URL('/courses', baseUrl).href);
+                    if (role) await page.locator('[data-account-menu]').waitFor(); else await page.locator('header').first().getByText('Sign in', { exact: true }).waitFor();
+                    await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                    // Initial React/theme insertion can follow the first visible action. Verify the text actually scaled.
+                    await page.waitForFunction(({ size, scale }) => Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('header [data-wordmark]')).fontSize) - size * scale) < .1,
+                        { size: width < 390 ? 20 : width < 600 ? 22.5 : 25, scale });
+                    await page.evaluate(() => document.fonts.ready);
+                    // ResizeObserver/layout and the asynchronous badge settle before the geometry oracle.
+                    if (count) await page.locator('[data-wide-header-badge]').waitFor();
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const data = await page.locator('header').first().evaluate(header => {
+                        const rect = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+                        const word = header.querySelector('[data-wordmark]'), style = getComputedStyle(word), w = rect(word);
+                        const range = document.createRange(); range.selectNodeContents(word); const ink = range.getBoundingClientRect();
+                        const visible = w.width > 1 && w.height > 1 && style.clip === 'auto' && style.clipPath === 'none' && ink.width <= w.width + 1 && word.contains(document.elementFromPoint(ink.x + ink.width / 2, ink.y + ink.height / 2));
+                        const controls = [...header.querySelectorAll('a,button')].filter(n => n.getClientRects().length && n.getBoundingClientRect().width > 0).map(n => ({ name: n.getAttribute('aria-label') || n.textContent, ...rect(n) }));
+                        const badge = header.querySelector('[data-wide-header-badge] > span[aria-hidden]');
+                        return { viewport: innerWidth, document: document.documentElement.scrollWidth, header: rect(header), headerScroll: header.scrollWidth, wordmark: { visible, ...w }, controls, badge: badge ? rect(badge) : null };
+                    });
+                    result.measurements.push({ name, ...data });
+                    assert(data.document <= width + 1 && data.headerScroll <= width + 1, 'document/header contained');
+                    assert.equal(await page.getByRole('link', { name: 'CodeMastery home', exact: true }).count(), 1);
+                    for (const c of data.controls) {
+                        if (c.name !== 'Sign in') assert(c.width >= 44 && c.height >= 44, `${c.name} target >=44`);
+                        assert(c.x >= -0.5 && c.right <= width + 0.5 && c.y >= 0 && c.bottom <= data.header.bottom + 0.5, `${c.name} fully contained`);
+                        if (c.name.startsWith('Account menu')) assert(c.width >= 52 && c.height >= 52, 'mobile account >=52');
+                    }
+                    if (scale === 1 && !count && (width >= 390 || !role && width >= 360)) assert(data.wordmark.visible, 'required wordmark actually visible');
+                    if (!role && width === 360 && scale === 2) assert(!data.wordmark.visible, 'large anonymous text compacts only when the complete lockup cannot fit');
+                    if (width < 360 || count) assert(!data.wordmark.visible, 'existing compact lockup retained');
+                    if (args.includes('--fe18-composed') && role && role !== 'Administrator' && width < 390) assert(!data.wordmark.visible, 'FE18 bounded utility amendment retained');
+                    if (data.badge) { assert(data.badge.x >= 0 && data.badge.right <= width && data.badge.y >= 0, 'wide badge contained');
+                        for (const c of data.controls.filter(c => !c.name.startsWith('Notifications'))) assert(data.badge.right <= c.x || data.badge.x >= c.right || data.badge.bottom <= c.y || data.badge.y >= c.bottom, 'badge avoids neighboring targets'); }
+                    if ([360, 390, 599].includes(width) && role === 'Administrator') await page.locator('header').first().screenshot({ path: path.join(dir, `header-${width}-${scale}.png`) });
+                    if ((!role || role === 'Administrator') && width === 360 && scale === 2) {
+                        await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+                        await page.setViewportSize({ width: 390, height: 844 });
+                        await page.waitForFunction(() => { const n = document.querySelector('header [data-wordmark]'), s = getComputedStyle(n); return s.clip === 'auto' && s.clipPath === 'none' && n.getBoundingClientRect().width > 44; });
+                        result.measurements.push({ name: 'same-instance wordmark restored after text/viewport recovery', width: 390, scale: 1 });
+                    }
+                    result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+                } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+                finally { await context.close(); }
+            }
+        }
+        const callerName = 'shared scrolling segments retain distinct caller hit areas';
+        if (!flag('case') || callerName.includes(flag('case'))) {
+            const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const page = await context.newPage();
+                page.on('pageerror', error => result.pageErrors.push({ name: callerName, error: String(error) }));
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                const skills = page.getByRole('button', { name: 'Skills', exact: true });
+                await skills.click();
+                await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Course editor sections"] button')].some(n => n.textContent === 'Skills' && n.getAttribute('aria-pressed') === 'true'));
+                assert.equal(await skills.getAttribute('aria-pressed'), 'true', 'Skills never dispatches the neighboring Assessments action');
+                for (const label of ['Skill graph', 'Lesson mapping', 'Adaptive mode']) {
+                    const button = page.getByRole('button', { name: label, exact: true });
+                    await button.click();
+                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label="Skill editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), label);
+                    assert.equal(await button.getAttribute('aria-pressed'), 'true', `${label} selects itself`);
+                    const data = await button.evaluate(n => { const r = n.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(n); const text = range.getBoundingClientRect(); return { width: r.width, height: r.height, textInside: text.left >= r.left && text.right <= r.right, centerOwned: n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), pageWidth: document.documentElement.scrollWidth, viewport: innerWidth }; });
+                    assert(data.width >= 44 && data.height >= 44 && data.textInside && data.centerOwned && data.pageWidth <= data.viewport + 1, 'intrinsic segment width and contained track scrolling');
+                    result.measurements.push({ name: callerName, label, ...data });
+                }
+                result.passed.push(callerName); console.log(`PASS [${engine}] ${callerName}`);
+            } catch (error) { result.failed.push({ name: callerName, error: String(error) }); console.log(`FAIL [${engine}] ${callerName}: ${error}`); }
+            finally { await context.close(); }
+        }
+    } finally { await browser.close(); }
+    return result;
+}

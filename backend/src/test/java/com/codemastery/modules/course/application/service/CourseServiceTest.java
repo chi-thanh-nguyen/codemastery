@@ -438,7 +438,7 @@ class CourseServiceTest {
     private CourseManagementService management(org.springframework.transaction.PlatformTransactionManager transactions) {
         return new CourseManagementService(repository, service, identity,
                 mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class),
-                mock(com.codemastery.modules.course.domain.repository.EnrollmentRepository.class), transactions);
+                mock(com.codemastery.modules.course.domain.repository.EnrollmentRepository.class), transactions, mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     @Test void managementGuardsRejectNullInputsBeforeAnyTransactionOrLookup() {
@@ -764,7 +764,7 @@ class CourseServiceTest {
         var content = mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class);
         var management = new CourseManagementService(repository, service, identity, content,
                 mock(com.codemastery.modules.course.domain.repository.EnrollmentRepository.class),
-                mock(org.springframework.transaction.PlatformTransactionManager.class));
+                mock(org.springframework.transaction.PlatformTransactionManager.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         actor(IdentityRole.INSTRUCTOR);
         var created = management.createOwnedCourse(" Title ", "Description", null);
         var stored = org.mockito.ArgumentCaptor.forClass(com.codemastery.modules.course.domain.model.Course.class);
@@ -791,6 +791,14 @@ class CourseServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @ParameterizedTest @EnumSource(value = IdentityRole.class, names = {"LEARNER", "INSTRUCTOR"})
+    void courseAdmissionRefusesOtherRolesBeforeAnyPersistenceAccess(IdentityRole role) {
+        var management = management(mock(org.springframework.transaction.PlatformTransactionManager.class));
+        actor(role);
+        assertThrows(AccessDeniedException.class, () -> management.requireCourseForAdministration(COURSE));
+        verifyNoInteractions(repository);
+    }
+
     @Test void administratorListRejectsAnUnknownPublicationStatus() {
         var management = management(mock(org.springframework.transaction.PlatformTransactionManager.class));
         actor(IdentityRole.ADMINISTRATOR);
@@ -803,5 +811,234 @@ class CourseServiceTest {
             assertEquals(400, assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
                     () -> management.listCoursesForAdministration(unpaired, null, 0, 20)).getStatus().value());
         verifyNoInteractions(repository);
+    }
+
+    @Test void co09ClosedShapesCanonicalVideoAndUtf8Filenames() {
+        var requests = com.codemastery.modules.course.api.dto.CourseStructureRequests.class;
+        assertTrue(com.codemastery.modules.course.api.dto.CourseStructureRequests.relationalMaterialWrite("{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"  code\"}").isPresent());
+        for (String json : List.of("{}", "{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":null}",
+                "{\"title\":\"T\",\"title\":\"Duplicate\",\"materialType\":\"text\",\"textContent\":\"x\"}",
+                "{\"title\":\"T\",\"materialType\":\"file\",\"textContent\":\"x\"}",
+                "{\"title\":\"T\",\"materialType\":\"text\",\"textContent\":\"x\",\"externalVideoUrl\":null}")) {
+            assertTrue(com.codemastery.modules.course.api.dto.CourseStructureRequests.relationalMaterialWrite(json).isEmpty());
+        }
+        String canonical = "https://www.youtube-nocookie.com/embed/a_Z-09";
+        assertEquals(canonical, LearningMaterialService.canonicalVideo(" " + canonical + " "));
+        for (String invalid : List.of(canonical+"?x=1",canonical+"#x",canonical+"/more",canonical.replace("https:","http:"),
+                canonical.replace(".com", ".com.evil.test"), canonical.replace(".com", ".com:443"), canonical.replace("www.", "user@www."),
+                canonical.replace("a_Z", "%61_Z"), "<iframe>"+canonical, "\t"+canonical, canonical+"\n")) {
+            assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->LearningMaterialService.canonicalVideo(invalid));
+        }
+        LearningMaterialService.validateFilename("Bài học.PDF");
+        LearningMaterialService.validateFilename("x".repeat(251)+".pdf");
+        for (String filename : List.of("", "x.zip", "../x.pdf", "C:\\x.pdf", "x\n.pdf", "x".repeat(252)+".pdf", "中".repeat(84)+".pdf")) {
+            assertThrows(com.codemastery.common.exception.BusinessRuleException.class,()->LearningMaterialService.validateFilename(filename));
+        }
+    }
+
+    @Test void co09DownloadOwnsStreamAcrossHeadersCopyDisconnectAndCloseFailure() throws Exception {
+        var materialService = mock(LearningMaterialService.class);
+        var controller = new com.codemastery.modules.course.api.controller.CourseStructureController(mock(CourseStructureService.class), service, materialService);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        for (String scenario : List.of("success", "headers", "copy", "copy-and-close")) {
+            var closed = new java.util.concurrent.atomic.AtomicBoolean();
+            java.io.IOException copyFailure = new java.io.IOException("synthetic disconnect"), closeFailure = new java.io.IOException("synthetic close");
+            var input = new java.io.ByteArrayInputStream(new byte[]{37,80,68,70,45}) {
+                @Override public void close() throws java.io.IOException { closed.set(true); if (scenario.equals("copy-and-close")) throw closeFailure; super.close(); }
+            };
+            when(materialService.downloadMaterialFile(COURSE,OTHER,ACTOR)).thenReturn(new LearningMaterialService.MaterialFile("Bài.pdf","application/pdf",5,input));
+            var response = new org.springframework.mock.web.MockHttpServletResponse() {
+                @Override public void setHeader(String name, String value) { if(scenario.equals("headers")) throw new IllegalStateException("synthetic header failure"); super.setHeader(name,value); }
+                @Override public jakarta.servlet.ServletOutputStream getOutputStream() {
+                    if(!scenario.startsWith("copy")) return super.getOutputStream();
+                    return new jakarta.servlet.ServletOutputStream() {
+                        public boolean isReady(){return true;} public void setWriteListener(jakarta.servlet.WriteListener listener){}
+                        public void write(int value)throws java.io.IOException{throw copyFailure;}
+                    };
+                }
+            };
+            if (scenario.equals("success")) {
+                controller.downloadMaterialFile(COURSE.toString(),OTHER.toString(),ACTOR.toString(),request,response);
+                assertTrue(response.getHeader("Content-Disposition").contains("filename*=UTF-8''B%C3%A0i.pdf"));
+            } else if(scenario.equals("headers")) {
+                assertThrows(IllegalStateException.class,()->controller.downloadMaterialFile(COURSE.toString(),OTHER.toString(),ACTOR.toString(),request,response));
+            } else {
+                var thrown=assertThrows(java.io.IOException.class,()->controller.downloadMaterialFile(COURSE.toString(),OTHER.toString(),ACTOR.toString(),request,response));
+                assertSame(copyFailure,thrown);
+                if(scenario.equals("copy-and-close"))assertArrayEquals(new Throwable[]{closeFailure},thrown.getSuppressed());
+            }
+            assertTrue(closed.get(),scenario);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "update", "publication", "file-title", "file-publication"})
+    void co09JsonAdmissionNeverReadsARejectedBody(String operation) throws Exception {
+        var access = mock(CourseAccessService.class);
+        var materials = mock(LearningMaterialService.class);
+        var controller = new com.codemastery.modules.course.api.controller.CourseStructureController(
+                mock(CourseStructureService.class), access, materials);
+        var request = mock(jakarta.servlet.http.HttpServletRequest.class);
+        when(request.getContentType()).thenReturn("application/json");
+        var denied = new ResourceNotFoundException("Resource not available");
+        switch (operation) {
+            case "create" -> doThrow(denied).when(access).requireLessonOwnership(COURSE, LESSON);
+            case "update", "publication" -> doThrow(denied).when(materials).requireOwnedRelational(COURSE, LESSON, MATERIAL);
+            default -> doThrow(denied).when(materials).requireOwnedFile(COURSE, LESSON, MATERIAL);
+        }
+        assertSame(denied, assertThrows(ResourceNotFoundException.class, () -> {
+            switch (operation) {
+                case "create" -> controller.createRelationalMaterial(COURSE.toString(), LESSON.toString(), request);
+                case "update" -> controller.updateRelationalMaterial(COURSE.toString(), LESSON.toString(), MATERIAL.toString(), request);
+                case "publication" -> controller.setRelationalMaterialPublication(COURSE.toString(), LESSON.toString(), MATERIAL.toString(), request);
+                case "file-title" -> controller.updateFileMaterialTitle(COURSE.toString(), LESSON.toString(), MATERIAL.toString(), request);
+                default -> controller.setFileMaterialPublication(COURSE.toString(), LESSON.toString(), MATERIAL.toString(), request);
+            }
+        }));
+        verify(request, never()).getInputStream();
+        verify(request, never()).getReader();
+        if (operation.equals("update") || operation.equals("publication")) {
+            verify(materials).requireOwnedRelational(COURSE, LESSON, MATERIAL);
+        } else if (operation.startsWith("file-")) {
+            verify(materials).requireOwnedFile(COURSE, LESSON, MATERIAL);
+        }
+        verifyNoMoreInteractions(materials);
+    }
+
+    @Test void co09TitleCloseFailureNeverAcquiresFileStream() throws Exception {
+        var request = mock(org.springframework.web.multipart.MultipartHttpServletRequest.class);
+        var title = mock(jakarta.servlet.http.Part.class); var file = mock(jakarta.servlet.http.Part.class);
+        when(title.getName()).thenReturn("title"); when(file.getName()).thenReturn("file");
+        when(file.getSubmittedFileName()).thenReturn("slides.pdf");
+        when(request.getParts()).thenReturn(List.of(title,file));
+        when(title.getInputStream()).thenReturn(new java.io.ByteArrayInputStream("Title".getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            @Override public void close() throws java.io.IOException { throw new java.io.IOException("synthetic title close"); }
+        });
+        var method = com.codemastery.modules.course.api.controller.CourseStructureController.class.getDeclaredMethod("fileMaterialUpload",org.springframework.web.multipart.MultipartHttpServletRequest.class);
+        method.setAccessible(true);
+        var thrown = assertThrows(java.lang.reflect.InvocationTargetException.class,()->method.invoke(null,request));
+        assertInstanceOf(com.codemastery.common.exception.BusinessRuleException.class,thrown.getCause());
+        verify(file,never()).getInputStream();
+    }
+
+    @Test void co12PayloadUsesOperationClockUnsignedUuidOrderAndFlushBeforeEvent() {
+        var joined = mock(com.codemastery.modules.course.domain.repository.EnrollmentRepository.class);
+        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        var persistence = mock(jakarta.persistence.EntityManager.class);
+        java.time.Instant instant = java.time.Instant.parse("2026-11-25T10:00:00.123456789Z");
+        var producer = new CourseManagementService(repository, service, identity,
+                mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class), joined,
+                mock(org.springframework.transaction.PlatformTransactionManager.class), events,
+                java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC));
+        org.springframework.test.util.ReflectionTestUtils.setField(producer, "publicationPersistence", persistence);
+        when(repository.currentTransactionFacts()).thenReturn(new com.codemastery.modules.course.domain.repository.CourseRepository.TransactionFacts("read committed", false, true, COURSE));
+        when(repository.findById(COURSE)).thenReturn(Optional.of(catalogueCourse(COURSE, PUBLISHED)));
+        UUID lower = UUID.fromString("00000000-0000-4000-8000-000000000001"), upper = UUID.fromString("ffffffff-ffff-4fff-bfff-ffffffffffff");
+        when(joined.joinedLearnerIds(List.of(COURSE))).thenReturn(java.util.Map.of(COURSE,java.util.Set.of(upper,lower)));
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            producer.publishLessonPublished(COURSE, OTHER);
+            var captured = org.mockito.ArgumentCaptor.forClass(com.codemastery.modules.course.application.event.ContentPublishedEvent.class);
+            var order = org.mockito.Mockito.inOrder(persistence, joined, events);
+            order.verify(persistence).flush(); order.verify(joined).joinedLearnerIds(List.of(COURSE)); order.verify(events).publishEvent(captured.capture());
+            assertEquals(instant.truncatedTo(java.time.temporal.ChronoUnit.MICROS),captured.getValue().publishedAt());
+            assertEquals(List.of(lower,upper),captured.getValue().recipientLearnerIds());
+        } finally { org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false); }
+        assertThrows(IllegalStateException.class,()->producer.publishLessonPublished(COURSE,OTHER));
+    }
+
+    @Test
+    void notificationContextIsActorlessClosedAndScopedToRequestedLessons() {
+        var content = mock(com.codemastery.modules.course.domain.repository.CourseContentRepository.class);
+        var catalogue = new CourseCatalogueService(repository, content, identity);
+        when(repository.findById(COURSE)).thenReturn(Optional.of(catalogueCourse(COURSE, HIDDEN)));
+        when(content.findLesson(COURSE, LESSON)).thenReturn(Optional.of(new com.codemastery.modules.course.domain.model.Lesson(
+                LESSON, OTHER, "Hidden title", "private body", 1, HIDDEN)));
+        when(content.findLesson(COURSE, MATERIAL)).thenReturn(Optional.empty());
+        var result = catalogue.readCourseContext(COURSE, Set.of(LESSON, MATERIAL)).orElseThrow();
+        assertEquals("hidden", result.coursePublicationStatus());
+        assertEquals(Set.of(LESSON), result.lessons().keySet());
+        assertEquals("Hidden title", result.lessons().get(LESSON).title());
+        assertThrows(UnsupportedOperationException.class, () -> result.lessons().clear());
+        verifyNoInteractions(identity);
+        assertThrows(IllegalArgumentException.class, () -> catalogue.readCourseContext(COURSE,
+                java.util.stream.IntStream.range(0, 101).mapToObj(n -> UUID.randomUUID()).collect(Collectors.toSet())));
+    }
+
+    @Test
+    void notificationContextHasOnlyTheApprovedProductionCallers() throws Exception {
+        var allowed = Set.of(
+                "com/codemastery/modules/course/application/service/CourseCatalogueService.java",
+                "com/codemastery/modules/interaction/application/listener/NotificationEventListener.java",
+                "com/codemastery/modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
+                "com/codemastery/modules/interaction/application/service/DiscussionService.java",
+                "com/codemastery/modules/interaction/application/service/ContentReportService.java",
+                "com/codemastery/modules/admin/application/service/ContentModerationService.java");
+        assertApprovedSourceCalls(java.nio.file.Path.of("src/main/java"),
+                Set.of("readCourseContext", "readLessonContext"), allowed, false);
+    }
+
+    @Test
+    void administrationAdmissionHasOnlyItsApprovedProductionCaller() throws Exception {
+        assertApprovedSourceCalls(java.nio.file.Path.of("src/main/java"), Set.of("requireCourseForAdministration"),
+                Set.of("com/codemastery/modules/admin/application/service/AdminCourseService.java#requireCourseForHiding"), true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"readCourseContext", "readLessonContext", "requireCourseForAdministration"})
+    void callerAllowlistRejectsOtherFilesAndMethodsWithNativePathsAndCrlf(
+            String method, @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var admitted = root.resolve(java.nio.file.Path.of("approved", "Caller.java"));
+        java.nio.file.Files.createDirectories(admitted.getParent());
+        var allowed = Set.of("approved/Caller.java#run");
+        for (String call : List.of("service." + method + "(id);", "Object reference = service::" + method + ";")) {
+            String source = "class Caller { void run() { " + call + " } }\r\n";
+            java.nio.file.Files.writeString(admitted, source);
+            assertApprovedSourceCalls(root, Set.of(method), allowed, true);
+            java.nio.file.Files.writeString(admitted, source.replace("void run()", "void unapproved()"));
+            assertThrows(AssertionError.class, () -> assertApprovedSourceCalls(root, Set.of(method), allowed, true));
+            java.nio.file.Files.writeString(admitted, source);
+            var forbidden = root.resolve(java.nio.file.Path.of("other", "Caller.java"));
+            java.nio.file.Files.createDirectories(forbidden.getParent());
+            java.nio.file.Files.writeString(forbidden, source);
+            assertThrows(AssertionError.class, () -> assertApprovedSourceCalls(root, Set.of(method), allowed, true));
+            java.nio.file.Files.delete(forbidden);
+        }
+    }
+
+    private static void assertApprovedSourceCalls(java.nio.file.Path root, Set<String> methods,
+            Set<String> allowed, boolean checkMethod) throws Exception {
+        try (var stream = java.nio.file.Files.walk(root);
+             var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
+            var files = stream.filter(path -> path.toString().endsWith(".java")).toList();
+            var task = (com.sun.source.util.JavacTask) javax.tools.ToolProvider.getSystemJavaCompiler().getTask(
+                    null, manager, null, List.of("-proc:none"), null, manager.getJavaFileObjectsFromPaths(files));
+            for (var unit : task.parse()) {
+                String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath()).toString().replace(java.io.File.separatorChar, '/');
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    private String enclosingMethod;
+                    @Override public Void visitMethod(com.sun.source.tree.MethodTree node, Void unused) {
+                        String previous = enclosingMethod;
+                        enclosingMethod = node.getName().toString();
+                        try { return super.visitMethod(node, unused); }
+                        finally { enclosingMethod = previous; }
+                    }
+                    private void check(String name) {
+                        if (methods.contains(name)) {
+                            String location = checkMethod ? path + "#" + enclosingMethod : path;
+                            assertTrue(allowed.contains(location), () -> "Unapproved " + name + " caller: " + location);
+                        }
+                    }
+                    @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
+                        String selector = node.getMethodSelect().toString();
+                        check(selector.substring(selector.lastIndexOf('.') + 1));
+                        return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree node, Void unused) {
+                        check(node.getName().toString()); return super.visitMemberReference(node, unused);
+                    }
+                }.scan(unit, null);
+            }
+        }
     }
 }

@@ -2633,9 +2633,34 @@ lessons." with a secondary "Create course". Pagination below.
   | Unknown outcome of a creation | "We couldn't confirm whether the quiz was created. Check the quiz list before creating it again." (or "assignment") with "Go to quizzes" (or "Go to assignments"); the draft is kept and creating again stays a deliberate action |
   | Edits elsewhere at the same time | Assignments, hidden unused quizzes and unused questions: the last save wins (no validator exists). Published or used resources: the server's 409 rules above |
 
+**FE16 error presentation clarification — `FE16-N7-2026-11-27-r1`.** Under the
+Project Leader's explicit task-local technical decision delegation in the FE13/FE16
+consolidation task, the Assignment editor applies the F14 fallback to the actual
+CT18/CT16 transport: local validation identifies invalid fields and focuses the
+first one with a submit error summary; an Assignment 400 without admitted field
+errors shows the shared safe form-level message and keeps the draft. Raw server
+detail and invented field errors are never shown. This narrowly reconciles the
+Assignment interpretation of the 400 row above and acceptance rule 6's "server
+reasons verbatim" with the higher-authority safe transport; it changes no server
+DTO, HTTP contract, security policy, quiz/question or S20 behavior. Decision,
+alternatives, authority and verification are recorded in `docs/setup.md` and
+`docs/testing.md`. Historical N7 observations remain historical evidence.
+
+**FE16 post-squash implementation handoff — 27 November 2026.** PR #270 is
+reconstructed directly on main `e2106f68` after FE17 #288's squash merge;
+`FE16-STACK-2026-11-27-r1` is historical. Assignment management/editor production
+routes consume decoded REST data, including CT37 Instructions/Preview and both
+accepted grading handoffs. Confirmed replacement recovery advances its deadline
+baseline without declaring newer drafts saved; definitive Course refusal keeps
+creation read-only, and retained drafts keep navigation protection. N7's safe
+FE16 fallback and G7's recorded Leader-mediated confirmation remain unchanged.
+These are implementation handoffs and author verification in the open PR,
+not independent whole-screen acceptance or a change of contracts/design scope.
+See the current setup/testing records for evidence and separate gates.
+
 ### S20 Skill graph editor
 
-**Contract:** Approved (CT05 representation/mutation/mapping/bindings, CT06.enablement r2 with N1 and R1, CT18 B1 errors r3). **Delivery:** Preview only. **Fidelity:** S (Canvas). **Data:** `getOwnedSkillGraph`, `getOwnedCourse` (lesson inventory, through the S18 course context), `createCourseSkill`, `updateCourseSkill`, `deleteCourseSkill`, `addCoursePrerequisite`, `removeCoursePrerequisite`, `mapCourseLessonSkill`, `unmapCourseLessonSkill`, `getCourseAdaptiveSettings`, `replaceCourseAdaptiveSettings`.
+**Contract:** Approved (CT05 representation/mutation/mapping/bindings, CT06.enablement r2 with N1 and R1, CT18 B1 errors r3). **Delivery:** Production implementation in FE18 / PR #318; author verification and separate review/QA gates are recorded in testing.md. **Fidelity:** S (Canvas). **Data:** `getOwnedSkillGraph`, `getOwnedCourse` (lesson inventory, through the S18 course context), `createCourseSkill`, `updateCourseSkill`, `deleteCourseSkill`, `addCoursePrerequisite`, `removeCoursePrerequisite`, `mapCourseLessonSkill`, `unmapCourseLessonSkill`, `getCourseAdaptiveSettings`, `replaceCourseAdaptiveSettings`.
 
 - **Graph tab:** the S14 canvas in edit mode. Aside forms: "Add skill" (name, optional description); selected skill → edit name and description, "Prerequisites" multi-select of other course skills (the accessible way to create edges; drag-to-connect is an optional shortcut). A cycle or self-edge is rejected with the server's message in a rose alert at the form, and the graph stays unchanged. "Delete skill" is offered for every skill, with a confirmation: the graph read returns prerequisites and mappings but not question or mastery references, so the server decides, and its 409 refusal (any prerequisite, mapping, question or mastery reference, OpenAPI `deleteCourseSkill`) is shown with its message while the graph stays unchanged.
 - **Lesson mapping tab** (D12-3). `SkillGraph.mappings` holds only `{lessonId, skillId}` pairs, so the Lesson inventory comes from the course context (S18): every Lesson in canonical order under its chapter heading, with title and publication pill, including Lessons with no mapping. Each row shows chips for its mapped skills (pairs joined to `skills` by `skillId`), a remove button on each chip and "Add skill" (a menu of the skills not yet mapped to that Lesson). Map and unmap (`mapCourseLessonSkill`, `unmapCourseLessonSkill`) are idempotent and return 204 without a body; the row shows "Saving…" with its controls disabled, and the graph is re-read afterwards. A published Lesson without mappings carries a butter "Not mapped" tag, because adaptive mode needs every published Lesson mapped (ADR005 §7.2); a hidden one carries a neutral "Not mapped" tag. A mapping whose `lessonId` is not in the course tree causes one course re-read (a Lesson added elsewhere; Lessons cannot be deleted under CT21.authoring). Empty states: "This course has no lessons yet. Add lessons in the Content tab." and "Add a skill in the Graph tab before mapping lessons." A failed graph or course read shows the tab's error with "Try again". A 400 or 404 refusal is shown as a row alert with the server's detail; a network failure or 500 leaves the outcome unknown, so the graph is re-read and shows the actual state (another change is a new deliberate action). The lesson editor's skill chips (S18) and this tab edit the same mappings.
@@ -2660,7 +2685,7 @@ lessons." with a secondary "Create course". Pagination below.
   | **No access** | none | "You no longer have access to these settings." Form locked; draft visible read-only | — |
   | **Session ended** | discarded | The F2 session-ended flow; the draft is discarded with the session generation | — |
 
-  Every path out of a failure leads to **Ready** through a successful `GET` or, for 400 and 409, keeps the unchanged snapshot, so a corrected draft can always be saved. The shared transport does not yet expose response headers such as `ETag`; that capability is a recorded implementation dependency (A14).
+  Every path out of a failure leads to **Ready** through a successful `GET` or, for 400 and 409, keeps the unchanged snapshot, so a corrected draft can always be saved. A14 is delivered by the shared transport and consumed here; current evidence and remaining gates are recorded in testing.md. ADR005 §18 (`FE18-N7-2026-11-29-r1`) admits only the specified operation/status-specific code-owned refusal text. Other mapping/validation failures retain safe fallback text; no arbitrary server detail is exposed.
 
 ### S21 Grading
 
@@ -3423,3 +3448,21 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 | DESIGN-2026-11-07-r4 | 2026-11-07 | Button system: graphite primary (`chrome-raised`), neutral outlined secondary, Logo Blue tertiary, red destructive; `control` tokens and the `onChrome` button colour; graphite for chosen controls; competing primaries demoted (placement prompt, empty states, error retry) (Claude Code) |
 | DESIGN-2026-11-07-r3 | 2026-11-07 | Consistency fixes C1–C14 implemented and recorded: neutral course marks, solid identity blue, Learner sign-in to `/home`, fixed lockup steps and `display` type step, flat map nodes, 4/6 path line, single instructor mention, spinner-free loading, colour and shadow tokens, dashed Proposed pill, current bell, 280 px outline (Claude Code) |
 | DESIGN-2026-11-07-r2 | 2026-11-07 | Reconciled with the implemented UI at the Leader's request: Preview status and implementation status; brand fill; header lockup sizes; course marks; account avatar; preview without chrome; landing, Learner home, F2 and Access denied as implemented; component values read from source; page inventory statuses; Leader decisions; design consistency review (Claude Code) |
+
+
+### FE18 S20 implementation reconciliation — 29 November 2026
+
+Under the explicit full FE18 completion/delegated reconciliation instruction,
+S20 consumes delivered A14 and ADR005 §18's bounded N7 admission. This amends
+only S20's obsolete transport-dependency/delivery wording and its safe error
+presentation handoff; the historical A14/N7 register entries remain evidence
+of the design audit at that time. Static readiness guidance, D11-2, D12-3, X2,
+theme requirements and independent acceptance gates remain effective.
+
+**FE18-HEADER-2026-11-29-r1:** the explicit full FE18 delegated correction also
+amends the Top bar/Brand below-360-only wordmark-hiding clause: below 390 px,
+a signed-in bar containing both a header utility and the account control uses
+the existing mark-only lockup, with its accessible home-link name retained.
+The 52 px mobile account target is not allowed to shrink around its 40 px avatar.
+This resolves measured 377/360 overflow; other brand proportions and header
+variants remain effective. ADR005 §18 records alternatives and authority.

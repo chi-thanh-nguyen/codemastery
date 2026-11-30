@@ -19,16 +19,32 @@ build_image() {
 build_image --target release --build-arg PUBLIC_ORIGIN=https://ingress.codemastery.test \
   -t "$FRONTEND_RELEASE_IMAGE" frontend
 build_image -t "$FRONTEND_LOCAL_IMAGE" frontend
-build_image -t "$BACKEND_IMAGE" backend
+if [[ -n "${CODEMASTERY_MAVEN_LAYER_CACHE:-}" ]]; then
+  build_image --cache-from "type=local,src=$CODEMASTERY_MAVEN_LAYER_CACHE" -t "$BACKEND_IMAGE" backend
+else
+  build_image -t "$BACKEND_IMAGE" backend
+fi
 bash infrastructure/vm/tests/test-java-truststore.sh "$BACKEND_IMAGE"
 docker image inspect --format 'release frontend: user {{.Config.User}}, healthcheck {{json .Config.Healthcheck.Test}}' \
   "$FRONTEND_RELEASE_IMAGE"
+# The release's fontconfig dependency must use the reviewed security revision,
+# rather than the vulnerable libexpat inherited from the pinned base.
+docker run --rm --entrypoint sh "$FRONTEND_RELEASE_IMAGE" -ec '
+  apk info -v | grep -Fxq "libexpat-2.11.0-r0"'
 # The runtime user (UID 101) cannot change the Nginx configuration; only
 # the cache directory (and /tmp, for the pid file) stays writable.
 for image in "$FRONTEND_RELEASE_IMAGE" "$FRONTEND_LOCAL_IMAGE"; do
   docker run --rm --entrypoint sh "$image" -ec '
     [ "$(id -u)" = 101 ]
-    [ "$(nginx -v 2>&1)" = "nginx version: nginx/1.30.6" ]
+    [ "$(nginx -v 2>&1)" = "nginx version: nginx/1.30.7" ]
+    # Nginx 1.30.7 (nginx.org r1) fixes the 1.30.6 base findings; every Nginx
+    # package, including each dynamic module, must be on that release, so no
+    # module of the old build is left beside the new binary.
+    pkgs="$(apk info -v 2>/dev/null | grep "^nginx")"
+    printf "%s\n" "$pkgs" | grep -qx "nginx-1.30.7-r1"
+    stale="$(printf "%s\n" "$pkgs" | grep -v -E -e "^nginx-1\.30\.7-r1$" -e "^nginx-module-[a-z-]+-1\.30\.7(\.[0-9.]+)?-r1$" || true)"
+    [ -z "$stale" ] || { echo "Nginx packages not on 1.30.7-r1: $stale" >&2; exit 1; }
+    [ -z "$(find /etc/nginx -name "*.apk-new")" ] || { echo "stock Nginx configuration left in /etc/nginx" >&2; exit 1; }
     bad="$(find /etc/nginx ! -type l \( ! -user root -o ! -group root -o -perm -g+w -o -perm -o+w \))"
     [ -z "$bad" ] || { echo "Nginx configuration not root-owned and read-only: $bad" >&2; exit 1; }
     for target in /etc/nginx/nginx.conf /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/probe.conf /etc/nginx/probe; do

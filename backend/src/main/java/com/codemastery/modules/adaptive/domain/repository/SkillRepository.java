@@ -13,6 +13,11 @@ public interface SkillRepository {
 
     List<Skill> findSkills(UUID courseId);
 
+    /** CT33 Home: one set-based read for the admitted page, without per-Course fan-out. */
+    List<Skill> findSkillsForCourses(Collection<UUID> courseIds);
+
+    List<SkillPrerequisite> findPrerequisitesForCourses(Collection<UUID> courseIds);
+
     Optional<Skill> findSkill(UUID courseId, UUID skillId);
 
     Skill insertSkill(Skill skill);

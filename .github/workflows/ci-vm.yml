@@ -74,6 +74,31 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # Source-free BuildKit layers only; PR cache writes remain scoped to the PR.
+      - name: Restore Maven dependency layers
+        id: maven-layer
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/maven-layer
+          key: maven-layer-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/Dockerfile', 'backend/pom.xml', 'backend/.mvn/**') }}
+      - name: Prepare Maven dependency layers
+        timeout-minutes: 10
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$RUNNER_TEMP/maven-layer/index.json" ]]; then
+            # This isolated builder exports a standard local cache, independently
+            # of the runner's Docker image store. Ordinary consumers import it.
+            builder="maven-cache-${GITHUB_JOB}"
+            docker buildx create --name "$builder" --driver docker-container \
+              --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+            trap 'docker buildx rm "$builder" >/dev/null' EXIT
+            docker buildx build --builder "$builder" --platform linux/amd64 \
+              --target maven-dependencies --output type=cacheonly \
+              --cache-to "type=local,dest=$RUNNER_TEMP/maven-layer,mode=max" backend
+          fi
+          echo "CODEMASTERY_MAVEN_LAYER_CACHE=$RUNNER_TEMP/maven-layer" >> "$GITHUB_ENV"
       - name: Build the backend image from this revision
         shell: bash
         # Quiet on success. A `-q` build used to print only "Dockerfile:10 ... exit
@@ -83,7 +108,11 @@ jobs:
         # The exit status is Docker's own. No build argument carries a secret.
         run: |
           log="$(mktemp)"; status=0
-          BUILDKIT_PROGRESS=plain docker build -t codemastery-backend:privilege-test backend >"$log" 2>&1 || status=$?
+          cache=()
+          if [[ -n "${CODEMASTERY_MAVEN_LAYER_CACHE:-}" ]]; then
+            cache=(--cache-from "type=local,src=$CODEMASTERY_MAVEN_LAYER_CACHE")
+          fi
+          BUILDKIT_PROGRESS=plain docker build "${cache[@]}" -t codemastery-backend:privilege-test backend >"$log" 2>&1 || status=$?
           if [ "$status" -ne 0 ]; then
             echo "docker build of backend failed (exit $status); last 80 lines of the build log:" >&2
             tail -n 80 "$log" >&2
@@ -132,6 +161,34 @@ jobs:
       BACKEND_IMAGE: codemastery-ci/backend:ingress-test
     steps:
       - uses: actions/checkout@v7
+      - name: Verify Maven distribution integrity offline
+        shell: bash
+        run: exec bash infrastructure/vm/tests/test-maven-bootstrap.sh
+      # Source-free BuildKit layers only; PR cache writes remain scoped to the PR.
+      - name: Restore Maven dependency layers
+        id: maven-layer
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/maven-layer
+          key: maven-layer-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/Dockerfile', 'backend/pom.xml', 'backend/.mvn/**') }}
+      - name: Prepare Maven dependency layers
+        timeout-minutes: 10
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$RUNNER_TEMP/maven-layer/index.json" ]]; then
+            # This isolated builder exports a standard local cache, independently
+            # of the runner's Docker image store. Ordinary consumers import it.
+            builder="maven-cache-${GITHUB_JOB}"
+            docker buildx create --name "$builder" --driver docker-container \
+              --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+            trap 'docker buildx rm "$builder" >/dev/null' EXIT
+            docker buildx build --builder "$builder" --platform linux/amd64 \
+              --target maven-dependencies --output type=cacheonly \
+              --cache-to "type=local,dest=$RUNNER_TEMP/maven-layer,mode=max" backend
+          fi
+          echo "CODEMASTERY_MAVEN_LAYER_CACHE=$RUNNER_TEMP/maven-layer" >> "$GITHUB_ENV"
       - name: Build the release and local images; reject invalid release origins
         shell: bash
         run: exec bash infrastructure/vm/tests/test-ingress-release-image-build.sh
@@ -165,7 +222,22 @@ jobs:
           # The Chainguard release-server candidate, pinned by digest in the suite.
           mapfile -t candidate < <(sed -n "s/^CHAINGUARD_SERVER_IMAGE='\(cgr\.dev\/chainguard\/minio@sha256:[0-9a-f]\{64\}\)'$/\1/p" infrastructure/minio/test-minio-init.sh)
           [[ ${#candidate[@]} -eq 1 ]] || { echo "Unexpected Chainguard MinIO pin." >&2; exit 1; }
-          for ref in "${pins[@]}" "${candidate[@]}"; do docker pull -q --platform linux/amd64 "$ref" >/dev/null; done
+          for ref in "${pins[@]}" "${candidate[@]}"; do
+            for attempt in 1 2 3; do
+              if pull_output="$(docker pull -q --platform linux/amd64 "$ref" 2>&1)"; then
+                break
+              else
+                status=$?
+              fi
+              printf '%s\n' "$pull_output" >&2
+              if (( attempt == 3 )) || ! grep -Eq '^Error response from daemon: received unexpected HTTP status: (500|502|503|504)([[:space:]]|$)' <<< "$pull_output"; then
+                exit "$status"
+              fi
+              delay=$((5 * attempt))
+              printf 'Transient registry response for %s; retrying pull in %ss.\n' "$ref" "$delay" >&2
+              sleep "$delay"
+            done
+          done
       # One job keeps the required check name; all three servers run the same suite.
       - name: Build the initializer image and run it against disposable golithus MinIO servers
         shell: bash
@@ -191,3 +263,30 @@ jobs:
         env:
           MINIO_INIT_TEST_SERVER: minimal
         run: infrastructure/minio/test-minio-init.sh
+
+  continuous-deployment:
+    name: VM continuous deployment and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Unit tests of the SSH deployment and recovery tooling (OpenSSL 3 crypto cases included)
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl version
+          for script in infrastructure/vm/cd/*.sh infrastructure/vm/host/codemastery-ops infrastructure/vm/host/codemastery-ssh-gate; do
+            bash -n "$script"
+          done
+          python3 -m unittest -v infrastructure/vm/tests/test_deployment_recovery_units.py
+      - name: SSH transport, forced-command gate and VM-side upload/tooling gates
+        shell: bash
+        run: exec bash infrastructure/vm/tests/test-ssh-deployment-gates.sh
+      - name: Recovery capture, publication, isolated restore and fault injection
+        shell: bash
+        run: exec bash infrastructure/vm/tests/test-recovery-roundtrip.sh
+      - name: The same round trip with the VM's host GNU tar capture mode, as root
+        shell: bash
+        run: sudo env "PATH=$PATH" TAR_MODE=host bash infrastructure/vm/tests/test-recovery-roundtrip.sh

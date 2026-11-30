@@ -4,9 +4,10 @@
  * No request is mocked. The session-ordering tests (ADR014 §§15–16) only delay one real
  * refresh request until a chosen moment; its request and response are never altered.
  */
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { accountMenuName, expect, expectNoPageOverflow, fixture, gotoAfterRestore, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
+import { accountMenuName, expect, expectLearningAuthorization, expectNoPageOverflow, fixture, gotoAfterRestore, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
 
 const desktop = (name: string) => name.endsWith('-desktop');
 /** ADR014 cookie name: `__Host-` over HTTPS, the HTTP loopback development name otherwise. */
@@ -15,7 +16,7 @@ const refreshCookie = () => new URL(target.base).protocol === 'https:' ? '__Host
 test.describe('catalogue and course detail (anonymous)', () => {
     test.skip(!target.fixture, 'Needs the deterministic catalogue fixture of the disposable stack.');
 
-    test('lists only published courses, searches on submit, filters prerequisites and pages', async ({ page }) => {
+    test('lists only published courses, searches on submit, filters prerequisites and pages', { tag: '@catalogue-reader' }, async ({ page }) => {
         const auth = watchAuthorization(page);
         await page.goto('/courses');
         await expect(page.getByRole('heading', { level: 1, name: 'Course catalogue' })).toBeVisible();
@@ -88,7 +89,7 @@ test.describe('catalogue and course detail (anonymous)', () => {
         }
     });
 
-    test('keeps 100-character titles and 500-character descriptions inside their tiles', async ({ page }) => {
+    test('keeps 100-character titles and 500-character descriptions inside their tiles', { tag: '@catalogue-reader' }, async ({ page }) => {
         await page.goto('/courses');
         const longDescription = page.getByText(fixture.longDescription.slice(0, 40), { exact: false });
         await expect(longDescription).toBeVisible();
@@ -156,6 +157,9 @@ test.describe('public landing and Learner start', () => {
         await expect(list.getByRole('link', { name: fixture.primaryTitle })).toHaveAttribute('href', `/courses/${fixture.primary}`);
         await expect(list.getByText('Instructor · E2E Course Instructor')).toBeVisible();
         await expectNoPageOverflow(page);
+        await list.getByRole('link', { name: fixture.primaryTitle }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
+        await expect(page.getByText('Membership: Active')).toBeVisible();
     });
 
     test('says the session ended once when the refresh credential is refused', async ({ page, context, learner }) => {
@@ -458,7 +462,8 @@ test.describe('accounts and sessions', () => {
     test('an Instructor sees access denied for My courses and the API refuses membership changes', async ({ page }) => {
         const instructor = target.instructor;
         test.skip(!instructor, 'Needs an Instructor account (created by the disposable stack).');
-        await signIn(page, instructor!, 'courses');
+        await signIn(page, instructor!, 'teach');
+        await expect(page.getByRole('heading', { level: 1, name: 'Teaching' })).toBeVisible();
         await expect(page.getByRole('link', { name: 'My courses' })).toHaveCount(0);
         // In-app history navigation keeps the in-memory session (a typed URL would reload and restore it from the cookie).
         await page.evaluate(() => { history.pushState(null, '', '/my-courses'); dispatchEvent(new PopStateEvent('popstate')); });
@@ -524,6 +529,13 @@ test.describe('membership', () => {
 
         await page.getByRole('button', { name: 'Left', exact: true }).click();
         await expect(courses.getByText('Membership: Left')).toBeVisible();
+        const leftLink = courses.getByRole('link', { name: fixture.primaryTitle });
+        await expect(leftLink).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        await leftLink.click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
+        await expect(page.getByText('Membership: Left')).toBeVisible();
+        await page.getByRole('link', { name: 'My courses' }).last().click();
+        await page.getByRole('button', { name: 'Left', exact: true }).click();
         await page.getByRole('button', { name: `More actions for ${fixture.primaryTitle}` }).click();
         await page.getByRole('menuitem', { name: 'Re-enroll' }).click();
         await expect(page.getByRole('status').filter({ hasText: `You re-enrolled in ${fixture.primaryTitle}.` })).toBeVisible();
@@ -531,7 +543,18 @@ test.describe('membership', () => {
         await expect(courses.getByText('Membership: Active')).toBeVisible();
         await expectNoPageOverflow(page);
 
-        await courses.getByRole('link', { name: fixture.primaryTitle }).click();
+        const joinedLink = courses.getByRole('link', { name: fixture.primaryTitle });
+        await expect(joinedLink).toHaveAttribute('href', `/courses/${fixture.primary}/learn`);
+        await joinedLink.click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}/learn$`));
+        await expect(page.getByRole('heading', { level: 1, name: fixture.primaryTitle })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Start course', exact: true })).toBeVisible();
+        await expect(page.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: 'My courses' }).last().click();
+        await menu.click();
+        await expect(page.getByRole('menuitem', { name: 'View course details' })).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        await page.getByRole('menuitem', { name: 'View course details' }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
         await page.getByRole('button', { name: 'Leave course' }).click();
         await page.getByRole('dialog', { name: 'Leave course?' }).getByRole('button', { name: 'Leave course' }).click();
@@ -539,11 +562,20 @@ test.describe('membership', () => {
         await page.getByRole('button', { name: 'Re-enroll' }).click();
         await expect(page.getByText('Membership: Active')).toBeVisible();
 
-        const privateCalls = auth.filter((entry) => entry.path.endsWith('/membership') || entry.path === '/api/me/courses');
-        const publicCalls = auth.filter((entry) => entry.path.startsWith('/api/courses') && !entry.path.endsWith('/membership'));
-        expect(privateCalls.length).toBeGreaterThan(0);
-        expect(privateCalls.every((entry) => entry.bearer), 'membership and My courses requests are authenticated').toBe(true);
-        expect(publicCalls.every((entry) => !entry.bearer), 'catalogue requests stay anonymous').toBe(true);
+        await testInfo.attach('learning-authorization', { body: JSON.stringify(auth), contentType: 'application/json' });
+        expectLearningAuthorization(auth, [
+            { method: 'GET', path: '/api/courses' },
+            { method: 'GET', path: `/api/courses/${fixture.primary}` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'PUT', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'DELETE', path: `/api/courses/${fixture.primary}/membership` },
+            { method: 'GET', path: '/api/me/courses' },
+            { method: 'GET', path: '/api/me/course-progress' },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/progress` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/resume` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/mastery-map` },
+            { method: 'GET', path: `/api/courses/${fixture.primary}/adaptive-guidance` },
+        ]);
     });
 
     test('My courses navigation, mobile drawer and keyboard skip link', async ({ page, learner }, testInfo) => {
@@ -581,7 +613,7 @@ test.describe('membership', () => {
 });
 
 test.describe('REST contract smoke (API only)', () => {
-    test('validates search input, page bounds and malformed identifiers without changing data', async ({ request }, testInfo) => {
+    test('validates search input, page bounds and malformed identifiers without changing data', { tag: '@catalogue-reader' }, async ({ request }, testInfo) => {
         test.skip(testInfo.project.name !== 'chromium-desktop', 'API-only checks run once.');
         const api = (path: string) => new URL(path, target.api).href;
         const bad = await request.get(api('/api/courses?q=a%00b'));
@@ -612,41 +644,131 @@ test.describe('REST contract smoke (API only)', () => {
     });
 });
 
-test('covers complete learner journey: register, sign in, explore catalogue, and enroll', async ({ page }) => {
-    const uniqueEmail = `learner.${Date.now()}@codemastery.local`;
-    const testPassword = 'MasteryPassword2026!';
+test.describe('instructor course, skill graph and assessment authoring', () => {
+    test('authors a hidden course with content, skill mapping, question bank, quiz and assignment', async ({ page }) => {
+        const instructor = target.instructor;
+        test.skip(!instructor, 'Needs an Instructor account (created by the disposable stack).');
+        test.setTimeout(90_000);
+        const tag = randomUUID().slice(0, 8);
+        const courseTitle = `E2E Authoring ${tag}`;
 
-    // 1. Register a new learner account
-    await page.goto('/register');
-    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible();
-    await page.locator('input[name="displayName"]').fill('Quoc Thang E2E');
-    await page.locator('input[name="email"]').fill(uniqueEmail);
-    await page.locator('input[name="password"]').fill(testPassword);
-    await page.locator('input[name="confirmPassword"]').fill(testPassword);
-    await page.getByRole('button', { name: 'Create account', exact: true }).click();
-    await expect(page.getByText('Account created. Sign in to continue.')).toBeVisible();
-    // 2. Sign in with the newly created account
-    await page.getByRole('link', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-    await page.locator('input[name="email"]').fill(uniqueEmail);
-    await page.locator('input[name="password"]').fill(testPassword);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await signIn(page, instructor!, 'teach');
+        await expect(page.getByRole('heading', { level: 1, name: 'Teaching' })).toBeVisible();
+        await page.getByRole('link', { name: 'Create course' }).first().click();
+        await expect(page).toHaveURL(/\/teach\/courses\/new$/);
 
-    // 3. Explore Catalogue and view course details
-    await expect(page).toHaveURL(/\/home$/);
-    await page.getByRole('link', { name: 'Catalogue' }).first().click();
-    await expect(page).toHaveURL(/\/courses$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Course catalogue' })).toBeVisible();
+        await page.getByRole('textbox', { name: 'Course title' }).fill(courseTitle);
+        await page.getByRole('textbox', { name: 'Description' }).fill('End-to-end authoring verification course.');
+        await page.getByRole('button', { name: 'Create course' }).click();
+        await expect(page).toHaveURL(/\/teach\/courses\/[0-9a-f-]{36}$/i);
+        await expect(page.getByRole('heading', { level: 1, name: courseTitle })).toBeVisible();
+        await expectNoPageOverflow(page);
 
-    // 4. View the first course and enroll
-    const viewSyllabusBtn = page.getByRole('link', { name: /View Syllabus/i }).first();
-    if (await viewSyllabusBtn.isVisible()) {
-        await viewSyllabusBtn.click();
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        const enrollBtn = page.getByRole('button', { name: /Enroll in course/i });
-        if (await enrollBtn.isVisible()) {
-            await enrollBtn.click();
-            await expect(page.getByText(/Active/i)).toBeVisible();
-        }
-    }
+        // Content tab: add a chapter and a hidden lesson (keeps the course hidden so public catalogue counts stay invariant).
+        await page.getByRole('button', { name: 'Add chapter' }).first().click();
+        const chapterDialog = page.getByRole('dialog', { name: 'Add chapter' });
+        await chapterDialog.getByRole('textbox', { name: 'Chapter title' }).fill('Variables & State');
+        await chapterDialog.getByRole('button', { name: 'Add chapter' }).click();
+        await expect(page.getByRole('heading', { name: 'Chapter 1: Variables & State' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Add lesson' }).click();
+        const lessonDialog = page.getByRole('dialog', { name: 'Add lesson' });
+        await lessonDialog.getByRole('textbox', { name: 'Lesson title' }).fill('Intro to Variables');
+        await lessonDialog.getByRole('button', { name: 'Add lesson' }).click();
+        await expect(page.getByText('Intro to Variables')).toBeVisible();
+
+        // Skills tab: create a skill and map it to the lesson.
+        await page.getByRole('button', { name: 'Skills', exact: true }).click();
+        await expect(page).toHaveURL(/\/skills$/);
+        await page.getByRole('button', { name: 'Add skill' }).first().click();
+        await page.getByRole('textbox', { name: 'Skill name' }).fill('Variable Binding');
+        await page.locator('form').getByRole('button', { name: 'Add skill' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Skill added.' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Lesson mapping', exact: true }).click();
+        await page.getByRole('button', { name: 'Add skill' }).click();
+        await page.getByRole('menuitem', { name: 'Variable Binding' }).click();
+        await expect(page.getByRole('button', { name: 'Remove Variable Binding from Intro to Variables' })).toBeVisible();
+        await expectNoPageOverflow(page);
+
+        // Assessments tab -> Questions view: create a single-choice question tagged with the new skill.
+        await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+        await expect(page).toHaveURL(/\/assessments$/);
+        await page.getByRole('button', { name: 'New question' }).click();
+        const sheet = page.getByRole('dialog', { name: 'New question' });
+        await sheet.getByRole('textbox', { name: 'Question' }).fill('What does let x = 2 bind?');
+        await sheet.getByLabel('Option 1', { exact: true }).fill('A mutable binding to 2');
+        await sheet.getByLabel('Option 2', { exact: true }).fill('A type alias');
+        await sheet.getByRole('radio', { name: 'Option 1 is correct' }).check();
+        await sheet.getByRole('combobox', { name: /^Skill/ }).click();
+        await page.getByRole('option', { name: /Variable Binding/ }).click();
+        await sheet.getByRole('combobox', { name: /^Difficulty/ }).click();
+        await page.getByRole('option', { name: 'Medium' }).click();
+        await sheet.getByRole('button', { name: 'Save question' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Question saved.' })).toBeVisible();
+        await expect(page.getByText('What does let x = 2 bind?')).toBeVisible();
+        await expectNoPageOverflow(page);
+
+        // Assessments tab -> Quizzes view: create, publish, hide and delete a quiz.
+        await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+        await expect(page).toHaveURL(/\/assessments\?view=quizzes$/);
+        await page.getByRole('link', { name: 'New quiz' }).click();
+        await expect(page).toHaveURL(/\/quizzes\/new$/);
+        await page.getByRole('textbox', { name: 'Quiz title' }).fill('Variables Check');
+        await page.getByRole('combobox', { name: /^Quiz kind/ }).click();
+        await page.getByRole('option', { name: 'Practice' }).click();
+        await page.getByRole('textbox', { name: 'Minutes' }).fill('5');
+        await page.getByRole('textbox', { name: 'Seconds' }).fill('0');
+        await page.getByRole('button', { name: 'Add questions' }).click();
+        const picker = page.getByRole('dialog', { name: 'Add questions' });
+        await picker.getByRole('checkbox').check();
+        await picker.getByRole('button', { name: 'Add questions' }).click();
+        await expect(page.getByText('All questions are Medium. Learners can be recommended this quiz as Medium practice.')).toBeVisible();
+        await page.getByRole('button', { name: 'Create quiz' }).click();
+        await expect(page).toHaveURL(/\/quizzes\/[0-9a-f-]{36}$/i);
+        await expect(page.getByRole('status').filter({ hasText: 'Quiz created. It stays hidden until you publish it.' })).toBeVisible();
+        await expectNoPageOverflow(page);
+
+        await page.getByRole('button', { name: 'Publish quiz' }).click();
+        await page.getByRole('dialog', { name: 'Publish quiz?' }).getByRole('button', { name: 'Publish quiz' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Quiz published.' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Hide quiz' }).click();
+        await page.getByRole('dialog', { name: 'Hide quiz?' }).getByRole('button', { name: 'Hide quiz' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Quiz hidden.' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Delete quiz' }).click();
+        await page.getByRole('dialog', { name: 'Delete this quiz?' }).getByRole('button', { name: 'Delete quiz' }).click();
+        await expect(page).toHaveURL(/\/assessments\?view=quizzes$/);
+        await expect(page.getByRole('status').filter({ hasText: 'Quiz deleted.' })).toBeVisible();
+
+        // Assessments tab -> Assignments view: create, publish, hide and verify row in list.
+        await page.getByRole('button', { name: 'Assignments', exact: true }).click();
+        await expect(page).toHaveURL(/\/assessments\?view=assignments$/);
+        await page.getByRole('link', { name: 'New assignment' }).click();
+        await expect(page).toHaveURL(/\/assignments\/new$/);
+        await page.getByRole('textbox', { name: 'Assignment title' }).fill('Lab 1: Variables');
+        await page.getByRole('textbox', { name: 'Instructions' }).fill('Submit a ZIP archive with your solution.');
+        await page.getByLabel(/^Deadline/).fill('2026-12-15T18:00');
+        await page.getByRole('combobox', { name: /^Related lesson/ }).click();
+        await page.getByRole('option', { name: 'Intro to Variables (hidden)' }).click();
+        await page.getByRole('button', { name: 'Create assignment' }).click();
+        await expect(page).toHaveURL(/\/assignments\/[0-9a-f-]{36}$/i);
+        await expect(page.getByRole('status').filter({ hasText: 'Assignment created. It stays hidden until you publish it.' })).toBeVisible();
+        await expectNoPageOverflow(page);
+
+        await page.getByRole('button', { name: 'Publish assignment' }).click();
+        await page.getByRole('dialog', { name: 'Publish assignment?' }).getByRole('button', { name: 'Publish assignment' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Assignment published.' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Hide assignment' }).click();
+        await page.getByRole('dialog', { name: 'Hide assignment?' }).getByRole('button', { name: 'Hide assignment' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Assignment hidden.' })).toBeVisible();
+
+        await page.getByRole('link', { name: 'Back to assignments' }).click();
+        await expect(page).toHaveURL(/\/assessments\?view=assignments$/);
+        await expect(page.getByRole('link', { name: 'Lab 1: Variables', exact: true })).toBeVisible();
+        await expect(page.getByText('Intro to Variables (hidden)')).toBeVisible();
+        await expectNoPageOverflow(page);
+    });
 });

@@ -1223,3 +1223,112 @@ Checkpoint count and dispositions are unchanged: twenty-seven checkpoints,
 traceable as superseded open-PR drafts; none was integrated. Retained gates (§17)
 are unchanged. Apart from the SQL-level demonstration above, no test was run: no
 application code exists for these contracts, and B7-O14–O18 are specified, NOT_RUN.
+
+## 22. IN20 Course admission refinement — 28 November 2026
+
+**`CT12-COURSE-ADMISSION-2026-11-28-r1` — DELEGATED_APPROVED.** Authority:
+Project Leader @chi-thanh-nguyen's explicit instruction **“CodeMastery — PR #312:
+IN20 Full Implementation Completion, Bounded Upstream Remediation and Comprehensive
+Final Self-Audit”** (28 November 2026, Asia/Ho_Chi_Minh) delegates investigation,
+selection, documentation and implementation of the smallest necessary compatible
+technical decisions, and upstream additions below approximately 30% of their Issue.
+This is that delegated selection, not independent owner review or protected integration.
+
+Section 12 requires a missing Course's 404 before body 400. The existing §10.2
+mutation cannot be used for admission: it would hide a Course before validating the
+body. Add exactly one public method in existing `CourseManagementService.java`:
+
+```java
+public void requireCourseForAdministration(UUID courseId);
+```
+
+Only caller: `AdminCourseService.requireCourseForHiding`. Both services require the
+request's authenticated Administrator through CT01.identity. Course owns the plain
+existence read and the missing 404; no entity, persistence handle or extra data crosses
+the boundary. It acquires no row lock and makes no write. It participates in an existing
+transaction, or performs a read-only snapshot when called alone. After successful
+admission, the controller validates the body. The actual hide still starts Admin's
+READ COMMITTED read-write unit, locks the root first and re-reads authoritative state.
+A concurrent change or disappearance between admission and mutation is checked again;
+admission is no promise of later mutation success.
+
+Alternatives rejected: mutating to discover existence (invalid requests would write),
+Admin persistence access (boundary violation), and parsing the body first (the known
+400/404 precedence defect). This is one read-side responsibility within CO06.admin,
+well below 30% of CO06's authoring, publication, structure and REST responsibilities.
+It leaves `CT12-COURSE-2026-11-15-r2`, CT12.rest r1, §3.4, CT31, CT21, CT22 and
+ADR005 §13.3 semantics effective. No general callback, new endpoint, publish/unhide
+power, architecture change, migration or runtime privilege expansion is approved.
+
+IN20 also uses the existing strict Jackson parsing pattern with duplicate detection
+and trailing-token refusal; ordinary JSON escapes remain valid. Exact authenticated
+GET-list and PUT-publication Security matchers leave stage-3 role checks to Admin.
+The same exact operations bypass pre-security form decoding and receive no-store
+headers on success and failure. These implement §§10.3/12 without changing them.
+Test placement is recorded as `CT14-IN20-PLACEMENT-2026-11-28-r1` in the repository
+structure record. Author-side tests do not constitute independent QA06 or owner review.
+
+**Independent IN20 review, 28 November 2026.** Under the Project Leader's later
+“PR #312: Comprehensive Independent Review” delegation, Codex independently
+checked this admission/placement decision against incoming `3e914119` and the
+effective contracts, retaining the exact scope and exclusions above. No additional
+public seam, production capability, privilege or structural placement is selected.
+The admission's sole production caller is now enforced at method level by an AST
+regression, and real PostgreSQL contention proves the read succeeds while the
+Course root is held elsewhere. The actual hide rechecks disappearance after
+admission. Test-isolation/oracle findings and their self-verified fixes are recorded
+in `docs/testing.md`; independent technical review of an incoming revision and
+self-verification of this review's fixes do not confer human/CODEOWNER acceptance,
+protected integration, whole QA06 acceptance or deployment authority.
+
+## 23. IN21 exact report lookup — 29 November 2026
+
+**`CT32-REPORT-LOOKUP-2026-11-29-r1` — DELEGATED_APPROVED.** The Project Leader's
+“CodeMastery — PR #316: Comprehensive IN21 Completion, Bounded Upstream Remediation,
+Contract Reconciliation and Final Self-Audit” §§3.2–3.3/5.1 explicitly delegates this
+bounded contract supplement to Codex. §11.1's four methods omit the exact report
+admission/dispatch read needed by §11.2. Paging mutable status partitions cannot
+reliably locate an ID at READ COMMITTED. Supplement §11.1, without changing its
+existing methods, with this Interaction-owned application binding:
+
+```java
+public Optional<ModerationTarget> findReportForModeration(UUID reportId);
+public record ModerationTarget(UUID reportId, String status, String targetType,
+        UUID postId, UUID lessonId) {}
+```
+
+Only Admin `ContentModerationService` consumes it after trusted active-Administrator
+admission, repeated by Interaction. Exact primary-key read; empty for a missing
+report; no row lock, write, queue scan or REST operation. REQUIRED joins the caller's
+transaction, otherwise read-only READ COMMITTED. `targetType` is exactly
+`discussion_post` (non-null `postId`, Lesson from the immutable post ancestry) or
+`lesson` (null `postId`, report's Lesson); inconsistent target/ancestry fails safely.
+No reason, reporter or persistence entity is exposed. Status is advisory: §11.2's
+locked mutation revalidates it. Course context/hide still uses §§3.1/10.2, with the
+Course root first; §7.2 atomicity, §12 precedence and §19.2 privileges are unchanged.
+This supplements the lookup omission only; no independent review, personal Leader
+approval, protected integration or runtime acceptance is asserted.
+
+## 24. IN08 implementation decisions — 29 November 2026
+
+**Authority.** The Project Leader's explicit task, “CodeMastery — PR #323 Full-Scope
+IN08 Implementation Completion, Bounded Upstream Remediation, Delegated Technical
+Decisions and Post-Implementation Audit”, authorizes implementation, necessary
+supporting files, upstream slices below approximately 30% of the owning Issue,
+local verification, and publication on the existing PR. These are author-side
+implementation decisions, not an independent review, approval of the author's
+changes, protected integration, deployment, or operational risk acceptance.
+Sections 3–5 and 21 remain effective; no contract is superseded.
+
+| Decision | Evidence and selected implementation | Alternatives and scope |
+|---|---|---|
+| IN08-D01: scheduling isolation | Spring Framework 7.0.9's default scheduler fallback can serialize unrelated jobs. Give the reminder and quiz-expiry tasks explicit, separately named Spring-managed `ThreadPoolTaskScheduler` executors, each with one thread. Each feature creates its executor and task only when enabled. Keep fixed-delay full passes and the framework-managed shutdown/cancellation lifecycle. | A shared single thread delays quiz expiry during a blocked reminder; a shared multi-thread pool does not reserve a worker for either feature. No arbitrary run budget, page skipping, production tuning value, or shared Clock is introduced. AS08 #159's annotation-only routing correction is below 5% of its lifecycle/assessment scope. |
+| IN08-D02: single-statement fan-out | The IN07 adapter issued one INSERT per recipient despite §5's one-statement lock-duration description. Use one fixed-size `INSERT SELECT` over four bound PostgreSQL arrays, with `ORDER BY id` and `ON CONFLICT (id) DO NOTHING`. Preserve the service's first-wins duplicate collapse, exact inserted count, one timestamp per call, and caller-owned transaction. Flush pending JPA changes first, preserving the former adapter's explicit automatic flush. | A generated VALUES list grows SQL/parameter count with the audience; independent batches/commits break atomicity and admission lifetime. Bound arrays keep SQL length and parameter count constant without truncating the audience. This is an IN07 #182 persistence slice estimated at 10–15% of its complete create/read/paging/mark-read/REST scope, not an implementation of the whole Issue. No new grant is needed. |
+| IN08-D03: context identity | Independently verify that the bound Lesson projection names the locked Assignment's Course and Lesson; reject a mismatched projection. V004's independent Course/Lesson FKs alone cannot enforce ancestry. | Merely checking publication could name a published foreign Course after a corrupt binding. Skip that candidate without exposing titles; retain unlocked Course/Lesson/membership snapshots and never take a Course-root lock. No new interface or schema. |
+| IN08-D04: discovery isolation | §3 specifies READ COMMITTED for the actorless prerequisite reads outside an existing caller transaction. AS09's discovery annotation used REPEATABLE READ. Narrow only `findReminderCandidates` to read-only READ COMMITTED, leaving caller participation, keyset SQL, shared admission locks and every authoring/submission operation intact. | Weakening §3 is unnecessary. This is below 2% of AS09 #160's authoring, submission/storage, grading/event and REST scope. The candidate remains a separate read-write READ COMMITTED unit. |
+
+Verification and the requirement-to-code/test matrix are recorded in the
+[IN08 author verification ledger](../testing.md#in08-pr-323-author-verification--29-november-2026).
+The admission oracle observes real PostgreSQL locks and independent committed reads;
+the scheduling oracle blocks a reminder while quiz passes continue. These records
+preserve QA06's broader independent acceptance ownership.

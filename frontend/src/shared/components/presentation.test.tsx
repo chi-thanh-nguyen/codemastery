@@ -7,6 +7,9 @@ import { Button, ThemeProvider } from '@mui/material';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { appTheme, applyThemeScheme, brandFontStack, codeFontStack, color, control, fontStack, isThemePreference, pathLine, presentationTokens, readStoredThemePreference, readSystemScheme, resolveThemeScheme, shadow, themeAnnouncement, themeButtonLabel, themeRoles, ThemePreferenceContext, writeStoredThemePreference } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
+import { roleNavigation } from '../../routes/routePaths';
+import type { RouteObject } from 'react-router';
+import { PresentationIcon } from './PresentationIcon';
 import { SidebarNav, isPlainClick } from './SidebarNav';
 import { LoadingView, EmptyView, ErrorView } from './StatusViews';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -241,6 +244,31 @@ describe('FE01 presentation contracts', () => {
         await click([...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Confirm')!);
         await click([...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Cancel')!);
         expect(confirm).toHaveBeenCalledTimes(1); expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    it('keeps non-destructive focus and cancellable busy defaults for existing dialog callers', async () => {
+        const cancel = vi.fn();
+        const props = { open: true, title: 'Save grade?', message: 'Review this grade.', onConfirm: vi.fn(), onCancel: cancel };
+        await render(<ConfirmDialog {...props} />);
+        expect(document.activeElement?.textContent).toBe('Confirm');
+        await render(<ConfirmDialog {...props} busy />);
+        const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+        expect(actions[0].disabled).toBe(false); expect(actions[1].disabled).toBe(true);
+        await key(actions[0], 'Escape'); expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    it('locks explicit non-cancellable dialogs and calls exit only after closure', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const cancel = vi.fn(), exited = vi.fn();
+            const props = { title: 'Hide course?', message: 'Review the consequences.', isDestructive: true, onConfirm: vi.fn(), onCancel: cancel, onExited: exited };
+            await render(<ConfirmDialog {...props} open busy cancelDisabled />);
+            const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+            expect(actions.every(action => action.disabled)).toBe(true);
+            await key(document.querySelector('[role="dialog"]')!, 'Escape'); expect(cancel).not.toHaveBeenCalled();
+            expect(exited).not.toHaveBeenCalled();
+            await render(<ConfirmDialog {...props} open={false} />);
+            await act(async () => vi.advanceTimersByTime(300));
+            expect(exited).toHaveBeenCalledTimes(1); expect(document.querySelector('[role="dialog"]')).toBeNull();
+        } finally { vi.useRealTimers(); }
     });
     it('names/describes the dialog and focuses cancel after destructive-dialog entry', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -528,6 +556,21 @@ describe('Lit Path design-system primitives', () => {
         expect(styleColor(bell, 'background-color')).toBe('rgb(28, 30, 36)'); // chrome-raised
         expect(other.hasAttribute('aria-current')).toBe(false);
     });
+    it.each([[999, 1000], [1000, 999], [1000, 0], [1000, undefined], [0, 1000], [undefined, 1000], [1000, 1001], [1001, 99999]])(
+        'preserves the focused notification link when its count changes from %s to %s', async (before, after) => {
+            const action = vi.fn();
+            const utility = (badge: number | undefined) => <><HeaderIconButton label="Notifications" icon="bell" badge={badge} current href="/notifications"
+                onClick={(event) => { event.preventDefault(); action(); }} /><button>Next utility</button></>;
+            await render(utility(before));
+            const original = host.querySelector<HTMLAnchorElement>('a[href="/notifications"]')!;
+            original.focus();
+            await render(utility(after));
+            const updated = host.querySelector<HTMLAnchorElement>('a[href="/notifications"]')!;
+            expect(updated).toBe(original); expect(document.activeElement).toBe(original);
+            expect(updated.getAttribute('aria-label')).toBe(after ? `Notifications, ${after} unread` : 'Notifications');
+            expect(updated.getAttribute('aria-current')).toBe('page');
+            await click(updated); expect(action).toHaveBeenCalledOnce();
+        });
     it('keeps the Theme menu open on selection, exposes radio state and announces the effective choice', async () => {
         await render(<ThemeControl />);
         const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Theme: System (currently Dark)"]')!;
@@ -800,6 +843,33 @@ describe('Lit Path design-system primitives', () => {
         expect(all.getAttribute('aria-pressed')).toBe('true'); expect(left.textContent).toBe('Left2');
         await click(left); expect(change).toHaveBeenCalledWith('b');
         await click(all); expect(change).toHaveBeenCalledTimes(1);
+    });
+    it.each([['Enter', false], [' ', false], [' ', true]] as const)('revalidates retained focus after a count update on %j (Ctrl=%j) without selecting or refocusing', async (activationKey, ctrlKey) => {
+        const change = vi.fn();
+        const control = (count: number) => <SegmentedControl label="Status" value="a" onChange={change}
+            options={[{ value: 'a', label: 'All' }, { value: 'b', label: 'Left', count }]} />;
+        await render(control(2));
+        const group = host.querySelector<HTMLElement>('[aria-label="Status"]')!;
+        const button = group.querySelectorAll('button')[1];
+        await act(async () => button.focus()); group.scrollLeft = 0;
+        const refocused = vi.fn(); button.addEventListener('focus', refocused);
+        // jsdom has no layout; model the rendered regression's fractional retained-focus geometry.
+        group.getBoundingClientRect = () => DOMRect.fromRect({ x: 16, width: 358, height: 44 });
+        button.getBoundingClientRect = () => DOMRect.fromRect({ x: 283.890625, width: 140.734375, height: 44 });
+        await render(control(999));
+        expect(group.querySelectorAll('button')[1]).toBe(button);
+        expect(button.textContent).toBe('Left999');
+        expect(group.scrollLeft).toBe(0); // No scroll-on-render policy.
+        const event = new KeyboardEvent('keydown', { key: activationKey, ctrlKey, bubbles: true, cancelable: true });
+        await act(async () => { button.dispatchEvent(event); });
+        expect(group.scrollLeft).toBe(55);
+        expect(document.activeElement).toBe(button); expect(refocused).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled(); // Native click owns activation, not our key handler.
+        expect(event.defaultPrevented).toBe(false);
+        group.scrollLeft = 0;
+        await key(button, 'Escape');
+        await act(async () => { button.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', ctrlKey: true, bubbles: true })); });
+        expect(group.scrollLeft).toBe(0); // Unrelated keys and modified navigation do not override deliberate scrolling.
     });
     it('draws canonical order as ordered lists and keeps node state decorative', async () => {
         await render(<PathSpine listLabel={(section) => `Lessons in ${section.title}`} sections={[{ id: 'c', title: 'Chapter', items: [{ id: '1', node: 'done', content: <p>First</p> }, { id: '2', node: 'current', content: <p>Second</p> }] }]} />);
@@ -1148,5 +1218,41 @@ describe('Menu item states (D13-4) as rendered by the shared MuiMenuItem overrid
         // The arrow keys still move focus among the items.
         await key(document.activeElement!, 'ArrowDown');
         expect(document.activeElement).toBe(light);
+    });
+});
+
+
+describe('FE32 maximum approved role navigation uses the existing responsive shell', () => {
+    const adminRoutes: RouteObject[] = ['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/courses'].map((path) => ({ path }));
+    it.each([900, 1200, 1440])('keeps all six names and exactly one current item and Theme control at %s px', async (width) => {
+        vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('min-width:900px') || width >= 1200 && media.includes('min-width:1200px'), media,
+            addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+        try {
+            const items = roleNavigation('Administrator', adminRoutes).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+            await render(<DashboardLayout navItems={items} selectedNavId="/admin/reports" onNavSelect={vi.fn()}
+                headerActions={<AccountMenu displayName="Administrator fixture" role="Administrator" renderItems={() => null} />}><h1>Fixture</h1></DashboardLayout>);
+            const nav = host.querySelector('header nav')!;
+            expect([...nav.querySelectorAll('a')].map((node) => node.textContent)).toEqual(['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
+            expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+            expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Reports');
+            expect(host.querySelectorAll('[data-theme-control="button"]')).toHaveLength(1);
+            expect(document.querySelector('[data-theme-control="drawer"]')).toBeNull();
+            expect(nav.querySelectorAll('.cm-visually-hidden')).toHaveLength(width < 1200 ? 5 : 0);
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('keeps all six drawer destinations, the same active item and the one footer Theme control at 360 px', async () => {
+        vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+        try {
+            const items = roleNavigation('Administrator', adminRoutes).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+            await render(<DashboardLayout navItems={items} selectedNavId="/admin/audit" onNavSelect={vi.fn()}><h1>Fixture</h1></DashboardLayout>);
+            await click(host.querySelector('[aria-label="Toggle navigation"]'));
+            const drawer = document.querySelector('.MuiDrawer-paper')!;
+            expect([...drawer.querySelectorAll('a')].map((node) => node.textContent)).toEqual(['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
+            expect(drawer.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+            expect(drawer.querySelector('[aria-current="page"]')?.textContent).toBe('Audit log');
+            expect(drawer.querySelectorAll('[data-theme-control="drawer"]')).toHaveLength(1);
+            expect(host.querySelector('[data-theme-control="button"]')).toBeNull();
+            expect([...drawer.querySelectorAll('[role="radio"]')].map((n) => n.textContent)).toEqual(['System', 'Light', 'Dark']);
+        } finally { vi.unstubAllGlobals(); }
     });
 });

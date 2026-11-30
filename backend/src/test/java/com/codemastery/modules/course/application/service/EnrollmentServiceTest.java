@@ -60,6 +60,28 @@ class EnrollmentServiceTest {
         learner(); when(repository.lockPublishedCourse(course)).thenReturn(true); when(repository.find(actor, course)).thenReturn(Optional.empty());
         assertEquals("none", service.leave(course).status()); verify(repository, never()).insert(any()); verify(repository, never()).updateStatus(any(),any());
     }
+    @ParameterizedTest @EnumSource(EnrollmentStatus.class)
+    void ownerNamesIncludeHistoricalMembershipAndFilterNonmembers(EnrollmentStatus status) {
+        UUID stranger = UUID.randomUUID();
+        when(repository.find(stranger, course)).thenReturn(Optional.empty());
+        when(repository.find(actor, course)).thenReturn(Optional.of(new Enrollment(row, actor, course, status, resume)));
+        when(identities.learnerDisplayNames(java.util.Set.of(actor))).thenReturn(java.util.Map.of(actor, "Stored name"));
+        assertEquals(java.util.Map.of(actor, "Stored name"), service.learnerDisplayNames(course, java.util.Set.of(actor, stranger)));
+        var ordered = inOrder(access, repository, identities);
+        ordered.verify(access).requireCourseOwnership(course);
+        verify(identities).learnerDisplayNames(java.util.Set.of(actor));
+        verify(identities, never()).learnerDisplayNames(java.util.Set.of(stranger));
+    }
+    @Test void namesEnforceOwnershipBeforeLookupAndBoundThePage() {
+        doThrow(new AccessDeniedException("Access denied")).when(access).requireCourseOwnership(course);
+        assertThrows(AccessDeniedException.class, () -> service.learnerDisplayNames(course, java.util.Set.of(actor)));
+        verifyNoInteractions(repository, identities);
+        reset(access);
+        var ids = java.util.stream.IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID()).collect(java.util.stream.Collectors.toSet());
+        assertThrows(IllegalArgumentException.class, () -> service.learnerDisplayNames(course, ids));
+        assertEquals(java.util.Map.of(), service.learnerDisplayNames(course, java.util.Set.of()));
+        verifyNoInteractions(repository, identities);
+    }
     // CO16 / CT13.reads (ADR012 §13): actorless Course-owned enrolment and completion figures.
     private static EnrollmentRepository.EnrollmentMetricsRow metricsRow(UUID id, String title, String visibility, long active, long completed, long left, long done) {
         return new EnrollmentRepository.EnrollmentMetricsRow(id, title, visibility, active, completed, left, done);
@@ -108,6 +130,27 @@ class EnrollmentServiceTest {
             assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transactional.propagation());
         }
     }
+    @Test void joinedLearnerIdsReturnsAnImmutableSetReadFromTheRepositoryOnly() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of(course, java.util.Set.of(a, b)));
+        var ids = service.joinedLearnerIds(course);
+        assertEquals(java.util.Set.of(a, b), ids);
+        assertThrows(UnsupportedOperationException.class, () -> ids.add(UUID.randomUUID()));
+        verify(repository).joinedLearnerIds(java.util.List.of(course)); verifyNoMoreInteractions(repository); verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsIsEmptyForAMissingCourseAndRejectsANullId() {
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of());
+        assertEquals(java.util.Set.of(), service.joinedLearnerIds(course));
+        assertThrows(IllegalArgumentException.class, () -> service.joinedLearnerIds(null));
+        verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsRequiresTheCallersTransaction() throws Exception {
+        var transactional = EnrollmentService.class.getMethod("joinedLearnerIds", UUID.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertTrue(transactional.readOnly());
+        assertEquals(org.springframework.transaction.annotation.Isolation.DEFAULT, transactional.isolation());
+        assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transactional.propagation());
+    }
     @Test void membershipReadUsesApprovedVisibilityCheckBeforeLookingUpCurrentLearner() {
         learner(); doThrow(new ResourceNotFoundException("Unavailable")).when(access).requireEnrolmentEligibility(course);
         assertThrows(ResourceNotFoundException.class, () -> service.membership(course)); verifyNoInteractions(repository);
@@ -154,4 +197,80 @@ class EnrollmentServiceTest {
         verifyNoInteractions(application);
     }
 
+
+    @Test void joinedLearnerProducerHasOnlyTheBoundedProductionCallers() throws Exception {
+        var root = java.nio.file.Path.of("src/main/java/com/codemastery");
+        var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
+                "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded");
+        assertJoinedLearnerCallers(root, allowed);
+    }
+
+    @Test void joinedLearnerCallerGuardRejectsOtherMethodsFilesAndReferences(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var caller = root.resolve(java.nio.file.Path.of("approved", "Caller.java"));
+        java.nio.file.Files.createDirectories(caller.getParent());
+        var allowed = java.util.Set.of("approved/Caller.java#graded");
+        for (String use : java.util.List.of("service.joinedLearnerIds(id);", "Object ref = service::joinedLearnerIds;")) {
+            String source = "class Caller { void graded() { " + use + " } }\r\n";
+            java.nio.file.Files.writeString(caller, source);
+            assertJoinedLearnerCallers(root, allowed);
+            java.nio.file.Files.writeString(caller, source.replace("void graded()", "void published()"));
+            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            java.nio.file.Files.writeString(caller, source);
+            var other = root.resolve(java.nio.file.Path.of("other", "Caller.java"));
+            java.nio.file.Files.createDirectories(other.getParent()); java.nio.file.Files.writeString(other, source);
+            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            java.nio.file.Files.delete(other);
+        }
+    }
+
+    private static void assertJoinedLearnerCallers(java.nio.file.Path root, java.util.Set<String> allowed) throws Exception {
+        try (var files = java.nio.file.Files.walk(root);
+             var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
+            var paths = files.filter(p -> p.toString().endsWith(".java")).toList();
+            var task = (com.sun.source.util.JavacTask) javax.tools.ToolProvider.getSystemJavaCompiler().getTask(
+                    null, manager, null, java.util.List.of("-proc:none"), null, manager.getJavaFileObjectsFromPaths(paths));
+            for (var unit : task.parse()) {
+                String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath())
+                        .toString().replace('\\', '/');
+                // The Course-private repository has a Collection overload with the same name.
+                // Identify its typed receiver so its pre-existing CT13/CT26 callers are not confused
+                // with the public EnrollmentService(UUID) producer governed by this allowlist.
+                var repositoryReceivers = new java.util.HashSet<String>();
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    @Override public Void visitVariable(com.sun.source.tree.VariableTree node, Void unused) {
+                        if (node.getType() != null && node.getType().toString().equals("EnrollmentRepository"))
+                            repositoryReceivers.add(node.getName().toString());
+                        return super.visitVariable(node, unused);
+                    }
+                }.scan(unit, null);
+                new com.sun.source.util.TreeScanner<Void, Void>() {
+                    private String enclosingMethod;
+                    @Override public Void visitMethod(com.sun.source.tree.MethodTree node, Void unused) {
+                        String previous = enclosingMethod; enclosingMethod = node.getName().toString();
+                        try { return super.visitMethod(node, unused); } finally { enclosingMethod = previous; }
+                    }
+                    private void check(String name) {
+                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path) || allowed.contains(path + "#" + enclosingMethod),
+                                () -> "Unapproved CT22 joined-learner caller: " + path + "#" + enclosingMethod);
+                    }
+                    @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
+                        var select = node.getMethodSelect();
+                        if (!(select instanceof com.sun.source.tree.MemberSelectTree member
+                                && path.startsWith("modules/course/")
+                                && repositoryReceivers.contains(member.getExpression().toString()))) {
+                            check(select instanceof com.sun.source.tree.MemberSelectTree member ? member.getIdentifier().toString() : select.toString());
+                        }
+                        return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree node, Void unused) {
+                        if (!(path.startsWith("modules/course/") && repositoryReceivers.contains(node.getQualifierExpression().toString())))
+                            check(node.getName().toString());
+                        return super.visitMemberReference(node, unused);
+                    }
+                }.scan(unit, null);
+            }
+        }
+    }
 }
