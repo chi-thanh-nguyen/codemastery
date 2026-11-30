@@ -44,13 +44,16 @@ export type BinaryDownloadOptions = Omit<RequestOptions<never>, 'responseMode' |
     method: 'GET'; auth: 'authenticated'; expectedStatus: 200; responseMode: 'binary'; decode?: never; body?: never;
 };
 export interface BinaryDownload { blob: Blob; filename: string }
+export type StatusRequestOptions<T> = Omit<RequestOptions<T>, 'responseMode'> & { responseMode: 'json-with-status' };
+export interface ResponseWithStatus<T> { body: T; status: number }
 export interface HttpSend {
+    <T>(path: string, options: StatusRequestOptions<T>): Promise<ResponseWithStatus<T>>;
     (path: string, options: BinaryDownloadOptions): Promise<BinaryDownload>;
     (path: string, options: NoContentRequestOptions): Promise<void>;
     <T>(path: string, options: MetadataRequestOptions<T>): Promise<ResponseWithMetadata<T>>;
     <T>(path: string, options: RequestOptions<T>): Promise<T>;
 }
-type AnyRequestOptions = RequestOptions<unknown> | NoContentRequestOptions | MetadataRequestOptions<unknown> | BinaryDownloadOptions;
+type AnyRequestOptions = StatusRequestOptions<unknown> | RequestOptions<unknown> | NoContentRequestOptions | MetadataRequestOptions<unknown> | BinaryDownloadOptions;
 let authAccess: AuthSessionAccess | undefined;
 /**
  * The only operations that may carry the HttpOnly refresh cookie (ADR014 §5). Every other
@@ -178,7 +181,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         const modeValid = mode === 'binary' ? options.method === 'GET' && options.auth === 'authenticated' && options.expectedStatus === 200
             : mode === 'no-content'
             ? options.decode === undefined && options.expectedStatus === 204
-            : (mode === 'json' || mode === 'json-with-metadata' && options.method === 'GET') && typeof options.decode === 'function';
+            : (mode === 'json' || mode === 'json-with-status' || mode === 'json-with-metadata' && options.method === 'GET') && typeof options.decode === 'function';
         if (!statusValid || !modeValid || !['public', 'authenticated'].includes(options.auth) ||
             !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method) ||
             options.method === 'GET' && options.body !== undefined ||
@@ -264,6 +267,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         }
         requireCurrent();
         // The validator is read only now, after status, media, decoding and current checks (A14).
+        if (mode === 'json-with-status') return { body: decoded, status: response.status };
         return mode === 'json-with-metadata' ? { body: decoded, etag: response.headers.get('ETag') } : decoded;
     }
     return send as HttpSend;
@@ -280,6 +284,7 @@ function downloadFilename(header: string | null): string {
     if (!name.trim() || /[\\/\u0000-\u001f\u007f]/.test(name)) throw protocolError();
     return name;
 }
+export function request<T>(path: string, options: StatusRequestOptions<T>): Promise<ResponseWithStatus<T>>;
 export function request(path: string, options: BinaryDownloadOptions): Promise<BinaryDownload>;
 export function request(path: string, options: NoContentRequestOptions): Promise<void>;
 export function request<T>(path: string, options: MetadataRequestOptions<T>): Promise<ResponseWithMetadata<T>>;

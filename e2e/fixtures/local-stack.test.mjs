@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import globalSetup, { BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
+import globalSetup, { quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
 import { readInventory, writeInventory } from './run-inventory.mjs';
 
@@ -37,7 +37,7 @@ const counter = path.join(dir, 'inspects');
 if (args[0] === 'context' && args[1] === 'show') console.log('stub-context');
 else if (args[0] === 'context') console.log('unix:///var/run/docker.sock');
 else if (args[0] === 'compose') {
-    const expected = { APP_QUIZ_AUTO_SUBMIT_ENABLED: 'false', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000',
+    const expected = { APP_QUIZ_AUTO_SUBMIT_ENABLED: 'true', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000',
         APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2', APP_DEADLINE_REMINDER_ENABLED: 'false',
         APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2' };
     for (const [key, value] of Object.entries(expected))
@@ -459,4 +459,14 @@ describe('storage initializer completion is mandatory', () => {
             await assert.rejects(waitForStorageInitializer('owned-init', [], { timeoutMs: 20, intervalMs: 5 }), reason);
         }
     });
+});
+
+
+test('disposable Quiz scheduler cases are explicit and reject ambiguous values', () => {
+    assert.equal(quizExpiryCase(undefined).APP_QUIZ_AUTO_SUBMIT_ENABLED, process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'true');
+    assert.equal(quizExpiryCase('false').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'false');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_DELAY_MS, '1000');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE, '2');
+    for (const value of ['1', '', 'TRUE', 'yes']) assert.throws(() => quizExpiryCase(value), /must be true or false/);
 });

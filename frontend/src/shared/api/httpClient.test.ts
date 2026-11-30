@@ -421,3 +421,11 @@ describe('FE18 independent N7 adversarial boundary', () => {
         expect(error.message).toBe('A skill cannot be its own prerequisite.');
     });
 });
+
+it.each([200,201])('explicit json-with-status returns validated actual status %s',async status=>{
+    const fetcher=vi.fn().mockResolvedValue(new Response('{"id":"received"}',{status,headers:{'Content-Type':'application/json'}}));
+    vi.stubGlobal('fetch',fetcher);
+    const client=createHttpClient('https://api.test');
+    expect(await client('/courses',{method:'POST',auth:'public',expectedStatus:[200,201],responseMode:'json-with-status',decode:value=>value})).toEqual({body:{id:'received'},status});
+    expect(fetcher).toHaveBeenCalledOnce();
+});

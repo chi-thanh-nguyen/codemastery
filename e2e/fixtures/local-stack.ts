@@ -311,6 +311,12 @@ export async function confirmRecordedRunner(inventoryFile: string, options: { ti
     }
 }
 
+/** Explicit disposable-test switch only; production scheduler inputs remain operator-owned. */
+export function quizExpiryCase(enabled = process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true') {
+    if (enabled !== 'true' && enabled !== 'false') throw new Error('E2E_QUIZ_AUTO_SUBMIT_ENABLED must be true or false');
+    return { APP_QUIZ_AUTO_SUBMIT_ENABLED: enabled, APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000', APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2' };
+}
+
 export default async function globalSetup() {
     // Ownership was taken by fixtures/lifecycle.py before this runner was started; a run that is
     // not admitted has no inventory to write its resources into and must not create any.
@@ -373,7 +379,7 @@ export default async function globalSetup() {
         // Shared by Compose rendering and backend launch: future CT38 consumers
         // require explicit values even when the disposable schedulers are disabled.
         const quizExpiryFixture = {
-            APP_QUIZ_AUTO_SUBMIT_ENABLED: 'false', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000', APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2',
+            ...quizExpiryCase(),
             APP_DEADLINE_REMINDER_ENABLED: 'false', APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2',
         };
         const secrets = {

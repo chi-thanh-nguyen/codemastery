@@ -1,3 +1,6 @@
+import { LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
+import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
+import { LiveAttemptHistoryPage } from '../features/assessment/pages/AttemptHistoryPage';
 import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
 
 import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
@@ -19,7 +22,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
 import type { WorkspaceHandle } from './routePaths';
-import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { Alert, Box, Button, ListItemIcon, MenuItem } from '@mui/material';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
@@ -113,10 +116,12 @@ function Workspace() {
     const auth = useAuth(), navigate = useNavigate(), location = useLocation();
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
     const navItems = roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
-    const notifications = useNotifications({ enabled: notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
+    const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && (role === 'Learner' || auth.restoring);
+    const notifications = useNotifications({ enabled: !focus && notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
     // Primary navigation and the home link ask a mounted editor with unsaved edits before leaving (S19).
     const shell = useShellNavigationRegistry();
+    if (focus) return <Box component="main" id="main-content" tabIndex={-1} sx={{ minHeight: '100dvh' }}><Outlet /></Box>;
     return <ShellNavigationContext.Provider value={shell}><DashboardLayout navItems={navItems} selectedNavId={currentSection(location.pathname, role)}
         onNavSelect={(path) => shell.attempt(() => navigate(path))}
         headerUtilities={notificationsAvailable(role) ? <NotificationBell unread={notifications.unreadCount ?? 0} href={ROUTE_PATHS.NOTIFICATIONS}
@@ -128,12 +133,25 @@ function Workspace() {
     </DashboardLayout></ShellNavigationContext.Provider>;
 }
 function RouteFocus() {
-    const { pathname, key } = useLocation(), auth = useAuth();
+    const location = useLocation(), { pathname, key } = location, navigationType = useNavigationType(), auth = useAuth();
+    const previousLocation = useRef(location);
     const latest = useRef(auth);
     latest.current = auth;
     const pending = useRef<{ cancel: () => void; ready: () => void } | null>(null);
-    // A same-path/query-only navigation cancels an old intent without creating a new one.
-    useLayoutEffect(() => { pending.current?.cancel(); }, [key]);
+    // Only the attempt page's internal identity resolution carries an existing intent.
+    // User query changes, history restoration and stale/session-replaced markers still cancel it.
+    useLayoutEffect(() => {
+        const previous = previousLocation.current, resolution = location.state?.quizAttemptResolution;
+        const before = new URLSearchParams(previous.search), after = new URLSearchParams(location.search);
+        const id = after.get('attemptId');
+        if (id) before.set('attemptId', id);
+        const internalResolution = navigationType === 'REPLACE' && resolution?.fromKey === previous.key
+            && resolution?.generation === auth.generation && previous.pathname === pathname && previous.hash === location.hash
+            && matchRoutes(WORKSPACE_ROUTES, pathname)?.some(m => m.route.id === 'learner-quiz-attempt')
+            && !new URLSearchParams(previous.search).has('attemptId') && !!id && before.toString() === after.toString();
+        if (!internalResolution) pending.current?.cancel();
+        previousLocation.current = location;
+    }, [key]);
     useLayoutEffect(() => {
         const main = document.querySelector('main');
         if (!main) return;
@@ -141,6 +159,7 @@ function RouteFocus() {
         let awaitingRestore = !latest.current.isAuthenticated && latest.current.restoring;
         let active = true;
         let observer: MutationObserver | undefined;
+        let observedMain = main;
         const cancel = () => {
             if (!active) return;
             active = false;
@@ -160,8 +179,14 @@ function RouteFocus() {
                 awaitingRestore = false;
                 generation = current.generation;
             } else if (current.generation !== generation) { cancel(); return; }
-            const heading = main.querySelector<HTMLElement>('h1');
-            if (!heading || !main.isConnected || document.visibilityState === 'hidden') return;
+            const currentMain = document.querySelector('main');
+            // Restoration can replace the pending Focus shell with a wrong-role workspace.
+            // Keep this navigation's existing intent and cancellation rules on its actual main.
+            if (currentMain && currentMain !== observedMain && observer) {
+                observer.disconnect(); observer.observe(currentMain, { childList: true, subtree: true }); observedMain = currentMain;
+            }
+            const heading = currentMain?.querySelector<HTMLElement>('h1');
+            if (!heading || !currentMain?.isConnected || document.visibilityState === 'hidden') return;
             cancel();
             heading.tabIndex = -1;
             heading.focus();
@@ -274,6 +299,15 @@ function workspaceRouteElements(routes: RouteObject[], elements: Record<string, 
     });
 }
 
+/** Route/session/query ownership remounts the exact attempt and never carries local state across identities. */
+function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'result' }) {
+    const { courseId = '', quizId = '', attemptId = '' } = useParams(), auth = useAuth(), location = useLocation();
+    const key = `${auth.generation}|${courseId}|${quizId}|${attemptId}|${location.key}`;
+    if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} courseTitle="Course" />;
+    if (screen === 'attempt') return <LiveQuizAttemptPage key={key} courseId={courseId} quizId={quizId} />;
+    if (screen === 'history') return <LiveAttemptHistoryPage key={key} courseId={courseId} quizId={quizId} />;
+    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance} />;
+}
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {
     const auth = useAuth();
@@ -287,6 +321,10 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-course': <LearningRoute />,
         'learner-lesson': <LearningRoute lesson />,
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
+        'learner-quiz': <QuizRoute screen="intro" />,
+        'learner-quiz-attempt': <QuizRoute screen="attempt" />,
+        'learner-quiz-history': <QuizRoute screen="history" />,
+        'learner-quiz-result': <QuizRoute screen="result" />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
         'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
