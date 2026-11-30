@@ -1560,6 +1560,10 @@ The decisions become effective on `main` only through the pull request's complia
 integration. Technical approval is not implementation completeness, review, integration,
 qualification on the real VM, deployment authority or recovery readiness (section 9).
 
+The 23 November read-only discovery (host and Docker versions, the containerd image
+store, the then-running pre-release stack, volumes and custody paths) is dated VM
+evidence, not current state; its observations remain in [ADR017 §3](https://github.com/chi-thanh-nguyen/codemastery/blob/954731146bebbcaee4328c0ce94e162fcd7e1bfc/docs/decisions/017-ssh-continuous-deployment.md?plain=1#L44-L65).
+
 Known AI use: Claude Code (Anthropic) inspected the VM read-only, analysed the
 repository, selected the design and wrote the implementation, tests and this record. No
 AI service is added to the application, the release pipeline or the deployment.

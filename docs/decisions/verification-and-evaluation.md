@@ -1076,7 +1076,8 @@ secure location. Selected:
   argv, files, logs or `VITE_*` inputs. The seed rejects a missing or malformed hash.
 - **Deployed trial accounts.** On the deployment target the operator loads the same
   accounts only after the Leader authorizes demonstration seeding there (this record
-  does not), generates fresh high-entropy passwords on a trusted machine and hands
+  does not; the [execution limit](#adr013-demonstration-seeding-limitation) below also
+  applies), generates fresh high-entropy passwords on a trusted machine and hands
   them to the lecturer only through a Leader-controlled secure location. Credentials
   never enter the repository, Issues, PRs, CI logs, reports or screenshots.
 - **Administrator provisioning.** The first Administrator exists only through
@@ -1086,8 +1087,9 @@ secure location. Selected:
 
 <a id="adr013-demonstration-seeding-limitation"></a>
 
-**Deployment-target execution limit.** The conditional deployment-target intention
-in original ADR013 §§3/4.1 does not supersede the
+**Deployment-target execution limit.** *Consolidation clarification, not an ADR013
+decision: it is derived from the unchanged T1 guard and seed SQL and grants no approval.*
+The conditional deployment-target intention in original ADR013 §§3/4.1 does not supersede the
 [T1 disposable-target guard](#adr002-t1--ct15target-guard-trusted-disposable-target-verification)
 or define another loader. The existing SQL requires the cluster-bound
 `disposable:<system identifier>` attestation; T1 forbids setting it on a shared,
@@ -1114,7 +1116,9 @@ Original record: [ADR013 clauses](https://github.com/chi-thanh-nguyen/codemaster
 Dataset key `final-v1`. Every ID is a UUIDv5 in the standard URL namespace for
 `https://codemastery.test/final-v1/<logical-key>`, like `interim-v1`. Seeds are
 insert-only and idempotent for identical rows, stop on any conflicting row, run only
-against an attested disposable or Leader-authorized target, contain no credential,
+against an attested disposable or Leader-authorized target (the existing SQL executes
+only against an attested disposable target; see the
+[execution limit](#adr013-demonstration-seeding-limitation)), contain no credential,
 mastery, attempt, progress or recommendation row, and keep demo data out of Flyway
 migrations. Content is original English text written by the team; the only external
 file is the already-licensed `sample-data/materials/sample-slides.pdf`. Values that

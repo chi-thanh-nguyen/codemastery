@@ -5,8 +5,10 @@ the ten-section organization of the immutable [architecture original](references
 It defines intended system design, not implementation or acceptance status.
 [Requirements](requirements.md) take precedence; [repository structure](repository-structure.md)
 owns placement and [decisions](decisions/README.md) record scoped amendments.
-The original's JUnit reference and email exclusion have only the explicit
-exceptions recorded in sections 8 and 10 below.
+Criteria and text follow the original; the JUnit reference and email exclusion have
+only the explicit exceptions in sections 8 and 10. A later scoped decision that
+refines a user-story criterion appears after it as an italic *Refinement* note and
+does not replace the original wording.
 
 CO3103 – Programming Integration Project, Semester 261 · Online Learning Platform.
 
@@ -57,7 +59,7 @@ These are the approved proposal's comparisons, not current competitive research.
 
 ### 4.3 Enrolment and learning
 
-- Enrol/leave, canonical lesson order and manual completion.
+- Enrol/leave, canonical lesson order and marking Lessons complete.
 - Stored/displayed progress, resume and in-progress/completed Course lists.
 
 ### 4.4 Assignments and assessment
@@ -107,7 +109,8 @@ As a Learner, search the catalogue and enrol to begin learning.
 
 As a Learner, take a short initial diagnostic so the system identifies existing mastery.
 
-- An enrolled learner is offered a diagnostic when [CT25 eligibility](decisions/adaptive-learning.md#adr011-ct25--placement-diagnostic) holds: admitted active/completed membership, stored adaptive intent enabled and policy present, a nonempty Course skill set, no stored mastery row for any Course skill, and an Assessment-selected diagnostic. Skipping starts the default beginner path.
+- An enrolled learner without mastery data is offered a diagnostic; skipping starts the default beginner path.
+  *Refinement ([ADR011 CT25](decisions/adaptive-learning.md#adr011-ct25--placement-diagnostic)):* the offer is made only when membership is active or completed, adaptive intent is enabled with a stored policy, the Course has at least one skill, the learner has no mastery row for any Course skill and Assessment selects a diagnostic.
 - Submission initializes every skill covered by that diagnostic.
 - Results appear immediately on the learner's Mastery Map.
 
@@ -132,7 +135,8 @@ As a Learner, update skill mastery after quizzes and receive guidance to skip kn
 
 - A submitted skill-tagged quiz updates assessed skills and their map.
 - Lessons covering only Mastered skills become skippable/test-out.
-- A Weak skill with an unmastered direct prerequisite that has a published Lesson produces an explained prerequisite remedial recommendation first, under [ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing).
+- A Weak skill with an unmastered prerequisite produces an explained prerequisite remedial recommendation first.
+  *Refinement ([ADR011 routing](decisions/adaptive-learning.md#adr011-ct07routing)):* only a direct prerequisite with a published Lesson is a remedial target; otherwise routing continues with the canonical next Lesson.
 - An advanced Lesson warns about an unmastered prerequisite without blocking access.
 - Strong-foundation and Loops-gap seeded profiles in the same Course receive different next-Lesson recommendations.
 
@@ -253,9 +257,10 @@ recommendation type/reason/time history; approximately 20–25 sample skills, 12
 Questions and three simulated learner profiles.
 
 Evaluation uses P1 (strong foundations), P2 (basic knowledge with a Loops gap)
-and P3 (beginner) on the same Course's fixed linear baseline. The original design
-allows a real-student pilot if available; later scoped evaluation decisions select
-the actual method. Proposed measures are:
+and P3 (beginner), built from scripted simulated data, on the same Course's fixed
+linear baseline. The original design allows a real-student pilot if available; later
+scoped evaluation decisions select the actual method. Proposed measures (thresholds
+to be calibrated later) are:
 
 | Measure | Original evaluation concept |
 | --- | --- |
@@ -309,10 +314,10 @@ transactions and event timing are detailed in [architecture decisions](decisions
 | Mastery Map | React Flow | Reuse graph rendering rather than build it from scratch. |
 | Backend | Java 25 LTS, Spring Boot 4.1.1, Spring Data JPA, Bean Validation | Team Java experience, static typing for 6–7 contributors, layered package-per-module design. |
 | API | REST/JSON, OpenAPI/springdoc | Simple integration/testing and final API documentation. |
-| Security | Spring Security, JWT, BCrypt | Mature API authorization and password hashing. |
+| Security | Spring Security, JWT, BCrypt | Mature RBAC and API protection; passwords are hashed. |
 | Database | PostgreSQL, Flyway | Relational consistency and versioned migrations. |
 | Storage | MinIO/S3; external video embeds | Same storage API across environments without video hosting/transcoding. |
-| Infrastructure | Docker Compose, GitHub Actions, one cloud VM with Compose | Reinstallation, consistent environments and CI/CD without dependence on inaccessible personal accounts. |
+| Infrastructure | Docker Compose, GitHub Actions (build + test), one cloud VM with Compose | Reinstallation, consistent environments and CI/CD without dependence on inaccessible personal accounts. |
 | Testing | JUnit Jupiter 6, Mockito, Playwright | Business/mastery logic and at least one main E2E flow. |
 | Observability | Spring Boot Actuator, structured logging | Basic operational health/logging/metrics. |
 
@@ -331,7 +336,7 @@ OpenAPI support maintainable reproduction.
 | Entity | Responsibility | Relationships |
 | --- | --- | --- |
 | User | Account, one fixed Learner/Instructor/Admin role and active/locked status. | 1–N Course (Instructor), Enrollment, Attempt, Submission and Notification. |
-| Course | Publication, learner-facing prerequisites and JSON adaptive thresholds. | 1–N Chapter; 1–N Skill; N–M User through Enrollment. |
+| Course | Publication, learner-facing prerequisites and JSON `adaptive_settings` (mastery thresholds used by the section 6 business-rule contract). | 1–N Chapter; 1–N Skill; N–M User through Enrollment. |
 | Chapter | Ordered Lesson grouping. | N–1 Course; 1–N Lesson. |
 | Lesson | Canonical learning unit. | N–1 Chapter; 1–N LearningMaterial; N–M Skill through LessonSkill. |
 | LearningMaterial | Text, file or video link. | N–1 Lesson; file references object storage. |

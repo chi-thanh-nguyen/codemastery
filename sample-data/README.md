@@ -910,5 +910,9 @@ L01 slides through Step 6; `04` adds the Assessment dataset below.
   `minimumQuestionsPerSkill 6` (ADR013 §16.1); they are demonstration-course data,
   not a system default.
 - **Deployed trial accounts.** Seeding a deployment target needs the Leader's
-  authorization; credentials are handed to the lecturer only through a
+  authorization, and the current seeds cannot run there: they execute only against a
+  target attested as disposable ([Step 2](#step-2--identify-and-attest-the-disposable-target)),
+  which must not be set on a shared, staging or production database. No other loader is
+  approved ([execution limit](../docs/decisions/verification-and-evaluation.md#adr013-demonstration-seeding-limitation)).
+  Credentials are handed to the lecturer only through a
   Leader-controlled secure location.
