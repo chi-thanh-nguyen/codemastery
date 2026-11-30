@@ -21007,3 +21007,156 @@ devices, screen readers and a complete WCAG conformance audit were not executed.
 Production scheduler configuration, operational latency/recovery qualification,
 residual-risk acceptance, FE09/FE12 integration, independent CODEOWNER review,
 final hosted CI, protected integration, QA, release and deployment remain gates.
+
+## FE10 PR #294 independent incoming review and direct remediation — 30 November 2026
+
+**Disposition:** `FE10_FULL_SCOPE_REVIEW_COMPLETE_WITH_EXPLICIT_VERIFICATION_LIMITATIONS`.
+Independent examination covered incoming `c214dea2555e8e765db6a701f79cbb3da236f106`
+and the complete 24-file / seven-commit PR against live main
+`16c54a5d77fbdcba32745756bc20e667e91a8a72`, not merely A18. Main advanced during verification to `32426de5e930240432414ca822cffaf9a460167b`
+(PR #323). Ordinary merge `cdbec44f192b9cd4df895d00819dfa22332edc3e` preserves
+both histories. Conflicts retain all prior FE10 and IN08 evidence plus the new
+deadline-reminder fixture inputs. Quiz expiry remains enabled, reminders disabled
+in this disposable fixture. Main's pre-existing CI budget amendment is retained;
+the FE10 delta adds no timeout increase. Frontend blobs remain identical across
+this merge, so exact-source frontend evidence remains applicable. The initial findings ledger was saved before production
+edits. This record supersedes present-tense implementation/verification claims
+above only where identified below; earlier author evidence remains historical.
+
+The Leader's current task explicitly authorizes findings remediation, tests,
+bounded CI/support/docs changes, contributor-metadata commits, fast-forward push,
+PR-body maintenance and truthful CodeRabbit replies/resolution. It excludes merge,
+formal Approve Review, governance/risk acceptance, shared deployment and Issue or
+Project status changes. OpenAI Codex performed this review and the subsequent
+implementation; its own fixes are **FIXED_AUTHOR_VERIFIED**, never independently
+`VERIFIED_FIXED`. The final published SHA is recorded in the PR description.
+
+### Initial independent findings and root-cause traceability
+
+Locations below refer to the immutable incoming HEAD. Equivalent bot/advisory
+descriptions are deduplicated without losing their individual thread mapping.
+
+| ID | Severity / origin | Incoming source and reproducible defect | Correction and evidence |
+| --- | --- | --- | --- |
+| R01 | P3; CR01, A16 incomplete | OpenAPI lines 4402/4435/4505/4582/4659/4749/4839/4919 and 13659 contradict implemented CT04/AS12/AD13; assessmentTypes header restores obsolete DEFERRED wording | Eight response descriptions, two retained-gate descriptions and the type comment corrected. Parsed full OpenAPI contract tree is identical excluding descriptions/retainedGates; paths, parameters, schemas, security, statuses and extensions otherwise unchanged |
+| R02 | P1; CR02 | learner-quiz.spec.ts:39–55 invokes undeclared global CLI/Google Chrome and ignores all five project fixtures. Exact-head hosted E2E logs reproduce `spawn playwright-cli ENOENT` for all five projects; expiry was omitted by default | Native pinned Playwright Test page/context, existing engine/device/viewport settings, responsive table/list locator, explicit expiry assertions. Scheduler defaults on only in disposable fixture; CI explicitly enables it. No dependency/lockfile or timeout increase |
+| R03 | P1; CR03, IR02, A17 incomplete | useQuizAttempt.ts:52–58,99,133–134,177 retains attempt content and expiry on denial; expiry changes No access back into questions | One denial transition purges captured content, masks and result, cancels timers and revokes admission. Initial/reconcile read, ordinary/final save, POST, stale callback, expiry and denied-remount regressions |
+| R04 | P1; CR04/05, Advisory B, IR01 | useQuizAttempt.ts:77,165,169,173,189 skips returning GET during submission, publishes old terminal result to new owner, binds recovery to old owner and treats ownership loss as expiry | Whole-action settlement reservation; current returning owner waits and performs its own exact GET. Old success cannot navigate/admit it. Ownership loss returns without timeUp. Deferred save/POST success/500/network/denial/expiry/session/repeated-remount tests; separate controlled CLI cases |
+| R05 | P1; CR06 | useQuizAttempt.ts:198 keys records by raw UUID spelling; uppercase and lowercase routes create overlapping full-set queues | Canonical Course/Quiz/Attempt keys retain user/session boundaries. Letter-bearing UUID regression proves a lowercase return waits for the uppercase view's save; CLI exercises uppercase entry and lowercase resumed attempt identity |
+| R06 | P2; CR07, IR04 | QuizAttemptPage.tsx:433–451 renders initial GET404 as membership denial before unavailable branch | Exact 404 title/copy/Back to assessments destination; 403 and later access loss retain denial. Production error-route main/focus and intro/history/result recovery regressions |
+| R07 | P2; CR08 | routes/index.test.tsx:1282–1287 has no real preference provider or Theme assertion | Real App provider, exactly one Theme control, usable preference change, unchanged URL/answers/deadline and mutation count. Removing ThemeControl makes this regression fail |
+| R08 | P2; CR09 | routes/index.tsx:123–125 has no main while Focus attempt loads, so shared RouteFocus drops the intent | Stable Focus main through restore/loading/error/success, no nested main. Existing cancellation rules retained; the observer rebinds if restoration replaces main with a wrong-role workspace. Positive heading focus plus pointer/keyboard/dialog/query/route/session/hidden/blur cancellation; direct refresh-session entry and 403/404 focus tests. Incoming source fails positive oracle |
+| R09 | P2; IR03 | useQuizSummary.ts:65; QuizAttemptPage.tsx:269–270; S10 link accepts previous-session complete summary or provisional hints from browser history | Navigation metadata binds document, authenticated generation/user and canonical Course/Quiz. A sign-out/B sign-in tests reject both full metadata and title/difficulty hints and require current lookup |
+| R10 | P2; additional decoder audit | quizApi.ts:281 requires positions i+1; AttemptService permits positive increasing captured positions with gaps, explicitly tested at AttemptServiceTest.java:701 | Preserve positive increasing wire positions such as 1,3 in active and result representations; derive presentation ordinals separately so a two-question attempt never says Question 3 of 2. Duplicate/decreasing/nonpositive rejection retained. The old position=2 negative fixture was corrected to position=0 because its former premise contradicted the producer |
+
+All ten initial entries are now FIXED_AUTHOR_VERIFIED. Initial regression probes
+produced 11 hook and four API/page failures on the incoming production source,
+in addition to the targeted incoming-focus and removed-Theme negative controls.
+The original 348-test selection passed before these added oracles, demonstrating
+why that green result did not establish closure.
+
+### Additional findings during remediation audit
+
+| ID | Severity | Trigger / impact | Correction / evidence |
+| --- | --- | --- | --- |
+| R11 | P1; extends IR01/IR02 | An unmounted save can confirm an older mask while retaining newer local answers as Pending. Returning then leaving while its initial GET is pending/failed flushes those answers before read admission; public callbacks can also mutate the unadmitted view | Per-owner admission token required by edit/save/choice/submit. Both pending and failed GET probes failed before the correction; final 53 hook tests pass. An already-dispatched old save still records its document-owned outcome |
+| R12 | P2; responsive reconciliation | Two action buttons consume the narrow alert width, reducing its message to zero width and producing a very tall blank alert. Actual Pixel 7 E2E stalls waiting for the hidden reconciliation message; rendered screenshot confirms it | Actions wrap below the message at narrow widths; message has usable flex width. Native E2E asserts visible reconciliation copy and no page overflow, and captures the repaired mobile state |
+| R13 | P2; D11-1 public-callback audit | A read requested during an in-flight save enters Checking, but that save's success overwrites the suspension with Pending and automatically sends newer edits while the GET is pending | Preserve Checking across save settlement. The regression fails before the guard; no follow-up save or Submit is admitted until GET and explicit reconciliation |
+
+### CodeRabbit disposition
+
+Review `6107034579`, run `aa51e478-3d2e-4582-b55a-9deda76e4bc5`, contains nine
+inline threads and two body advisories; all were read, not just suggested patches.
+
+| Alias / discussion ID | Root cause / disposition |
+| --- | --- |
+| CR01 / 4735100498 | Valid, R01; FIXED_AUTHOR_VERIFIED |
+| CR02 / 4735100503 | Valid, R02; FIXED_AUTHOR_VERIFIED. Native existing fixtures are the smaller robust alternative to introducing another CLI/Chrome dependency and adapting five projects manually |
+| CR03 / 4735100507 | Valid, R03; FIXED_AUTHOR_VERIFIED across all denial paths |
+| CR04 / 4735100513 | Valid, R04; FIXED_AUTHOR_VERIFIED; returning owner admits only from its own read |
+| CR05 / 4735100516 | Valid, same R04 ownership model; FIXED_AUTHOR_VERIFIED, not counted twice |
+| CR06 / 4735100520 | Valid, R05; FIXED_AUTHOR_VERIFIED |
+| CR07 / 4735100522 | Valid, R06; FIXED_AUTHOR_VERIFIED |
+| CR08 / 4735100526 | Valid, R07; FIXED_AUTHOR_VERIFIED with an actual negative control |
+| CR09 / 4735100530 | Valid, R08; FIXED_AUTHOR_VERIFIED without altering shared RouteFocus behavior |
+| Advisory A | Confirmed existing residual limitation, already explicit in ADR007 §9 / ADR011 §5 and setup: last-accepted full-set replacement across documents and two separate save/submit transactions. No CAS, cross-tab lock, wire precondition or persistence amendment. PENDING_LEADER_RISK_ACCEPTANCE remains |
+| Advisory B | Duplicate of R04 / CR04/05 / IR01; same lifecycle correction and evidence, no duplicate coverage count |
+
+GitHub thread replies/resolution are performed only after publication of the
+tested corrections. They indicate substantive bot feedback addressed, not an
+independent approval of this session's fixes. Current remote state belongs to the
+PR, not this historical local snapshot.
+
+### Full-scope coverage and preserved evidence
+
+| Effective scope / authority | Review and executed evidence | Remaining boundary |
+| --- | --- | --- |
+| Requirement §4.4, US-05; S10–S12/F6/F7 | Production Quiz list/intro, real grading/own answers/correctness, dates, attempt number, paginated history and current guidance; actual backend journeys | Whole Issue/QA and external handoffs remain separate |
+| CT04/CT23, OpenAPI, CT16/CT18 | Seven operation families; exact 200/201 start, identity, closed shapes/key exclusion, microsecond ordering, bounded counts/masks/score and full-set confirmation; current DTO/service producers compared with decoders | No new REST contract; gapped captured positions corrected |
+| D11-1, ADR011 §5 | Saved/Pending/Saving/Checking/Check failed/Reconcile/Time is up/No access; latest edit, synchronous reservations, explicit reconciliation, mandatory separate final PUT and identical POST body, no mutation replay | No cross-document isolation or durability beyond effective contract |
+| D12-1/G3/G6/G2 | Explicit start only; resume/back/forward/reload/direct links read; each view admits from exact GET; missing identity history fallback; session-bound complete summaries versus hints | G3/G6 technical names are covered by recorded Leader delegation, not fabricated personal owner confirmation; mutable offset lookup never proves absence |
+| CT38 / ADR007 §10 | Exact expiry/session guards, overdue precedence, no client auto-submit or late admission, real stored scheduler result and deliberate result409 retry without polling | Production scheduler values, latency/recovery/privileges and risk acceptance are not qualified by the fixture |
+| Document/session resources | One canonical attempt queue; unmounted settlement, successive owner reads, StrictMode, synchronous abort purge, terminal remount and no-access cleanup; answers never put in browser storage/history/URL | No new persistence or session mechanism |
+| CT16 / FE03 / FE08 / FE11 / FE34 | Auth, transport, learning, shared presentation and production-route regressions; actual FE11 upload/replacement/protected download/grading; real preference control | No unrelated backend/shared-feature implementation |
+| S11 accessibility/themes/responsive | Stable main/heading, cancellation, radio keyboard behavior, dialogs/Theme Escape, Light/Dark/System, mobile question navigator/reconciliation and no page overflow | Emulated browser/device evidence, not physical-device, screen-reader or full WCAG certification |
+| CT08 / CT22 / CT25 / CT33 | AttemptService publishes synchronously; listener calls MANDATORY transactional MasteryUpdateService with rollback propagation; existing guidance decoder reused | Source availability and adaptive-disabled real journeys do not requalify configured Adaptive mastery/progress/recommendation failures |
+| FE09 / FE12 ownership | Actual main still lacks production diagnostic route and Mastery Map orchestration; destinations remain gated | Prior effort estimates 30–40% / 60–75% remain estimates of substantial excluded journeys, not measured completion percentages. FE03 support remains estimated 2–5% |
+
+Earlier FE10-01–10 and A11–A18 were checked individually against source and
+current oracles: 01/02/03/05/06/09 remain implemented and re-exercised; 04/07/08/10
+remain implemented with the corrections above; A11–A15 retain their synchronous
+admission, identity, reconciliation, navigation and owner checks; A16 needed R01,
+A17 needed R03, and A18 needed R04/R11 to cover returning during in-flight actions.
+Earlier test counts 348/1062/27 and browser counts 2 plus 1 are historical
+author-reported evidence, not added together or reclassified as independent.
+External prior logs/screenshots unavailable to this review were not claimed as
+inspected. Existing source oracles were preserved except the demonstrated invalid
+contiguous-position premise. Native browser evidence supersedes the old committed
+global-CLI/project claims; the old real backend outcomes remain historical.
+
+### Verification and limits
+
+Commands below use the repository-supported entry points. Counts overlap and are not added.
+
+```bash
+# Fresh isolated checkout, from frontend/ and e2e/ respectively:
+npm ci --no-audit --no-fund
+# From e2e/:
+npx playwright install chromium firefox webkit
+# From repository root:
+npm --prefix frontend test -- src/features/assessment src/features/learning/pages/learning.test.tsx src/features/learning/api/learningApi.test.ts src/shared/api/httpClient.test.ts src/shared/components/presentation.test.tsx src/app/providers/AuthProvider.test.tsx src/routes/index.test.tsx --maxWorkers=1
+npm --prefix frontend run build
+# From e2e/, with host process identity visibility:
+node --test fixtures/local-stack.test.mjs
+# From e2e/, PATH contains Node/npm/Python/Docker and system tools, excluding global playwright-cli:
+E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test -- learner-quiz.spec.ts learner-assignment.spec.ts --project=chromium-desktop --project=webkit-desktop --project=chromium-mobile --project=webkit-mobile --workers=1
+git diff --check
+```
+
+- Final frontend: **1115 tests / 12 files PASS**, including 53 hook and 238 production-route cases; typecheck/production build PASS. Existing large-chunk warning remains. No dependency/lockfile change. The final wrong-role restoration refinement has positive Learner/Instructor/Administrator oracles and the full shared route regression selection.
+- Main-integrated CT34 fixture: **27/27 PASS**. Main's seven explicit scheduler fixture inputs are retained; its deadline reminders stay disabled and Quiz expiry enabled. FE10 adds no CI timeout increase; PR #323's already-integrated budgets are preserved.
+- Committed native FE10/FE11 path: **8/8 PASS**, no skips, after main integration and the Checking guard. Chromium/WebKit desktop 1280x900, Pixel 7 412x839 and iPhone 14 390x664 use the pinned actual project engines/device settings. Each FE10 case verifies real start/save/submit/score/history and scheduler expiry; FE11 verifies real file/grade behavior. The global CLI is absent from this run's PATH. All seven owned resources were verified absent.
+- Separate interactive **Playwright CLI 0.1.23 / Google Chrome**: **1/1 PASS** on the main-integrated build. Actual REST/PostgreSQL/MinIO lifecycle, all three question kinds, five widths (360/768/1024/1280/1440), Light/Dark/System, keyboard/dialog/Theme focus, real server expiry and stored results pass. Controlled final-PUT return observes GET=2, PUT=1, POST=0; controlled POST success/500/network/denial returns each observe GET=2, PUT=1, POST=1. Denial remains after expiry. Session closed, scratch scripts deleted and CT34 verified seven owned resources absent. This is separate Chrome-only interactive evidence, never Firefox/WebKit project evidence.
+- Final focused browser closure: actual restored Instructor denied heading receives focus with one main and no Quiz request (**1/1**); real initial 404 has the approved copy and working assessments recovery without mutation (**1 passing case**); actual same-document A sign-out/B sign-in then native history Back rejects both complete-summary and provisional-hint provenance and performs B's own lookup (**2/2**). The provisional handoff is controlled history state; the accounts, membership, summary producer and navigation are real. These temporary targeted harnesses are not committed. They qualify the last observer refinement after the eight-case/four-project run; unaffected Learner lifecycle evidence is retained rather than repeated.
+- Positive/negative oracle integrity: incoming 348 tests passed, while new probes exposed 11 hook and four API/page failures. Incoming delayed-focus, missing Theme, unadmitted mutation, Checking suspension and wrong-role restoration negative controls fail for their intended defect. No weakening or hidden test skip is used to obtain closure.
+- Failed verification attempts remain failed: incoming hosted E2E execution exposed the undeclared CLI; native Firefox fails before tests with `Could not find profile folder`, reproduced with a canonical temporary profile too. It remains **UNVERIFIED locally**, with all five projects retained in CI. Native mobile execution exposed the desktop-only locator, then R12's real collapsed alert; both corrected. Two CLI harness drafts navigated Back before React committed the intro; waiting for its actual control fixes that harness premise. A draft session test used a native breadcrumb and correctly failed its same-document marker; the corrected test uses the SPA My courses navigation and actual history traversal. No failed attempt is called passing.
+- OpenAPI: full parsed contract equality excluding only description/retainedGates metadata; **946 internal references resolve**. Impeccable context/detector and source/rendered inspection ran; no mechanical findings remain. The old Graphify graph was stale and used for orientation only, never proof.
+- No full WCAG/screen-reader/physical-device certification is claimed. Raw traces remain local and are not tracked or uploaded by CI; user-facing evidence contains selected screenshots and sanitized outcomes. A diagnostic trace read accidentally printed a disposable fixture token; that stack and its ephemeral secret were subsequently destroyed, and later diagnostics exclude headers. No real credential or tracked disclosure was introduced.
+- Broader unchanged lifecycle stub, backend, Adaptive fault-matrix, VM, release and unrelated E2E suites are omitted deliberately. The changed fixture is covered by 27 cases plus actual normal/cancelled teardown and all-owned-resource readback; unmodified coordinator/fencing behavior and unrelated upstream algorithms are not requalified wholesale.
+
+
+Initial exact-head GitHub evidence: SonarCloud and CodeQL checks succeeded;
+public Sonar unresolved issues = 0; code-scanning open alerts on the PR branch =
+[]. Hosted E2E failed with the reproduced global-CLI provisioning defect. These
+snapshots do not establish analysis of the remediation HEAD. No hosted CI was
+dispatched or awaited.
+
+Unchanged backend/database/VM/release/full Adaptive fault suites were not rerun:
+the final production delta is frontend ownership/decoder/layout plus metadata,
+test fixture and CI enablement, with no backend transaction change or configured
+Adaptive acceptance claim. Existing upstream qualification remains attributed to
+its own revision. Production resources, operator configuration, risk acceptance,
+protected CI/CODEOWNER integration, QA, FE09/FE12 completion, release and deployment
+remain separate gates. A focused subsequent independent review must examine the
+incoming-to-remediation delta, especially R03/R04/R05/R09/R10/R11, Focus/Theme and
+native E2E/fixture/CI reproducibility; it need not repeat unaffected backend scope.

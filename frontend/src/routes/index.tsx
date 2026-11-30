@@ -146,6 +146,7 @@ function RouteFocus() {
         let awaitingRestore = !latest.current.isAuthenticated && latest.current.restoring;
         let active = true;
         let observer: MutationObserver | undefined;
+        let observedMain = main;
         const cancel = () => {
             if (!active) return;
             active = false;
@@ -165,8 +166,14 @@ function RouteFocus() {
                 awaitingRestore = false;
                 generation = current.generation;
             } else if (current.generation !== generation) { cancel(); return; }
-            const heading = main.querySelector<HTMLElement>('h1');
-            if (!heading || !main.isConnected || document.visibilityState === 'hidden') return;
+            const currentMain = document.querySelector('main');
+            // Restoration can replace the pending Focus shell with a wrong-role workspace.
+            // Keep this navigation's existing intent and cancellation rules on its actual main.
+            if (currentMain && currentMain !== observedMain && observer) {
+                observer.disconnect(); observer.observe(currentMain, { childList: true, subtree: true }); observedMain = currentMain;
+            }
+            const heading = currentMain?.querySelector<HTMLElement>('h1');
+            if (!heading || !currentMain?.isConnected || document.visibilityState === 'hidden') return;
             cancel();
             heading.tabIndex = -1;
             heading.focus();

@@ -70,3 +70,17 @@ it.each(['complete', 'hint'] as const)('previous-session %s navigation cannot en
     expect(api.listLearnerQuizzes).toHaveBeenCalledOnce(); expect(text()).not.toMatch(/A private|Hard/);
     expect(text()).toContain("Some quiz details couldn't be loaded");
 });
+it('gapped captured positions render a consistent question ordinal without changing wire identity', async () => {
+    const questions = [attempt.questions[0], { ...attempt.questions[0], questionId: q, position: 3, prompt: 'Second captured question' }];
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce({ ...attempt, questions });
+    await mount(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`); await click('Next');
+    expect(document.querySelector('fieldset legend')?.textContent).toContain('Question 2 of 2');
+    expect(text()).not.toContain('Question 3 of 2'); expect(questions.map(row => row.position)).toEqual([1, 3]);
+});
+it('result review numbers gapped captured answers in visible order while retaining exact question identities', async () => {
+    const answers = [result.answers[0], { ...result.answers[0], questionId: q, position: 3, prompt: 'Second captured answer' }];
+    vi.mocked(api.readAttemptResult).mockResolvedValueOnce({ ...result, answers });
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(text()).toContain('Question 2'); expect(text()).not.toContain('Question 3');
+    expect(text()).toContain('Second captured answer'); expect(answers.map(row => row.position)).toEqual([1, 3]);
+});

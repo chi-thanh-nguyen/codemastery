@@ -1344,7 +1344,7 @@ describe('FE10 production routing', () => {
         expect(heading?.textContent).toBe(status === 403 ? 'Access denied' : 'Attempt not available');
         expect(document.activeElement).toBe(heading);
     });
-    it('direct Focus entry keeps its main through session restoration and then focuses the delayed attempt heading', async () => {
+    it.each(['Learner', 'Instructor', 'Administrator'])('direct Focus entry restores %s and focuses only its admitted or denied heading', async role => {
         let restore!: (response: Response) => void, read!: (response: Response) => void;
         const restoring = new Promise<Response>(resolve => { restore = resolve; }), reading = new Promise<Response>(resolve => { read = resolve; });
         fetcher.mockImplementation(async (url: string) => new URL(url).pathname === '/api/auth/refresh' ? restoring
@@ -1352,9 +1352,14 @@ describe('FE10 production routing', () => {
         window.history.replaceState(null, '', path);
         await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
         const main = host.querySelector('main'); expect(main).not.toBeNull();
-        await act(async () => restore(json(loginResponse())));
-        expect(host.querySelector('main')).toBe(main);
-        await act(async () => read(json(active)));
+        await act(async () => restore(json(loginResponse('Restored account', role))));
+        if (role === 'Learner') {
+            expect(host.querySelector('main')).toBe(main);
+            await act(async () => read(json(active)));
+        } else {
+            expect(host.textContent).toContain("You don't have access to this page");
+            expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.includes('/attempts/'))).toBe(false);
+        }
         expect(document.activeElement).toBe(host.querySelector('main h1'));
     });
 });

@@ -227,9 +227,9 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { cour
     const reviewItems: ReviewItemView[] = result.answers
         .slice()
         .sort((a, b) => a.position - b.position)
-        .map((ans) => ({
+        .map((ans, index) => ({
             questionId: ans.questionId,
-            position: ans.position,
+            position: index + 1,
             prompt: ans.prompt,
             selectedLabels: ans.options.filter((_, idx) => ans.selectedOptions[idx]),
             correct: ans.correct,

@@ -129,9 +129,10 @@ class AttemptRecord {
             try {
                 const a = await saveQuizAnswers(this.course, this.quiz, this.id, payload, { isCurrent: this.current });
                 if (!this.current()) return false;
+                const checking = this.state.saveState === 'Checking';
                 this.acceptAttempt(a);
                 const dirty = !equal(this.state.localAnswers, this.confirmed);
-                this.publish({ dirty, differingIds: [], saveState: this.expired() ? 'Time is up' : dirty ? 'Pending' : 'Saved' });
+                this.publish({ dirty, differingIds: [], saveState: this.expired() ? 'Time is up' : checking ? 'Checking' : dirty ? 'Pending' : 'Saved' });
                 return true;
             } catch (e) {
                 if (!this.current()) return false;

@@ -166,3 +166,18 @@ it.each(['pending', 'failed'])('leaving an unadmitted remount with %s GET cannot
     expect(api.saveQuizAnswers).toHaveBeenCalledOnce(); expect(api.submitQuizAttempt).not.toHaveBeenCalled();
     if (outcome === 'pending') await act(async () => read.resolve(attempt));
 });
+it('a read requested while saving preserves Checking until GET and cannot auto-save newer local edits', async () => {
+    await mount(); await edit();
+    const save = deferred<B3Attempt>(), read = deferred<B3AttemptRead>();
+    vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(save.promise);
+    await act(async () => hook.flushSavePoint()); await edit([false, true]);
+    vi.mocked(api.readQuizAttempt).mockReturnValueOnce(read.promise);
+    let checking!: Promise<unknown>; await act(async () => { checking = hook.checkAgain(); });
+    await act(async () => save.resolve(masks([true, false])));
+    expect(hook.saveState).toBe('Checking'); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+    await act(async () => { hook.flushSavePoint(); await hook.submit(); });
+    expect(api.submitQuizAttempt).not.toHaveBeenCalled();
+    await act(async () => { read.resolve(masks([true, false])); await checking; });
+    expect(hook.saveState).toBe('Reconcile'); expect(hook.localAnswers[x]).toEqual([false, true]);
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+});

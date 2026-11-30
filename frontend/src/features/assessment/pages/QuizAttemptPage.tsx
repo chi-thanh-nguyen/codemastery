@@ -483,7 +483,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     const toQuestionView = (q: typeof currentQ): QuestionView => ({
         id: q.questionId,
-        position: q.position,
+        position: currentIndex + 1,
         kind: q.kind,
         prompt: q.prompt,
         options: q.options.map((label, idx) => ({ id: String(idx), label })),
