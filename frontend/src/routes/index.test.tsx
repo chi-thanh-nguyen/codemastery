@@ -1309,8 +1309,33 @@ describe('FE10 production routing', () => {
         await act(async () => release());
         const heading = host.querySelector<HTMLElement>('main h1');
         if (cancellation === 'none') { expect(heading?.textContent).toBe('Quiz Attempt 1'); expect(document.activeElement).toBe(heading); }
-        else if (heading?.textContent === 'Quiz Attempt 1') expect(document.activeElement).not.toBe(heading);
-        else expect(host.textContent).not.toContain('Production question');
+        else if (cancellation === 'route' || cancellation === 'session') expect(host.textContent).not.toContain('Production question');
+        else { expect(host.textContent).toContain('Production question'); expect(heading?.textContent).toBe('Quiz Attempt 1'); expect(document.activeElement).not.toBe(heading); }
+    });
+    it.each(['none', 'keyboard', 'query', 'query before history', 'session', 'same-user replacement', 'hash'] as const)('internal attempt identity resolution preserves only uncancelled heading intent: %s', async cancellation => {
+        await mount('/courses'); await login();
+        let releaseHistory!: () => void, releaseAttempt!: () => void;
+        const history = new Promise<void>(resolve => { releaseHistory = resolve; });
+        const attemptRead = new Promise<void>(resolve => { releaseAttempt = resolve; });
+        fetcher.mockImplementation(async (url: string) => {
+            const pathname = new URL(url).pathname;
+            if (pathname.endsWith(`/quizzes/${quiz}/attempts`)) { await history; return json({ content: [{ ...active, questions: undefined, submittedAt: null, scorePercentage: null }], page: 0, size: 1, totalElements: 1, totalPages: 1 }); }
+            if (pathname.endsWith(`/attempts/${attempt}`)) { await attemptRead; return json(active); }
+            return json({ unreadCount: 0 });
+        });
+        await go(path.split('?')[0] + (cancellation === 'hash' ? '?keep=1#question' : '')); expect(host.querySelector('main h1')).toBeNull();
+        if (cancellation === 'query before history') await go(path.split('?')[0] + '?view=1');
+        if (cancellation === 'same-user replacement') await login('Same account replacement');
+        if (cancellation === 'keyboard') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        if (cancellation === 'session') await act(async () => auth.logout());
+        await act(async () => releaseHistory());
+        if (cancellation === 'query') await go(path + '&view=1');
+        await act(async () => releaseAttempt());
+        const heading = host.querySelector<HTMLElement>('main h1');
+        if (cancellation === 'session') { expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain('Production question'); }
+        else { expect(host.textContent).toContain('Production question'); expect(heading?.textContent).toBe('Quiz Attempt 1');
+            if (cancellation === 'none' || cancellation === 'hash') expect(document.activeElement).toBe(heading); else expect(document.activeElement).not.toBe(heading);
+            if (cancellation === 'hash') { expect(location.hash).toBe('#question'); expect(new URLSearchParams(location.search).get('keep')).toBe('1'); } }
     });
     it('real App preferences expose exactly one usable Focus Theme control without mutating the attempt', async () => {
         window.history.replaceState(null, '', '/login');

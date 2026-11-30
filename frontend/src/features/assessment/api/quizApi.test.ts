@@ -26,7 +26,7 @@ it('read decodes submitted discriminant and result endpoint exact identity',asyn
 it.each([{scorePercentage:null},{scorePercentage:101},{scorePercentage:-1},{scorePercentage:'50'},{submittedAt:null},{submittedAt:'2026-11-28T00:00:00Z'},{submittedAt:'2026-11-29T00:06:00Z'},{status:'active'},{answers:[{...question,correct:null}]},{answers:[{...question,correct:false,correctOptions:[true,false]}]},{quizId:c},{attemptId:x}])('rejects result invariant %#',async patch=>{fetcher.mockResolvedValue(json({...result,...patch}));await expect(readAttemptResult(c,q,a)).rejects.toMatchObject({kind:'protocol'});});
 it('save verifies returned selections; submit returns stored result even if another tab already submitted',async()=>{fetcher.mockResolvedValue(json(attempt));expect(await saveQuizAnswers(c,q,a,payload)).toEqual(attempt);fetcher.mockResolvedValue(json({...attempt,questions:[{...question,selectedOptions:[true,false]}]}));await expect(saveQuizAnswers(c,q,a,payload)).rejects.toMatchObject({kind:'protocol'});fetcher.mockResolvedValue(json(result));expect(await submitQuizAttempt(c,q,a,payload)).toEqual(result);});
 it.each([{answers:[]},{answers:[...payload.answers,...payload.answers]},{answers:[{questionId:'bad',selectedOptions:[false,false]}]},{answers:[{...payload.answers[0],correct:true}]}])('invalid full-set body never dispatches %#',async body=>{expect(()=>saveQuizAnswers(c,q,a,body)).toThrow();expect(fetcher).not.toHaveBeenCalled();});
-it.each([{page:1},{size:50},{totalElements:2},{totalPages:3},{content:[{...summary,courseId:q}]},{content:[{...summary,status:'active',submittedAt:result.submittedAt}]},{content:[{...summary,status:'submitted'}]},{content:[summary,summary]}])('history enforces request page/count/discriminant/identity %#',async patch=>{fetcher.mockResolvedValue(json({...page([summary]),...patch}));await expect(listAttemptHistory(c,q)).rejects.toMatchObject({kind:'protocol'});});
+it.each([{page:1},{size:50},{totalElements:2},{totalPages:3},{content:[{...summary,courseId:q}]},{content:[{...summary,status:'active',submittedAt:result.submittedAt}]},{content:[{...summary,status:'submitted'}]}])('history enforces request page/count/discriminant/identity %#',async patch=>{fetcher.mockResolvedValue(json({...page([summary]),...patch}));await expect(listAttemptHistory(c,q)).rejects.toMatchObject({kind:'protocol'});});
 it('history exposes requested later page with descending attempt numbers',async()=>{fetcher.mockResolvedValue(json({content:[{...summary,attemptNumber:1}],page:1,size:20,totalElements:21,totalPages:2}));expect((await listAttemptHistory(c,q,1)).page).toBe(1);expect(fetcher.mock.calls[0][0]).toContain('page=1&size=20');});
 it.each([{courseId:q},{published:false},{timeLimitSeconds:0},{questionCount:-1},{extra:'key'}])('preserves strongest merged quiz summary invariant %#',async patch=>{fetcher.mockResolvedValue(json(page([{id:q,courseId:c,title:'Quiz',kind:'practice',timeLimitSeconds:300,published:true,questionCount:1,...patch}])));await expect(listLearnerQuizzes(c)).rejects.toMatchObject({kind:'protocol'});});
 it('cancelled and superseded operations never dispatch',async()=>{const controller=new AbortController();controller.abort();await expect(readQuizAttempt(c,q,a,{signal:controller.signal})).rejects.toMatchObject({kind:'cancelled'});await expect(startQuizAttempt(c,q,{isCurrent:()=>false})).rejects.toMatchObject({kind:'cancelled'});expect(fetcher).not.toHaveBeenCalled();});
@@ -43,4 +43,18 @@ it('preserves positive increasing captured positions with gaps, as the actual pr
 it.each([[1, 1], [3, 1], [0, 3]])('rejects invalid captured position order %j', async (first, second) => {
     fetcher.mockResolvedValue(json({ ...attempt, questions: [{ ...question, position: first }, { ...question, questionId: q, position: second }] }));
     await expect(readQuizAttempt(c, q, a)).rejects.toMatchObject({ kind: 'protocol' });
+});
+
+it('history rejects duplicate IDs independently of page counts and attempt ordering', async () => {
+    fetcher.mockResolvedValue(json(page([{ ...summary, attemptNumber: 2 }, summary])));
+    await expect(listAttemptHistory(c, q)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it.each([1, 2])('history rejects non-descending numbers %s with distinct valid IDs', async attemptNumber => {
+    fetcher.mockResolvedValue(json(page([summary, { ...summary, attemptId: x, attemptNumber }])));
+    await expect(listAttemptHistory(c, q)).rejects.toMatchObject({ kind: 'protocol' });
+});
+it('history accepts distinct IDs and descending numbers with valid counts', async () => {
+    const rows = [{ ...summary, attemptNumber: 2 }, { ...summary, attemptId: x }];
+    fetcher.mockResolvedValue(json(page(rows)));
+    expect((await listAttemptHistory(c, q)).content).toEqual(rows);
 });

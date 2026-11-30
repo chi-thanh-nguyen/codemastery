@@ -44,8 +44,9 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
             await row.getByRole('link',{name:'Open',exact:true}).click();
             await page.getByRole('button',{name:'Start quiz',exact:true}).click();
             await page.waitForURL('**/attempt?attemptId=*');
+            const saved = page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname.endsWith('/answers'));
             await page.getByRole('radio',{name:'A',exact:true}).check();
-            await page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname.endsWith('/answers'));
+            expect((await saved).status()).toBe(200);
             await page.getByText('All answers saved',{exact:true}).first().waitFor();
             await page.getByRole('button',{name:'Next',exact:true}).click();
             await page.getByRole('checkbox',{name:'A',exact:true}).check();
@@ -160,16 +161,28 @@ test('FE10 production lifecycle, full-set saves, results, expiry and themes', as
                 page.on('request',r=>{if(new URL(r.url()).pathname.includes(`/quizzes/${shortQuiz.id}/attempts`)&&['POST','PUT'].includes(r.method()))writes.push(r.method());});
                 await page.goto(new URL(`${course}/quizzes/${shortQuiz.id}`, target.base).href);
                 await page.getByRole('button',{name:'Start quiz',exact:true}).click();await page.waitForURL('**/attempt?attemptId=*');
+                const saved = page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname.endsWith('/answers'));
                 await page.getByRole('radio',{name:'A',exact:true}).check();
-                await page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname.endsWith('/answers'));
+                expect((await saved).status()).toBe(200);
                 await page.getByText('Time is up. Your last saved answers will be submitted automatically.',{exact:false}).waitFor();
                 if(!await page.getByRole('radio',{name:'A',exact:true}).isDisabled())fail('Expired input not locked');
+                const expiredAttempt = new URL(page.url()).searchParams.get('attemptId')!;
                 const afterExpiry=writes.length;await page.waitForTimeout(1200);if(writes.length!==afterExpiry)fail('Late mutation after expiry');
                 const resultMatcher=(u: URL)=>u.pathname.endsWith('/result');let intercepted=false;
                 await page.route(resultMatcher,async route=>{if(!intercepted){intercepted=true;await route.fulfill({status:409,contentType:'application/problem+json',body:'{}'});}else await route.continue();});
                 await page.getByRole('link',{name:'View result',exact:true}).click();await page.getByRole('heading',{name:'Result not ready yet',exact:true}).waitFor();
                 const requests: string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/result'))requests.push(r.url());});
                 await page.waitForTimeout(1200);if(requests.length)fail('Result polling introduced');
+                // Test-side observation waits for the real transaction; the browser still never polls.
+                await expect.poll(async () => {
+                    const response = await request.get(url(`${course}/quizzes/${shortQuiz.id}/attempts/${expiredAttempt}/result`), { headers: own });
+                    expect([200, 409]).toContain(response.status());
+                    if (response.status() !== 200) return false;
+                    const result = await response.json();
+                    expect(result.status).toBe('submitted'); expect(result.submittedAt).toBe(result.expiresAt);
+                    return true;
+                }).toBe(true);
+                expect(requests).toHaveLength(0);
                 await page.getByRole('button',{name:'Try again',exact:true}).click();
                 await page.getByRole('heading',{name:'Question review',exact:true}).waitFor();await page.getByText('Submitted automatically when time ran out.',{exact:true}).waitFor();
                 await page.screenshot({path:info.outputPath('expiry-result.png'),fullPage:true});

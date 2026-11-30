@@ -333,7 +333,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
 export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; quizId: string }) {
     const auth = useAuth();
     const location = useLocation();
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const attemptId = searchParams.get('attemptId') ?? undefined;
     const [resolvingId, setResolvingId] = useState(!attemptId);
@@ -352,7 +352,8 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                 if (!alive) return;
                 const latest = res.content[0];
                 if (latest && (latest.status === 'active' || latest.status === 'overdue')) {
-                    setSearchParams({ attemptId: latest.attemptId }, { replace: true });
+                    const resolved = new URLSearchParams(location.search); resolved.set('attemptId', latest.attemptId);
+                    navigate({ search: '?' + resolved.toString(), hash: location.hash }, { replace: true, state: { ...location.state, quizAttemptResolution: { fromKey: location.key, generation } } });
                 } else {
                     navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}`, {
                         replace: true,
@@ -369,7 +370,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
         return () => {
             alive = false; controller.abort();
         };
-    }, [auth.generation, attemptId, courseId, quizId, navigate, setSearchParams]);
+    }, [auth.generation, attemptId, courseId, quizId, navigate, location.key, location.search, location.hash, location.state]);
 
     const {
         attempt,
@@ -391,6 +392,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
         submit,
         retryLoad,
         dirty,
+        unloadUnsafe,
     } = useQuizAttempt(courseId, quizId, attemptId);
 
     const [currentIndex, setCurrentIndex] = useState(0);
@@ -421,11 +423,11 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     // Warn on tab close/reload while unsaved changes exist
     useEffect(() => {
-        if (!dirty) return;
+        if (!unloadUnsafe) return;
         const guard = (event: BeforeUnloadEvent) => event.preventDefault();
         window.addEventListener('beforeunload', guard);
         return () => window.removeEventListener('beforeunload', guard);
-    }, [dirty]);
+    }, [unloadUnsafe]);
 
     if (resolvingId || loading) {
         return <Page><LoadingView message="Loading quiz attempt…" /></Page>;
@@ -518,7 +520,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                         Question {currentIndex + 1} of {questions.length}
                     </Typography>
                     <Box sx={{ display: 'contents', '& > *': { ml: { xs: 'auto', sm: 0 } } }}>
-                        <QuizTimer remainingSeconds={remainingSeconds} totalSeconds={totalSeconds} />
+                        <QuizTimer remainingSeconds={saveState === 'Time is up' ? 0 : remainingSeconds} totalSeconds={totalSeconds} />
                     </Box>
                     <Button variant="contained" color="onChrome" size="small" onClick={() => setDialog('submit')} disabled={!canSubmit}>
                         {submitting ? 'Submitting…' : 'Submit quiz'}

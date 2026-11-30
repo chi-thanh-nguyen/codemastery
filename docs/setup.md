@@ -3806,3 +3806,20 @@ default; CI also explicitly sets `E2E_QUIZ_AUTO_SUBMIT_ENABLED=true`. An explici
 that setting instead of silently omitting expiry assertions. This is test-only
 configuration; production CT38 configuration and operational gates are unchanged.
 Playwright CLI remains a separate optional interactive verification tool.
+
+### Targeted CodeRabbit delta remediation — 30 November 2026
+
+Quiz navigation summaries seed only cache misses, preserving newer server rows.
+Attempt records attach session abort listeners only for fully valid identities.
+Unload protection includes dispatched/unconfirmed full-set answers as well as
+local differences; reverting locally cannot hide a still-committing older PUT.
+Authoritative reconciliation, terminal state or denial clears its uncertainty.
+Server-overdue state displays zero time even when the browser clock disagrees.
+
+Internal history-based attempt-ID resolution preserves unrelated query/hash and
+carries an existing heading-focus intent across only its own marked REPLACE.
+User interaction, ordinary query navigation and session replacement retain their
+cancellation behavior. E2E save waiters register before selection; real scheduler
+completion is observed through the test-side API before deliberate browser retry,
+without adding browser polling. See the corresponding targeted delta record in
+[testing](testing.md#fe10-targeted-coderabbit-delta-remediation--30-november-2026).

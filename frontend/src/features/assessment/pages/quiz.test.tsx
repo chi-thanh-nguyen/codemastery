@@ -16,7 +16,7 @@ import { LiveAttemptHistoryPage } from './AttemptHistoryPage';
 import { rememberQuizSummaries, CURRENT_DOC_INSTANCE } from '../hooks/useQuizSummary';
 import type { B3Attempt, B3AttemptResult } from '../types/assessmentTypes';
 import { isDestinationLive } from '../../../routes/routePaths';
-vi.mock('../api/quizApi',async original=>({...await original<typeof import('../api/quizApi')>(),listLearnerQuizzes:vi.fn(),listAttemptHistory:vi.fn(),startQuizAttempt:vi.fn(),readQuizAttempt:vi.fn(),readAttemptResult:vi.fn()}));
+vi.mock('../api/quizApi',async original=>({...await original<typeof import('../api/quizApi')>(),listLearnerQuizzes:vi.fn(),listAttemptHistory:vi.fn(),startQuizAttempt:vi.fn(),readQuizAttempt:vi.fn(),saveQuizAnswers:vi.fn(),readAttemptResult:vi.fn()}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 const c='00000000-0000-4000-8000-000000000001',q='00000000-0000-4000-8000-000000000002',a='00000000-0000-4000-8000-000000000003',x='00000000-0000-4000-8000-000000000004';
 const summary={id:q,courseId:c,title:'Actual practice',kind:'practice' as const,published:true,timeLimitSeconds:300,questionCount:1};
@@ -33,7 +33,7 @@ async function click(label:string){await act(async()=>{const b=[...document.quer
 beforeEach(()=>{generation++;lifetime=new AbortController();host=document.createElement('div');document.body.append(host);root=createRoot(host);auth={user:{id:c,displayName:'Learner',role:'Learner'},generation,isAuthenticated:true,restoring:false,isCurrent:g=>g===generation&&!lifetime.signal.aborted,sessionSignal:lifetime.signal,login:vi.fn(),register:vi.fn(),logout:vi.fn(),rememberProfile:vi.fn(),startPath:'/home',consumeReturn:()=>'/home'};vi.useFakeTimers();vi.setSystemTime(new Date(attempt.startedAt));vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([summary],0,1,100) as never);vi.mocked(api.listAttemptHistory).mockResolvedValue(page() as never);vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,startStatus:201});vi.mocked(api.readQuizAttempt).mockResolvedValue(attempt);vi.mocked(api.readAttemptResult).mockResolvedValue(result);guidance.mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
 afterEach(async()=>{await act(async()=>{lifetime.abort();root.unmount();});host.remove();vi.resetAllMocks();vi.unstubAllGlobals();vi.useRealTimers();});
 it('complete current-document cache avoids lookup but never the authoritative access read',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);await mount();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.listAttemptHistory).toHaveBeenCalledOnce();expect(text()).toContain('Actual practice');});
-it('old document navigation cannot supply authoritative metadata',async()=>{await mount(undefined,{docInstance:'old-document',quizSummary:{...summary,title:'Stale title'}});expect(api.listLearnerQuizzes).toHaveBeenCalledOnce();expect(text()).toContain('Actual practice');expect(text()).not.toContain('Stale title');});
+it('old document navigation cannot supply authoritative metadata',async()=>{await mount(undefined,{docInstance:'old-document',sessionGeneration:generation,userId:c,quizSummary:{...summary,title:'Stale title'}});expect(api.listLearnerQuizzes).toHaveBeenCalledOnce();expect(text()).toContain('Actual practice');expect(text()).not.toContain('Stale title');});
 it('bounded lookup uses size 100 and never extends first response page count',async()=>{vi.mocked(api.listLearnerQuizzes).mockResolvedValueOnce(page(Array.from({length:100},(_,i)=>({...summary,id:`00000000-0000-4000-8001-${String(i).padStart(12,'0')}`})),0,200,100) as never).mockResolvedValueOnce(page([summary,...Array.from({length:99},(_,i)=>({...summary,id:`00000000-0000-4000-8002-${String(i).padStart(12,'0')}`}))],1,10000,100) as never);await mount();expect(api.listLearnerQuizzes).toHaveBeenCalledTimes(2);expect(vi.mocked(api.listLearnerQuizzes).mock.calls.map(c=>c.slice(1,3))).toEqual([[0,100],[1,100]]);expect(text()).toContain('Actual practice');});
 it('missing metadata does not assert absence or prevent explicit server admission',async()=>{vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([],0,0,100) as never);await mount();expect(text()).toContain("Some quiz details couldn't be loaded");await click('Start quiz');expect(api.startQuizAttempt).toHaveBeenCalledOnce();expect(document.querySelector('output')?.textContent).toContain(`attempt?attemptId=${a}`);});
 it('known active row only resumes by read; never calls start',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row]) as never);await mount();await click('Resume attempt');expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
@@ -42,7 +42,7 @@ it('start duplicate callbacks before render reserve one mutation',async()=>{cons
 it('409 start reconciles authoritative history without replay',async()=>{vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','conflict',409));vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page() as never).mockResolvedValue(page([{...row,status:'overdue'}]) as never);await mount();await click('Start quiz');expect(api.listAttemptHistory).toHaveBeenCalledTimes(2);expect(text()).toContain('being submitted because time ran out');expect(api.startQuizAttempt).toHaveBeenCalledOnce();});
 it('missing attempt identity reads page 0 size 1 and never starts',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);await mount(`/courses/${c}/quizzes/${q}/attempt`);expect(vi.mocked(api.listAttemptHistory).mock.calls[0].slice(0,4)).toEqual([c,q,0,1]);expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
 it('result without quiz identity is a local invalid-link state with no result/guidance request',async()=>{await mount(`/courses/${c}/attempts/${a}`);expect(text()).toContain("We can't show this result from this link");expect(api.readAttemptResult).not.toHaveBeenCalled();expect(guidance).not.toHaveBeenCalled();});
-it('result 409 has deliberate retry and never polls',async()=>{vi.mocked(api.readAttemptResult).mockRejectedValue(new ApiError('http','pending',409));await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Result not ready yet');await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(api.readAttemptResult).toHaveBeenCalledOnce();expect(document.querySelector('a[href$="attempt?attemptId='+a+'"]')).not.toBeNull();});
+it('result 409 has deliberate retry and never polls',async()=>{vi.mocked(api.readAttemptResult).mockRejectedValueOnce(new ApiError('http','pending',409)).mockResolvedValueOnce(result);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Result not ready yet');await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(api.readAttemptResult).toHaveBeenCalledOnce();expect(document.querySelector('a[href$="attempt?attemptId='+a+'"]')).not.toBeNull();await click('Try again');expect(api.readAttemptResult).toHaveBeenCalledTimes(2);expect(text()).toContain('Question review');expect(text()).not.toContain('Result not ready yet');});
 it('result reads current guidance, uses cache provenance and never hardcodes kind or displays answer keys',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);guidance.mockResolvedValue({adaptiveEnabled:true,currentRecommendation:{type:'remedial',targetLessonId:x,reason:'Review exact server reason',targetCompleted:true}});await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{quizTitle:'Injected title'});expect(text()).toContain('Actual practice');expect(text()).toContain('Practice quiz');expect(text()).toContain('Review exact server reason');expect(text()).not.toMatch(/Injected title|Skills updated|Correct answer:/);expect(document.querySelector('a[href$="/mastery"]')).toBeNull();expect(document.querySelector(`a[href="/courses/${c}/lessons/${x}"]`)).not.toBeNull();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('direct result starts no summary lookup and does not trust a history title',async()=>{await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizTitle:'Injected'});expect(text()).toContain('Quiz result');expect(text()).not.toContain('Injected');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('history can reach page 2 and preserves quiz identity on result links',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page(Array.from({length:20},(_,i)=>({...row,attemptId:a.slice(0,-2)+String(i+10),attemptNumber:21-i})),0,21) as never).mockResolvedValue(page([{...row,status:'submitted',submittedAt:result.submittedAt,scorePercentage:0}],1,21) as never);await mount(`/courses/${c}/quizzes/${q}/history`);await act(async()=>(document.querySelector('[aria-label="Go to page 2"]') as HTMLButtonElement).click());expect(vi.mocked(api.listAttemptHistory).mock.calls.at(-1)?.slice(2,4)).toEqual([1,20]);await click('View result');expect(document.querySelector('output')?.textContent).toContain(`attempts/${a}?quizId=${q}`);});
@@ -58,13 +58,13 @@ it('initial GET404 renders unavailable copy and the assessments recovery destina
     expect(text()).toContain("This attempt isn't available."); expect(text()).not.toContain('Access denied');
     expect([...document.querySelectorAll('a')].find(a => a.textContent === 'Back to assessments')?.getAttribute('href')).toBe(`/courses/${c}/assessments`);
 });
-it.each(['complete', 'hint'] as const)('previous-session %s navigation cannot enter a new session cache or supply display hints', async kind => {
+it.each(['complete', 'hint', 'same-user complete', 'same-user hint'] as const)('previous-session %s navigation cannot enter a new session cache or supply display hints', async kind => {
     const previousGeneration = generation;
     const navigation = { docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: previousGeneration, userId: c, courseId: c, quizId: q,
-        ...(kind === 'complete' ? { quizSummary: { ...summary, title: 'A private metadata' } } : { provisionalTitle: 'A private hint', difficulty: 'hard' }) };
+        ...(kind.endsWith('complete') ? { quizSummary: { ...summary, title: 'A private metadata' } } : { provisionalTitle: 'A private hint', difficulty: 'hard' }) };
     await mount(undefined, navigation);
     await act(async () => { lifetime.abort(); root.render(null); });
-    generation++; lifetime = new AbortController(); auth = { ...auth, generation, user: { id: x, displayName: 'Learner B', role: 'Learner' }, sessionSignal: lifetime.signal };
+    generation++; lifetime = new AbortController(); auth = { ...auth, generation, user: { id: kind.startsWith('same-user') ? c : x, displayName: 'Learner B', role: 'Learner' }, sessionSignal: lifetime.signal };
     vi.mocked(api.listLearnerQuizzes).mockClear(); vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([], 0, 0, 100) as never);
     await mount(undefined, navigation);
     expect(api.listLearnerQuizzes).toHaveBeenCalledOnce(); expect(text()).not.toMatch(/A private|Hard/);
@@ -83,4 +83,46 @@ it('result review numbers gapped captured answers in visible order while retaini
     await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
     expect(text()).toContain('Question 2'); expect(text()).not.toContain('Question 3');
     expect(text()).toContain('Second captured answer'); expect(answers.map(row => row.position)).toEqual([1, 3]);
+});
+
+it('restoring an older navigation entry preserves the refreshed server summary', async () => {
+    const navigation = { docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: generation, userId: c, quizSummary: { ...summary, title: 'Old navigation title' } };
+    await mount(undefined, navigation); expect(text()).toContain('Old navigation title');
+    await act(async () => root.render(null));
+    rememberQuizSummaries(generation, c, [{ ...summary, title: 'Fresh server title' }], lifetime.signal);
+    await mount(undefined, navigation);
+    expect(text()).toContain('Fresh server title'); expect(text()).not.toContain('Old navigation title');
+    expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+    await act(async () => navigate(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`));
+    expect(text()).toContain('Fresh server title'); expect(text()).not.toContain('Old navigation title');
+    await act(async () => navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).toContain('Fresh server title'); expect(text()).not.toContain('Old navigation title');
+});
+it.each(['active', 'overdue'] as const)('server %s displays a consistent visible and accessible countdown', async status => {
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce({ ...attempt, status });
+    await mount(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    const timer = document.querySelector('[role="timer"]')!;
+    expect(timer.textContent).toBe(status === 'overdue' ? '00:00' : '05:00');
+    expect(timer.getAttribute('aria-label')).toBe(status === 'overdue' ? 'Time left 00:00' : 'Time left 05:00');
+    expect((document.querySelector('input[type="radio"]') as HTMLInputElement).disabled).toBe(status === 'overdue');
+});
+it('beforeunload warns through a reverted in-flight save and its corrective confirmation', async () => {
+    let resolveFirst!: (value: B3Attempt) => void, resolveCorrection!: (value: B3Attempt) => void;
+    vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+        .mockReturnValueOnce(new Promise(resolve => { resolveCorrection = resolve; }));
+    vi.mocked(api.readQuizAttempt).mockResolvedValueOnce({ ...attempt, questions: [{ ...attempt.questions[0], kind: 'multiple_choice' }] });
+    await mount(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    const warn = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+    const answer = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(warn()).toBe(false);
+    // A local-only reversion requires no warning; no request has been dispatched.
+    await act(async () => answer().click()); expect(warn()).toBe(true);
+    await act(async () => answer().click()); expect(warn()).toBe(false);
+    await act(async () => answer().click()); await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+    await act(async () => answer().click());
+    expect(answer().checked).toBe(false); expect(warn()).toBe(true);
+    await act(async () => resolveFirst({ ...attempt, questions: [{ ...attempt.questions[0], kind: 'multiple_choice', selectedOptions: [true, false] }] }));
+    expect(api.saveQuizAnswers).toHaveBeenCalledTimes(2); expect(warn()).toBe(true);
+    await act(async () => resolveCorrection({ ...attempt, questions: [{ ...attempt.questions[0], kind: 'multiple_choice' }] })); expect(warn()).toBe(false);
 });

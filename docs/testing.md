@@ -21160,3 +21160,149 @@ protected CI/CODEOWNER integration, QA, FE09/FE12 completion, release and deploy
 remain separate gates. A focused subsequent independent review must examine the
 incoming-to-remediation delta, especially R03/R04/R05/R09/R10/R11, Focus/Theme and
 native E2E/fixture/CI reproducibility; it need not repeat unaffected backend scope.
+
+## FE10 targeted CodeRabbit delta remediation — 30 November 2026
+
+### Scope, revision and disposition
+
+The Project Leader authorized direct validation/remediation, regression tests,
+commit/push, PR-body maintenance and substantive thread replies/resolution for
+[PR #294 review 6107948571](https://github.com/chi-thanh-nguyen/codemastery/pull/294#pullrequestreview-6107948571).
+Incoming remote HEAD: `81b06049f53908d8345c939177570a28bdb8a247`.
+Main: `32426de5e930240432414ca822cffaf9a460167b`; already an ancestor (10 ahead,
+0 behind), so no new merge was needed. The review has exactly 12 actionable
+threads. Their initial text/locations were captured before production changes.
+This is a targeted follow-up, not a repeat full independent review. OpenAI Codex
+validated the reported triggers and implemented the changes below. All resulting
+fixes are **FIXED_AUTHOR_VERIFIED**; they are not independent acceptance.
+The commit adding this section identifies the resulting tested source revision;
+its exact SHA and the live thread readback are recorded in the PR and replies.
+
+All prior R01–R13 findings, execution receipts and independent incoming-review
+evidence remain byte-preserved above. This delta does not change OpenAPI,
+backend transactions, dependencies, lockfiles, CI budgets, scheduler configuration,
+governance, FE09/FE12 exclusions or ADR011's pending Leader risk acceptance.
+
+### Findings ledger
+
+All twelve entries are confirmed and **FIXED_AUTHOR_VERIFIED**. Links identify
+original review comments and their incoming locations, not moving final lines.
+
+| ID / thread | Trigger and correction | Observable evidence |
+| --- | --- | --- |
+| D01 / [4735824792](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824792) | `learner-quiz.spec.ts:48,164`: a response could precede waiter registration. Create each save-response promise before `check()`, then require 200. | Native real-backend FE10 passes all four selected engine/device projects; no mutation replay added. |
+| D02 / [4735824800](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824800) | `learner-quiz.spec.ts:174`: a deliberate retry could precede scheduler commit. Test-side API observes the exact attempt's actual submitted result before browser retry. | Browser no-polling assertion remains active throughout observation; submitted status and `submittedAt === expiresAt` are checked; 4/4 real-expiry cases pass. |
+| D03 / [4735824807](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824807) | `quizApi.test.ts:29`: pagination invalidated the duplicate fixture first. Supply valid counts and descending numbers for duplicate IDs; use distinct IDs for equal/increasing numbers; add a valid positive case. | Independently removing either decoder check fails its corresponding test. |
+| D04 / [4735824815](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824815) | `useQuizAttempt.ts:162`: reverting to confirmed answers during a different in-flight PUT disabled unload protection. Track dispatched/unconfirmed full-set answers separately; derive unload safety from both local differences and uncertain writes. | Actual page `beforeunload` cancellation persists through reverted PUT and corrective confirmation; local-only reversion clears it. Hook cases cover unknown failure, old/committed/read-failed/denied authoritative checks. Reverting the safety calculation fails the page test. |
+| D05 / [4735824823](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824823) | `useQuizAttempt.ts:228`: missing/invalid identities retained abort listeners outside the record map. Only fully valid Course/Quiz/Attempt identities become session-owned records. | Repeated missing/invalid mounts attach zero abort listeners and dispatch no reads; valid resolution/remount retains one record/listener, detached on abort. Invalid Course/Quiz controls also pass. |
+| D06 / [4735824826](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824826) | `useQuizSummary.ts:34`: restored navigation replaced a newer cached server summary. Navigation seeds only a cache miss. | Old navigation remains usable on a miss; after cache refresh/restore, intro, attempt and result retain the fresh title without a lookup. Reintroducing overwrite fails. |
+| D07 / [4735824845](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824845) | `quiz.test.tsx:36`: missing generation/user also rejected the old-document row. Set both to current values so document instance alone differs. | Removing only the document check fails the lookup/title oracle. |
+| D08 / [4735824855](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824855) | `quiz.test.tsx:45`: 409 test did not exercise retry. Retain 30-second no-polling observation, click Try again, then render a valid second result. | Exactly two reads and visible Question review; removing the retry control fails. Production retry itself already worked. |
+| D09 / [4735824864](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824864) | `quiz.test.tsx:67`: user replacement masked a missing generation guard. Retain different-user cases and add same-user replacement for complete summary and hint. | Removing only the generation guard fails both same-user cases. |
+| D10 / [4735824872](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824872) | `QuizAttemptPage.tsx:521`: server overdue locked answers while future browser expiry displayed positive time. Supply zero to the timer for Time is up. | Visible `00:00`, accessible Time left 00:00 and locked inputs; active positive countdown remains. Reverting zeroing fails. |
+| D11 / [4735824876](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824876) | `routes/index.test.tsx:1313`: absent content could satisfy focus cancellation. Every focus-only case now requires actual question and heading plus no stolen focus. | Pointer/key/dialog/query/hidden/blur cases retain content; only departure/logout require absence. Injecting lost content into the keyboard case fails. |
+| D12 / [4735824878](https://github.com/chi-thanh-nguyen/codemastery/pull/294#discussion_r4735824878) | `routes/index.tsx:176`: internal missing-ID REPLACE cancelled heading intent. Carry only an existing intent across a marked REPLACE tied to prior location key, session generation, same attempt path/hash and the exact addition of attemptId. | Deferred history then GET focuses the heading; keyboard, user query before/after resolution and same-user replacement still cancel. The related query/hash-loss edge is corrected: unrelated query/hash survive. Restoring unconditional cancellation fails the positive test. |
+
+Closely related inspection extended D04 through unknown-save reconciliation,
+D05 through malformed Course/Quiz identities and D12 through pre-resolution query,
+same-user session replacement and hash continuity. These are extensions of the
+same root causes, not additional independently accepted findings. No further
+confirmed actionable defect remained in the inspected delta at publication.
+
+### Verification executed
+
+Working directory is the isolated review checkout, unless stated otherwise.
+
+```text
+npm --prefix frontend test -- src/features/assessment src/routes/index.test.tsx src/features/instructor/course-management/pages/assessmentAuthoring.test.tsx --maxWorkers=1
+PASS: 790 tests / 8 files (141.41 s).
+
+npm --prefix frontend run build
+PASS: typecheck and production build; existing >500 kB warning remains.
+
+# From e2e/; existing pinned Playwright Test lifecycle entry point:
+E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test -- learner-quiz.spec.ts --project=chromium-desktop --project=webkit-desktop --project=chromium-mobile --project=webkit-mobile --workers=1
+PASS: 4/4, zero skips/flakes; 137.23 s including setup/teardown.
+
+git diff --check
+PASS.
+```
+
+- The final targeted frontend selection includes prior R01–R13 hook/API/page and
+  shared-route regressions, the FE11 presentation/API seam and the affected
+  Instructor route interactions. Earlier narrower 406/415 passes overlap this
+  selection and are not added to its count.
+- Eleven isolated negative controls were run and each failed the intended
+  assertion: duplicate IDs, ordering, document provenance, same-user generation,
+  cache freshness, unload safety, listener lifecycle, explicit retry, overdue
+  timer, identity-resolution focus and focus-cancellation content integrity.
+  Every temporary mutation was restored before the final positive test/build/E2E
+  selection. These are author verification, not external review.
+- The incoming source failed the new cache, invalid-listener, overdue-timer,
+  internal-focus and corrected unload probes. One draft unload test referred to
+  a nonexistent clear control; it was corrected to a real multiple-choice toggle
+  before relying on its negative result. A partial unload mutation changed only
+  the guard but retained the new dependency, so it did not reproduce the old
+  defect; the proper local-dirty-only mutation fails. Initial production wiring
+  also omitted an existing expiry-copy variable; the normal regression caught it
+  and it was corrected before the final passing selection. No failed run is
+  relabelled passing.
+- Native engines/devices remain actual Chromium/WebKit desktop, Pixel 7 Chromium
+  and iPhone 14 WebKit. Real PostgreSQL/MinIO/backend and real scheduler execute;
+  stale-history, delayed/lost response and first-result-409 controls remain
+  explicitly intercepted. API-side scheduler observation is test-only; the
+  browser does not poll. All seven CT34 resources, preview/runner processes and
+  temporary build were verified gone. This run changed no fixture/lifecycle code.
+- Selected mobile attempt and desktop automatic-result screenshots were visually
+  inspected; the scoped Impeccable detector reported zero findings. No new full
+  accessibility, physical-device or screen-reader conformance claim is made.
+- Firefox was not repeated: the earlier local profile-startup failure remains an
+  explicit local limitation. All five configured projects remain in hosted CI.
+  No new dependencies, timeout increases, browser substitution or skips were added.
+
+### Frontend CI timeout attribution
+
+[CI Frontend run 46367452890, attempt 1, job 141676333599](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46367452890/attempts/1)
+failed only at `assessmentAuthoring.test.tsx:1707`, “survives repeated tabs and
+quiz/Assignment routes without additional shared reads”, after the existing
+5000 ms test timeout (2393 passed, one failed). The test file is byte-identical
+to current main (SHA-1 `709feb27306bbd779c96dcb38d71c8611961416d` as a whole-file
+comparison, not a Git blob ID). The affected Instructor screens/shared editor
+logic are unchanged by this remediation; shared RouteFocus remains covered.
+
+The same HEAD's [attempt 2](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46367452890/attempts/2)
+passed all 2394 tests, with that case taking 4065 ms. Main's
+[run 46360685720](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46360685720)
+passed the same case at 3714 ms. Three isolated local runs of the exact test on
+main took 760/775/770 ms; three on the remediated PR took 770/782/805 ms. All six
+used the same installed dependencies, command, host and one-worker selection.
+The final 790-test selection also includes the whole authoring file and passes.
+
+Conclusion: the evidence supports sensitivity of an existing multi-route test to
+execution timing/load, with **no reproduced PR-attributable functional defect**.
+It does not prove the old main itself previously timed out, nor identify a unique
+host scheduler cause. No assertion was weakened, no arbitrary timeout increase
+or unrelated authoring refactor was made. Existing hosted runs were read only;
+this task did not dispatch/rerun/wait for hosted CI.
+
+### Preserved limits and focused independent closure
+
+Unchanged backend/Adaptive fault matrices, VM/release/deployment suites, broad
+unrelated frontend suites and the whole E2E catalogue were deliberately omitted.
+FE11 full real-file E2E and unchanged CT34 lifecycle stub suites were not repeated;
+prior exact-revision receipts remain historical evidence. FE09/FE12 delivery,
+configured Adaptive recovery/atomic acceptance, operational scheduler qualification,
+ADR011 residual-risk acceptance and release/deployment remain separate.
+
+A subsequent independent reviewer should inspect **81b06049 → this commit** for
+D01–D12 and the narrow D04/D05/D12 extensions: full-set in-flight durability,
+private-state listener lifetime, cache freshness/provenance, actual explicit retry,
+server-overdue display, focus intent continuity/cancellation and oracle integrity,
+plus waiter-before-action and real scheduler synchronization. Outstanding
+independent closure of prior R01–R13 is preserved; it is not discharged by this
+follow-up or by resolving bot threads. Exact-head hosted CI and an eligible
+CODEOWNER review remain protected integration requirements. No Approve Review,
+merge/bypass, Issue #195 closure, Project write, risk acceptance or deployment was
+performed. Consent-based original-contributor author/committer fields and the
+authenticated Project Leader pusher are retained; these fields do not independently
+prove a legal identity or independent authorship. AI assistance remains disclosed.

@@ -22,7 +22,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
 import type { WorkspaceHandle } from './routePaths';
-import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { Alert, Box, Button, ListItemIcon, MenuItem } from '@mui/material';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
@@ -133,12 +133,25 @@ function Workspace() {
     </DashboardLayout></ShellNavigationContext.Provider>;
 }
 function RouteFocus() {
-    const { pathname, key } = useLocation(), auth = useAuth();
+    const location = useLocation(), { pathname, key } = location, navigationType = useNavigationType(), auth = useAuth();
+    const previousLocation = useRef(location);
     const latest = useRef(auth);
     latest.current = auth;
     const pending = useRef<{ cancel: () => void; ready: () => void } | null>(null);
-    // A same-path/query-only navigation cancels an old intent without creating a new one.
-    useLayoutEffect(() => { pending.current?.cancel(); }, [key]);
+    // Only the attempt page's internal identity resolution carries an existing intent.
+    // User query changes, history restoration and stale/session-replaced markers still cancel it.
+    useLayoutEffect(() => {
+        const previous = previousLocation.current, resolution = location.state?.quizAttemptResolution;
+        const before = new URLSearchParams(previous.search), after = new URLSearchParams(location.search);
+        const id = after.get('attemptId');
+        if (id) before.set('attemptId', id);
+        const internalResolution = navigationType === 'REPLACE' && resolution?.fromKey === previous.key
+            && resolution?.generation === auth.generation && previous.pathname === pathname && previous.hash === location.hash
+            && matchRoutes(WORKSPACE_ROUTES, pathname)?.some(m => m.route.id === 'learner-quiz-attempt')
+            && !new URLSearchParams(previous.search).has('attemptId') && !!id && before.toString() === after.toString();
+        if (!internalResolution) pending.current?.cancel();
+        previousLocation.current = location;
+    }, [key]);
     useLayoutEffect(() => {
         const main = document.querySelector('main');
         if (!main) return;

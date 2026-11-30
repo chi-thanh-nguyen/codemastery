@@ -10,7 +10,7 @@ interface Snapshot {
     attempt: B3Attempt | null; submittedResult: B3AttemptResult | null; discardedNotice: boolean;
     loading: boolean; loadErrorStatus: number | null; loadErrorMessage: string | null;
     localAnswers: Answers; differingIds: string[]; saveState: SaveMachineState;
-    submitting: boolean; submitError: string | null; dirty: boolean;
+    submitting: boolean; submitError: string | null; dirty: boolean; unloadUnsafe: boolean;
 }
 const records = new Map<string, AttemptRecord>();
 const equal = (a: Answers, b: Answers) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => a[k].length === b[k]?.length && a[k].every((v, i) => v === b[k][i]));
@@ -20,8 +20,9 @@ const writable = (s: SaveMachineState) => s === 'Saved' || s === 'Pending' || s 
 
 /** Document-owned operation state. A view subscription is deliberately shorter than a dispatched save. */
 class AttemptRecord {
-    state: Snapshot = { attempt: null, submittedResult: null, discardedNotice: false, loading: true, loadErrorStatus: null, loadErrorMessage: null, localAnswers: {}, differingIds: [], saveState: 'Saved', submitting: false, submitError: null, dirty: false };
+    state: Snapshot = { attempt: null, submittedResult: null, discardedNotice: false, loading: true, loadErrorStatus: null, loadErrorMessage: null, localAnswers: {}, differingIds: [], saveState: 'Saved', submitting: false, submitError: null, dirty: false, unloadUnsafe: false };
     confirmed: Answers = {};
+    unconfirmedAnswers: Answers | null = null;
     listeners = new Set<() => void>();
     owner: symbol | null = null;
     admittedOwner: symbol | null = null;
@@ -33,8 +34,8 @@ class AttemptRecord {
     settlement: Promise<B3AttemptResult | null> | null = null;
     valid = true;
     readonly lifetime?: AbortSignal;
-    constructor(readonly course: string, readonly quiz: string, readonly id: string, readonly generation: number, readonly auth: AuthContextValue, readonly key: string) {
-        this.lifetime = auth.sessionSignal;
+    constructor(readonly course: string, readonly quiz: string, readonly id: string, readonly generation: number, readonly auth: AuthContextValue, readonly key: string, sessionOwned = true) {
+        this.lifetime = sessionOwned ? auth.sessionSignal : undefined;
         this.lifetime?.addEventListener('abort', this.discard, { once: true });
     }
     current = () => this.valid && this.auth.isCurrent(this.generation);
@@ -43,13 +44,14 @@ class AttemptRecord {
     snapshot = () => this.state;
     subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
     publish(patch: Partial<Snapshot>) {
-        this.state = { ...this.state, ...patch };
+        const next = { ...this.state, ...patch };
+        this.state = { ...next, unloadUnsafe: next.dirty || !!this.unconfirmedAnswers && !equal(this.unconfirmedAnswers, this.confirmed) };
         this.listeners.forEach(f => f());
     }
     cancelDebounce() { clearTimeout(this.debounce); this.debounce = undefined; }
     discard = () => {
         this.valid = false; this.admittedOwner = null; this.reading++; this.cancelDebounce(); clearTimeout(this.expiry);
-        this.confirmed = {}; this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access', loading: false, submitting: false });
+        this.unconfirmedAnswers = null; this.confirmed = {}; this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access', loading: false, submitting: false });
         if (records.get(this.key) === this) records.delete(this.key);
         this.lifetime?.removeEventListener('abort', this.discard);
     };
@@ -57,7 +59,7 @@ class AttemptRecord {
     deny() {
         this.admittedOwner = null;
         this.cancelDebounce(); clearTimeout(this.expiry);
-        this.confirmed = {};
+        this.unconfirmedAnswers = null; this.confirmed = {};
         this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access' });
     }
     timeUp() {
@@ -73,14 +75,14 @@ class AttemptRecord {
         const previous = this.state.attempt;
         // Timing and captured question definitions are immutable for this identity.
         if (previous && (previous.startedAt !== a.startedAt || previous.expiresAt !== a.expiresAt || previous.attemptNumber !== a.attemptNumber || previous.questions.length !== a.questions.length || previous.questions.some((q, i) => { const n = a.questions[i]; return q.questionId !== n.questionId || q.position !== n.position || q.kind !== n.kind || q.prompt !== n.prompt || JSON.stringify(q.options) !== JSON.stringify(n.options); }))) throw protocolError();
-        this.confirmed = fromAttempt(a); this.publish({ attempt: a }); this.armExpiry();
+        this.unconfirmedAnswers = null; this.confirmed = fromAttempt(a); this.publish({ attempt: a }); this.armExpiry();
     }
     finish(result: B3AttemptResult) {
         // Terminal state belongs to this view only: a later mount must read again, including access.
         if (records.get(this.key) === this) records.delete(this.key);
         this.cancelDebounce(); clearTimeout(this.expiry);
         const discardedNotice = this.state.dirty;
-        this.confirmed = {}; this.publish({ submittedResult: result, localAnswers: {}, dirty: false, differingIds: [], discardedNotice, loading: false });
+        this.unconfirmedAnswers = null; this.confirmed = {}; this.publish({ submittedResult: result, localAnswers: {}, dirty: false, differingIds: [], discardedNotice, loading: false });
     }
     refreshDiffs() {
         this.publish({ differingIds: Object.keys(this.state.localAnswers).filter(k => !equal({ [k]: this.state.localAnswers[k] }, { [k]: this.confirmed[k] ?? [] })) });
@@ -122,6 +124,9 @@ class AttemptRecord {
         if (this.save) return this.save;
         this.cancelDebounce();
         const payload = this.payload();
+        // A dispatched full-set PUT can still commit after the learner reverts locally.
+        // Retain uncertainty through failure until an authoritative read or denial settles it.
+        this.unconfirmedAnswers = Object.fromEntries(payload.answers.map(a => [a.questionId, a.selectedOptions]));
         this.publish({ saveState: 'Saving' });
         // Reserve synchronously; callbacks captured before React commits cannot overlap writes.
         const operation = Promise.resolve().then(async () => {
@@ -225,7 +230,11 @@ export function useQuizAttempt(courseId?: string, quizId?: string, attemptId?: s
     const binding = useMemo(() => {
         for (const record of records.values()) if (!record.current()) record.discard();
         let record = records.get(key);
-        if (!record) { record = new AttemptRecord(courseId ?? '', quizId ?? '', attemptId ?? '', generation, auth, key); if (attemptId) records.set(key, record); }
+        if (!record) {
+            const sessionOwned = [courseId, quizId, attemptId].every(validQuizId);
+            record = new AttemptRecord(courseId ?? '', quizId ?? '', attemptId ?? '', generation, auth, key, sessionOwned);
+            if (sessionOwned) records.set(key, record);
+        }
         return { record, owner: Symbol(key) };
     }, [key]);
     const { record, owner } = binding;

@@ -31,7 +31,7 @@ export function useQuizSummary(course: string, quiz: string, revision = 0, navig
     useEffect(() => {
         let active = true;
         const navigationRow = currentDocumentSummary(navigation, course, quiz, generation, auth.user?.id);
-        if (navigationRow) rememberQuizSummaries(generation, course, [navigationRow], auth.sessionSignal);
+        if (navigationRow && !cachedQuizSummary(generation, course, quiz)) rememberQuizSummaries(generation, course, [navigationRow], auth.sessionSignal);
         const cache = rememberQuizSummaries(generation, course, [], auth.sessionSignal)!;
         if (!cache) return;
         const held = cache.rows.get(quiz.toLowerCase());

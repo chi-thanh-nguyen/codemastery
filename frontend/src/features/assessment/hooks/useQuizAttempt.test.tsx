@@ -181,3 +181,36 @@ it('a read requested while saving preserves Checking until GET and cannot auto-s
     expect(hook.saveState).toBe('Reconcile'); expect(hook.localAnswers[x]).toEqual([false, true]);
     expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
 });
+
+it.each(['', 'invalid'])('missing/invalid attempt identity %j attaches no session listener; valid resolution retains one record', async id => {
+    const add = vi.spyOn(lifetime.signal, 'addEventListener'), remove = vi.spyOn(lifetime.signal, 'removeEventListener');
+    await mount(id); await act(async () => root.render(null)); await mount(id);
+    expect(add.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(0);
+    expect(api.readQuizAttempt).not.toHaveBeenCalled();
+    await mount(); expect(add.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(1);
+    await act(async () => root.render(null)); await mount(); expect(add.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(1);
+    await act(async () => lifetime.abort()); expect(remove.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(1);
+    add.mockRestore(); remove.mockRestore();
+});
+
+it.each(['old', 'committed', 'failed', 'denied'] as const)('reverted unknown save keeps unload protection until authoritative %s check', async outcome => {
+    await mount(); const save = deferred<B3Attempt>(), read = deferred<B3AttemptRead>();
+    vi.mocked(api.saveQuizAnswers).mockReturnValueOnce(save.promise); vi.mocked(api.readQuizAttempt).mockReturnValueOnce(read.promise);
+    await edit(); await act(async () => hook.flushSavePoint()); await edit([false, false]);
+    expect(hook.dirty).toBe(false); expect(hook.unloadUnsafe).toBe(true);
+    await act(async () => save.reject(new ApiError('network', 'unknown')));
+    expect(hook.saveState).toBe('Checking'); expect(hook.unloadUnsafe).toBe(true);
+    await act(async () => {
+        if (outcome === 'failed' || outcome === 'denied') read.reject(new ApiError(outcome === 'failed' ? 'network' : 'http', 'check failed', outcome === 'denied' ? 403 : undefined));
+        else read.resolve(outcome === 'committed' ? masks([true, false]) : attempt);
+    });
+    expect(hook.unloadUnsafe).toBe(outcome === 'committed' || outcome === 'failed');
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce(); expect(api.submitQuizAttempt).not.toHaveBeenCalled();
+    if (outcome === 'committed') { expect(hook.saveState).toBe('Reconcile'); await act(async () => hook.reconcileUseServer()); expect(hook.unloadUnsafe).toBe(false); }
+});
+it.each(['course', 'quiz'] as const)('invalid %s creates no session-owned listener or API request', async identity => {
+    const add = vi.spyOn(lifetime.signal, 'addEventListener');
+    await mount(a, identity === 'course' ? 'bad' : c, identity === 'quiz' ? 'bad' : q);
+    expect(add.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(0); expect(api.readQuizAttempt).not.toHaveBeenCalled();
+    expect(hook.loadErrorStatus).toBe(400); add.mockRestore();
+});
