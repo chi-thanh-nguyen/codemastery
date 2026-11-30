@@ -94,6 +94,33 @@ function cataloguePage(value, page) {
     return value;
 }
 
+/** ADR013 §7.2 (CT19-FIXTURES r2): every CT19/CT35 journey Course title starts with this prefix. */
+export const JOURNEY_TITLE_PREFIX = '~E2E Journey ';
+
+/**
+ * Published catalogue population without journey Courses. Journey Courses are published concurrently
+ * and never hidden (ADR013 §7.2), so exact catalogue invariants hold only for the remaining Courses.
+ * Under `COLLATE "C"` every journey title sorts after every other title, so journey publications
+ * append and never move another Course between pages; a non-journey title after a journey title
+ * would break that premise and is refused rather than miscounted.
+ */
+export async function fixtureRelativePopulation(request, api) {
+    let count = 0, journey = false;
+    for (let page = 0, totalPages = 1; page < totalPages; page++) {
+        const response = await request.get(new URL(`/api/courses?size=100&page=${page}`, api).href, { timeout: 10_000 });
+        if (response.status() !== 200) throw new Error(`catalogue page returned ${response.status()}`);
+        const result = cataloguePage(await response.json(), page);
+        totalPages = result.totalPages;
+        for (const course of result.content) {
+            if (typeof course.title !== 'string') throw new Error('invalid catalogue pagination response');
+            if (course.title.startsWith(JOURNEY_TITLE_PREFIX)) journey = true;
+            else if (journey) throw new Error('a non-journey Course sorts after a journey Course; the fixture-relative population is undefined');
+            else count++;
+        }
+    }
+    return count;
+}
+
 export class OwnedCourses {
     #courses = new Map();
     get size() { return this.#courses.size; }
@@ -120,7 +147,9 @@ export class OwnedCourses {
                         const response = await request.get(new URL(`/api/courses?size=100&page=${page}`, api).href, { timeout: 10_000 });
                         if (response.status() !== 200) throw new CleanupAssertionError(`catalogue page returned ${response.status()}`);
                         result = cataloguePage(await response.json(), page);
-                        if (result.totalElements !== first.totalElements) throw new CleanupAssertionError('catalogue population changed during cleanup');
+                        // Writers are exclusive, so only CT19/CT35 journey Courses (never hidden, sorted after every
+                        // other title) may be published meanwhile; they append and cannot move an owned Course.
+                        if (result.totalElements < first.totalElements) throw new CleanupAssertionError('catalogue population decreased during cleanup');
                     }
                     if (result.content.some(course => course.id.toLowerCase() === id.toLowerCase())) throw new CleanupAssertionError('hidden Course remains in public catalogue');
                 }

@@ -361,6 +361,19 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         assert.ok(starts.filter((line) => line.includes('-minio')).every((line) => !line.includes(' -p ')), 'storage stays private');
         assert.ok(!JSON.stringify(record).includes('MINIO_ROOT_PASSWORD'));
     });
+    test('storage uses the CT19 bucket, region, path style and explicit upload limit (ADR013 §7.3)', async () => {
+        await setupFailure('exited');
+        const starts = calls().filter((line) => line.startsWith('run -d --name '));
+        const init = starts.find((line) => line.includes('-minio-init ')), backend = starts.find((line) => line.includes('-backend '));
+        assert.ok(init && backend, starts.join('\n'));
+        for (const line of [init, backend]) {
+            assert.ok(line.includes('-e STORAGE_BUCKET=codemastery-e2e ') && line.includes('-e STORAGE_REGION=us-east-1 '), line);
+            assert.ok(!line.includes('STORAGE_BUCKET=codemastery '), 'never the local-development bucket');
+        }
+        for (const value of ['STORAGE_ENDPOINT=http://minio:9000', 'STORAGE_PATH_STYLE_ACCESS=true', 'MAX_UPLOAD_SIZE=1MB'])
+            assert.ok(backend.includes(`-e ${value} `), `${value}: ${backend}`);
+        assert.ok(starts.indexOf(init) < starts.indexOf(backend), 'the backend starts only after the initializer');
+    });
     test('every resource is recorded as an intent before it is created', async () => {
         const { record } = await setupFailure('exited');
         const log = calls();

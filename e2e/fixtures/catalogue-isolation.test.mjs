@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { acquireCatalogueLock, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
+import { acquireCatalogueLock, fixtureRelativePopulation, JOURNEY_TITLE_PREFIX, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
 
 test('body, cleanup and reporting failures are retained, and lock release is still attempted', async () => {
     const original = new Error('original test failure'), cleanup = new Error('cleanup failure'), report = new Error('reporting failure');
@@ -168,7 +168,6 @@ test('cleanup refuses malformed catalogue pages instead of skipping exclusion ch
 test('cleanup validates later pages and continues with remaining owned Courses', async () => {
     for (const later of [
         {}, cataloguePage([], 101, 1), cataloguePage([other], 101, 0),
-        cataloguePage([other, other], 102, 1),
     ]) {
         const owned = new OwnedCourses(); owned.track(id, {}); owned.track(other, {});
         let hides = 0;
@@ -181,6 +180,60 @@ test('cleanup validates later pages and continues with remaining owned Courses',
         }, 'http://disposable.test');
         assert.equal(hides, 2);
         assert.equal(failures.length, 2);
-        assert.ok(failures.every(failure => /invalid catalogue pagination response|catalogue population changed during cleanup/.test(failure)));
+        assert.ok(failures.every(failure => /invalid catalogue pagination response/.test(failure)));
     }
+});
+
+test('cleanup tolerates journey Courses appended during paging but refuses a shrinking catalogue', async () => {
+    const decreased = [`Course ${id}: catalogue population decreased during cleanup`];
+    for (const [later, expected] of [
+        [cataloguePage([other, other], 102, 1), []],
+        [cataloguePage([], 100, 1), decreased],
+        [cataloguePage([], 99, 1), decreased],
+    ]) {
+        const owned = new OwnedCourses(); owned.track(id, {});
+        const failures = await owned.cleanup({
+            put: async () => ({ status: () => 200 }),
+            get: async url => !url.includes('?') ? { status: () => 404 } : {
+                status: () => 200, json: async () => url.includes('page=1') ? later : cataloguePage(Array(100).fill(other), 101),
+            },
+        }, 'http://disposable.test');
+        assert.deepEqual(failures, expected, JSON.stringify(later));
+    }
+});
+
+function titledPage(titles, totalElements = titles.length, page = 0) {
+    return { page, size: 100, totalElements, totalPages: Math.ceil(totalElements / 100),
+        content: titles.map((title, n) => ({ id: `00000000-0000-4000-8000-${String(page * 100 + n).padStart(12, '0')}`, title })) };
+}
+const pagedCatalogue = (pages, calls = []) => ({
+    get: async url => {
+        const page = Number(new URL(url).searchParams.get('page'));
+        calls.push(url);
+        return { status: () => 200, json: async () => pages(page) };
+    },
+});
+
+test('fixture-relative population ignores journey Courses on every page and keeps exact non-journey counts', async () => {
+    const journey = `${JOURNEY_TITLE_PREFIX}L-N1 x`;
+    assert.equal(await fixtureRelativePopulation(pagedCatalogue(() => titledPage(['Course 02', 'W', journey, journey])), 'http://disposable.test'), 2);
+    const calls = [];
+    assert.equal(await fixtureRelativePopulation(pagedCatalogue(page => page === 0
+        ? titledPage([...Array(99).fill('Course'), journey], 150) : titledPage(Array(50).fill(journey), 150, 1), calls), 'http://disposable.test'), 99);
+    assert.deepEqual(calls.map(url => new URL(url).search), ['?size=100&page=0', '?size=100&page=1']);
+    // A journey Course published between page reads appends a page; the count is unchanged.
+    assert.equal(await fixtureRelativePopulation(pagedCatalogue(page => page === 0
+        ? titledPage(Array(100).fill('Course'), 100) : titledPage([journey], 101, 1)), 'http://disposable.test'), 100);
+    assert.equal(await fixtureRelativePopulation(pagedCatalogue(() => titledPage([])), 'http://disposable.test'), 0);
+});
+
+test('fixture-relative population refuses unsound ordering, malformed pages and failed reads', async () => {
+    const journey = `${JOURNEY_TITLE_PREFIX}L-N2 y`;
+    await assert.rejects(fixtureRelativePopulation(pagedCatalogue(() => titledPage(['Course 02', journey, 'Late title'])), 'http://disposable.test'),
+        /non-journey Course sorts after a journey Course/);
+    await assert.rejects(fixtureRelativePopulation(pagedCatalogue(() => ({ ...titledPage(['A']), content: [{ id }] })), 'http://disposable.test'),
+        /invalid catalogue pagination response/);
+    await assert.rejects(fixtureRelativePopulation(pagedCatalogue(() => ({ ...titledPage(['A']), totalElements: 2 })), 'http://disposable.test'),
+        /invalid catalogue pagination response/);
+    await assert.rejects(fixtureRelativePopulation({ get: async () => ({ status: () => 503 }) }, 'http://disposable.test'), /catalogue page returned 503/);
 });

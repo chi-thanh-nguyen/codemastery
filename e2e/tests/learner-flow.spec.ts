@@ -4,10 +4,13 @@
  * No request is mocked. The session-ordering tests (ADR014 §§15–16) only delay one real
  * refresh request until a chosen moment; its request and response are never altered.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { accountMenuName, expect, expectLearningAuthorization, expectNoPageOverflow, fixture, gotoAfterRestore, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
+import { request as playwrightRequest } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Page, Response } from '@playwright/test';
+import { accountMenuName, expect, expectLearningAuthorization, expectNoPageOverflow, fixture, gotoAfterRestore, journeyTitle, newAccount, registerThroughApi, signIn, signOut, target, test, watchAuthorization } from '../fixtures/auth-fixture';
+import type { Account } from '../fixtures/auth-fixture';
 
 const desktop = (name: string) => name.endsWith('-desktop');
 /** ADR014 cookie name: `__Host-` over HTTPS, the HTTP loopback development name otherwise. */
@@ -21,23 +24,38 @@ test.describe('catalogue and course detail (anonymous)', () => {
         await page.goto('/courses');
         await expect(page.getByRole('heading', { level: 1, name: 'Course catalogue' })).toBeVisible();
         const list = page.getByRole('list', { name: 'Published courses' });
+        // CT19 r2 (ADR013 §7.2): page 1 is exactly the first twenty fixture Courses in title order; journey Courses
+        // published by parallel tests sort after every fixture title, so only the total is fixture-relative.
         await expect(list.getByRole('listitem')).toHaveCount(20);
-        await expect(page.getByText(`${fixture.publishedCount} courses`, { exact: true })).toBeVisible();
-        await expect(page.getByText(`Showing 1–20 of ${fixture.publishedCount} published courses`)).toBeVisible();
+        await expect(list.getByRole('heading')).toHaveText(fixture.firstPageTitles);
+        const count = page.getByText(/^\d+ courses$/);
+        await expect(count).toBeVisible();
+        const total = Number((await count.textContent())!.split(' ')[0]);
+        expect(total, 'the catalogue holds at least the fixture Courses').toBeGreaterThanOrEqual(fixture.publishedCount);
+        await expect(page.getByText(`Showing 1–20 of ${total} published courses`, { exact: true })).toBeVisible();
         await expect(page.getByText('E2E Hidden Course')).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Go to page 2' }).click();
-        await expect(list.getByRole('listitem')).toHaveCount(1);
-        await expect(list.getByRole('heading', { name: fixture.longTitle })).toBeVisible();
-        await expect(page.getByText(`Showing 21 of ${fixture.publishedCount} published courses`)).toBeVisible();
+        await expect(list.getByRole('heading').first()).toHaveText(fixture.longTitle);
+        const range = page.getByRole('status').filter({ hasText: /^Showing 21/ });
+        await expect(range).toHaveText(/^Showing 21(?:–\d+)? of \d+ published courses$/);
+        // One response renders the page-2 items and its range. A journey Course published since page 1 can only
+        // raise the total (FE25 decision D-02), so page 2 is checked against its own total, never below page 1's.
+        const [, last = '21', pageTotal] = /^Showing 21(?:–(\d+))? of (\d+) /.exec((await range.textContent())!)!;
+        const items = await list.getByRole('listitem').count();
+        expect(Number(pageTotal)).toBeGreaterThanOrEqual(total);
+        expect(items).toBe(Math.min(20, Number(pageTotal) - 20));
+        expect(Number(last)).toBe(20 + items);
+        await expect(page.getByText(fixture.primaryTitle, { exact: true })).toHaveCount(0);
+        await expect(page.getByText('E2E Hidden Course')).toHaveCount(0);
         await expectNoPageOverflow(page);
 
         // Search applies only when submitted.
         const search = page.getByRole('searchbox', { name: 'Search courses' });
         await search.fill('foundations');
-        await expect(list.getByRole('listitem')).toHaveCount(1);
+        await expect(list.getByRole('listitem')).toHaveCount(items);
         await page.getByRole('button', { name: 'Search', exact: true }).click();
-        await expect(list.getByRole('heading', { name: fixture.primaryTitle })).toBeVisible();
+        await expect(list.getByRole('heading')).toHaveText([fixture.primaryTitle]);
         await expect(page.getByText('1 course', { exact: true })).toBeVisible();
 
         // The prerequisite filter applies on selection, combined with the submitted search.
@@ -48,6 +66,7 @@ test.describe('catalogue and course detail (anonymous)', () => {
         await expect(list.getByRole('listitem')).toHaveCount(20);
         await page.getByRole('button', { name: 'Prerequisites described' }).click();
         await expect(list.getByRole('listitem')).toHaveCount(1);
+        await expect(list.getByRole('heading')).toHaveText([fixture.primaryTitle]);
         await expect(page.getByRole('button', { name: 'Prerequisites described' })).toHaveAttribute('aria-pressed', 'true');
 
         expect(auth.length).toBeGreaterThan(0);
@@ -639,7 +658,12 @@ test.describe('REST contract smoke (API only)', () => {
             expect((await canonical.json()).status).toBe('none');
             expect((await request.get(api(`/api/courses/${fixture.hidden}`))).status()).toBe(404);
             const far = await request.get(api('/api/courses?page=107374183&size=20'));
-            expect(await far.json()).toEqual({ content: [], page: 107374183, size: 20, totalElements: fixture.publishedCount, totalPages: 2 });
+            expect(far.status()).toBe(200);
+            // CT19 r2 (ADR013 §7.2/§18 R06): exact page, size and empty content; the totals come from this one snapshot.
+            const snapshot = await far.json();
+            expect(snapshot).toEqual({ content: [], page: 107374183, size: 20, totalElements: expect.any(Number), totalPages: expect.any(Number) });
+            expect(snapshot.totalElements).toBeGreaterThanOrEqual(fixture.publishedCount);
+            expect(snapshot.totalPages).toBe(Math.ceil(snapshot.totalElements / 20));
         }
     });
 });
@@ -772,3 +796,420 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await expectNoPageOverflow(page);
     });
 });
+
+/**
+ * CT19 new cases L-N1–L-N4 (ADR013 §§7.1–7.3, CT19-CASES/FIXTURES-2026-11-15-r2). Every case builds its own
+ * `~E2E Journey ` Course through the run Instructor's REST operations, so cases are independent of each other, of
+ * execution order and of the number of journey Courses. The Learner acts only through the production frontend;
+ * the Instructor acts only through REST, as CT19 selects. Nothing is intercepted or mocked.
+ */
+test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
+    test.skip(!target.fixture, 'Creates Courses, submissions and posts only in this run’s disposable stack.');
+
+    const api = (path: string) => new URL(`/api${path}`, target.api).href;
+    type Headers = { Authorization: string };
+    interface JourneyLesson { id: string; title: string }
+
+    /** Bearer headers from a separate request context, so no refresh cookie reaches the test's own `request`. */
+    async function apiSession(account: Account): Promise<{ headers: Headers; userId: string }> {
+        const client = await playwrightRequest.newContext();
+        try {
+            const response = await client.post(api('/auth/login'), { data: { email: account.email, password: account.password } });
+            expect(response.status(), 'API sign-in').toBe(200);
+            const body = await response.json();
+            return { headers: { Authorization: `Bearer ${body.accessToken}` }, userId: body.user.id };
+        } finally { await client.dispose(); }
+    }
+
+    async function created(response: APIResponse, what: string) {
+        expect(response.status(), what).toBe(201);
+        return response.json();
+    }
+
+    /** A published journey Course whose lessons are all published, in the given canonical order (one chapter). */
+    async function journeyCourse(request: APIRequestContext, teacher: Headers, caseId: string, lessonTitles: string[]) {
+        const title = journeyTitle(caseId);
+        const course = await created(await request.post(api('/instructor/courses'), { headers: teacher,
+            data: { title, description: `CT19 ${caseId} journey course built for one test.`, prerequisiteDescription: null } }), 'journey Course');
+        expect(course.title).toBe(title);
+        const owner = `/instructor/courses/${course.id}`;
+        const chapter = await created(await request.post(api(`${owner}/chapters`), { headers: teacher, data: { title: `${caseId} chapter` } }), 'chapter');
+        const lessons: JourneyLesson[] = [];
+        for (const lessonTitle of lessonTitles) {
+            const lesson = await created(await request.post(api(`${owner}/chapters/${chapter.id}/lessons`), { headers: teacher,
+                data: { title: lessonTitle, contentMarkdown: `## ${lessonTitle}\n\nRead this lesson, then continue.` } }), 'lesson');
+            expect((await request.put(api(`${owner}/lessons/${lesson.id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+            lessons.push({ id: lesson.id, title: lessonTitle });
+        }
+        return { id: course.id as string, title, owner, lessons };
+    }
+
+    async function publish(request: APIRequestContext, teacher: Headers, course: { owner: string }) {
+        expect((await request.put(api(`${course.owner}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status(), 'Course publication').toBe(200);
+    }
+
+    async function join(request: APIRequestContext, learner: Headers, courseId: string) {
+        expect((await request.put(api(`/courses/${courseId}/membership`), { headers: learner })).status(), 'membership').toBe(200);
+    }
+
+    /** Interaction's derived notification ID (NotificationService.derivedId: UUID.nameUUIDFromBytes, MD5, version 3). */
+    function notificationId(purpose: string, ...parts: string[]) {
+        const digest = createHash('md5').update(['codemastery/notification/' + purpose, ...parts].join('/'), 'utf8').digest();
+        digest[6] = (digest[6] & 0x0f) | 0x30; digest[8] = (digest[8] & 0x3f) | 0x80;
+        const hex = digest.toString('hex');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    /**
+     * Waits (bounded, without sleeps) until the Learner's notification list holds exactly the expected row,
+     * identified by the event-derived ID, then shows it through the production bell and Notifications page.
+     */
+    async function expectNotification(page: Page, request: APIRequestContext, learner: Headers, id: string, message: string) {
+        await expect.poll(async () => {
+            const response = await request.get(api('/me/notifications?unreadOnly=false&page=0&size=100'), { headers: learner });
+            expect(response.status()).toBe(200);
+            return (await response.json()).content.filter((row: { id: string }) => row.id === id);
+        }, { message: 'the event-derived notification is persisted', timeout: 15_000 })
+            .toEqual([expect.objectContaining({ id, message, read: false })]);
+        // A fresh account joined after publication: this is its only notification, so the bell counts exactly one.
+        const all = await (await request.get(api('/me/notifications?unreadOnly=false&page=0&size=100'), { headers: learner })).json();
+        expect(all.content.map((row: { id: string }) => row.id), 'no unrelated notification can satisfy the oracle').toEqual([id]);
+        await page.reload();
+        const bell = page.getByRole('link', { name: 'Notifications, 1 unread', exact: true });
+        await expect(bell).toBeVisible();
+        await bell.click();
+        await expect(page).toHaveURL(/\/notifications$/);
+        await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+        const results = page.getByRole('region', { name: 'Notifications' });
+        await expect(results.getByRole('listitem')).toHaveCount(1);
+        await expect(results.getByRole('listitem').getByText(message, { exact: true })).toBeVisible();
+        await expect(results.getByRole('listitem').getByText('Unread', { exact: true })).toHaveCount(1);
+    }
+
+    const visitOf = (courseId: string) => (response: Response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/courses/${courseId}/resume`;
+
+    test('L-N1 US-04: an enrolled Learner completes a Lesson, sees the progress percentage change, and Resume opens the last visited Lesson', async ({ page, request, learner }) => {
+        test.setTimeout(150_000);
+        const teacher = (await apiSession(target.instructor!)).headers, own = (await apiSession(learner)).headers;
+        const course = await journeyCourse(request, teacher, 'L-N1', ['Values and names', 'Choosing a branch', 'Repeating work', 'Collecting results']);
+        await publish(request, teacher, course);
+        const [first, second, third] = course.lessons;
+        const lessonPath = (lesson: JourneyLesson) => new RegExp(`/courses/${course.id}/lessons/${lesson.id}$`);
+
+        // Enrolment through the production Course Detail.
+        await signIn(page, learner);
+        await page.goto(`/courses/${course.id}`);
+        await expect(page.getByRole('heading', { level: 1, name: course.title })).toBeVisible();
+        await expect(page.getByText('Membership: Not enrolled')).toBeVisible();
+        await page.getByRole('button', { name: 'Enroll in course' }).click();
+        await expect(page.getByText('Membership: Active')).toBeVisible();
+        expect((await (await request.get(api(`/courses/${course.id}/membership`), { headers: own })).json()).status).toBe('active');
+
+        await page.goto(`/courses/${course.id}/learn`);
+        await expect(page.getByRole('heading', { level: 1, name: course.title })).toBeVisible();
+        await expect(page.getByText('0 of 4 lessons · 0%', { exact: true })).toBeVisible();
+
+        // Start opens the first Lesson; opening it is a genuine visit.
+        const firstVisit = page.waitForResponse(visitOf(course.id));
+        await page.getByRole('button', { name: 'Start course', exact: true }).click();
+        const firstVisitResponse = await firstVisit;
+        expect(firstVisitResponse.status()).toBe(200);
+        expect(firstVisitResponse.request().postDataJSON()).toEqual({ lessonId: first.id });
+        await expect(page).toHaveURL(lessonPath(first));
+        await expect(page.getByRole('heading', { level: 1, name: first.title })).toBeVisible();
+
+        const completion = page.waitForResponse(response => response.request().method() === 'PUT'
+            && new URL(response.url()).pathname === `/api/courses/${course.id}/lessons/${first.id}/completion`);
+        await page.getByRole('button', { name: 'Mark as complete', exact: true }).click();
+        expect((await completion).status()).toBe(200);
+        await expect(page.getByText('Lesson completed', { exact: true })).toBeVisible();
+
+        // The persisted progress, not page state: 1 of 4 is 25 %, and the canonical next Lesson is the second.
+        const progress = await (await request.get(api(`/courses/${course.id}/progress`), { headers: own })).json();
+        expect(progress).toMatchObject({ courseId: course.id, completedLessons: 1, totalLessons: 4, progressPercentage: 25, isComplete: false, nextLessonId: second.id });
+        expect(progress.lessons.filter((lesson: { completed: boolean }) => lesson.completed).map((lesson: { lessonId: string }) => lesson.lessonId)).toEqual([first.id]);
+
+        await page.goto(`/courses/${course.id}/learn`);
+        await expect(page.getByText('1 of 4 lessons · 25%', { exact: true })).toBeVisible();
+
+        // Visit the third Lesson (not the canonical next) from the Course Workspace path.
+        const thirdVisit = page.waitForResponse(visitOf(course.id));
+        await page.getByRole('link', { name: third.title, exact: true }).click();
+        const thirdVisitResponse = await thirdVisit;
+        expect(thirdVisitResponse.status()).toBe(200);
+        expect(thirdVisitResponse.request().postDataJSON()).toEqual({ lessonId: third.id });
+        await expect(page).toHaveURL(lessonPath(third));
+        await expect(page.getByRole('heading', { level: 1, name: third.title })).toBeVisible();
+        expect(await (await request.get(api(`/courses/${course.id}/resume`), { headers: own })).json())
+            .toEqual({ courseId: course.id, resumeLessonId: third.id, nextLessonId: second.id });
+
+        // Resume follows the last visit: neither the first Lesson (earlier visit) nor the second (canonical next).
+        await page.goto(`/courses/${course.id}/learn`);
+        await expect(page.getByText('1 of 4 lessons · 25%', { exact: true })).toBeVisible();
+        await expect(page.getByText('Lesson 3 · Where you left off', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Resume', exact: true }).click();
+        await expect(page).toHaveURL(lessonPath(third));
+        await expect(page.getByRole('heading', { level: 1, name: third.title })).toBeVisible();
+        await expectNoPageOverflow(page);
+    });
+
+    test('L-N2 US-05: a Learner takes a timed Quiz, answers, submits, sees per-question correctness and finds the attempt in history', async ({ page, request, learner }) => {
+        test.setTimeout(150_000);
+        const teacher = (await apiSession(target.instructor!)).headers, own = (await apiSession(learner)).headers;
+        const course = await journeyCourse(request, teacher, 'L-N2', ['Comparisons and loops']);
+        const tag = randomUUID().slice(0, 8);
+        const skill = await created(await request.post(api(`/courses/${course.id}/skills`), { headers: teacher, data: { name: `Boolean logic ${tag}`, description: null } }), 'skill');
+        // Discriminating plan: three correct answers and one partially correct multiple choice (75 %), with options
+        // that are unique across questions, so a wrong question/answer mapping or grading changes the result.
+        const plan = [
+            { prompt: `L-N2 ${tag}: Which value is a boolean?`, kind: 'single_choice', options: ['true (Q1)', '"true" text (Q1)', '1.0 (Q1)'], correctOptions: [true, false, false], choose: ['true (Q1)'], correct: true },
+            { prompt: `L-N2 ${tag}: Which operators compare two values?`, kind: 'multiple_choice', options: ['== (Q2)', '!= (Q2)', '= (Q2)'], correctOptions: [true, true, false], choose: ['== (Q2)'], correct: false },
+            { prompt: `L-N2 ${tag}: A while loop can run zero times.`, kind: 'true_false', options: ['True', 'False'], correctOptions: [true, false], choose: ['True'], correct: true },
+            { prompt: `L-N2 ${tag}: Which keyword starts a Python function?`, kind: 'single_choice', options: ['def (Q4)', 'function (Q4)'], correctOptions: [true, false], choose: ['def (Q4)'], correct: true },
+        ];
+        const questionIds: string[] = [];
+        for (const item of plan) {
+            const question = await created(await request.post(api(`/courses/${course.id}/questions`), { headers: teacher,
+                data: { skillId: skill.id, prompt: item.prompt, kind: item.kind, difficulty: 'easy', options: item.options, correctOptions: item.correctOptions } }), 'question');
+            questionIds.push(question.id);
+        }
+        const timeLimitSeconds = 600;
+        const quiz = await created(await request.post(api(`/courses/${course.id}/quizzes`), { headers: teacher,
+            data: { title: `L-N2 timed quiz ${tag}`, kind: 'practice', timeLimitSeconds, questionIds } }), 'quiz');
+        expect((await request.put(api(`/courses/${course.id}/quizzes/${quiz.id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+        await publish(request, teacher, course);
+        await join(request, own, course.id);
+        const quizApi = `/courses/${course.id}/quizzes/${quiz.id}`;
+
+        await signIn(page, learner);
+        await page.goto(`/courses/${course.id}/learn`);
+        await page.getByRole('link', { name: 'Assessments', exact: true }).click();
+        await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+        await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: 'Open', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}$`));
+
+        const started = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api${quizApi}/attempts`);
+        await page.getByRole('button', { name: 'Start quiz', exact: true }).click();
+        const startResponse = await started;
+        expect(startResponse.status()).toBe(201);
+        const attempt = await startResponse.json();
+        expect(attempt).toMatchObject({ quizId: quiz.id, courseId: course.id, attemptNumber: 1, status: 'active' });
+        expect(Date.parse(attempt.expiresAt) - Date.parse(attempt.startedAt), 'the server timer is the Quiz limit').toBe(timeLimitSeconds * 1000);
+        expect(attempt.questions.map((question: { questionId: string }) => question.questionId).sort()).toEqual([...questionIds].sort());
+        await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/attempt\\?attemptId=${attempt.attemptId}$`));
+        const timer = page.getByRole('timer');
+        await expect(timer).toHaveAccessibleName(/^Time left \d{2}:\d{2}$/);
+        const [minutes, seconds] = (await timer.textContent())!.split(':').map(Number);
+        expect(minutes * 60 + seconds, 'the countdown runs from the server expiry').toBeLessThanOrEqual(timeLimitSeconds);
+        expect(minutes * 60 + seconds).toBeGreaterThan(timeLimitSeconds - 120);
+
+        // Answer in the attempt's own order, identifying each displayed question by its prompt.
+        const ordered = [...attempt.questions].sort((a: { position: number }, b: { position: number }) => a.position - b.position);
+        for (const [index, question] of ordered.entries()) {
+            const item = plan.find(entry => entry.prompt === question.prompt)!;
+            const fieldset = page.locator('fieldset');
+            await expect(fieldset.locator('legend')).toContainText(item.prompt);
+            for (const option of item.choose) {
+                const saved = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api${quizApi}/attempts/${attempt.attemptId}/answers`);
+                await fieldset.getByRole(item.kind === 'multiple_choice' ? 'checkbox' : 'radio', { name: option, exact: true }).check();
+                expect((await saved).status()).toBe(200);
+            }
+            await expect(page.getByText('All answers saved', { exact: true }).first()).toBeVisible();
+            if (index < ordered.length - 1) await page.getByRole('button', { name: 'Next', exact: true }).click();
+        }
+        const persisted = await (await request.get(api(`${quizApi}/attempts/${attempt.attemptId}`), { headers: own })).json();
+        for (const question of persisted.questions) {
+            const item = plan.find(entry => entry.prompt === question.prompt)!;
+            expect(question.selectedOptions, item.prompt).toEqual(item.options.map(option => item.choose.includes(option)));
+        }
+
+        const submitted = page.waitForResponse(response => response.request().method() === 'POST'
+            && new URL(response.url()).pathname === `/api${quizApi}/attempts/${attempt.attemptId}/submission`);
+        await page.getByRole('button', { name: 'Submit quiz', exact: true }).first().click();
+        await page.getByRole('dialog', { name: 'Submit quiz?' }).getByRole('button', { name: 'Submit quiz', exact: true }).click();
+        expect((await submitted).status()).toBe(200);
+        const resultPath = new RegExp(`/courses/${course.id}/attempts/${attempt.attemptId}\\?quizId=${quiz.id}$`);
+        await expect(page).toHaveURL(resultPath);
+
+        const expectResult = async () => {
+            await expect(page.getByRole('heading', { name: 'Question review', exact: true })).toBeVisible();
+            await expect(page.getByText('3/4', { exact: true })).toBeVisible();
+            await expect(page.getByText('75%', { exact: true })).toBeVisible();
+            const review = page.getByRole('region', { name: 'Question review' });
+            for (const item of plan) {
+                const row = review.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: item.prompt, exact: true }) });
+                await expect(row).toHaveCount(1);
+                await expect(row.getByText(item.correct ? 'Correct' : 'Incorrect', { exact: true })).toBeVisible();
+                await expect(row.getByText(item.correct ? 'Incorrect' : 'Correct', { exact: true })).toHaveCount(0);
+                await expect(row).toContainText(`Your answer: ${item.choose.join(', ')}`);
+            }
+        };
+        await expectResult();
+        const result = await (await request.get(api(`${quizApi}/attempts/${attempt.attemptId}/result`), { headers: own })).json();
+        expect(result).toMatchObject({ attemptId: attempt.attemptId, status: 'submitted', scorePercentage: 75 });
+        expect(Object.fromEntries(result.answers.map((answer: { prompt: string; correct: boolean }) => [answer.prompt, answer.correct])))
+            .toEqual(Object.fromEntries(plan.map(item => [item.prompt, item.correct])));
+
+        await page.getByRole('button', { name: 'Attempt history', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/quizzes/${quiz.id}/history$`));
+        await expect(page.getByRole('heading', { level: 1, name: 'Attempt history' })).toBeVisible();
+        // A table row on wide screens, a stacked list item on phones; either way exactly this one submitted attempt.
+        const entries = page.getByRole('row').filter({ hasText: /^Attempt \d+/ }).or(page.getByRole('listitem').filter({ hasText: /^Attempt \d+/ }));
+        await expect(entries).toHaveCount(1);
+        await expect(entries).toContainText('Attempt 1');
+        await expect(entries.getByText('75%', { exact: true })).toBeVisible();
+        await expect(entries.getByRole('button', { name: 'View result', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'View result', exact: true })).toHaveCount(1);
+        const history = await (await request.get(api(`${quizApi}/attempts`), { headers: own })).json();
+        expect(history.content).toEqual([expect.objectContaining({ attemptId: attempt.attemptId, attemptNumber: 1, status: 'submitted', scorePercentage: 75 })]);
+        await page.getByRole('button', { name: 'View result', exact: true }).click();
+        await expect(page).toHaveURL(resultPath);
+        await expectResult();
+        await expectNoPageOverflow(page);
+    });
+
+    test('L-N3 US-08/US-13: a Learner submits a PDF before the deadline; the Instructor downloads and grades it through REST; the Learner sees grade, feedback and the notification', async ({ page, request, learner }) => {
+        test.setTimeout(150_000);
+        const teacher = (await apiSession(target.instructor!)).headers, member = await apiSession(learner), own = member.headers;
+        const course = await journeyCourse(request, teacher, 'L-N3', ['Report writing']);
+        const tag = randomUUID().slice(0, 8);
+        // Explicit case value relative to the test clock: two days ahead, at a whole minute.
+        const deadlineAt = new Date(Math.floor((Date.now() + 2 * 86_400_000) / 60_000) * 60_000).toISOString();
+        const assignment = await created(await request.post(api(`/courses/${course.id}/assignments`), { headers: teacher,
+            data: { title: `L-N3 report ${tag}`, instructions: 'Upload your report as a **PDF** before the deadline.', deadlineAt, lessonId: null } }), 'assignment');
+        const owned = `/courses/${course.id}/owned-assignments/${assignment.id}`;
+        expect((await request.put(api(`${owned}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+        await publish(request, teacher, course);
+        await join(request, own, course.id);
+
+        // Generated in memory (CT19): a small, structurally valid PDF with a per-test binary payload.
+        const pdf = journeyPdf(tag);
+        expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+        const filename = `l-n3-report-${tag}.pdf`;
+
+        await signIn(page, learner);
+        await page.goto(`/courses/${course.id}/learn`);
+        await page.getByRole('link', { name: 'Assessments', exact: true }).click();
+        await page.getByRole('link', { name: `Open assignment ${assignment.title}`, exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/assignments/${assignment.id}$`));
+        await expect(page.getByRole('heading', { level: 1, name: assignment.title })).toBeVisible();
+        const upload = page.waitForResponse(response => response.request().method() === 'PUT'
+            && new URL(response.url()).pathname === `/api/courses/${course.id}/assignments/${assignment.id}/submission`);
+        await page.locator('input[type=file]').setInputFiles({ name: filename, mimeType: 'application/pdf', buffer: pdf });
+        expect((await upload).status()).toBe(201);
+        await expect(page.getByText(filename, { exact: true })).toBeVisible();
+
+        // The submission belongs to this Learner and this Assignment, before the deadline.
+        const mine = await (await request.get(api(`/courses/${course.id}/assignments/${assignment.id}`), { headers: own })).json();
+        expect(mine.submission.originalFilename).toBe(filename);
+        const listed = await request.get(api(`${owned}/submissions`), { headers: teacher });
+        expect(listed.status()).toBe(200);
+        const rows = (await listed.json()).content;
+        expect(rows).toEqual([expect.objectContaining({ assignmentId: assignment.id, learnerId: member.userId, learnerDisplayName: learner.displayName, originalFilename: filename, graded: false })]);
+        const submission = rows[0];
+        expect(Date.parse(submission.submittedAt)).toBeLessThan(Date.parse(deadlineAt));
+
+        // Real storage round trip: the Instructor's protected download returns exactly the uploaded bytes.
+        const download = await request.get(api(`${owned}/submissions/${submission.id}/file`), { headers: teacher });
+        expect(download.status()).toBe(200);
+        expect(Buffer.compare(await download.body(), pdf), 'downloaded bytes equal the generated PDF').toBe(0);
+
+        const feedback = `Clear structure and sources. ${tag}`;
+        const graded = await request.put(api(`${owned}/submissions/${submission.id}/grade`), { headers: teacher,
+            data: { gradePercentage: 86, feedback, submittedAt: submission.submittedAt } });
+        expect(graded.status()).toBe(200);
+        const grade = await graded.json();
+        expect(grade).toMatchObject({ id: submission.id, learnerId: member.userId, graded: true, gradePercentage: 86, feedback });
+        expect(grade.gradedAt).toEqual(expect.any(String));
+
+        await page.reload();
+        await expect(page.getByRole('heading', { level: 1, name: assignment.title })).toBeVisible();
+        await expect(page.getByText('86 / 100', { exact: true })).toBeVisible();
+        await expect(page.getByText(feedback, { exact: true })).toBeVisible();
+        await expect(page.getByText(filename, { exact: true })).toBeVisible();
+
+        // CT27: SubmissionService → AssignmentGradedEvent → AFTER_COMMIT subscriber → notification (ID from submission and grade time).
+        await expectNotification(page, request, own, notificationId('assignment-graded', submission.id, grade.gradedAt),
+            `Your submission for "${assignment.title}" in "${course.title}" has been graded.`);
+    });
+
+    test('L-N4 US-09: a Learner asks on a Lesson, sees the Instructor’s REST reply and its notification, then reports the reply and gets a receipt', async ({ page, request, learner }) => {
+        test.setTimeout(150_000);
+        const teacher = (await apiSession(target.instructor!)).headers, own = (await apiSession(learner)).headers;
+        const tag = randomUUID().slice(0, 8);
+        const course = await journeyCourse(request, teacher, 'L-N4', [`Discussion practice ${tag}`]);
+        const [lesson] = course.lessons;
+        await publish(request, teacher, course);
+        await join(request, own, course.id);
+        const discussion = `/api/lessons/${lesson.id}/discussion`;
+
+        await signIn(page, learner);
+        await page.goto(`/courses/${course.id}/learn`);
+        await page.getByRole('link', { name: lesson.title, exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/lessons/${lesson.id}$`));
+        await expect(page.getByRole('heading', { level: 1, name: lesson.title })).toBeVisible();
+        const section = page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Questions', exact: true }) });
+        await expect(section).toHaveCount(1);
+
+        const question = `Why does the loop in this lesson stop early? ${tag}`;
+        await section.getByRole('textbox', { name: 'Ask a question' }).fill(question);
+        const posted = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === discussion);
+        await section.getByRole('button', { name: 'Post question', exact: true }).click();
+        const postResponse = await posted;
+        expect(postResponse.status()).toBe(201);
+        const asked = await postResponse.json();
+        expect(asked).toMatchObject({ lessonId: lesson.id, content: question, mine: true });
+        expect(asked.parentPostId ?? null, 'a question has no parent').toBeNull();
+        // The question's own thread item (a reply's nested item never contains the question text).
+        const thread = section.getByRole('listitem').filter({ has: page.getByText(question, { exact: true }) });
+        await expect(thread).toHaveCount(1);
+
+        // The run's Instructor replies to exactly this question through REST.
+        const answer = `It stops when the condition becomes false. ${tag}`;
+        const reply = await created(await request.post(new URL(discussion, target.api).href, { headers: teacher, data: { content: answer, parentPostId: asked.id } }), 'reply');
+        expect(reply).toMatchObject({ lessonId: lesson.id, content: answer, parentPostId: asked.id, authorRole: 'Instructor' });
+
+        await section.getByRole('button', { name: 'Refresh questions', exact: true }).click();
+        const replies = thread.getByRole('list', { name: 'Replies' });
+        await expect(replies.getByRole('listitem')).toHaveCount(1);
+        await expect(replies.getByText(answer, { exact: true })).toBeVisible();
+        await expect(replies.getByText('Instructor', { exact: true })).toBeVisible();
+
+        // Report the Instructor's reply (the intended post) through the production dialog and receive the receipt.
+        await replies.getByRole('button', { name: `More actions for ${target.instructor!.displayName}'s post`, exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Report post', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Report post' });
+        await dialog.getByRole('textbox', { name: 'Reason' }).fill(`Contains a wrong claim. ${tag}`);
+        const reported = page.waitForResponse(response => response.request().method() === 'POST'
+            && new URL(response.url()).pathname === `${discussion}/${reply.id}/reports`);
+        await dialog.getByRole('button', { name: 'Report', exact: true }).click();
+        expect((await reported).status()).toBe(201);
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: 'Thanks. An administrator will review this report.' })).toBeVisible();
+
+        // CT30 reply notification for the asking Learner (ID derived from the reply).
+        await expectNotification(page, request, own, notificationId('discussion-reply', reply.id),
+            `New reply to your question in "${lesson.title}".`);
+    });
+});
+
+/** A minimal one-page PDF with correct cross-reference offsets and a per-test binary stream. */
+function journeyPdf(tag: string) {
+    const payload = Buffer.concat([Buffer.from(`BT /F1 12 Tf 72 720 Td (CodeMastery L-N3 ${tag}) Tj ET\n`, 'latin1'), randomBytes(256)]);
+    const parts: Buffer[] = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
+    const offsets: number[] = [];
+    const add = (body: Buffer | string) => {
+        offsets.push(parts.reduce((size, part) => size + part.length, 0));
+        parts.push(typeof body === 'string' ? Buffer.from(body, 'latin1') : body);
+    };
+    add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    add('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n');
+    add(Buffer.concat([Buffer.from(`4 0 obj\n<< /Length ${payload.length} >>\nstream\n`, 'latin1'), payload, Buffer.from('\nendstream\nendobj\n', 'latin1')]));
+    const xref = parts.reduce((size, part) => size + part.length, 0);
+    parts.push(Buffer.from(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`
+        + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1'));
+    return Buffer.concat(parts);
+}
