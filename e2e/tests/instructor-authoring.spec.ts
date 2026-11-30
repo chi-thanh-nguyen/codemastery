@@ -255,7 +255,7 @@ test('FE16-IR boundary deadlines retain exact UTC instants and allow deliberate 
             for (const [width, scheme] of [[1440, 'light'], [360, 'dark']] as const) {
                 await page.emulateMedia({ colorScheme: scheme }); await page.setViewportSize({ width, height: width === 360 ? 600 : 720 });
                 await expectResponsiveHeaderMode(page, width);
-                await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('main *')].filter(element => { const box = element.getBoundingClientRect(); return box.right > innerWidth + 1; }).map(element => ({ tag: element.tagName, text: element.textContent?.slice(0, 80), right: element.getBoundingClientRect().right })))).toEqual([]);
+                await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('body *')].filter(element => { const box = element.getBoundingClientRect(); return box.right > innerWidth + 1; }).map(element => ({ tag: element.tagName, text: element.textContent?.slice(0, 80), right: element.getBoundingClientRect().right })))).toEqual([]);
                 await expectNoPageOverflow(page);
                 await page.getByRole('button', { name: 'Replace deadline', exact: true }).scrollIntoViewIfNeeded();
                 const bounds = await page.getByRole('button', { name: 'Replace deadline', exact: true }).boundingBox();
@@ -283,16 +283,30 @@ test('FE16-IR boundary deadlines retain exact UTC instants and allow deliberate 
 });
 
 
-test('FE14 real Course, Lesson, mappings and three material types', async ({ page }, testInfo) => {
+test('FE14 real Course, Lesson, mappings and three material types', { tag: '@catalogue-writer' }, async ({ page, catalogue }, testInfo) => {
     test.skip(!target.fixture, 'Mutates only this run’s disposable environment.');
     test.setTimeout(120_000);
     page.setDefaultTimeout(15_000);
+    const client = await playwrightRequest.newContext();
+    let cleanupHeaders: Record<string, string>;
+    try {
+        const response = await client.post(new URL('/api/auth/login', target.api).href, { data: { email: target.instructor!.email, password: target.instructor!.password } });
+        expect(response.status()).toBe(200);
+        cleanupHeaders = { Authorization: `Bearer ${(await response.json()).accessToken}` };
+    } finally { await client.dispose(); }
     await signIn(page, target.instructor!, 'teach');
     await page.getByRole('link', { name: 'Create course', exact: true }).first().click();
     const title = `FE14 ${randomUUID()}`;
     await page.getByRole('textbox', { name: 'Course title' }).fill(title);
     await page.getByRole('textbox', { name: 'Description' }).fill('Disposable FE14 authoring qualification.');
-    await page.getByRole('button', { name: 'Create course', exact: true }).click();
+    const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/instructor/courses')
+        .then(async response => {
+            expect(response.status()).toBe(201);
+            catalogue.track((await response.json()).id, cleanupHeaders!);
+        });
+    // Capture the created identity even if click/navigation subsequently fails.
+    const creation = await Promise.allSettled([page.getByRole('button', { name: 'Create course', exact: true }).click(), created]);
+    for (const result of creation) if (result.status === 'rejected') throw result.reason;
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     const coursePath = new URL(page.url()).pathname;
     await page.getByRole('button', { name: 'Add chapter', exact: true }).first().click();
@@ -444,6 +458,7 @@ test('FE14 real Course, Lesson, mappings and three material types', async ({ pag
     await page.getByRole('button', { name: 'Publish course', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish course', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Hide course', exact: true })).toBeEnabled();
+    await catalogue.recordPopulation();
     await page.getByRole('button', { name: 'Hide course', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Hide course', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Publish course', exact: true })).toBeEnabled();
@@ -565,4 +580,102 @@ test('FE14-IR-01: WebKit PDF transport without response interception', async ({p
     expect((await response).status()).toBe(201);
     await expect(page.getByRole('heading', {name:'WebKit PDF',exact:true})).toHaveCount(1);
     console.log('AUTHOR_WEBKIT_DIRECT_PDF: HTTP 201, one authoritative material row, no response interception');
+});
+
+test('FE18 graph, mapping and conditional settings use real REST with bounded refusal details', async ({ page, request }, testInfo) => {
+    test.skip(!target.fixture, 'Mutates only this run’s disposable environment.');
+    test.setTimeout(180_000); page.setDefaultTimeout(15_000);
+    const api = (path: string) => new URL('/api' + path, target.api).href;
+    const loginContext = await playwrightRequest.newContext();
+    let token: string;
+    try {
+        const response = await loginContext.post(api('/auth/login'), { data: { email: target.instructor!.email, password: target.instructor!.password } });
+        expect(response.status()).toBe(200); token = (await response.json()).accessToken;
+    } finally { await loginContext.dispose(); }
+    const headers = { Authorization: `Bearer ${token}` };
+    const create = async (path: string, data: unknown) => { const response = await request.post(api(path), { headers, data }); expect(response.status()).toBe(201); return response.json(); };
+    const course = await create('/instructor/courses', { title: `FE18 ${randomUUID()}`, description: 'Disposable adaptive authoring qualification', prerequisiteDescription: null });
+    const base = `/courses/${course.id}`, ownerBase = `/instructor/courses/${course.id}`;
+    const chapter = await create(ownerBase + '/chapters', { title: 'Canonical chapter' });
+    const lesson = await create(ownerBase + `/chapters/${chapter.id}/lessons`, { title: 'Published lesson', contentMarkdown: '# Published' });
+    await create(ownerBase + `/chapters/${chapter.id}/lessons`, { title: 'Hidden lesson', contentMarkdown: '# Hidden' });
+    expect((await request.put(api(ownerBase + `/lessons/${lesson.id}/publication`), { headers, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    const first = await create(base + '/skills', { name: 'First skill', description: null });
+    const second = await create(base + '/skills', { name: 'Second skill', description: null });
+    expect((await request.put(api(base + `/skills/${first.id}/prerequisites/${second.id}`), { headers })).status()).toBe(204);
+    const settingsPath = `/api/courses/${course.id}/adaptive-settings`;
+    const traffic: { method: string; status: number; ifMatch: string | null; ifNoneMatch: string | null }[] = [];
+    page.on('response', response => {
+        if (new URL(response.url()).pathname === settingsPath) traffic.push({ method: response.request().method(), status: response.status(), ifMatch: response.request().headers()['if-match'] ?? null, ifNoneMatch: response.request().headers()['if-none-match'] ?? null });
+    });
+    await signIn(page, target.instructor!, 'teach');
+    await page.goto(new URL(`/teach/courses/${course.id}/skills`, target.base).href);
+    await page.getByRole('button', { name: 'Second skill', exact: true }).click();
+    const prerequisites = page.getByRole('combobox', { name: 'Prerequisites' });
+    await prerequisites.fill('First'); await page.getByRole('option', { name: 'First skill', exact: true }).click();
+    const cycle = page.waitForResponse(response => response.status() === 409 && response.request().method() === 'PUT' && new URL(response.url()).pathname.includes('/prerequisites/'));
+    await page.getByRole('button', { name: 'Save skill', exact: true }).click();
+    const cycleBody = await (await cycle).json(); expect(cycleBody.detail).toBe('This prerequisite would create a cycle.');
+    await expect(page.getByRole('alert')).toContainText(cycleBody.detail);
+    const graph = await (await request.get(api(base + '/skill-graph'), { headers })).json(); expect(graph.prerequisites).toHaveLength(1);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Lesson mapping', exact: true }).click();
+    await expect(page.getByText('Not mapped', { exact: true })).toHaveCount(2);
+    const row = page.getByRole('listitem').filter({ has: page.getByText('Published lesson', { exact: true }) });
+    await row.getByRole('button', { name: 'Add skill', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'First skill', exact: true }).click();
+    await expect(row.getByText('First skill', { exact: true })).toBeVisible(); await expect(page.getByText('Not mapped', { exact: true })).toHaveCount(1);
+    await row.getByRole('button', { name: 'Remove First skill from Published lesson' }).click();
+    await expect(page.getByText('Not mapped', { exact: true })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Adaptive mode', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Weak below numerator', exact: true })).toHaveValue('');
+    const fill = async (n: string) => {
+        for (const [name, value] of [['Weak below numerator', '1'], ['Weak below denominator', '3'], ['Mastered at or above numerator', '2'], ['Mastered at or above denominator', '3'], ['Minimum questions per skill', n]]) await page.getByRole('textbox', { name, exact: true }).fill(value);
+    };
+    await fill('2'); await expect(page.getByRole('switch', { name: 'Adaptive mode', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Settings saved. Showing the latest settings.' })).toBeVisible();
+    await page.getByRole('switch', { name: 'Adaptive mode', exact: true }).check();
+    const refused = page.waitForResponse(response => new URL(response.url()).pathname === settingsPath && response.status() === 409);
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click(); const refusal = await (await refused).json();
+    expect(refusal.detail).toContain('published lesson(s) have no skill mapping'); expect(refusal.detail).toContain('skill(s) have fewer than 2 question(s)');
+    await expect(page.getByRole('alert')).toHaveText(refusal.detail);
+    await page.getByRole('switch', { name: 'Adaptive mode', exact: true }).uncheck();
+    const current = await request.get(api(base + '/adaptive-settings'), { headers });
+    const external = await request.put(api(base + '/adaptive-settings'), { headers: { ...headers, 'If-Match': current.headers()['etag'] }, data: { adaptiveEnabled: false, policy: { weak: { numerator: 1, denominator: 3 }, mastered: { numerator: 2, denominator: 3 }, minimumQuestionsPerSkill: 5 } } });
+    expect(external.status()).toBe(200);
+    await page.getByRole('textbox', { name: 'Minimum questions per skill', exact: true }).fill('3');
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Compare settings' })).toContainText('Your draft: 3 · Current: 5');
+    await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeDisabled();
+    const putsBefore = traffic.filter(t => t.method === 'PUT').length;
+    await page.getByRole('button', { name: 'Keep my changes', exact: true }).click(); expect(traffic.filter(t => t.method === 'PUT')).toHaveLength(putsBefore);
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Settings saved. Showing the latest settings.' })).toBeVisible();
+    // Complete readiness using actual producer writes, then enable through the UI.
+    expect((await request.put(api(base + `/lessons/${lesson.id}/skills/${first.id}`), { headers })).status()).toBe(204);
+    for (const skill of [first, second]) for (let index = 0; index < 3; index++) await create(base + '/questions', { skillId: skill.id, prompt: `Question ${index}`, kind: 'true_false', difficulty: 'easy', options: ['True', 'False'], correctOptions: [true, false] });
+    await page.getByRole('switch', { name: 'Adaptive mode', exact: true }).check();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Settings saved. Showing the latest settings.' })).toBeVisible();
+    expect((await (await request.get(api(base + '/adaptive-settings'), { headers })).json()).adaptiveEnabled).toBe(true);
+    for (const preference of ['light', 'dark', 'system']) {
+        await page.setViewportSize({ width: 1440, height: 960 }); await page.getByRole('button', { name: /^Theme:/ }).click();
+        await page.getByRole('menuitemradio', { name: new RegExp(`^${preference[0].toUpperCase()}${preference.slice(1)}`) }).click(); await page.keyboard.press('Escape');
+        await expect(page.getByRole('menu')).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await expect(page.locator('html')).toHaveAttribute('data-color-scheme', preference === 'light' ? 'light' : 'dark');
+        for (const width of [360, 768, 1024, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 960 });
+            const geometry = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth, bodyOverflow: document.body.style.overflow, bodyPadding: document.body.style.paddingRight, overflowing: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(0, 15).map(el => ({ tag: el.tagName, role: el.getAttribute('role'), classes: el.className, position: getComputedStyle(el).position, visibility: getComputedStyle(el).visibility, overflow: getComputedStyle(el).overflow, right: el.getBoundingClientRect().right, width: el.getBoundingClientRect().width, display: getComputedStyle(el).display, minWidth: getComputedStyle(el).minWidth })) }));
+            if (geometry.scroll > geometry.width) await testInfo.attach(`overflow-${preference}-${width}`, { body: JSON.stringify(geometry), contentType: 'application/json' });
+            await expectNoPageOverflow(page);
+            await expect(page.getByRole('textbox', { name: 'Minimum questions per skill', exact: true })).toHaveValue('3');
+            await page.screenshot({ path: testInfo.outputPath(`fe18-${preference}-${width}.png`), fullPage: true });
+        }
+    }
+    for (const entry of traffic.filter(t => t.method === 'PUT')) { expect(entry.ifMatch).toMatch(/^"[^"\r\n]+"$/); expect(entry.ifNoneMatch).toBeNull(); }
+    for (let i = 0; i < traffic.length; i++) if (traffic[i].method === 'PUT' && traffic[i].status === 200) expect(traffic[i + 1]).toMatchObject({ method: 'GET', status: 200 });
+    await testInfo.attach('settings-traffic', { body: JSON.stringify(traffic), contentType: 'application/json' });
 });

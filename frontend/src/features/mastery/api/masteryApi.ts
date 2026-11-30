@@ -1,262 +1,57 @@
 import { request } from '../../../shared/api/httpClient';
 import { isRecord, protocolError } from '../../../shared/types/apiTypes';
-import type { MasteryState } from '../../../shared/components/StatusPill';
-import type {
-    B6AdaptiveGuidance,
-    B6CurrentRecommendation,
-    B6LessonGuidance,
-    B6MasteryMap,
-    B6MasterySkill,
-    MasteryLessonProgressStatus,
-    MasteryLessonTitleEntry,
-} from '../types/masteryTypes';
+import type { AdaptiveGuidanceResponse, MasteryMapResponse, MasterySkillResponse } from '../types/masteryTypes';
 
-export interface MasteryRequestOptions {
-    signal?: AbortSignal;
-    isCurrent?: () => boolean;
-}
-
+interface ReadOptions { signal?: AbortSignal; isCurrent?: () => boolean }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const masteryStates = new Set<MasteryState>(['unknown', 'learning', 'mastered', 'weak']);
-
-function object(value: unknown, keys: string[]): Record<string, unknown> {
-    if (
-        !isRecord(value) ||
-        Object.keys(value).length !== keys.length ||
-        !keys.every((key) => Object.hasOwn(value, key))
-    ) {
-        throw protocolError();
-    }
-    return value;
+const id = (v: unknown): v is string => typeof v === 'string' && uuid.test(v);
+const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every(id) && new Set(v.map(x => x.toLowerCase())).size === v.length;
+function object(v: unknown, keys: string[]) {
+    if (!isRecord(v) || Object.keys(v).length !== keys.length || !keys.every(k => Object.hasOwn(v, k))) throw protocolError();
+    return v;
 }
-
-function decodeUuidArray(value: unknown): string[] {
-    if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && uuid.test(id))) {
-        throw protocolError();
-    }
-    return value as string[];
-}
-
-function decodeMasterySkill(value: unknown): B6MasterySkill {
-    const row = object(value, [
-        'id',
-        'name',
-        'description',
-        'state',
-        'prerequisiteSkillIds',
-        'relatedLessonIds',
-        'latestScore',
-        'latestAssessedAt',
-    ]);
-    if (
-        typeof row.id !== 'string' ||
-        !uuid.test(row.id) ||
-        typeof row.name !== 'string' ||
-        row.name.length < 1 ||
-        (row.description !== null && typeof row.description !== 'string') ||
-        typeof row.state !== 'string' ||
-        !masteryStates.has(row.state as MasteryState) ||
-        (row.latestScore !== null &&
-            (typeof row.latestScore !== 'number' || row.latestScore < 0 || row.latestScore > 100)) ||
-        (row.latestAssessedAt !== null && typeof row.latestAssessedAt !== 'string')
-    ) {
-        throw protocolError();
-    }
-    return {
-        id: row.id,
-        name: row.name,
-        description: row.description as string | null,
-        state: row.state as MasteryState,
-        prerequisiteSkillIds: decodeUuidArray(row.prerequisiteSkillIds),
-        relatedLessonIds: decodeUuidArray(row.relatedLessonIds),
-        latestScore: row.latestScore as number | null,
-        latestAssessedAt: row.latestAssessedAt as string | null,
-    };
-}
-
-function decodeMasteryMap(value: unknown): B6MasteryMap {
-    const row = object(value, ['courseId', 'learnerId', 'adaptiveEnabled', 'skills']);
-    if (
-        typeof row.courseId !== 'string' ||
-        !uuid.test(row.courseId) ||
-        typeof row.learnerId !== 'string' ||
-        !uuid.test(row.learnerId) ||
-        typeof row.adaptiveEnabled !== 'boolean' ||
-        !Array.isArray(row.skills)
-    ) {
-        throw protocolError();
-    }
-    return {
-        courseId: row.courseId,
-        learnerId: row.learnerId,
-        adaptiveEnabled: row.adaptiveEnabled,
-        skills: row.skills.map(decodeMasterySkill),
-    };
-}
-
-function decodeCurrentRecommendation(value: unknown): B6CurrentRecommendation {
-    const row = object(value, ['type', 'targetLessonId', 'reason', 'recommendedAt', 'targetCompleted']);
-    if (
-        (row.type !== 'continue' && row.type !== 'remedial') ||
-        typeof row.targetLessonId !== 'string' ||
-        !uuid.test(row.targetLessonId) ||
-        typeof row.reason !== 'string' ||
-        row.reason.trim().length === 0 ||
-        typeof row.recommendedAt !== 'string' ||
-        typeof row.targetCompleted !== 'boolean'
-    ) {
-        throw protocolError();
-    }
-    return {
-        type: row.type,
-        targetLessonId: row.targetLessonId,
-        reason: row.reason,
-        recommendedAt: row.recommendedAt,
-        targetCompleted: row.targetCompleted,
-    };
-}
-
-function decodeLessonGuidance(value: unknown): B6LessonGuidance {
-    const row = object(value, ['lessonId', 'unmasteredPrerequisiteSkillIds']);
-    if (typeof row.lessonId !== 'string' || !uuid.test(row.lessonId)) {
-        throw protocolError();
-    }
-    return {
-        lessonId: row.lessonId,
-        unmasteredPrerequisiteSkillIds: decodeUuidArray(row.unmasteredPrerequisiteSkillIds),
-    };
-}
-
-function decodeAdaptiveGuidance(value: unknown): B6AdaptiveGuidance {
-    const row = object(value, [
-        'courseId',
-        'adaptiveEnabled',
-        'placementOffered',
-        'placementQuizId',
-        'currentRecommendation',
-        'lessons',
-    ]);
-    if (
-        typeof row.courseId !== 'string' ||
-        !uuid.test(row.courseId) ||
-        typeof row.adaptiveEnabled !== 'boolean' ||
-        typeof row.placementOffered !== 'boolean' ||
-        (row.placementQuizId !== null &&
-            (typeof row.placementQuizId !== 'string' || !uuid.test(row.placementQuizId))) ||
-        (row.currentRecommendation !== null && typeof row.currentRecommendation !== 'object') ||
-        !Array.isArray(row.lessons)
-    ) {
-        throw protocolError();
-    }
-    return {
-        courseId: row.courseId,
-        adaptiveEnabled: row.adaptiveEnabled,
-        placementOffered: row.placementOffered,
-        placementQuizId: row.placementQuizId as string | null,
-        currentRecommendation: row.currentRecommendation
-            ? decodeCurrentRecommendation(row.currentRecommendation)
-            : null,
-        lessons: row.lessons.map(decodeLessonGuidance),
-    };
-}
-
-function decodeCourseLessonTitles(value: unknown): { courseTitle: string; lessons: MasteryLessonTitleEntry[] } {
-    const row = object(value, [
-        'id',
-        'title',
-        'description',
-        'instructorId',
-        'instructorDisplayName',
-        'prerequisiteDescription',
-        'syllabus',
-    ]);
-    if (typeof row.title !== 'string' || !Array.isArray(row.syllabus)) {
-        throw protocolError();
-    }
-    const lessons: MasteryLessonTitleEntry[] = [];
-    for (const ch of row.syllabus) {
-        if (!isRecord(ch) || !Array.isArray(ch.lessons)) throw protocolError();
-        for (const l of ch.lessons) {
-            if (!isRecord(l) || typeof l.id !== 'string' || typeof l.title !== 'string') {
-                throw protocolError();
-            }
-            lessons.push({ id: l.id, title: l.title });
+const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+const time = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v));
+export function b6ReadMasteryMap(courseId: string, learnerId: string, options: ReadOptions = {}): Promise<MasteryMapResponse> {
+    return request(`/courses/${encodeURIComponent(courseId)}/mastery-map`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: value => {
+        const row = object(value, ['courseId', 'learnerId', 'adaptiveEnabled', 'skills']);
+        if (!id(row.courseId) || row.courseId.toLowerCase() !== courseId.toLowerCase() || !id(row.learnerId) || row.learnerId.toLowerCase() !== learnerId.toLowerCase() || typeof row.adaptiveEnabled !== 'boolean' || !Array.isArray(row.skills)) throw protocolError();
+        const skills = row.skills.map((v): MasterySkillResponse => {
+            const s = object(v, ['id','name','description','state','prerequisiteSkillIds','relatedLessonIds','latestScore','latestAssessedAt']);
+            if (!id(s.id) || !text(s.name) || s.description !== null && !text(s.description) || !['unknown','learning','mastered','weak'].includes(s.state as string)
+                || !ids(s.prerequisiteSkillIds) || !ids(s.relatedLessonIds) || s.prerequisiteSkillIds.some(p => p.toLowerCase() === (s.id as string).toLowerCase())
+                || s.latestScore !== null && (typeof s.latestScore !== 'number' || !Number.isFinite(s.latestScore) || s.latestScore < 0 || s.latestScore > 100)
+                || s.latestAssessedAt !== null && !time(s.latestAssessedAt) || (s.latestScore === null) !== (s.latestAssessedAt === null)) throw protocolError();
+            return s as unknown as MasterySkillResponse;
+        });
+        if (!ids(skills.map(s => s.id))) throw protocolError();
+        const byId = new Map(skills.map(s => [s.id.toLowerCase(), s]));
+        const done = new Set<string>(), visiting = new Set<string>();
+        function visit(key: string) {
+            if (visiting.has(key)) throw protocolError();
+            if (done.has(key)) return;
+            const s = byId.get(key); if (!s) throw protocolError();
+            visiting.add(key); s.prerequisiteSkillIds.forEach(p => visit(p.toLowerCase())); visiting.delete(key); done.add(key);
         }
-    }
-    return { courseTitle: row.title, lessons };
+        skills.forEach(s => visit(s.id.toLowerCase()));
+        return { courseId: row.courseId, learnerId: row.learnerId, adaptiveEnabled: row.adaptiveEnabled, skills };
+    } });
 }
-
-function decodeCourseProgressStatuses(value: unknown): MasteryLessonProgressStatus[] {
-    if (!isRecord(value) || !Array.isArray(value.lessons)) throw protocolError();
-    return value.lessons.map((l) => {
-        const row = object(l, ['lessonId', 'completed', 'masterySkipped']);
-        if (
-            typeof row.lessonId !== 'string' ||
-            typeof row.completed !== 'boolean' ||
-            typeof row.masterySkipped !== 'boolean'
-        ) {
-            throw protocolError();
+export function b6ReadAdaptiveGuidance(courseId: string, options: ReadOptions = {}): Promise<AdaptiveGuidanceResponse> {
+    return request(`/courses/${encodeURIComponent(courseId)}/adaptive-guidance`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: value => {
+        const r = object(value, ['courseId','adaptiveEnabled','placementOffered','placementQuizId','currentRecommendation','lessons']);
+        if (!id(r.courseId) || r.courseId.toLowerCase() !== courseId.toLowerCase() || typeof r.adaptiveEnabled !== 'boolean' || typeof r.placementOffered !== 'boolean'
+            || r.placementQuizId !== null && !id(r.placementQuizId) || r.placementOffered !== (r.placementQuizId !== null) || !Array.isArray(r.lessons)) throw protocolError();
+        const lessons = r.lessons.map(v => { const l = object(v, ['lessonId','unmasteredPrerequisiteSkillIds']); if (!id(l.lessonId) || !ids(l.unmasteredPrerequisiteSkillIds)) throw protocolError(); return {lessonId:l.lessonId, unmasteredPrerequisiteSkillIds:l.unmasteredPrerequisiteSkillIds}; });
+        if (!ids(lessons.map(l => l.lessonId))) throw protocolError();
+        let currentRecommendation: AdaptiveGuidanceResponse['currentRecommendation'] = null;
+        if (r.currentRecommendation !== null) {
+            const c = object(r.currentRecommendation,['type','targetLessonId','reason','recommendedAt','targetCompleted']);
+            if (c.type !== 'continue' && c.type !== 'remedial' || !id(c.targetLessonId) || !text(c.reason) || !time(c.recommendedAt) || typeof c.targetCompleted !== 'boolean'
+                || c.targetCompleted && c.type !== 'remedial' || !lessons.some(l => l.lessonId.toLowerCase() === (c.targetLessonId as string).toLowerCase())) throw protocolError();
+            currentRecommendation = c as unknown as NonNullable<AdaptiveGuidanceResponse['currentRecommendation']>;
         }
-        return {
-            lessonId: row.lessonId,
-            completed: row.completed,
-            masterySkipped: row.masterySkipped,
-        };
-    });
-}
-
-/** CT33 (b6ReadMasteryMap): Read course skills, prerequisites, and stored learner mastery states. */
-export function readMasteryMap(
-    courseId: string,
-    options: MasteryRequestOptions = {}
-): Promise<B6MasteryMap> {
-    return request(`/courses/${encodeURIComponent(courseId)}/mastery-map`, {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeMasteryMap,
-    });
-}
-
-/** CT33 (b6ReadAdaptiveGuidance): Read placement offer, visible current recommendation, and lesson warnings. */
-export function readAdaptiveGuidance(
-    courseId: string,
-    options: MasteryRequestOptions = {}
-): Promise<B6AdaptiveGuidance> {
-    return request(`/courses/${encodeURIComponent(courseId)}/adaptive-guidance`, {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeAdaptiveGuidance,
-    });
-}
-
-/** Mastery-scoped read of published course syllabus titles (CT16-FINAL F1 isolation). */
-export function readCourseLessonTitlesForMap(
-    courseId: string,
-    options: MasteryRequestOptions = {}
-): Promise<{ courseTitle: string; lessons: MasteryLessonTitleEntry[] }> {
-    return request(`/courses/${encodeURIComponent(courseId)}`, {
-        ...options,
-        method: 'GET',
-        auth: 'public',
-        expectedStatus: 200,
-        decode: decodeCourseLessonTitles,
-    });
-}
-
-/** Mastery-scoped read of lesson completion status for related lessons (CT16-FINAL F1 isolation). */
-export function readCourseProgressForMap(
-    courseId: string,
-    options: MasteryRequestOptions = {}
-): Promise<MasteryLessonProgressStatus[]> {
-    return request(`/courses/${encodeURIComponent(courseId)}/progress`, {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeCourseProgressStatuses,
-    });
+        if (!r.adaptiveEnabled && (r.placementOffered || currentRecommendation || lessons.some(l => l.unmasteredPrerequisiteSkillIds.length))) throw protocolError();
+        return {courseId:r.courseId,adaptiveEnabled:r.adaptiveEnabled,placementOffered:r.placementOffered,placementQuizId:r.placementQuizId as string|null,currentRecommendation,lessons};
+    } });
 }

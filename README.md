@@ -31,6 +31,13 @@ Adaptive learning is rule-based inside the Java backend. It uses no ML model,
 external AI inference service or separate Python service. Python Fundamentals is
 sample course content, not the backend language.
 
+**IN15 branch update — 29 November 2026:** [PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)
+implements all four approved notification subscriptions (CT26–CT29). They run after
+producer commit in separate transactions, with deterministic identities and current
+visibility/admission checks. The [IN15 verification record](docs/testing.md#in15-full-scope-author-verification--29-november-2026)
+distinguishes local author evidence from independent review, CI, QA06, protected
+integration and operational/release gates. The dated snapshot below remains historical.
+
 ## Quick links
 
 | Resource | Where to start |
@@ -55,7 +62,7 @@ publication and deployment are separate states.
 | Assessment | Question-bank and quiz authoring/publication APIs; internal quiz grading service | Learner attempt/submission flow, assignments and grading UI. |
 | Adaptive | Skill-graph APIs, mastery calculation and mastery/history write persistence | End-to-end quiz-to-mastery execution, routing, placement, insights and learner Mastery Map. |
 | Interaction and admin | Domain representations; service/API scaffolds | Q&A, notifications, reports and administration features. |
-| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home and My courses; Light, Dark and System themes | Lesson, assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
+| Frontend | Landing page, sign-in/registration/recovery, read-only Profile, catalogue/detail, Learner home, My courses, Course workspace and Lesson reader with protected materials/progress/resume; Light, Dark and System themes | Assessment, mastery, Instructor and Administrator screens remain sample-data presentations at `/preview`. |
 | Data and storage | Flyway V001–V009; synthetic Users, Courses, Lessons and text materials; local MinIO provisioning | Backend file adapter/delivery and final skill/question/learner-profile datasets. The [sample slides](sample-data/README.md#sample-materials) are repository-only. |
 
 The [OpenAPI document](docs/api/openapi.yaml) contains both implemented and future
@@ -81,6 +88,15 @@ orchestration, AD08 settings, Admin reporting orchestration and frontend deliver
 remain separate. The additional CO06 Administrator admission companion is in
 active PR #312. See the [author verification and limitations](docs/testing.md#ad16-and-course-scope-author-verification--28-november-2026).
 Independent review, protected integration and deployment are not claimed.
+
+**AD13/AD10 branch update — 29 November 2026:** [PR #321](https://github.com/chi-thanh-nguyen/codemastery/pull/321)
+connects quiz submission and expiry finalization to Adaptive: mastery of exactly
+the assessed skills, test-out progress and explainable recommendation history
+commit or roll back with the quiz result, and a placement diagnostic initializes
+its captured skills through the same path. See the [author verification and
+limitations](docs/testing.md#pr-321-ad13-and-ad10-completion-and-author-self-audit--29-november-2026).
+Independent review, QA acceptance, operational-risk acceptance, protected
+integration and deployment are not claimed.
 
 ### Releases and deployment
 
@@ -236,6 +252,12 @@ The frontend visual reference and its non-reuse boundaries are credited in
 recorded in the [sample-data guide](sample-data/README.md#content-provenance).
 
 ## AI and third-party service disclosure
+
+OpenAI Codex reconciled and verified IN15 in PR #320: contract/source inspection,
+main integration, caller/subscriber guards, PostgreSQL transaction and concurrency
+tests, documentation and author-side audit. Original listener/unit-test work used
+Claude as disclosed by the contributor. This records AI-assisted development, not
+an independent approval or a change to the rule-based runtime.
 
 OpenAI Codex assisted the AS09 completion in PR #297: source/contract inspection,
 bounded Auth/Course implementation, regression testing, runtime-privilege

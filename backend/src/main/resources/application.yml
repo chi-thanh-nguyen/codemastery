@@ -113,13 +113,19 @@ codemastery:
     secret-key: ${STORAGE_SECRET_KEY}
     path-style-access: ${STORAGE_PATH_STYLE_ACCESS:true}
 
-  interaction:
-    deadline-reminder:
-      fixed-delay: ${DEADLINE_REMINDER_DELAY:PT15M}       # how often upcoming deadlines are checked
-      lead-time: ${DEADLINE_REMINDER_LEAD_TIME:PT24H}     # notify when a deadline is closer than this
-
 # ADR007 §3.2: explicit operator inputs, validated even when disabled; no production defaults.
 app:
+  # ADR012 §3.5: required even when disabled; no production defaults.
+  deadline-reminder:
+    enabled: ${APP_DEADLINE_REMINDER_ENABLED}
+    delay-ms: ${APP_DEADLINE_REMINDER_DELAY_MS}
+    lead-minutes: ${APP_DEADLINE_REMINDER_LEAD_MINUTES}
+    batch-size: ${APP_DEADLINE_REMINDER_BATCH_SIZE}
+  adaptive:
+    settings:
+      # ADR005 §17: administrative work, no history replay or external I/O.
+      statement-timeout-ms: ${ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS:2000}
+      transaction-timeout-ms: ${ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS:10000}
   quiz:
     auto-submit:
       enabled: ${APP_QUIZ_AUTO_SUBMIT_ENABLED}

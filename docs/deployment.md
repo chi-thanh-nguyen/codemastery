@@ -5865,3 +5865,73 @@ query over `lessons` and `chapters` inside the admitted snapshot. Its required
 SELECT columns are already granted by the effective matrix; r18 and every other
 privilege row remain unchanged. Restricted-role regression evidence belongs to
 the remediation record in `docs/testing.md`, not to actual VM provisioning.
+
+
+### CT17-P6-PRIVILEGES-2026-11-29-r19 — AD08 adaptive settings (29 November 2026)
+
+**DELEGATED_APPROVED.** OpenAI Codex selected this consumer revision under the
+Project Leader/Owner's explicit PR #314 full AD08 completion instruction, including
+runtime-privilege changes and delegated technical decisions. It supersedes only
+r12's `courses` row, adding UPDATE on exactly the two fields written by AD08's
+Course-owned compare-and-set. ADR012 §19.2 expressly includes both columns.
+The existing `id` UPDATE supports Course-root locking; ownership and deletion
+restrictions remain unchanged. This is delegated technical approval, not personal
+Leader review, independent acceptance, production provisioning or deployment.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `courses` (course) | SELECT, INSERT; UPDATE (id, title, description, prerequisite_description, publication_status, adaptive_enabled, adaptive_settings) | CO14 guarded atomic settings replacement for AD08; existing CO06/root operations retained |
+
+The exact matrix, deployment allow/deny probes, contract check, PostgreSQL
+containment suite and real-backend HTTP qualification change together. No new
+relation, migration, ownership transfer, DELETE, DDL, grant option or future-object
+grant is added. No grant is applied to a shared or production database by this PR.
+Settings use transaction-local statement and transaction deadlines as recorded
+in ADR005 §17; a hard transaction deadline terminates its PostgreSQL connection,
+which the pool must discard. Reconciliation after uncertain commit remains required.
+Executed local qualification and unexecuted VM obligations are in `docs/testing.md`.
+
+**AD13 quiz execution (PR #321, 29 November 2026): no new revision.** ADR016 §7's
+real-backend quiz-submission case now runs in
+`infrastructure/vm/tests/test-runtime-real-backend-privileges.sh` under the
+restricted runtime login: Attempt grading (r15), the mastery upsert and execution
+reads (r8), CO15 Enrollment/progress participation (r11), history INSERT and the
+execution history read (r18) and the Course root (r19's retained `id` UPDATE). The
+ADR011 §24 mapping-ancestry assertion reuses the existing `lessons`/`chapters`
+SELECT, like §22. The effective matrix is unchanged; no grant is applied to a
+shared or production database. Executed evidence and limits are in `docs/testing.md`.
+
+### IN08 runtime configuration and privilege compatibility — 29 November 2026
+
+PR #323 implements `CT38-DEADLINE-REMINDERS-2026-11-15-r1`. Every backend launch
+must supply explicit `APP_DEADLINE_REMINDER_ENABLED`,
+`APP_DEADLINE_REMINDER_DELAY_MS`, `APP_DEADLINE_REMINDER_LEAD_MINUTES` and
+`APP_DEADLINE_REMINDER_BATCH_SIZE`, even when disabled. Enablement is exactly
+`true`/`false`; numeric inputs are 1..2147483647 (milliseconds, minutes, rows).
+No production values/defaults are selected. The two obsolete duration inputs are
+removed. Existing operator files must be updated before starting this revision;
+no real environment, credential or deployment was accessed by this task.
+
+Reminders and quiz expiry use separate one-thread Spring-managed schedulers.
+Fixed-delay runs do not overlap within a process; each Assignment owns a separate
+read-write READ COMMITTED transaction, with Assignment `FOR SHARE` admission first.
+Course/Lesson/membership reads remain unlocked snapshots. IN07 fan-out uses one
+fixed-size SQL statement with bound arrays, ordered UUID insertion and conflict
+ignore, retaining caller atomicity and the previous JPA flush semantics.
+
+No migration or privilege extension is necessary: the effective CT17-P6 r19 matrix
+already permits the Assessment/Course reads, Assignment row lock, and notification
+INSERT/SELECT used here (r13 notifications, r16 AS09, subsequent extensions retained).
+The committed real-backend privilege suite enables reminders on an isolated fixture
+Course and checks recipient eligibility, exact derived IDs, newly joined learners,
+a changed deadline, absence of permission failures and unchanged complete grants.
+The [IN08 ledger](testing.md#in08-pr-323-author-verification--29-november-2026)
+records actual author-side results; this is no production scheduler timing/pool
+qualification, deployment authorization, independent acceptance, or QA06 completion.
+
+IN08's rendered-Compose follow-up also compares all four reminder settings and the
+three existing quiz-expiry settings with their validated authoritative env-file
+values. An allowed environment name alone does not admit a missing, invalid, or
+different rendered value from an override. Diagnostics name keys only. This uses
+the existing deployed-binding policy and introduces no operator tuning value or
+privilege change; see IN08-F10 in the testing ledger.

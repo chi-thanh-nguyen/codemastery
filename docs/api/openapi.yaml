@@ -1203,7 +1203,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: reference 409 has code-owned public detail \"A referenced skill cannot be deleted.\", including Question/mastery FK refusals without database diagnostics.",
         "security": [
           {
             "bearerAuth": []
@@ -1259,7 +1259,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1269,7 +1269,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: code-owned public detail is \"A skill cannot be its own prerequisite.\" for self-edge 400 and \"This prerequisite would create a cycle.\" for cycle 409; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1334,7 +1334,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1342,7 +1342,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: self-edge 400 has code-owned public detail \"A skill cannot be its own prerequisite.\"; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1404,7 +1404,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1476,7 +1476,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1546,7 +1546,7 @@
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1556,7 +1556,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Approved, not implemented.",
+        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -1616,7 +1616,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
       },
       "put": {
@@ -1624,7 +1624,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Approved, not implemented.",
+        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate. Malformed conditional headers follow Course ownership/concealment; missing If-Match requires no stored-policy validation. Repeated wildcard values are malformed. Settings-only finite PostgreSQL deadlines and precommit cancellation checks follow ADR005 section 17. FE18-N7-2026-11-29-r1 (ADR005 section 18): frontend admission is limited to the code-owned threshold-freeze messages, the fixed configuration-busy message, and the bounded ordered readiness condition/count grammar. No arbitrary detail, diagnostic, extension or field message is exposed.",
         "security": [
           {
             "bearerAuth": []
@@ -1751,7 +1751,7 @@
             }
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -1949,6 +1949,7 @@
         },
         "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
         "parameters": [
+          {"name": "courseId", "in": "query", "required": false, "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.", "style": "form", "explode": true, "schema": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}},
           {
             "in": "query",
             "name": "page",
@@ -4370,7 +4371,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4398,7 +4399,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4431,7 +4432,7 @@
             "$ref": "#/components/responses/B3Conflict"
           },
           "200": {
-            "description": "Existing active Attempt; no new timer/number; specification only, NOT IMPLEMENTED.",
+            "description": "Existing active Attempt; no new timer/number; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4446,7 +4447,7 @@
             }
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       },
       "get": {
@@ -4454,7 +4455,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4501,7 +4502,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4531,7 +4532,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4541,7 +4542,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4578,7 +4579,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4608,7 +4609,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4618,7 +4619,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4655,7 +4656,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4688,7 +4689,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -4708,7 +4709,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 approves synchronous in-transaction event execution, but AS12 and AD13 code are not delivered in this PR. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 synchronous in-transaction event execution is implemented through QuizSubmittedEventListener and MasteryUpdateService; exceptions roll back the enclosing Assessment unit. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4745,7 +4746,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4778,7 +4779,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -4798,7 +4799,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4835,7 +4836,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4868,7 +4869,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -4878,7 +4879,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4915,7 +4916,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4948,7 +4949,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
       }
     },
@@ -7889,7 +7890,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7936,7 +7937,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7963,7 +7964,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -7973,7 +7974,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Authentication precedes malformed media type/path/query, then role and Course existence, then body validation. A missing Course is 404 even with an invalid body. Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7992,7 +7993,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8025,7 +8026,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -8045,7 +8046,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Reports with one status (default open), ordered createdAt ascending, then id; post content is shown verbatim as plain text, including hidden posts. CT32-QUEUE/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Reports with one status (default open), ordered createdAt ascending, then id; post content is shown verbatim as plain text, including hidden posts. CT32-QUEUE/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN21; author verification does not establish independent acceptance or protected integration. ADR012 §12 error precedence and no-store apply to all responses; unknown or repeated query parameters are rejected.",
         "security": [
           {
             "bearerAuth": []
@@ -8087,7 +8088,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Moderation report page.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8114,7 +8115,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
       }
     },
@@ -8124,7 +8125,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). On an open report only (else 409). hide: hides the post or the Lesson and resolves every open report on that target, one audit row each; dismiss: dismisses only this report. Statuses never reopen; nothing is deleted. CT32-HIDE/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). On an open report only (else 409). hide: hides the post or the Lesson and resolves every open report on that target, one audit row each; dismiss: dismisses only this report. Statuses never reopen; nothing is deleted. CT32-HIDE/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN21; author verification does not establish independent acceptance or protected integration. ADR012 §12 error precedence and no-store apply to all responses; unknown or repeated query parameters are rejected.",
         "security": [
           {
             "bearerAuth": []
@@ -8143,7 +8144,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed moderation decision.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8179,7 +8180,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
+        "x-implementation-status": "IMPLEMENTED",
         "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
         "requestBody": {
           "required": true,
@@ -11892,7 +11893,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -11946,7 +11947,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -12013,7 +12014,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S",
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
             "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           },
           "parentPostId": {
@@ -12076,7 +12077,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -12102,7 +12103,7 @@
           "reason": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S",
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
             "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           }
         },
@@ -12478,7 +12479,7 @@
           "reason": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -13635,7 +13636,7 @@
   "x-batch-03-contracts": {
     "decisionReference": "../decisions/007-batch-03-contract-approvals.md",
     "status": "DELEGATED_APPROVED",
-    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED",
     "checkpoints": [
       "CT23.questions",
       "CT23.composition",
@@ -13655,8 +13656,8 @@
     "retainedGates": [
       "Independent review, required CI and protected integration",
       "AS08 implementation authorized in PR #296; independent acceptance and downstream consumers remain separate",
-      "CT08.execution and CT22.atomic approved by ADR011; AS12 publication and AD13 runtime integration remain absent",
-      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10/AD13 initialization and guidance remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
+      "CT08.execution and CT22.atomic approved by ADR011; AS12 synchronous publication (#302), AD13 atomic execution (#321) and AD10 initialization (#321) have implementations. Independent configured-Adaptive qualification and Leader risk acceptance remain separate",
+      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10 initialization (#321), AD13 execution (#321) and AD16 guidance have implementations; independent acceptance and downstream diagnostic UI remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
       "Configuration values and scheduler/deadline/privilege qualification"
     ],
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #230 merged ADR007 as 3eeacc8 on 9 November 2026. The retained gate naming CT08.execution/failure/verification-plan and CT22.atomic as pending is historical: ADR011 approved them (PR #236, c80fda9). CT25 is approved in ADR011 and CT28 in ADR012 (PR #244, open). No approving review is recorded for these merges."

@@ -130,6 +130,27 @@ class EnrollmentServiceTest {
             assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transactional.propagation());
         }
     }
+    @Test void joinedLearnerIdsReturnsAnImmutableSetReadFromTheRepositoryOnly() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of(course, java.util.Set.of(a, b)));
+        var ids = service.joinedLearnerIds(course);
+        assertEquals(java.util.Set.of(a, b), ids);
+        assertThrows(UnsupportedOperationException.class, () -> ids.add(UUID.randomUUID()));
+        verify(repository).joinedLearnerIds(java.util.List.of(course)); verifyNoMoreInteractions(repository); verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsIsEmptyForAMissingCourseAndRejectsANullId() {
+        when(repository.joinedLearnerIds(java.util.List.of(course))).thenReturn(java.util.Map.of());
+        assertEquals(java.util.Set.of(), service.joinedLearnerIds(course));
+        assertThrows(IllegalArgumentException.class, () -> service.joinedLearnerIds(null));
+        verifyNoInteractions(identities, access);
+    }
+    @Test void joinedLearnerIdsRequiresTheCallersTransaction() throws Exception {
+        var transactional = EnrollmentService.class.getMethod("joinedLearnerIds", UUID.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertTrue(transactional.readOnly());
+        assertEquals(org.springframework.transaction.annotation.Isolation.DEFAULT, transactional.isolation());
+        assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transactional.propagation());
+    }
     @Test void membershipReadUsesApprovedVisibilityCheckBeforeLookingUpCurrentLearner() {
         learner(); doThrow(new ResourceNotFoundException("Unavailable")).when(access).requireEnrolmentEligibility(course);
         assertThrows(ResourceNotFoundException.class, () -> service.membership(course)); verifyNoInteractions(repository);
@@ -180,8 +201,31 @@ class EnrollmentServiceTest {
     @Test void joinedLearnerProducerHasOnlyTheBoundedProductionCallers() throws Exception {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
-                "modules/interaction/application/service/DeadlineReminderScheduler.java",
-                "modules/interaction/application/service/NotificationEventListener.java");
+                "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded");
+        assertJoinedLearnerCallers(root, allowed);
+    }
+
+    @Test void joinedLearnerCallerGuardRejectsOtherMethodsFilesAndReferences(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var caller = root.resolve(java.nio.file.Path.of("approved", "Caller.java"));
+        java.nio.file.Files.createDirectories(caller.getParent());
+        var allowed = java.util.Set.of("approved/Caller.java#graded");
+        for (String use : java.util.List.of("service.joinedLearnerIds(id);", "Object ref = service::joinedLearnerIds;")) {
+            String source = "class Caller { void graded() { " + use + " } }\r\n";
+            java.nio.file.Files.writeString(caller, source);
+            assertJoinedLearnerCallers(root, allowed);
+            java.nio.file.Files.writeString(caller, source.replace("void graded()", "void published()"));
+            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            java.nio.file.Files.writeString(caller, source);
+            var other = root.resolve(java.nio.file.Path.of("other", "Caller.java"));
+            java.nio.file.Files.createDirectories(other.getParent()); java.nio.file.Files.writeString(other, source);
+            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            java.nio.file.Files.delete(other);
+        }
+    }
+
+    private static void assertJoinedLearnerCallers(java.nio.file.Path root, java.util.Set<String> allowed) throws Exception {
         try (var files = java.nio.file.Files.walk(root);
              var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
             var paths = files.filter(p -> p.toString().endsWith(".java")).toList();
@@ -202,8 +246,14 @@ class EnrollmentServiceTest {
                     }
                 }.scan(unit, null);
                 new com.sun.source.util.TreeScanner<Void, Void>() {
+                    private String enclosingMethod;
+                    @Override public Void visitMethod(com.sun.source.tree.MethodTree node, Void unused) {
+                        String previous = enclosingMethod; enclosingMethod = node.getName().toString();
+                        try { return super.visitMethod(node, unused); } finally { enclosingMethod = previous; }
+                    }
                     private void check(String name) {
-                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path), () -> "Unapproved CT22 joined-learner caller: " + path);
+                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path) || allowed.contains(path + "#" + enclosingMethod),
+                                () -> "Unapproved CT22 joined-learner caller: " + path + "#" + enclosingMethod);
                     }
                     @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
                         var select = node.getMethodSelect();

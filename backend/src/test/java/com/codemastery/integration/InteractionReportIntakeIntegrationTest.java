@@ -121,6 +121,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanup() {
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        requireSharedPostgresqlIsolation();
         jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?,?)", USERS.toArray());
         jdbc.update("DELETE FROM public.content_reports WHERE reporter_id IN (?,?,?,?,?)", USERS.toArray());
         jdbc.update("DELETE FROM public.discussion_posts WHERE author_id IN (?,?,?,?,?) AND parent_post_id IS NOT NULL", USERS.toArray());
@@ -543,7 +544,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
     @Test
     void concurrentHideSerializesReplyAndDismissalWithoutDeadlock() throws Exception {
         UUID report = report(QUESTION);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+        var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(3));
         var replyPid = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
         var dismissPid = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
         var hidden = new java.util.concurrent.CountDownLatch(1);
@@ -574,13 +575,13 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
             org.junit.jupiter.api.Assertions.assertInstanceOf(com.codemastery.common.exception.ResourceNotFoundException.class, replyFailure.getCause());
             var dismissFailure = org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.ExecutionException.class, () -> dismiss.get(10, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(org.springframework.http.HttpStatus.CONFLICT, ((com.codemastery.common.exception.BusinessRuleException) dismissFailure.getCause()).getStatus());
-        } finally { commit.countDown(); pool.shutdownNow(); }
+        } finally { commit.countDown(); shutdownWorkers(pool); }
     }
 
     @Test
     void replyShareLockCommitsBeforeAWaitingHideAndBothRowsRemainAtomic() throws Exception {
         UUID report = report(QUESTION);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
         var hidePid = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
         var inserted = new java.util.concurrent.CountDownLatch(1);
         var commit = new java.util.concurrent.CountDownLatch(1);
@@ -606,7 +607,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
             assertEquals(1, committedCount("notifications"));
             signIn(LEARNER, com.codemastery.modules.auth.domain.model.Role.LEARNER);
             org.junit.jupiter.api.Assertions.assertTrue(discussions.list(LESSON, 0, 20).content().isEmpty());
-        } finally { commit.countDown(); pool.shutdownNow(); }
+        } finally { commit.countDown(); shutdownWorkers(pool); }
     }
 
     @Test
@@ -625,7 +626,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
     @Test
     void simultaneousHidesOnDifferentReportsOfOneTargetResolveOnce() throws Exception {
         UUID first = report(QUESTION), second = report(QUESTION);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
         var locked = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         var secondPid = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
@@ -651,7 +652,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
                     () -> loser.get(10, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(org.springframework.http.HttpStatus.CONFLICT, ((com.codemastery.common.exception.BusinessRuleException) failure.getCause()).getStatus());
             assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM public.content_reports WHERE status='resolved'", Integer.class));
-        } finally { release.countDown(); pool.shutdownNow(); }
+        } finally { release.countDown(); shutdownWorkers(pool); }
     }
 
     @Test
@@ -741,7 +742,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
     @Test
     void dismissFirstRevalidatesSelectedReportAfterLockWait() throws Exception {
         UUID selected = report(QUESTION), other = report(QUESTION);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2));
         var locked = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         var waiterPid = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
@@ -773,7 +774,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
             assertEquals("dismissed", reportRepository.findById(selected).orElseThrow().getStatus().getCode());
             assertEquals("open", reportRepository.findById(other).orElseThrow().getStatus().getCode());
             org.junit.jupiter.api.Assertions.assertFalse(posts.findById(QUESTION).orElseThrow().isHidden());
-        } finally { release.countDown(); pool.shutdownNow(); }
+        } finally { release.countDown(); shutdownWorkers(pool); }
     }
 
     @Test

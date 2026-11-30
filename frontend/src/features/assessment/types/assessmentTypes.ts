@@ -1,7 +1,8 @@
 /*
  * Presentation view models for assessment screens (S9–S13). NOT API contracts:
- * The wire contracts below are separate from presentation views. AS09 implements
- * CT10 assignment/submission and CT09 protected file endpoints; screens remain separate. The backend is the authority for time
+ * The wire contracts below are separate from presentation views. CT04/CT10/CT23,
+ * CT08 publication and CT09 file delivery have backend implementations; independent
+ * acceptance and operational qualification remain separate. The backend owns time
  * limits, expiry, attempt numbering, scoring and submission acceptance.
  */
 import type { MasteryState } from '../../../shared/components/StatusPill';
@@ -25,6 +26,107 @@ export interface SubmissionView { fileName: string; submittedAtLabel: string; gr
 
 export const quizKindLabel: Record<QuizKind, string> = { diagnostic: 'Placement diagnostic', practice: 'Practice quiz', test: 'Test' };
 
+export interface B3QuizSummary {
+    id: string;
+    courseId: string;
+    title: string;
+    kind: QuizKind;
+    timeLimitSeconds: number;
+    published: boolean;
+    questionCount: number;
+}
+
+export interface B3QuizSummaryPage {
+    content: B3QuizSummary[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+}
+
+export interface B3AttemptQuestion {
+    questionId: string;
+    position: number;
+    prompt: string;
+    kind: QuestionKind;
+    options: string[];
+    selectedOptions: boolean[];
+}
+
+export interface B3Attempt {
+    attemptId: string;
+    quizId: string;
+    courseId: string;
+    attemptNumber: number;
+    startedAt: string;
+    expiresAt: string;
+    status: 'active' | 'overdue';
+    questions: B3AttemptQuestion[];
+}
+
+export interface B3AttemptSummary {
+    attemptId: string;
+    quizId: string;
+    courseId: string;
+    attemptNumber: number;
+    startedAt: string;
+    expiresAt: string;
+    status: 'active' | 'overdue' | 'submitted';
+    submittedAt: string | null;
+    scorePercentage: number | null;
+}
+
+export interface B3AttemptHistory {
+    content: B3AttemptSummary[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+}
+
+export interface B3AttemptResultAnswer {
+    questionId: string;
+    position: number;
+    prompt: string;
+    kind: QuestionKind;
+    options: string[];
+    selectedOptions: boolean[];
+    correct: boolean;
+}
+
+export interface B3AttemptResult {
+    attemptId: string;
+    quizId: string;
+    courseId: string;
+    attemptNumber: number;
+    startedAt: string;
+    expiresAt: string;
+    status: 'submitted';
+    submittedAt: string;
+    scorePercentage: number;
+    answers: B3AttemptResultAnswer[];
+}
+
+export type B3AttemptRead = B3Attempt | B3AttemptResult;
+
+export interface B3AnswerEntry {
+    questionId: string;
+    selectedOptions: boolean[];
+}
+
+export interface B3AnswersWrite {
+    answers: B3AnswerEntry[];
+}
+
+export type SaveMachineState =
+    | 'Saved'
+    | 'Pending'
+    | 'Saving'
+    | 'Checking'
+    | 'Check failed'
+    | 'Reconcile'
+    | 'Time is up'
+    | 'No access';
 /** AS09 wire contracts (OpenAPI B5*). Timestamps retain their exact microsecond text. */
 export interface LearnerAssignmentSummary {
     id: string;
@@ -48,10 +150,3 @@ export interface LearnerAssignment extends Omit<LearnerAssignmentSummary, 'submi
     instructions: string;
     submission: LearnerSubmission | null;
 }
-
-/** CT23 learner summary; shared S10 seam, compatible with FE10's attempt implementation. */
-export interface B3QuizSummary {
-    id: string; courseId: string; title: string; kind: QuizKind;
-    timeLimitSeconds: number; published: boolean; questionCount: number;
-}
-export type B3QuizSummaryPage = import('../../../shared/types/apiTypes').PageResponse<B3QuizSummary>;

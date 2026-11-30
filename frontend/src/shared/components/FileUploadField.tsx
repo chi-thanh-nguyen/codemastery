@@ -60,7 +60,7 @@ export function FileUploadField({ label, requirements, state, onSelect, disabled
 
 
 /** CT37.widget: authenticated Blob, server filename, transient object URL; no navigation/token URL. */
-export function FileDownloadButton({ load, disabled, label = 'Download PDF', onDownloaded }: { load: (signal: AbortSignal) => Promise<BinaryDownload>; disabled?: boolean; label?: string; onDownloaded?: () => void }) {
+export function FileDownloadButton({ load, disabled, label = 'Download PDF', onDownloaded, isCurrent }: { load: (signal: AbortSignal) => Promise<BinaryDownload>; disabled?: boolean; label?: string; onDownloaded?: () => void; isCurrent?: () => boolean }) {
     const work = useRef<AbortController | null>(null);
     const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
     useEffect(() => () => { work.current?.abort(); work.current = null; }, []);
@@ -69,14 +69,14 @@ export function FileDownloadButton({ load, disabled, label = 'Download PDF', onD
         const controller = new AbortController(); work.current = controller; setBusy(true); setMessage('Downloading…');
         try {
             const file = await load(controller.signal);
-            if (controller.signal.aborted || work.current !== controller) return;
+            if (controller.signal.aborted || work.current !== controller || isCurrent?.() === false) return;
             const url = URL.createObjectURL(file.blob);
             try {
                 const anchor = document.createElement('a'); anchor.href = url; anchor.download = file.filename;
                 document.body.append(anchor); try { anchor.click(); } finally { anchor.remove(); }
                 setMessage('Download ready.'); onDownloaded?.();
             } finally { URL.revokeObjectURL(url); }
-        } catch { if (!controller.signal.aborted) setMessage('The download could not be completed. Try again.'); }
+        } catch { if (!controller.signal.aborted && isCurrent?.() !== false) setMessage('The download could not be completed. Try again.'); }
         finally { if (work.current === controller) { work.current = null; setBusy(false); } }
     }
     return <Box><Button variant="outlined" disabled={disabled || busy} onClick={() => void download()}>{label}</Button><Typography role="status" variant="caption" sx={{ display: 'block' }}>{message}</Typography></Box>;

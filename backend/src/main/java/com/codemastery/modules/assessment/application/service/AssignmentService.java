@@ -128,7 +128,7 @@ public class AssignmentService {
     }
 
     /** Actorless producer read; only DeadlineReminderScheduler may discover candidates (ADR012 §3.3). */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public List<ReminderCandidate> findReminderCandidates(Instant now, Instant windowEnd, ReminderCursor after, int limit) {
         Objects.requireNonNull(now, "now");
         Objects.requireNonNull(windowEnd, "windowEnd");

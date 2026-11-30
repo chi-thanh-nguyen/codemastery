@@ -311,6 +311,12 @@ export async function confirmRecordedRunner(inventoryFile: string, options: { ti
     }
 }
 
+/** Explicit disposable-test switch only; production scheduler inputs remain operator-owned. */
+export function quizExpiryCase(enabled = process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true') {
+    if (enabled !== 'true' && enabled !== 'false') throw new Error('E2E_QUIZ_AUTO_SUBMIT_ENABLED must be true or false');
+    return { APP_QUIZ_AUTO_SUBMIT_ENABLED: enabled, APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000', APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2' };
+}
+
 export default async function globalSetup() {
     // Ownership was taken by fixtures/lifecycle.py before this runner was started; a run that is
     // not admitted has no inventory to write its resources into and must not create any.
@@ -371,9 +377,10 @@ export default async function globalSetup() {
     let preview: ChildProcess | undefined;
     try {
         // Shared by Compose rendering and backend launch: future CT38 consumers
-        // require all three even when the disposable scheduler is disabled.
+        // require explicit values even when the disposable schedulers are disabled.
         const quizExpiryFixture = {
-            APP_QUIZ_AUTO_SUBMIT_ENABLED: 'false', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000', APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2',
+            ...quizExpiryCase(),
+            APP_DEADLINE_REMINDER_ENABLED: 'false', APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2',
         };
         const secrets = {
             POSTGRES_DB: 'codemastery_e2e', POSTGRES_USER: 'codemastery_e2e', POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
@@ -503,6 +510,7 @@ export default async function globalSetup() {
             E2E_STACK: 'disposable', E2E_BASE_URL: baseUrl, E2E_API_URL: apiUrl,
             E2E_USERNAME: instructor.email, E2E_PASSWORD: instructor.password, E2E_FIXTURE: 'catalogue-fixture.sql',
             E2E_MATERIAL_FILES: '1',
+            E2E_CATALOGUE_LOCK: join(work, 'catalogue.lock'),
         });
         updateInventory(inventoryFile, (record) => observe(record, 'disposable stack ready; fixtures applied'));
         return () => teardown('playwright teardown', preview);

@@ -35,6 +35,34 @@
 > Frontend screens, AD08, Admin orchestration, independent review, protected
 > integration, release and deployment are separate.
 
+> **PR #321 author-side AD13/AD10 completion — 29 November 2026:** Adaptive's
+> `QuizSubmittedEventListener` and `MasteryUpdateService` now execute ADR011 §4
+> inside every manual submission and scheduler finalization unit: strict stored
+> policy, exact latest-evidence counts for the assessed skills only, joined-and-
+> enabled readiness, CO15 test-out participation and AD14 history in one PostgreSQL
+> transaction that commits or rolls back with the quiz result. A placement
+> diagnostic uses the same path (CT25.init), so the Mastery Map and guidance show
+> its result after commit; out-of-scope skills and other learners are untouched,
+> and an unconfigured Course initializes nothing. Persisted mapping targets are
+> proved through Course under the held root before publication filtering
+> (ADR011 §24): valid hidden same-Course mappings stay invisible, foreign or missing
+> targets fail the whole unit. Earlier statements below that AD13 is absent are
+> historical. Independent review, QA03/QA04/QA05 acceptance, §5's pending
+> operational-risk acceptance, protected integration and deployment remain
+> separate. See the PR #321 record in `testing.md`.
+
+> **PR #320 IN15 integration — 29 November 2026:** Interaction now supplies the
+> second approved `QuizSubmittedEvent` subscriber: AFTER_COMMIT, REQUIRES_NEW,
+> fallback disabled. Adaptive remains the sole synchronous in-transaction subscriber;
+> its failures roll back the complete submission unit. Interaction also consumes
+> inserted CT29 recommendation runs: remedial and skip notify; continue does not.
+> Notification failure cannot undo quiz, mastery, progress or history. Source and
+> live-context oracles require both exact identities and reject additional subscribers.
+> IN15 is Issue #187; older references to absent subscribers or “IN17 notification
+> integration” describe historical AD13 evidence. Local author verification is in
+> [the IN15 record](testing.md#in15-full-scope-author-verification--29-november-2026);
+> QA06, independent acceptance, pool-capacity qualification and deployment remain separate.
+
 ## 1. Purpose and Scope
 
 Mastery-Based Adaptive Learning is CodeMastery's selected advanced component:
@@ -715,3 +743,38 @@ and is not persisted. Quiz capture, evidence and mastery mathematics are unchang
 Accepted limitation (Leader, academic Final only): because the latest attempt decides
 with equal question weight, a few correct Easy answers can make a skill Mastered;
 this is disclosed and is not evidence of learning. No result is claimed.
+
+
+## AD08 settings and enablement implementation — 29 November 2026
+
+PR #314 implements Instructor GET/PUT settings through Course's approved CO14
+handoff, with CT03 ownership/concealment, canonical SHA-256 ETags and the effective
+ADR005 r2/N1/R1 conditions. Every requested true revalidates the complete graph,
+published-Lesson mappings and each Course skill's distinct-question coverage under
+the held Course root. Insufficient readiness returns a safe explainable 409;
+corrupt/unavailable providers fail closed. GET reports stored intent, not readiness.
+
+Only normalized weak/mastered threshold changes consult submitted-attempt and any
+stored-mastery existence barriers. Hidden quizzes, all learners/kinds, malformed
+submitted history and explicit Unknown rows freeze thresholds. Equivalent fractions,
+minimum-question changes and same-policy toggles do not reclassify or revoke progress.
+Every request still needs a valid explicit policy; no threshold defaults exist.
+
+ADR005 §17 records settings-only finite PostgreSQL budgets and cancellation semantics;
+CT17-P6 r19 supplies the two Course update columns. OpenAPI and frontend wire types
+are synchronized without FE18 screen activation. `docs/testing.md` records author
+verification. AD13 orchestration remains absent and separate; this implementation
+neither completes the quiz-to-mastery journey nor establishes independent QA04,
+production workload qualification, release or deployment acceptance.
+
+### FE18 Instructor settings consumer — 29 November 2026
+
+FE18 now consumes this AD08 producer in the production Course Skills screen.
+The editor retains a separate draft and paired strong GET body/ETag snapshot,
+sends one deliberate If-Match PUT, and follows acknowledged writes with a fresh
+GET. Readiness is static guidance until the backend evaluates a save; no default
+policy, client readiness computation, mutation replay or learner reclassification
+is added. ADR005 §18 records bounded explainable errors and delegated supporting
+scope; setup/testing record author evidence and limitations. This UI delivery
+does not supply AD13 or establish the complete learner adaptive journey,
+independent acceptance, protected integration or deployment readiness.
