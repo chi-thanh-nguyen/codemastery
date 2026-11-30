@@ -4,6 +4,12 @@ import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { EnrolmentChart } from '../components/EnrolmentChart';
 import { MasteryDistributionChart } from '../components/MasteryDistributionChart';
+import { useEffect, useState } from 'react';
+import { Button } from '@mui/material';
+import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { useAuth } from '../../../auth/hooks/useAuth';
+import { useReportingMetrics } from '../hooks/useReportingMetrics';
+import { readCourseMetrics } from '../api/reportingApi';
 import type { CourseMetricRow, SkillDistributionRow } from '../types/reportingTypes';
 
 export interface ReportingDashboardPageProps { courses: CourseMetricRow[]; selectedCourseId: string; onCourseChange: (courseId: string) => void; distribution: SkillDistributionRow[]; notice?: ReactNode }
@@ -29,4 +35,95 @@ export function ReportingDashboardPage({ courses, selectedCourseId, onCourseChan
             </Box>
         </Box>
     </Page>;
+}
+
+/** Live S23 Platform Overview Dashboard: connects CT13 course metrics and skill mastery distributions. */
+export function LiveReportingDashboardPage() {
+    const auth = useAuth();
+    const {
+        courses,
+        loading,
+        errorStatus,
+        errorMessage,
+        selectedDetail,
+        selectCourseDetail,
+        refresh,
+    } = useReportingMetrics(50);
+
+    const [courseDist, setCourseDist] = useState<SkillDistributionRow[]>([]);
+
+    // Default to first course
+    const firstCourseId = courses[0]?.courseId;
+    const [selectedId, setSelectedId] = useState<string>('');
+
+    useEffect(() => {
+        if (!selectedId && firstCourseId) {
+            setSelectedId(firstCourseId);
+        }
+    }, [selectedId, firstCourseId]);
+
+    useEffect(() => {
+        if (selectedId) {
+            void selectCourseDetail(selectedId);
+        }
+    }, [selectedId, selectCourseDetail]);
+
+    useEffect(() => {
+        if (selectedDetail && selectedDetail.masteryDistribution) {
+            const distRows: SkillDistributionRow[] = selectedDetail.masteryDistribution.map((m) => ({
+                skillId: m.skillId,
+                skillName: m.skillName,
+                counts: {
+                    unknown: m.unknown,
+                    learning: m.learning,
+                    mastered: m.mastered,
+                    weak: m.weak,
+                },
+            }));
+            setCourseDist(distRows);
+        } else {
+            setCourseDist([]);
+        }
+    }, [selectedDetail]);
+
+    if (loading) {
+        return <Page><LoadingView message="Loading metrics dashboard…" /></Page>;
+    }
+
+    if (errorStatus === 403) {
+        return (
+            <Page>
+                <SystemStateView
+                    icon="lock"
+                    title="Access denied"
+                    message="Administrator privileges are required to view reporting metrics."
+                />
+            </Page>
+        );
+    }
+
+    if (errorMessage) {
+        return (
+            <Page>
+                <ErrorView title="Couldn't load metrics" message={errorMessage} onRetry={refresh} />
+            </Page>
+        );
+    }
+
+    const metricRows: CourseMetricRow[] = courses.map((c) => ({
+        courseId: c.courseId,
+        courseTitle: c.title,
+        enrolments: c.joinedLearners,
+        completionRate: c.completionRatePercent ?? 0,
+        averageQuizScore: c.averageQuizScore,
+    }));
+
+    return (
+        <ReportingDashboardPage
+            courses={metricRows}
+            selectedCourseId={selectedId || firstCourseId || ''}
+            onCourseChange={(id) => setSelectedId(id)}
+            distribution={courseDist}
+        />
+    );
 }
