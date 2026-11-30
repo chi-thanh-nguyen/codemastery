@@ -26,8 +26,8 @@ import org.springframework.core.Ordered;
 /**
  * CT38.core bindings, with consumption-scoped validation. DataSourceProperties is
  * validated when datasource infrastructure creates it; JWT/CORS/legacy scheduler settings
- * remain lazy until consumed. Quiz expiry inputs are eager and required even when disabled;
- * its feature flag activates Spring scheduling. AU07 recovery activation never fails startup
+ * remain lazy until consumed. Quiz expiry and deadline reminder inputs are eager and required
+ * even when disabled; each feature owns its scheduling executor. AU07 recovery activation never fails startup
  * and only reports whether delivery is configured. Auth/CORS enforcement and storage remain
  * outside this configuration. VITE_API_BASE_URL belongs to the frontend.
  */
@@ -142,12 +142,56 @@ public class AppConfig {
         }
     }
 
+    /** ADR012 §3.5: all four explicit inputs are validated even when reminders are disabled. */
+    @Bean
+    public DeadlineReminderSettings deadlineReminderSettings(Environment environment) {
+        String enabled = environment.getProperty("app.deadline-reminder.enabled");
+        if (!"true".equals(enabled) && !"false".equals(enabled)) {
+            throw invalid("APP_DEADLINE_REMINDER_ENABLED");
+        }
+        return new DeadlineReminderSettings(Boolean.parseBoolean(enabled),
+                positiveInteger(environment, "app.deadline-reminder.delay-ms", "APP_DEADLINE_REMINDER_DELAY_MS"),
+                positiveInteger(environment, "app.deadline-reminder.lead-minutes", "APP_DEADLINE_REMINDER_LEAD_MINUTES"),
+                positiveInteger(environment, "app.deadline-reminder.batch-size", "APP_DEADLINE_REMINDER_BATCH_SIZE"));
+    }
+
+    public record DeadlineReminderSettings(boolean enabled, int delayMs, int leadMinutes, int batchSize) {
+        public DeadlineReminderSettings {
+            if (delayMs < 1 || leadMinutes < 1 || batchSize < 1) throw invalid("deadline reminder positive integer bounds");
+        }
+    }
+
+    private static org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler featureScheduler(String prefix) {
+        var scheduler = new org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix(prefix);
+        scheduler.setRemoveOnCancelPolicy(true);
+        // Spring owns startup, cancellation and shutdown. Fixed-delay work cannot overlap.
+        return scheduler;
+    }
+
     /** Feature-local scheduling activation; unrelated scheduling configuration is unchanged. */
     @Configuration(proxyBeanMethods = false)
     @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
             name = "app.quiz.auto-submit.enabled", havingValue = "true")
     @org.springframework.scheduling.annotation.EnableScheduling
-    static class QuizExpiryScheduling {}
+    static class QuizExpiryScheduling {
+        @Bean
+        org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler quizExpiryTaskScheduler() {
+            return featureScheduler("quiz-expiry-");
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            name = "app.deadline-reminder.enabled", havingValue = "true")
+    @org.springframework.scheduling.annotation.EnableScheduling
+    static class DeadlineReminderScheduling {
+        @Bean
+        org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler deadlineReminderTaskScheduler() {
+            return featureScheduler("deadline-reminder-");
+        }
+    }
 
     @Bean
     public static BeanPostProcessor consumedDatasourceValidation() {

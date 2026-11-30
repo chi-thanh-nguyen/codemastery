@@ -61,7 +61,7 @@ public class AttemptAutoSubmitScheduler {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
-    @Scheduled(fixedDelayString = "${app.quiz.auto-submit.delay-ms}")
+    @Scheduled(fixedDelayString = "${app.quiz.auto-submit.delay-ms}", scheduler = "quizExpiryTaskScheduler")
     public void scheduledRun() {
         runPass();
     }
