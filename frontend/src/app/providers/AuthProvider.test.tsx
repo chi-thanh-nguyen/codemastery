@@ -381,6 +381,21 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(auth.generation).toBe(generation); expect(auth.isAuthenticated).toBe(true);
         expect(await bearer()).not.toBe(before);
     });
+    it('a private request survives in-place renewal and completion past its original bearer expiry', async () => {
+        fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
+        const generation = auth.generation, signal = auth.sessionSignal, work = deferred();
+        fetcher.mockReturnValueOnce(work.promise);
+        const pending = request('/me/courses', { method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: v => v });
+        const sentBearer = (calls('/api/me/courses')[0][1].headers as Headers).get('Authorization');
+        fetcher.mockImplementationOnce(async () => json(session()));
+        await act(async () => vi.advanceTimersByTime(840_000)); await settle();
+        expect(auth.generation).toBe(generation); expect(auth.sessionSignal).toBe(signal);
+        await act(async () => vi.advanceTimersByTime(60_001)); await settle();
+        expect(auth.isCurrent(generation)).toBe(true); expect(signal?.aborted).toBe(false);
+        await act(async () => { work.resolve(json({ ok: true })); await expect(pending).resolves.toEqual({ ok: true }); });
+        expect(calls('/api/me/courses')).toHaveLength(1); expect(calls('/api/auth/refresh')).toHaveLength(2);
+        expect((calls('/api/me/courses')[0][1].headers as Headers).get('Authorization')).toBe(sentBearer);
+    });
     it('a renewal for another session or account is a replacement with a new generation', async () => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();
         const generation = auth.generation; fetcher.mockResolvedValueOnce(json(session('Person B', sidB)));

@@ -9,6 +9,8 @@ import { appTheme } from '../../../app/theme/theme';
 import { AuthContext } from '../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../app/providers/AuthProvider';
 import { ApiError } from '../../../shared/types/apiTypes';
+import { bindAuthSession } from '../../../shared/api/httpClient';
+import { b6ReadAdaptiveGuidance } from '../../mastery/api/masteryApi';
 import * as api from '../api/quizApi';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from './QuizAttemptPage';
 import { LiveQuizResultPage, rememberPlacementQuiz } from './QuizResultPage';
@@ -341,4 +343,24 @@ it('late confirmation rejection cannot replace an admitted result with unknown S
     await act(async()=>fail(new ApiError('network','offline')));
     expect(text()).toContain('Question review');expect(text()).toContain('Open Mastery Map');
     expect(text()).not.toContain("couldn't confirm whether");expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('late diagnostic confirmation survives same-session renewal past the original token expiry',async()=>{
+    const now=Date.now();let session={generation,accessToken:'synthetic-old',expiresAt:now+1000,signal:lifetime.signal};
+    const unbind=bindAuthSession({capture:()=>session,isCurrent:g=>g===generation&&Date.now()<session.expiresAt,invalidate:vi.fn()});
+    let finish!:(value:Response)=>void;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(()=>new Promise<Response>(resolve=>{finish=resolve;}));
+    vi.stubEnv('VITE_API_BASE_URL','/api');vi.stubGlobal('fetch',fetcher);
+    guidance.mockResolvedValueOnce(offer).mockImplementationOnce(b6ReadAdaptiveGuidance).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    try {
+        await mount(diagnosticPath);await click('Start diagnostic');
+        await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+        expect(text()).toContain('Question review');expect(text()).toContain('Open Mastery Map');
+        const resultReads=vi.mocked(api.readAttemptResult).mock.calls.length,guidanceReads=guidance.mock.calls.length;
+        session={...session,accessToken:'synthetic-renewed',expiresAt:now+60000};
+        await act(async()=>vi.advanceTimersByTimeAsync(2000));
+        await act(async()=>finish(new Response(JSON.stringify({...offer,courseId:c,lessons:[]}),{status:200,headers:{'Content-Type':'application/json'}})));
+        expect(text()).toContain('See your Mastery Map');expect(api.readAttemptResult).toHaveBeenCalledTimes(resultReads);
+        expect(guidance).toHaveBeenCalledTimes(guidanceReads);expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+        expect(fetcher).toHaveBeenCalledOnce();expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-old');
+    }finally{unbind();vi.unstubAllEnvs();}
 });

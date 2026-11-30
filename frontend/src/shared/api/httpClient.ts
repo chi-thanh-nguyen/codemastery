@@ -189,11 +189,20 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             throw new ApiError('configuration', 'The API operation is not configured correctly.');
         }
         const session = options.auth === 'authenticated' ? access?.capture() : undefined;
+        // The captured bearer must be valid when dispatched; renewal never replays this request.
+        if (session && Date.now() >= session.expiresAt) throw cancelled();
         const cookieOperation = options.auth === 'public' && options.method === 'POST' && cookieOperations.has(path);
         const signals = [options.signal, session?.signal].filter((signal): signal is AbortSignal => !!signal);
         const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-        const current = () => !signal?.aborted && options.isCurrent?.() !== false &&
-            (!session || !!access?.isCurrent(session.generation) && Date.now() < session.expiresAt);
+        const current = () => {
+            if (signal?.aborted || options.isCurrent?.() === false) return false;
+            if (!session) return true;
+            // Same-session renewal retains ownership after the captured bearer's expiry.
+            // Consult the live expiry while still rejecting logout, replacement and session end.
+            const live = access?.capture();
+            return !!live && live.generation === session.generation && !live.signal?.aborted
+                && Date.now() < live.expiresAt && !!access?.isCurrent(session.generation);
+        };
         const requireCurrent = () => { if (!current()) throw cancelled(); };
         requireCurrent();
         if (options.auth === 'authenticated' && !session) throw new ApiError('http', 'Please sign in to continue.', 401);
