@@ -370,9 +370,10 @@ separate fixture document. Source presence does not complete independent QA.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
-PR [#308](https://github.com/chi-thanh-nguyen/codemastery/pull/308) implements FE12
-and the bounded FE09 diagnostic entry; other FE09 guidance and recommended-practice
-composition remain separate. See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
+The Learner Map and bounded S9 diagnostic entry are implemented
+([PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)); other FE09
+guidance and recommended-practice composition remain separate.
+See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
 for lifecycle rules and the unchanged exposure gate. No additional environment
 variable is required. The [release ingress limitation](deployment.md#limitations-and-related-references)
 is separate from direct local-backend behavior.

@@ -355,16 +355,14 @@ current GitHub verdict.
   names, Surefire/Failsafe reports and skipped/failed setup. Compilation is not
   test execution; overlapping filtered runs must not be added as distinct cases.
 
-At the reviewed baseline, `MasteryProgressTransactionIntegrationTest`,
-`AdaptiveProfileScenarioTest`, `ScenarioLoader`, `TestClockConfig` and
-`e2e/tests/adaptive-flow.spec.ts` were empty. PR #308 now implements the
-[FE12/diagnostic browser journey](../e2e/tests/adaptive-flow.spec.ts); it does not
-complete the separately owned CT35/CT36 profile scenarios. AD08 Settings and AD13 submitted-quiz
-orchestration now have executable owning tests; the empty transaction filename
-must not hide the implemented nested Flow cases. CT36 integrated profile
-reproducibility and formal QA still need their own evidence. Human AT,
-physical-device, deployed HTTPS/external access, exact
-production-image admission and operational recovery remain separate.
+`MasteryProgressTransactionIntegrationTest`, `AdaptiveProfileScenarioTest`,
+`ScenarioLoader` and `TestClockConfig` remain empty. AD08 Settings and AD13
+submitted-quiz orchestration have executable owning tests, and
+[`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts) covers the FE12/S9
+journey; neither completes the separately owned CT35/CT36 profile scenarios.
+Integrated profile reproducibility, formal QA, human AT, physical-device,
+deployed HTTPS/external access, exact production-image admission and operational
+recovery still require their own evidence.
 
 The CT19 fixture discrepancy also remains: the disposable stack configures
 `STORAGE_BUCKET=codemastery` and inherits the backend's 20MB upload limit, while

@@ -14,11 +14,11 @@ navigation. This guide changes no contract or approval.
 
 ## Responsibilities and boundaries
 
-Reviewed implementation baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`.
+Backend implementation baseline: `490f7bf6fb826a7d7a3fb80b5a4f024b6a153493`.
 The selected advanced component is rule-based, inside the Spring Boot modular
 monolith. It uses no ML model, external AI service or separate Python service.
 
-| Capability | State at the reviewed baseline |
+| Capability | Implementation and remaining scope |
 | --- | --- |
 | Course-scoped skills, graph validation and mappings | Implemented through `SkillGraph`, `SkillGraphService` and their persistence adapters. |
 | Exact mastery arithmetic | `MasteryCalculator` / `MasteryStateClassifier` are used by the submission orchestration; persisted mastery remains categorical. |
@@ -27,15 +27,9 @@ monolith. It uses no ML model, external AI service or separate Python service.
 | Learner/Instructor Mastery Map, insights, history and Learner Home backend reads | Implemented by PR #313 on `main`, including the CT13 mastery-distribution producer and Course read companions; Admin metrics composition/REST remains separate. |
 | Adaptive settings and enablement | Instructor GET/PUT, guarded conditional replacement, readiness and threshold freeze are implemented. FE18 consumes them through the Course editor Settings tab alongside its Skills graph/mapping workflows. |
 | Quiz submission → mastery → progress orchestration | AD13 implements the synchronous transaction for manual submission and scheduler finalization; diagnostic initialization uses the same path. |
-| Learner and Instructor read presentation | Backend projections and decoded map/guidance clients serve Course/Lesson advisories and quiz results. Standalone Mastery Map, placement-diagnostic, adaptive Home and owner-insight journeys remain incomplete; their backend capability is separate. |
+| Learner and Instructor read presentation | Learner Mastery Map and the bounded S9 diagnostic journey are implemented in [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), alongside Course/Lesson advisories and quiz results. [Frontend handoff rules](decisions/frontend.md#mastery-map-and-diagnostic-handoffs) govern their composition. Remaining FE09 guidance/practice, adaptive Home and Instructor insights UI remain separate. |
 | Recommendation/result notification subscriptions | IN15 consumes the four approved producer events after commit, separately from Adaptive's synchronous subscriber. |
 | Final evaluation, independent acceptance, release and deployment | Separate obligations; no result follows from the classes, approved contracts or this refactor. |
-
-After this baseline, [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
-adds the Learner Mastery Map and bounded S9 diagnostic journey. Its
-[frontend handoff rules](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
-leave adaptive Home, owner insights, remaining FE09 composition and operational
-risk acceptance separate.
 
 The implemented backend reads are documented in
 [ADR011 §§22–24](decisions/adaptive-learning.md#adr011-ct33-mapping-ancestry-assertion--28-november-2026).
@@ -48,10 +42,10 @@ journey. Source entry points are under
 The implemented backend flow is enrolment → optional placement diagnostic → lesson →
 skill-tagged quiz → Assessment result → mastery update → adaptive decision →
 related progress, recommendation history, Mastery Map and in-app notification.
-The active ordinary quiz routes consume this backend path. The diagnostic backend
-initializes captured skills, but the dedicated placement UI remains absent.
-Complete screen delivery, seeded-profile evaluation, independent QA and release
-acceptance remain separate.
+The Learner Quiz and S9 diagnostic routes consume this backend path; the diagnostic
+initializes only its captured skills and hands off to the Learner Mastery Map.
+Remaining screen delivery, seeded-profile evaluation, independent QA, operational
+risk acceptance and release acceptance remain separate.
 
 | Owner | Responsibility and public integration |
 | --- | --- |

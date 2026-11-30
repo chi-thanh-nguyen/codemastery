@@ -2114,13 +2114,12 @@ The instruction authorizes bounded investigation, correction, regressions, commi
 | --- | --- |
 | [Moderation operation lifecycle and remaining bound](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L18644-L18683) | Explicit PR #319 technical authorization, 29 November 2026; 30,000 ms feature-local client budget, no server SLA or rollback claim. |
 
-CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
-ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
-without replacing generation/signal; its existing real-provider renewal test is
-included. The new queue tests bind synthetic A/B captures to the actual shared HTTP
-client: expiry rejects A's completion even while B keeps the owning session current.
-No shared HTTP/authentication source, backend authorization or moderation transaction
-was changed.
+CT16, ADR014 and ADR012 CT30/CT32 remain unchanged. The original PR #319 tests
+observed captured-bearer expiry rejecting completion despite same-session renewal;
+that transport observation is historical. Current completion follows
+[session-generation ownership](#ct16auth--memory-session-and-concurrency), including
+live session expiry and feature cancellation guards. This implementation correction
+changes neither backend admission nor the moderation budget below.
 
 Each GET and admitted PUT has a **30,000ms total client liveness budget** from start
 through fetch, response body and asynchronous decode completion. It is a feature
