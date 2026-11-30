@@ -666,6 +666,6 @@ See [security qualification and admission](decisions/release-and-deployment.md#s
 
 See [security qualification and admission](decisions/release-and-deployment.md#security-qualification-and-admission-boundaries) and the [original DP01 release image security remediation record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#dp01-release-image-security-remediation--23-november-2026).
 
-<a id="adr015-a18-and-adr017-one-time-setup"></a>
+<a id="one-time-setup-leader"></a>
 
-See [release verification](release.md#verify-and-hand-off-the-package), [ADR015 A1.8](decisions/release-and-deployment.md#adr015-a18-operator-procedure-future-candidates), the [bootstrap boundary](#runtime-topology-and-tooling) and the [original setup record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026).
+For ADR015 A1.8 and the ADR017 one-time setup, see [release verification](release.md#verify-and-hand-off-the-package), [ADR015 A1.8](decisions/release-and-deployment.md#adr015-a18-operator-procedure-future-candidates), the [bootstrap boundary](#runtime-topology-and-tooling) and the [original setup record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#phase-5-one-time-setup-executed--23-november-2026).

@@ -14,8 +14,8 @@ CT16 records are scoped technical decisions. ADR004 establishes the effectivenes
 | [ADR014 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/014-hybrid-refresh-session-authentication.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
 | [ADR005 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
 | [ADR013 original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 1 topic slice; unrelated decisions stay with their owning domain |
-| [frontend-contracts original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 45 topic slices; unrelated decisions stay with their owning domain |
-| [testing-contracts original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
+| [setup.md original (frontend contracts)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 45 topic slices; unrelated decisions stay with their owning domain |
+| [testing.md original (testing contracts)](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) | Original slice-specific IDs, statuses and authority are preserved in the topic sections | 2 topic slices; unrelated decisions stay with their owning domain |
 
 Original section numbers inside retained clauses identify the linked original record. Explicit supersession notices govern predecessor text; neither relocation nor the age/order of a record grants approval.
 
@@ -1648,7 +1648,7 @@ original contributor, and authenticated publication uses `chi-thanh-nguyen`.
 | --- | --- |
 | [Related implementation and disclosure references](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#L1166-L1192) | Original licensing and known AI/service provenance retained. |
 
-The [testing guide](../testing.md) and its dated evidence catalogue own executed
+The [testing guide](../testing.md) and its dated evidence links own executed
 verification, including failed runs and environmental limits. Current themes and
 UI obligations are in [DESIGN.md](../../DESIGN.md). The existing self-hosted Google
 Sans Flex, JetBrains Mono and Poppins fonts retain their OFL notices in

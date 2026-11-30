@@ -109,9 +109,9 @@ require their owners to adopt a topic link or pinned original.
 | <a id="adr015"></a>ADR015 | [release-and-deployment](release-and-deployment.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/015-release-pipeline.md) |
 | <a id="adr016"></a>ADR016 | [adaptive-learning](adaptive-learning.md), [runtime-and-storage](runtime-and-storage.md), [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/016-ad06-mastery-history-persistence.md) |
 | <a id="adr017"></a>ADR017 | [release-and-deployment](release-and-deployment.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/017-ssh-continuous-deployment.md) |
-| <a id="adaptive-policy-provenance"></a>adaptive-policy-provenance | [adaptive-learning](adaptive-learning.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/adaptive-learning.md) |
-| <a id="frontend-contracts"></a>frontend-contracts | [frontend](frontend.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) |
-| <a id="testing-contracts"></a>testing-contracts | [verification-and-evaluation](verification-and-evaluation.md) | [Original](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) |
+| <a id="adaptive-policy-provenance"></a>adaptive-policy-provenance | [adaptive-learning](adaptive-learning.md) | [Original `adaptive-learning.md`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/adaptive-learning.md) |
+| <a id="frontend-contracts"></a>frontend-contracts | [frontend](frontend.md) | [Original `setup.md`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md) |
+| <a id="testing-contracts"></a>testing-contracts | [verification-and-evaluation](verification-and-evaluation.md) | [Original `testing.md`](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md) |
 
 The pre-consolidation guides, with the dated execution and qualification evidence
 that the current guides summarize, are pinned at the same commit:
@@ -145,7 +145,8 @@ references and full CT17-PFV evidence are deliberate exceptions.
 Use concise English, coherent sentence-case headings with technical identifiers
 unchanged, fenced commands with language tags, explicit placeholders, comparable
 table column names and relative current-tree links. Pin original evidence by full
-commit SHA and label "Original record" links with the original section numbers. Update the owning topic; keep complete implementation/review/remediation
-transcripts in attributable PRs or immutable evidence, not growing guide appendices.
+commit SHA and label "Original record" links with the original section numbers.
+Update the owning topic; keep complete implementation/review/remediation transcripts
+in attributable PRs or immutable evidence, not growing guide appendices.
 Known AI/contributor provenance and failed/negative-control limitations remain
 attributable; author verification is never relabelled independent acceptance.

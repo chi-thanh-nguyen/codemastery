@@ -875,7 +875,7 @@ isolated retries do not turn failed full runs into passes.
 The 26 November security-analysis record leaves ordinary S5332 issue adjudication
 with the Leader/security authority. Internal test HTTP is not encryption and no
 False Positive/Safe/risk disposition is implied. Exact issue IDs, source hashes
-and the unresolved earlier diagnostic causes remain in the pinned catalogue.
+and the unresolved earlier diagnostic causes remain in the pinned original testing record.
 
 ### Compatibility evidence links
 

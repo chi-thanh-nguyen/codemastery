@@ -677,11 +677,11 @@ See [the relocated technical record](decisions/frontend.md#ct16-interim-technica
 
 <a id="ct16-consolidation-and-bounded-final-approvals--25-october-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
+See [the original technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-consolidation-and-bounded-final-approvals--25-october-2026).
 
 <a id="ct16-bounded-profile-extension--25-october-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-bounded-profile-extension--25-october-2026).
+See [the original technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-bounded-profile-extension--25-october-2026).
 
 <a id="ct16routes--ct16-routes-2026-11-08-r1--delegated_approved"></a>
 
@@ -693,11 +693,11 @@ See [the relocated technical record](decisions/frontend.md#ct16-route-map-learne
 
 <a id="ct16-frontend-contract-proposal--18-october-2026-historical-record"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
+See [the original technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#ct16-frontend-contract-proposal--18-october-2026-historical-record).
 
 <a id="fe11-learner-assignment-completion-and-bounded-composition--27-november-2026"></a>
 
-See [the relocated technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
+See [the original technical record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#fe11-learner-assignment-completion-and-bounded-composition--27-november-2026).
 
 <a id="fe13-production-qa-integration--29-november-2026"></a>
 
