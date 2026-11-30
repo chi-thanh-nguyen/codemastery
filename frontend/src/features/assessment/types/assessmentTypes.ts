@@ -126,3 +126,26 @@ export type SaveMachineState =
     | 'Reconcile'
     | 'Time is up'
     | 'No access';
+/** AS09 wire contracts (OpenAPI B5*). Timestamps retain their exact microsecond text. */
+export interface LearnerAssignmentSummary {
+    id: string;
+    courseId: string;
+    lessonId: string | null;
+    title: string;
+    deadlineAt: string;
+    open: boolean;
+    submissionStatus: 'none' | 'submitted' | 'graded';
+}
+export interface LearnerSubmission {
+    originalFilename: string;
+    /** Echo this exact value as the grade precondition; never round-trip through Date. */
+    submittedAt: string;
+    graded: boolean;
+    gradePercentage: number | null;
+    feedback: string | null;
+    gradedAt: string | null;
+}
+export interface LearnerAssignment extends Omit<LearnerAssignmentSummary, 'submissionStatus'> {
+    instructions: string;
+    submission: LearnerSubmission | null;
+}

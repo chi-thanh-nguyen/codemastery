@@ -1,7 +1,26 @@
+import { LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
+import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
+import { LiveAttemptHistoryPage } from '../features/assessment/pages/AttemptHistoryPage';
+import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
+
+import { LiveDiscussion } from '../features/interaction/components/DiscussionPanel';
+import { LessonReportAction } from '../features/interaction/components/ReportContentDialog';
+import { LiveLessonQaPage } from '../features/instructor/course-management/pages/LessonQaPage';
+import { LiveCourseLearningPage } from '../features/learning/pages/CourseLearningPage';
+import { LiveLessonPage } from '../features/learning/pages/LessonPage';
+import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
+import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/api/masteryApi';
+import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
+import { protocolError } from '../shared/types/apiTypes';
+import { LiveAssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
+import { LiveCourseAssessmentsPage } from '../features/assessment/pages/CourseAssessmentsPage';
+import { ProductionSubmissionListPage } from '../features/instructor/grading/pages/SubmissionListPage';
+import { ProductionGradeSubmissionPage } from '../features/instructor/grading/pages/GradeSubmissionPage';
+import { ProductionLessonEditorPage } from '../features/instructor/course-management/pages/LessonEditorPage';
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation } from './routePaths';
+import { WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
 import type { WorkspaceHandle } from './routePaths';
 import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { Alert, Box, Button, ListItemIcon, MenuItem } from '@mui/material';
@@ -29,6 +48,11 @@ import { QuizEditor } from '../features/instructor/course-management/pages/QuizE
 import { AssignmentEditor } from '../features/instructor/course-management/pages/AssignmentEditorPage';
 import { useCourseEditorContext } from '../features/instructor/course-management/hooks/useCourseEditor';
 import { CourseSkillsSection } from '../features/instructor/skill-graph-editor/pages/SkillGraphEditorPage';
+import { ProductionAdminCoursesPage } from '../features/admin/course-management/pages/AdminCoursesPage';
+
+import { NotificationBell } from '../features/interaction/components/NotificationBell';
+import { LiveNotificationsPage } from '../features/interaction/pages/NotificationsPage';
+import { useNotifications } from '../features/interaction/hooks/useNotifications';
 
 export { currentSection } from './routePaths';
 
@@ -92,15 +116,20 @@ function Workspace() {
     const auth = useAuth(), navigate = useNavigate(), location = useLocation();
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
     const navItems = roleNavigation(role).map((item) => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+    const focus = matchRoutes(WORKSPACE_ROUTES, location.pathname)?.some(m => m.route.id === 'learner-quiz-attempt') && role === 'Learner';
+    const notifications = useNotifications({ enabled: !focus && notificationsAvailable(role), open: currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS, routeKey: location.key });
     const brand = auth.isAuthenticated ? auth.startPath : ROUTE_PATHS.HOME;
     // Primary navigation and the home link ask a mounted editor with unsaved edits before leaving (S19).
     const shell = useShellNavigationRegistry();
+    if (focus) return <Outlet />;
     return <ShellNavigationContext.Provider value={shell}><DashboardLayout navItems={navItems} selectedNavId={currentSection(location.pathname, role)}
         onNavSelect={(path) => shell.attempt(() => navigate(path))}
+        headerUtilities={notificationsAvailable(role) ? <NotificationBell unread={notifications.unreadCount ?? 0} href={ROUTE_PATHS.NOTIFICATIONS}
+            current={currentSection(location.pathname, role) === ROUTE_PATHS.NOTIFICATIONS} onClick={(event) => { if (isPlainClick(event)) { event.preventDefault(); shell.attempt(() => navigate(ROUTE_PATHS.NOTIFICATIONS)); } }} /> : undefined}
         headerActions={<SessionNavigation />} brandHref={brand} onBrandSelect={() => shell.attempt(() => navigate(auth.isAuthenticated ? auth.consumeReturn() : brand))}
         // Like the header, the drawer shows no sign-in action while the restore runs (F2).
         drawerFooter={auth.isAuthenticated || auth.restoring ? undefined : <Button component={Link} to="/register" variant="contained" color="onChrome" fullWidth>Create account</Button>}>
-        <Outlet />
+        <Outlet context={notifications} />
     </DashboardLayout></ShellNavigationContext.Provider>;
 }
 function RouteFocus() {
@@ -167,6 +196,24 @@ function CourseDetail() {
     const { courseId } = useParams(), navigate = useNavigate(), auth = useAuth();
     return <CourseDetailPage key={courseId} courseId={courseId!} onBack={() => navigate('/courses')} membershipActions={<CourseMembershipActions key={`${courseId}:${auth.generation}`} courseId={courseId!} />} />;
 }
+/** CT16 F1: route owner composes the existing catalogue and mastery clients. */
+function LearningRoute({lesson=false}:{lesson?:boolean}) {
+    const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation();
+    const learnerId=auth.user!.id;
+    const readers=useMemo<LearningReaders>(()=>({
+        readCourse:getPublishedCourseById,
+        readProjection:async (id,options)=>{
+            const [map,guidance]=await Promise.all([b6ReadMasteryMap(id,learnerId,options),b6ReadAdaptiveGuidance(id,options)]);
+            const known=new Set(map.skills.map(s=>s.id.toLowerCase()));
+            if(map.adaptiveEnabled!==guidance.adaptiveEnabled || guidance.lessons.some(l=>l.unmasteredPrerequisiteSkillIds.some(s=>!known.has(s.toLowerCase()))))throw protocolError();
+            return {adaptiveEnabled:guidance.adaptiveEnabled,skills:map.skills,lessons:guidance.lessons};
+        },
+    }),[learnerId]);
+    const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
+    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}
+        discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
+}
 /** Consume only after commit, so a render (including StrictMode) cannot discard the one-use return. */
 function StartPage() {
     const auth = useAuth(), navigate = useNavigate();
@@ -232,6 +279,15 @@ function workspaceRouteElements(routes: RouteObject[], elements: Record<string, 
     });
 }
 
+/** Route/session/query ownership remounts the exact attempt and never carries local state across identities. */
+function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'result' }) {
+    const { courseId = '', quizId = '', attemptId = '' } = useParams(), auth = useAuth(), location = useLocation();
+    const key = `${auth.generation}|${courseId}|${quizId}|${attemptId}|${location.key}`;
+    if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} courseTitle="Course" />;
+    if (screen === 'attempt') return <LiveQuizAttemptPage key={key} courseId={courseId} quizId={quizId} />;
+    if (screen === 'history') return <LiveAttemptHistoryPage key={key} courseId={courseId} quizId={quizId} />;
+    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance} />;
+}
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {
     const auth = useAuth();
@@ -242,16 +298,31 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'course-detail': <CourseDetail />,
         'learner-home': <LearnerHome key={auth.generation} />,
         'my-courses': <MyCoursesPage key={auth.generation} />,
+        'learner-course': <LearningRoute />,
+        'learner-lesson': <LearningRoute lesson />,
+        'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
+        'learner-quiz': <QuizRoute screen="intro" />,
+        'learner-quiz-attempt': <QuizRoute screen="attempt" />,
+        'learner-quiz-history': <QuizRoute screen="history" />,
+        'learner-quiz-result': <QuizRoute screen="result" />,
+        'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
+        'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
+        'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
+        notifications: <LiveNotificationsPage key={auth.generation} />,
         teaching: <TeachingHomePage key={auth.generation} />,
+        grading: <ProductionSubmissionListPage key={auth.generation} />,
+        'grade-submission': <ProductionGradeSubmissionPage key={auth.generation} />,
         'create-course': <CreateCoursePage key={auth.generation} />,
         'course-editor': <CourseEditorShell key={auth.generation} />,
         'course-frame': <CourseEditorFrame />,
         'course-content-index': <CourseContentTab />,
         'course-content': <CourseContentTab />,
         'course-skills': <CourseSkillsSection />,
+        'course-qa': <LiveLessonQaPage />,
         'course-assessments': <CourseAssessmentsTab />,
         'course-settings': <CourseSettingsTab />,
+        'course-lesson': <ProductionLessonEditorPage />,
         'course-quiz': <CourseQuizEditor />,
         'course-assignment': <CourseAssignmentEditor />,
     };

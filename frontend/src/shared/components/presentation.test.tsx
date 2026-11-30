@@ -245,6 +245,31 @@ describe('FE01 presentation contracts', () => {
         await click([...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Cancel')!);
         expect(confirm).toHaveBeenCalledTimes(1); expect(cancel).toHaveBeenCalledTimes(1);
     });
+    it('keeps non-destructive focus and cancellable busy defaults for existing dialog callers', async () => {
+        const cancel = vi.fn();
+        const props = { open: true, title: 'Save grade?', message: 'Review this grade.', onConfirm: vi.fn(), onCancel: cancel };
+        await render(<ConfirmDialog {...props} />);
+        expect(document.activeElement?.textContent).toBe('Confirm');
+        await render(<ConfirmDialog {...props} busy />);
+        const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+        expect(actions[0].disabled).toBe(false); expect(actions[1].disabled).toBe(true);
+        await key(actions[0], 'Escape'); expect(cancel).toHaveBeenCalledTimes(1);
+    });
+    it('locks explicit non-cancellable dialogs and calls exit only after closure', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const cancel = vi.fn(), exited = vi.fn();
+            const props = { title: 'Hide course?', message: 'Review the consequences.', isDestructive: true, onConfirm: vi.fn(), onCancel: cancel, onExited: exited };
+            await render(<ConfirmDialog {...props} open busy cancelDisabled />);
+            const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+            expect(actions.every(action => action.disabled)).toBe(true);
+            await key(document.querySelector('[role="dialog"]')!, 'Escape'); expect(cancel).not.toHaveBeenCalled();
+            expect(exited).not.toHaveBeenCalled();
+            await render(<ConfirmDialog {...props} open={false} />);
+            await act(async () => vi.advanceTimersByTime(300));
+            expect(exited).toHaveBeenCalledTimes(1); expect(document.querySelector('[role="dialog"]')).toBeNull();
+        } finally { vi.useRealTimers(); }
+    });
     it('names/describes the dialog and focuses cancel after destructive-dialog entry', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         try {
@@ -531,6 +556,21 @@ describe('Lit Path design-system primitives', () => {
         expect(styleColor(bell, 'background-color')).toBe('rgb(28, 30, 36)'); // chrome-raised
         expect(other.hasAttribute('aria-current')).toBe(false);
     });
+    it.each([[999, 1000], [1000, 999], [1000, 0], [1000, undefined], [0, 1000], [undefined, 1000], [1000, 1001], [1001, 99999]])(
+        'preserves the focused notification link when its count changes from %s to %s', async (before, after) => {
+            const action = vi.fn();
+            const utility = (badge: number | undefined) => <><HeaderIconButton label="Notifications" icon="bell" badge={badge} current href="/notifications"
+                onClick={(event) => { event.preventDefault(); action(); }} /><button>Next utility</button></>;
+            await render(utility(before));
+            const original = host.querySelector<HTMLAnchorElement>('a[href="/notifications"]')!;
+            original.focus();
+            await render(utility(after));
+            const updated = host.querySelector<HTMLAnchorElement>('a[href="/notifications"]')!;
+            expect(updated).toBe(original); expect(document.activeElement).toBe(original);
+            expect(updated.getAttribute('aria-label')).toBe(after ? `Notifications, ${after} unread` : 'Notifications');
+            expect(updated.getAttribute('aria-current')).toBe('page');
+            await click(updated); expect(action).toHaveBeenCalledOnce();
+        });
     it('keeps the Theme menu open on selection, exposes radio state and announces the effective choice', async () => {
         await render(<ThemeControl />);
         const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Theme: System (currently Dark)"]')!;
@@ -803,6 +843,33 @@ describe('Lit Path design-system primitives', () => {
         expect(all.getAttribute('aria-pressed')).toBe('true'); expect(left.textContent).toBe('Left2');
         await click(left); expect(change).toHaveBeenCalledWith('b');
         await click(all); expect(change).toHaveBeenCalledTimes(1);
+    });
+    it.each([['Enter', false], [' ', false], [' ', true]] as const)('revalidates retained focus after a count update on %j (Ctrl=%j) without selecting or refocusing', async (activationKey, ctrlKey) => {
+        const change = vi.fn();
+        const control = (count: number) => <SegmentedControl label="Status" value="a" onChange={change}
+            options={[{ value: 'a', label: 'All' }, { value: 'b', label: 'Left', count }]} />;
+        await render(control(2));
+        const group = host.querySelector<HTMLElement>('[aria-label="Status"]')!;
+        const button = group.querySelectorAll('button')[1];
+        await act(async () => button.focus()); group.scrollLeft = 0;
+        const refocused = vi.fn(); button.addEventListener('focus', refocused);
+        // jsdom has no layout; model the rendered regression's fractional retained-focus geometry.
+        group.getBoundingClientRect = () => DOMRect.fromRect({ x: 16, width: 358, height: 44 });
+        button.getBoundingClientRect = () => DOMRect.fromRect({ x: 283.890625, width: 140.734375, height: 44 });
+        await render(control(999));
+        expect(group.querySelectorAll('button')[1]).toBe(button);
+        expect(button.textContent).toBe('Left999');
+        expect(group.scrollLeft).toBe(0); // No scroll-on-render policy.
+        const event = new KeyboardEvent('keydown', { key: activationKey, ctrlKey, bubbles: true, cancelable: true });
+        await act(async () => { button.dispatchEvent(event); });
+        expect(group.scrollLeft).toBe(55);
+        expect(document.activeElement).toBe(button); expect(refocused).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled(); // Native click owns activation, not our key handler.
+        expect(event.defaultPrevented).toBe(false);
+        group.scrollLeft = 0;
+        await key(button, 'Escape');
+        await act(async () => { button.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', ctrlKey: true, bubbles: true })); });
+        expect(group.scrollLeft).toBe(0); // Unrelated keys and modified navigation do not override deliberate scrolling.
     });
     it('draws canonical order as ordered lists and keeps node state decorative', async () => {
         await render(<PathSpine listLabel={(section) => `Lessons in ${section.title}`} sections={[{ id: 'c', title: 'Chapter', items: [{ id: '1', node: 'done', content: <p>First</p> }, { id: '2', node: 'current', content: <p>Second</p> }] }]} />);

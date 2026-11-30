@@ -1,5 +1,32 @@
 # CodeMastery Repository Structure
 
+
+## FE21 focused verification placement — 29 November 2026
+
+The Project Leader's explicit instruction “CodeMastery — PR #317: FE21 Full
+Production Implementation, Parallel Frontend Synchronization, Bounded Upstream
+Remediation, Delegated Technical Decisions and Comprehensive Final Self-Audit”
+§§1, 3, 7 and 9 authorizes these four additions in existing feature directories:
+
+- `frontend/src/features/admin/course-management/api/adminCourseApi.test.ts`: exact
+  CT12 wire decoding, serialization and actual shared-client transport tests.
+- `frontend/src/features/admin/course-management/hooks/useAdminCourses.test.tsx`:
+  feature lifecycle, session/operation identity, cancellation, single-flight hide
+  and authoritative read reconciliation.
+- `frontend/src/features/admin/course-management/pages/AdminCoursesPage.test.tsx`:
+  S24 presentation, confirmation, server controls, denial and preview isolation.
+- `frontend/src/features/admin/course-management/pages/AdminCoursesPage.browser.cjs`:
+  controlled-response visual/keyboard/theme checks, entered only by the existing
+  `npm run test:browser -- --fe21` owned-build harness. It adds no lifecycle owner.
+
+Existing route and shared presentation tests are extended or reused. Supporting
+changes in `routes/`, `app/preview/`, `shared/components/ConfirmDialog.tsx` and
+`shared/components/presentation.browser.cjs` are authorized only for FE21 integration.
+Existing frontend CODEOWNERS apply unchanged. No architecture-level directory,
+production dependency, backend seam or normative contract is added. This inventory
+records task authorization and placement; it is not independent acceptance.
+
+
 **Status:** Approved
 **Source:** `docs/references/originals/final-repository-tree.docx`
 
@@ -1817,7 +1844,8 @@ codemastery/
 
 │       │       │   ├── api/
 
-│       │       │   │   └── adminCourseApi.ts
+│       │       │   │   ├── adminCourseApi.ts
+│       │       │   │   └── adminCourseApi.test.ts
 
 │       │       │   ├── components/
 
@@ -1825,11 +1853,14 @@ codemastery/
 
 │       │       │   ├── hooks/
 
-│       │       │   │   └── useAdminCourses.ts
+│       │       │   │   ├── useAdminCourses.ts
+│       │       │   │   └── useAdminCourses.test.tsx
 
 │       │       │   ├── pages/
 
-│       │       │   │   └── AdminCoursesPage.tsx
+│       │       │   │   ├── AdminCoursesPage.tsx
+│       │       │   │   ├── AdminCoursesPage.test.tsx
+│       │       │   │   └── AdminCoursesPage.browser.cjs
 
 │       │       │   └── types/
 
@@ -2417,3 +2448,143 @@ the two IN07 files introduced in that PR:
 The HTTP authorization and error cases extend the existing
 `AuthorizationIntegrationTest.java`. The canonical tree and CODEOWNERS stay
 unchanged. This record approves no other paths.
+
+## FE28 focused frontend test placement — 26 November 2026
+
+`CT14-FE28-PLACEMENT-2026-11-26-r1` is **DELEGATED_APPROVED** within the
+Project Leader's explicit “CodeMastery — FE28 PR Consolidation, Complete
+Implementation, Targeted Verification and Self-Audit” instruction, §§6–7E.
+This additive placement decision covers exactly these co-located Vitest suites:
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/notificationApi.test.ts` | CT11 runtime decoding, four authenticated bindings, request/response identity and cancellation |
+| `frontend/src/features/interaction/hooks/useNotifications.test.tsx` | Notification state, session replacement, stale reads, mutation serialization and reconciliation |
+| `frontend/src/features/interaction/pages/NotificationsPage.test.tsx` | S15 page/row/bell presentation, accessible states, explicit actions and preview fidelity |
+
+Existing `frontend/src/routes/index.test.tsx` and
+`frontend/src/shared/components/presentation.browser.cjs` receive focused route,
+shell and rendered regressions. No new production file, provider, state library,
+E2E suite or backend test placement is introduced. Co-location preserves feature
+ownership and follows existing frontend tests; a parallel test tree or omnibus
+shared suite would obscure that ownership. This grants no other CT14 expansion,
+independent acceptance, protected integration or deployment approval. Execution
+results and limitations are recorded in `docs/testing.md`.
+
+
+## Bounded FE14 supporting test placement — 26 November 2026
+
+Under the Project Leader's FE14 task Sections 1, 6 and 7 (explicit supporting-file and focused-test
+authorization), the following tests are added within existing directories. No architecture-level
+module or immutable original tree is changed; this is a task-scoped placement record, not a general
+CT14 amendment or CODEOWNER acceptance:
+
+- `frontend/src/features/instructor/course-management/api/instructorCourseApi.test.ts`: FE14 operation/decoder/transport contract tests.
+- `frontend/src/features/instructor/course-management/pages/fe14Authoring.test.tsx`: production routing, authoring and reconciliation/session regressions.
+- `frontend/src/shared/components/MarkdownRenderer.test.tsx`: bounded FE08 Markdown/security and CT37 URL-admission regressions.
+- `e2e/tests/instructor-authoring.spec.ts`: FE14 browser-to-real-REST authoring, mapping and material journeys.
+
+The existing frontend and e2e CODEOWNERS rules apply unchanged. See the FE14 decision record in
+`docs/setup.md` and the executed evidence in `docs/testing.md`.
+
+## FE18 conditional settings state and regression placement — 29 November 2026
+
+The Project Leader's explicit full FE18 completion instruction permits necessary
+additional files within the approved feature architecture. The bounded additions
+are `frontend/src/features/instructor/skill-graph-editor/hooks/useAdaptiveSettings.ts`
+(conditional draft/snapshot state and lifecycle, separate from the shared graph
+read) and `frontend/src/features/instructor/course-management/pages/adaptiveSettings.test.tsx`
+(Settings component/state regressions). Existing skillGraphApi, course-authoring,
+HTTP transport, PostgreSQL flow and instructor-authoring E2E suites hold the other
+regressions. No architecture-level directory, runtime dependency or parallel
+state/transport system is introduced. Authority: ADR005 §18 / Issue #203 task.
+
+## Bounded FE11 verification inventory — 27 November 2026
+
+The Leader's “FE11 — Comprehensive Code-Completeness Audit, Authorized Implementation
+Completion, Bounded Upstream Remediation and Final Self-Audit” §§3.1/3.4/9/11
+explicitly authorizes the necessary focused tests in existing frontend/E2E locations:
+
+- `frontend/src/features/assessment/api/assignmentApi.test.ts` — consumed Assignment
+  decoders, multipart serialization/statuses and protected-file/quiz-summary seam.
+- `frontend/src/features/assessment/pages/assignment.test.tsx` — S10/S13 presentation,
+  authoritative mutation/reconciliation, session/route/concurrency regressions.
+- `e2e/tests/learner-assignment.spec.ts` — real disposable PostgreSQL/MinIO/REST,
+  Learner submission/replacement/download and Instructor grading journey.
+
+Existing assessment API/hook/page/type modules, route modules, membership action
+and shared transport are extended only for FE11 and its bounded FE10 summary seam.
+No directory/module/dependency, immutable original, CI or ownership rule changes.
+The existing frontend and E2E CODEOWNERS apply. Authority, exclusions and remaining
+FE08/FE10 handoffs are recorded in `docs/setup.md`; executed evidence is in
+`docs/testing.md`. This inventory record does not confer independent acceptance.
+
+### IN20 test placement — 28 November 2026
+
+**`CT14-IN20-PLACEMENT-2026-11-28-r1` — DELEGATED_APPROVED.** The Project Leader's
+instruction “CodeMastery — PR #312: IN20 Full Implementation Completion, Bounded
+Upstream Remediation and Comprehensive Final Self-Audit” explicitly delegates the
+smallest justified structural addition and resolution of all three original test paths.
+Exactly one addition is selected:
+
+- `backend/src/test/java/com/codemastery/modules/admin/application/service/AdminCourseServiceTest.java`:
+  Mockito service tests of IN20 orchestration, role and resource admission, page-local
+  Auth IDs, former/missing names and actual-change-only audit calls. It uses IN10's
+  existing `application/service/` test directory. Mixing Course orchestration into
+  `UserManagementServiceTest` or `AuditLogServiceTest` would obscure their responsibilities.
+
+The original `AdminCourseRequestsTest.java` is consolidated into the approved
+`modules/admin/AdminRequestsTest.java`; the original `AdminCourseIntegrationTest.java`
+is consolidated and strengthened in ADR012 §19.3's `InteractionAdminIntegrationTest`.
+No meaningful case is dropped: the real hide, no-op, denial, missing, rollback and
+list cases remain, with committed reads, actual audit INSERT fault, root contention,
+snapshot and runtime-role checks. HTTP/filter-chain matrices belong to existing
+`AuthorizationIntegrationTest`. No additional integration suite or directory is added.
+The existing Admin CODEOWNERS rule covers the one unit-test addition; protected review
+and independent acceptance remain separate. Immutable reference artifacts are unchanged.
+
+FE08 task-authorized regression additions (PR #286):
+`frontend/src/features/learning/pages/learning.test.tsx`,
+`frontend/src/features/mastery/api/masteryApi.test.ts` and
+`e2e/tests/learner-learning.spec.ts`. These colocate lifecycle, decoder and real
+learning-flow checks with their existing owning suites; no production directory
+or module is added.
+### IN21 test placement — 29 November 2026
+
+**`CT14-IN21-PLACEMENT-2026-11-29-r1` — DELEGATED_APPROVED.** The Project Leader's
+PR #316 completion instruction §§3.1/3.3/6 authorizes the necessary focused tests.
+Retain the original PR's two additions in existing Admin test directories:
+`modules/admin/application/service/ContentModerationServiceTest.java` for orchestration,
+projection and failure rules, and `modules/admin/AdminModerationRequestsTest.java` for
+strict CT32 request parsing. Paths are relative to `backend/src/test/java/com/codemastery/`.
+IN06 lookup tests extend its existing `ContentReportServiceTest`; real PostgreSQL,
+rollback, concurrency and runtime-role cases extend `InteractionAdminIntegrationTest`,
+and real MVC/Security matrices extend `AuthorizationIntegrationTest` (ADR012 §19.3).
+No additional suite/directory, dependency or immutable original changes; existing
+CODEOWNERS apply. Author verification does not confer independent acceptance.
+
+### FE22 focused regression placement — 29 November 2026
+
+Under the Project Leader's FE22 implementation task (PR #319), the supporting file
+`frontend/src/features/admin/content-reports/pages/contentReports.test.tsx` is
+approved for CT32 client/runtime boundary, query/mutation ownership, S24 component
+and network-free preview regressions. It complements the six existing FE22 source
+files and the established `frontend/src/routes/index.test.tsx`; no architecture
+module or parallel test framework is added. The production entry is
+`ProductionContentReportQueuePage`; `ContentReportQueuePage` retains the supplied-
+props preview entry. Wire models remain distinct from `ReportRow` presentation.
+
+
+### FE13 regression-test placement — 29 November 2026
+
+The Project Leader's FE13 completion instruction explicitly authorizes these
+focused tests beside their owning implementations; no production module moves.
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/src/features/interaction/api/discussionApi.test.ts` | CT30 closed runtime DTOs, identity, parent/order/pagination invariants and authenticated bindings |
+| `frontend/src/features/interaction/hooks/useDiscussion.test.tsx` | Controlled async session/resource/request ownership, synchronous mutations and offset reconciliation |
+| `frontend/src/features/interaction/components/discussion.test.tsx` | Plain-text presentation, composers, report failure/receipt lifecycle and stale target isolation |
+| `e2e/tests/lesson-discussion.spec.ts` | Lifecycle-managed real REST/PostgreSQL Learner and Instructor Q&A/report browser journey |
+
+Existing FE08/FE14 and route suites cover the production composition seams.

@@ -119,6 +119,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("INSERT INTO public.lessons (id,chapter_id,title,position,publication_status) VALUES (?,?,'Visible lesson',1,'published'),(?,?,'Secret lesson',2,'hidden')", LESSON, CHAPTER, HIDDEN_LESSON, CHAPTER);
     }
     @AfterEach void cleanup() {
+        requireSharedPostgresqlIsolation();
         jdbc.update("DELETE FROM public.lesson_progress WHERE id=?", PROGRESS);
         jdbc.update("DELETE FROM public.lesson_progress WHERE enrollment_id IN (SELECT id FROM public.enrollments WHERE course_id IN (?,?,?))", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.enrollments WHERE course_id IN (?,?,?)", COURSE, SECOND, HIDDEN);
@@ -128,6 +129,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM public.courses WHERE id IN (?,?,?)", COURSE, SECOND, HIDDEN);
         jdbc.update("DELETE FROM public.refresh_tokens WHERE session_id IN (SELECT id FROM public.refresh_sessions WHERE user_id IN (?,?,?,?))", OWNER, LEARNER, OTHER, ADMIN);
         jdbc.update("DELETE FROM public.refresh_sessions WHERE user_id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
+        jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
         jdbc.update("DELETE FROM public.users WHERE id IN (?,?,?,?)", OWNER, LEARNER, OTHER, ADMIN);
     }
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, UUID actor) { return request.header("Authorization", "Bearer " + tokens.createToken(actor, refreshSession(actor))); }
@@ -154,6 +156,31 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
                 .stream().flatMap(r -> java.util.stream.Stream.of((Boolean) r.get("completed"), (Boolean) r.get("mastery_skipped"))).toList();
     }
     private String enrollmentStatus() { return jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id=?", String.class, ENROLLMENT); }
+
+    @Test void progressCourseFilterIntersectsSelfActivePublishedBeforePagingWithoutChangingDefault() throws Exception {
+        row("active");
+        String path = "/api/me/course-progress";
+        mvc.perform(as(get(path).param("courseId", COURSE.toString(), SECOND.toString(), HIDDEN.toString(), id("missing").toString()), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].courseId").value(COURSE.toString()));
+        mvc.perform(as(get(path).param("courseId", SECOND.toString()), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("page", "1").param("size", "1"), LEARNER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(0)).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(get(path), LEARNER)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()), OTHER)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        for (String state : List.of("completed", "left")) {
+            jdbc.update("UPDATE public.enrollments SET status=? WHERE id=?", state, ENROLLMENT);
+            mvc.perform(as(get(path).param("courseId", COURSE.toString()), LEARNER))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        }
+        for (String[] ids : List.of(new String[]{"bad"}, new String[]{COURSE.toString(), COURSE.toString().toUpperCase()})) {
+            mvc.perform(as(get(path).param("courseId", ids), LEARNER)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("page", "0", "1"), LEARNER)).andExpect(status().isBadRequest());
+        mvc.perform(as(get(path).param("courseId", COURSE.toString()).param("unknown", "x"), LEARNER)).andExpect(status().isBadRequest());
+        mvc.perform(as(get(path).param("courseId", java.util.stream.IntStream.range(0, 101).mapToObj(i -> id("filter"+i).toString()).toArray(String[]::new)), LEARNER)).andExpect(status().isBadRequest());
+    }
 
     @Test void masterySkipInsertsSkippedProgressAndCompletesMembershipUnderTheHeldRoot() {
         row("active");
@@ -291,7 +318,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
 
     @Test void learnerStateKeepsAccessEnrollmentPlacementsAndConfigurationInTheCallersSingleSnapshot() throws Exception {
         structureFixture(); row("active");
-        try (var worker = Executors.newSingleThreadExecutor()) {
+        try (var worker = boundedWorkers(Executors.newSingleThreadExecutor())) {
             asIdentity(LEARNER, Role.LEARNER, () -> unit(TransactionDefinition.ISOLATION_REPEATABLE_READ, true).execute(status -> {
                 // Establish the caller's snapshot before even the CT03 access query.
                 assertEquals("published", courseStatus(COURSE));
@@ -412,7 +439,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void masterySkipWaitsForManualCompletionOnTheRootAndDoesNotRelabelItsCommittedRow() throws Exception {
         row("active");
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var workers = Executors.newFixedThreadPool(2)) {
+        try (var workers = boundedWorkers(Executors.newFixedThreadPool(2))) {
             try {
                 var manual = workers.submit(() -> asIdentity(LEARNER, Role.LEARNER, () -> heldRootUnit().execute(status -> {
                     progress.complete(COURSE, LESSON);
@@ -442,7 +469,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
                 return null;
             });
         }
-        try (var worker = Executors.newSingleThreadExecutor()) {
+        try (var worker = boundedWorkers(Executors.newSingleThreadExecutor())) {
             underHeldRoot(() -> {
                 try {
                     worker.submit(() -> heldRootUnit().execute(status -> {
@@ -637,7 +664,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     }
     private void concurrentMutations(boolean joining) throws Exception {
         var ready = new CountDownLatch(6); var start = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(6)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(6))) {
             var futures = java.util.stream.IntStream.range(0,6).mapToObj(i -> pool.submit(() -> {
                 ready.countDown(); assertTrue(start.await(10, TimeUnit.SECONDS));
                 return mvc.perform(as(joining ? put(membership(COURSE)) : delete(membership(COURSE)), LEARNER)).andReturn().getResponse().getStatus();
@@ -1152,7 +1179,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void concurrentCompletionsOfOneLessonConvergeOnOneRow() throws Exception {
         row("active");
         var ready = new CountDownLatch(6); var start = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(6)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(6))) {
             var futures = java.util.stream.IntStream.range(0, 6).mapToObj(i -> pool.submit(() -> {
                 ready.countDown(); assertTrue(start.await(10, TimeUnit.SECONDS));
                 return complete(LEARNER, COURSE, LESSON).andReturn().getResponse().getStatus();
@@ -1172,7 +1199,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         jdbc.update("INSERT INTO public.enrollments (id,user_id,course_id,status) VALUES (?,?,?,'active')", id("second-enrolment"), LEARNER, SECOND);
         complete(LEARNER, COURSE, LESSON).andExpect(status().isOk()); complete(LEARNER, COURSE, L2).andExpect(status().isOk());
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var holder = pool.submit(() -> new TransactionTemplate(transactions).execute(status -> {
                 jdbc.queryForList("SELECT id FROM public.courses WHERE id=? FOR UPDATE", UUID.class, COURSE);
                 locked.countDown();
@@ -1207,7 +1234,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         visit(LEARNER, COURSE, LESSON).andExpect(status().isOk());
         var before = jdbc.queryForObject("SELECT last_visited_at FROM public.enrollments WHERE id=?", java.time.OffsetDateTime.class, ENROLLMENT);
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             var holder = pool.submit(() -> new TransactionTemplate(transactions).execute(status -> {
                 jdbc.queryForList("SELECT id FROM public.courses WHERE id=? FOR UPDATE", UUID.class, COURSE);
                 locked.countDown();
@@ -1359,7 +1386,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test void administratorHideAdmitsBeforeLockingAndRereadsStateAfterWaitingForTheRoot() throws Exception {
-        var pool = Executors.newFixedThreadPool(2);
+        var pool = boundedWorkers(Executors.newFixedThreadPool(2));
         try (Connection holder = dataSource.getConnection()) {
             holder.setAutoCommit(false);
             try {
@@ -1378,7 +1405,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
                 holder.commit();
                 assertFalse(waiting.get(20, TimeUnit.SECONDS).changed(), "the waiter re-reads the committed winner");
             } finally { holder.rollback(); }
-        } finally { pool.shutdownNow(); assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS)); }
+        } finally { shutdownWorkers(pool, java.time.Duration.ofSeconds(20)); }
         assertEquals("hidden", courseStatus(COURSE));
     }
 
@@ -1422,7 +1449,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void aRequiresNewHideBehindASuspendedHolderFailsFastAndASavepointReleasedRootCannotCommit() throws Exception {
         var independent = new TransactionTemplate(transactions);
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        var pool = Executors.newSingleThreadExecutor();
+        var pool = boundedWorkers(Executors.newSingleThreadExecutor());
         try {
             Future<Object> outcome = pool.submit(() -> asIdentity(ADMIN, Role.ADMIN, () -> {
                 try {
@@ -1434,7 +1461,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
                 } catch (RuntimeException failure) { return failure; }
             }));
             assertInstanceOf(IllegalStateException.class, outcome.get(20, TimeUnit.SECONDS));
-        } finally { pool.shutdownNow(); }
+        } finally { shutdownWorkers(pool); }
         assertEquals("published", courseStatus(COURSE)); assertEquals("published", lessonStatus(LESSON));
         assertFalse(rootLockedElsewhere(COURSE));
         // A caller savepoint rollback that releases the root leaves no usable record, so the unit cannot commit.
@@ -1453,7 +1480,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void learnerCompletionWaitsBehindAnAdministratorLessonHideAndRereadsTheReconciledState() throws Exception {
         completeLessonOneAndTwo();
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             try {
                 Future<Object> admin = pool.submit(() -> asIdentity(ADMIN, Role.ADMIN, () -> unit(READ_COMMITTED, false).execute(status -> {
                     LessonChange change = management.hideLessonAsAdministrator(L3);
@@ -1475,7 +1502,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void learnerCompletionWaitsBehindAnInstructorLessonPublicationAndCountsTheNewRequiredSet() throws Exception {
         completeLessonOneAndTwo();
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             try {
                 Future<Object> owner = pool.submit(() -> asIdentity(OWNER, Role.INSTRUCTOR, () -> unit(READ_COMMITTED, false).execute(status -> {
                     structure.setCourseLessonPublication(COURSE, HIDDEN_LESSON, PublishStatus.PUBLISHED);
@@ -1500,7 +1527,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void instructorPublicationAndAdministratorHideSerializeOnTheRootAndTheLastCommitWins() throws Exception {
         // Administrator first: the owner's publication waits, re-reads the hidden state and republishes.
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             try {
                 Future<Object> admin = pool.submit(() -> asIdentity(ADMIN, Role.ADMIN, () -> unit(READ_COMMITTED, false).execute(status -> {
                     CourseChange change = management.hideCourseAsAdministrator(COURSE);
@@ -1521,7 +1548,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         assertEquals("published", courseStatus(COURSE));
         // Owner first: the Administrator waits, re-reads the committed publication and hides it.
         var ownerLocked = new CountDownLatch(1); var ownerRelease = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(2))) {
             try {
                 Future<Object> owner = pool.submit(() -> asIdentity(OWNER, Role.INSTRUCTOR, () -> unit(READ_COMMITTED, false).execute(status -> {
                     management.setOwnedCoursePublication(HIDDEN, PublishStatus.PUBLISHED);
@@ -1757,7 +1784,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
     @Test void settingsNowaitIsBusyWhileAnAuthoringWriteHoldsTheRootAndNeitherWriteIsPartial() throws Exception {
         jdbc.update("UPDATE public.courses SET adaptive_enabled=true, adaptive_settings=CAST(? AS jsonb) WHERE id=?", "{\"policy\":\"stored\"}", COURSE);
         var locked = new CountDownLatch(1); var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(1)) {
+        try (var pool = boundedWorkers(Executors.newFixedThreadPool(1))) {
             try {
                 Future<Object> authoring = pool.submit(() -> asIdentity(OWNER, Role.INSTRUCTOR, () -> unit(READ_COMMITTED, false).execute(status -> {
                     structure.setCourseLessonPublication(COURSE, HIDDEN_LESSON, PublishStatus.PUBLISHED);
@@ -1858,7 +1885,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
         row("active");
         var before = structureAs(LEARNER, Role.LEARNER, COURSE);
         UUID appendedChapter = id("appended-chapter"), appendedLesson = id("appended-lesson");
-        var pool = Executors.newSingleThreadExecutor();
+        var pool = boundedWorkers(Executors.newSingleThreadExecutor());
         try {
             BEFORE_NEXT_SQL.set(() -> {
                 // Same transaction and connection as the projection: begin its snapshot, then commit elsewhere.
@@ -1875,7 +1902,7 @@ class EnrollmentIntegrationTest extends AbstractIntegrationTest {
             });
             assertEquals(before, structureAs(LEARNER, Role.LEARNER, COURSE), "nothing committed after the snapshot began is visible");
             assertNull(BEFORE_NEXT_SQL.get(), "the concurrent commit ran inside the projection's transaction");
-        } finally { BEFORE_NEXT_SQL.remove(); pool.shutdownNow(); }
+        } finally { BEFORE_NEXT_SQL.remove(); shutdownWorkers(pool); }
         assertThrows(ResourceNotFoundException.class, () -> structureAs(LEARNER, Role.LEARNER, COURSE), "a new read sees the hidden Course");
         assertEquals(List.of(ref(L3, EMPTY_CHAPTER, 2, 1, true), ref(appendedLesson, appendedChapter, 3, 1, true),
                 ref(GAP_HIDDEN, GAP_CHAPTER, 6, 4, true), ref(GAP_PUBLISHED, GAP_CHAPTER, 6, 9, true),

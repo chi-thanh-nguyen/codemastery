@@ -1,455 +1,206 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { ApiError } from '../../../shared/types/apiTypes';
-import { readQuizAttempt, saveQuizAnswers, submitQuizAttempt } from '../api/quizApi';
-import type {
-    B3AnswerEntry,
-    B3Attempt,
-    B3AttemptQuestion,
-    B3AttemptResult,
-    SaveMachineState,
-} from '../types/assessmentTypes';
+import type { AuthContextValue } from '../../../app/providers/AuthProvider';
+import { ApiError, protocolError } from '../../../shared/types/apiTypes';
+import { readQuizAttempt, saveQuizAnswers, submitQuizAttempt, validQuizId } from '../api/quizApi';
+import type { B3AnswersWrite, B3Attempt, B3AttemptResult, SaveMachineState } from '../types/assessmentTypes';
 
-// In-memory retention for the life of the document only (never browser storage, per F6 / ADR011 §5)
-const sessionMemoryAnswers = new Map<
-    string,
-    { generation: number; answers: Record<string, boolean[]>; dirty: boolean }
->();
-
-function answersToRecord(questions: B3AttemptQuestion[]): Record<string, boolean[]> {
-    const rec: Record<string, boolean[]> = {};
-    for (const q of questions) rec[q.questionId] = [...q.selectedOptions];
-    return rec;
+type Answers = Record<string, boolean[]>;
+interface Snapshot {
+    attempt: B3Attempt | null; submittedResult: B3AttemptResult | null; discardedNotice: boolean;
+    loading: boolean; loadErrorStatus: number | null; loadErrorMessage: string | null;
+    localAnswers: Answers; differingIds: string[]; saveState: SaveMachineState;
+    submitting: boolean; submitError: string | null; dirty: boolean;
 }
+const records = new Map<string, AttemptRecord>();
+const equal = (a: Answers, b: Answers) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => a[k].length === b[k]?.length && a[k].every((v, i) => v === b[k][i]));
+const fromAttempt = (a: B3Attempt): Answers => Object.fromEntries(a.questions.map(q => [q.questionId, [...q.selectedOptions]]));
+const noAccess = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 401);
+const writable = (s: SaveMachineState) => s === 'Saved' || s === 'Pending' || s === 'Saving';
 
-function areAnswersEqual(a: Record<string, boolean[]>, b: Record<string, boolean[]>): boolean {
-    const keysA = Object.keys(a);
-    const keysB = Object.keys(b);
-    if (keysA.length !== keysB.length) return false;
-    for (const k of keysA) {
-        const arrA = a[k];
-        const arrB = b[k];
-        if (!arrB || arrA.length !== arrB.length) return false;
-        for (let i = 0; i < arrA.length; i += 1) {
-            if (arrA[i] !== arrB[i]) return false;
-        }
+/** Document-owned operation state. A view subscription is deliberately shorter than a dispatched save. */
+class AttemptRecord {
+    state: Snapshot = { attempt: null, submittedResult: null, discardedNotice: false, loading: true, loadErrorStatus: null, loadErrorMessage: null, localAnswers: {}, differingIds: [], saveState: 'Saved', submitting: false, submitError: null, dirty: false };
+    confirmed: Answers = {};
+    listeners = new Set<() => void>();
+    owner: symbol | null = null;
+    save: Promise<boolean> | null = null;
+    reading = 0;
+    debounce: ReturnType<typeof setTimeout> | undefined;
+    expiry: ReturnType<typeof setTimeout> | undefined;
+    submission = false;
+    valid = true;
+    constructor(readonly course: string, readonly quiz: string, readonly id: string, readonly generation: number, readonly auth: AuthContextValue, readonly key: string) {
+        auth.sessionSignal?.addEventListener('abort', this.discard, { once: true });
     }
-    return true;
-}
-
-function findDifferingQuestionIds(
-    local: Record<string, boolean[]>,
-    server: Record<string, boolean[]>
-): string[] {
-    const diffs: string[] = [];
-    for (const k of Object.keys(local)) {
-        const a = local[k] ?? [];
-        const b = server[k] ?? [];
-        if (a.length !== b.length || a.some((v, idx) => v !== b[idx])) {
-            diffs.push(k);
-        }
+    current = () => this.valid && this.auth.isCurrent(this.generation);
+    owns = (owner: symbol) => this.current() && this.owner === owner;
+    snapshot = () => this.state;
+    subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+    publish(patch: Partial<Snapshot>) {
+        this.state = { ...this.state, ...patch };
+        this.listeners.forEach(f => f());
     }
-    return diffs;
-}
-
-function toPayload(
-    questions: B3AttemptQuestion[],
-    answers: Record<string, boolean[]>
-): B3AnswerEntry[] {
-    return questions.map((q) => ({
-        questionId: q.questionId,
-        selectedOptions: answers[q.questionId] ?? q.selectedOptions.map(() => false),
-    }));
-}
-
-export function useQuizAttempt(
-    courseId: string | undefined,
-    quizId: string | undefined,
-    attemptId: string | undefined
-) {
-    const auth = useAuth();
-    const [attempt, setAttempt] = useState<B3Attempt | null>(null);
-    const [submittedResult, setSubmittedResult] = useState<B3AttemptResult | null>(null);
-    const [discardedNotice, setDiscardedNotice] = useState(false);
-
-    const [loading, setLoading] = useState(true);
-    const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
-    const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
-
-    const [localAnswers, setLocalAnswers] = useState<Record<string, boolean[]>>({});
-    const [serverAnswers, setServerAnswers] = useState<Record<string, boolean[]>>({});
-    const [differingIds, setDifferingIds] = useState<string[]>([]);
-    const [saveState, setSaveState] = useState<SaveMachineState>('Saved');
-    const [submitting, setSubmitting] = useState(false);
-    const [submitError, setSubmitError] = useState<string | null>(null);
-
-    const alive = useRef(true);
-    const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const inFlightSave = useRef<Promise<boolean> | null>(null);
-    const saveSeq = useRef(0);
-    const localRef = useRef<Record<string, boolean[]>>({});
-    const attemptRef = useRef<B3Attempt | null>(null);
-    const saveStateRef = useRef<SaveMachineState>('Saved');
-
-    const updateSaveState = useCallback((next: SaveMachineState) => {
-        saveStateRef.current = next;
-        if (alive.current) setSaveState(next);
-    }, []);
-
-    const clearDebounce = useCallback(() => {
-        if (debounceTimer.current) {
-            clearTimeout(debounceTimer.current);
-            debounceTimer.current = null;
-        }
-    }, []);
-
-    const isExpired = useCallback(() => {
-        const cur = attemptRef.current;
-        if (!cur) return false;
-        return Date.now() >= new Date(cur.expiresAt).getTime();
-    }, []);
-
-    useEffect(() => {
-        for (const [k, entry] of sessionMemoryAnswers.entries()) {
-            if (entry.generation !== auth.generation) {
-                sessionMemoryAnswers.delete(k);
-            }
-        }
-    }, [auth.generation]);
-
-    useEffect(() => {
-        alive.current = true;
-        return () => {
-            alive.current = false;
-            clearDebounce();
-        };
-    }, [clearDebounce]);
-
-    const runCheck = useCallback(async () => {
-        if (!courseId || !quizId || !attemptId || !auth.isAuthenticated) return;
-        clearDebounce();
-        updateSaveState('Checking');
-        const gen = auth.generation;
-
+    cancelDebounce() { clearTimeout(this.debounce); this.debounce = undefined; }
+    discard = () => {
+        this.valid = false; this.reading++; this.cancelDebounce(); clearTimeout(this.expiry);
+        this.confirmed = {}; this.publish({ attempt: null, submittedResult: null, localAnswers: {}, differingIds: [], dirty: false, saveState: 'No access', loading: false, submitting: false });
+        records.delete(this.key);
+    };
+    expired() { return this.state.attempt?.status === 'overdue' || !!this.state.attempt && Date.now() >= Date.parse(this.state.attempt.expiresAt); }
+    timeUp() { this.cancelDebounce(); this.publish({ saveState: 'Time is up' }); }
+    armExpiry() {
+        clearTimeout(this.expiry);
+        if (this.expired()) { this.timeUp(); return; }
+        if (this.state.attempt) this.expiry = setTimeout(() => this.armExpiry(), Math.min(2147483647, Math.max(1, Date.parse(this.state.attempt.expiresAt) - Date.now())));
+    }
+    acceptAttempt(a: B3Attempt) {
+        const previous = this.state.attempt;
+        // Timing and captured question definitions are immutable for this identity.
+        if (previous && (previous.startedAt !== a.startedAt || previous.expiresAt !== a.expiresAt || previous.attemptNumber !== a.attemptNumber || previous.questions.length !== a.questions.length || previous.questions.some((q, i) => { const n = a.questions[i]; return q.questionId !== n.questionId || q.position !== n.position || q.kind !== n.kind || q.prompt !== n.prompt || JSON.stringify(q.options) !== JSON.stringify(n.options); }))) throw protocolError();
+        this.confirmed = fromAttempt(a); this.publish({ attempt: a }); this.armExpiry();
+    }
+    finish(result: B3AttemptResult) {
+        this.cancelDebounce(); clearTimeout(this.expiry);
+        const discardedNotice = this.state.dirty;
+        this.confirmed = {}; this.publish({ submittedResult: result, localAnswers: {}, dirty: false, differingIds: [], discardedNotice, loading: false });
+    }
+    refreshDiffs() {
+        this.publish({ differingIds: Object.keys(this.state.localAnswers).filter(k => !equal({ [k]: this.state.localAnswers[k] }, { [k]: this.confirmed[k] ?? [] })) });
+    }
+    async read(owner: symbol, initial = false) {
+        if (!this.owns(owner) || this.submission || this.state.submittedResult) return;
+        const seq = ++this.reading;
+        this.cancelDebounce(); this.publish(initial ? { loading: true, loadErrorMessage: null, loadErrorStatus: null } : { saveState: 'Checking' });
         try {
-            const read = await readQuizAttempt(courseId, quizId, attemptId, {
-                isCurrent: () => auth.generation === gen,
-            });
-            if (!alive.current || auth.generation !== gen) return;
-
-            if (read.status === 'submitted') {
-                sessionMemoryAnswers.delete(attemptId);
-                setSubmittedResult(read);
-                return;
-            }
-
-            attemptRef.current = read;
-            setAttempt(read);
-            const srvRec = answersToRecord(read.questions);
-            setServerAnswers(srvRec);
-
-            if (read.status === 'overdue' || Date.now() >= new Date(read.expiresAt).getTime()) {
-                updateSaveState('Time is up');
-                return;
-            }
-
-            if (areAnswersEqual(localRef.current, srvRec)) {
-                setDifferingIds([]);
-                sessionMemoryAnswers.set(attemptId, {
-                    generation: gen,
-                    answers: localRef.current,
-                    dirty: false,
-                });
-                updateSaveState('Saved');
-            } else {
-                setDifferingIds(findDifferingQuestionIds(localRef.current, srvRec));
-                updateSaveState('Reconcile');
-            }
-        } catch (err: unknown) {
-            if (!alive.current || auth.generation !== gen) return;
-            if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-                sessionMemoryAnswers.delete(attemptId);
-                updateSaveState('No access');
-            } else {
-                updateSaveState('Check failed');
-            }
-        }
-    }, [courseId, quizId, attemptId, auth.isAuthenticated, auth.generation, clearDebounce, updateSaveState]);
-
-    const loadAttempt = useCallback(async () => {
-        if (!courseId || !quizId || !attemptId || !auth.isAuthenticated) {
-            setLoading(false);
-            return;
-        }
-        const gen = auth.generation;
-        setLoading(true);
-        setLoadErrorStatus(null);
-        setLoadErrorMessage(null);
-
-        try {
-            const read = await readQuizAttempt(courseId, quizId, attemptId, {
-                isCurrent: () => auth.generation === gen,
-            });
-            if (!alive.current || auth.generation !== gen) return;
-
-            if (read.status === 'submitted') {
-                const mem = sessionMemoryAnswers.get(attemptId);
-                if (mem && mem.generation === gen && mem.dirty) {
-                    setDiscardedNotice(true);
-                }
-                sessionMemoryAnswers.delete(attemptId);
-                setSubmittedResult(read);
-                return;
-            }
-
-            attemptRef.current = read;
-            setAttempt(read);
-            const srvRec = answersToRecord(read.questions);
-            setServerAnswers(srvRec);
-
-            if (read.status === 'overdue' || Date.now() >= new Date(read.expiresAt).getTime()) {
-                localRef.current = srvRec;
-                setLocalAnswers(srvRec);
-                updateSaveState('Time is up');
-                return;
-            }
-
-            const mem = sessionMemoryAnswers.get(attemptId);
-            if (mem && mem.generation === gen && !areAnswersEqual(mem.answers, srvRec)) {
-                localRef.current = mem.answers;
-                setLocalAnswers(mem.answers);
-                setDifferingIds(findDifferingQuestionIds(mem.answers, srvRec));
-                updateSaveState('Reconcile');
-            } else {
-                localRef.current = srvRec;
-                setLocalAnswers(srvRec);
-                sessionMemoryAnswers.set(attemptId, { generation: gen, answers: srvRec, dirty: false });
-                updateSaveState('Saved');
-            }
-        } catch (err: unknown) {
-            if (!alive.current || auth.generation !== gen) return;
-            if (err instanceof ApiError) {
-                setLoadErrorStatus(err.status ?? null);
-                setLoadErrorMessage(err.message);
-            } else {
-                setLoadErrorMessage("We couldn't load this attempt.");
-            }
-        } finally {
-            if (alive.current) setLoading(false);
-        }
-    }, [courseId, quizId, attemptId, auth.isAuthenticated, auth.generation, updateSaveState]);
-
-    useEffect(() => {
-        void loadAttempt();
-    }, [loadAttempt]);
-
-    const executeSave = useCallback(async (): Promise<boolean> => {
-        const cur = attemptRef.current;
-        if (!courseId || !quizId || !attemptId || !cur || !auth.isAuthenticated) return false;
-
-        if (isExpired()) {
-            clearDebounce();
-            updateSaveState('Time is up');
-            return false;
-        }
-
-        if (inFlightSave.current) return inFlightSave.current;
-
-        clearDebounce();
-        const seq = (saveSeq.current += 1);
-        const gen = auth.generation;
-        const snapshot = { ...localRef.current };
-        updateSaveState('Saving');
-
-        const promise = (async () => {
+            // A remount cannot race an older document-owned save confirmation.
+            if (this.save) await this.save;
+            if (!this.owns(owner) || seq !== this.reading) return;
+            const a = await readQuizAttempt(this.course, this.quiz, this.id, { isCurrent: () => this.owns(owner) && seq === this.reading });
+            if (!this.owns(owner) || seq !== this.reading) return;
+            if (a.status === 'submitted') { this.finish(a); return; }
+            this.acceptAttempt(a);
+            const local = Object.keys(this.state.localAnswers).length ? this.state.localAnswers : this.confirmed;
+            // The captured set cannot change; never submit a partial restored set.
+            if (Object.keys(local).length !== a.questions.length || a.questions.some(q => !local[q.questionId] || local[q.questionId].length !== q.options.length)) throw protocolError();
+            const dirty = !equal(local, this.confirmed);
+            this.publish({ localAnswers: local, dirty, saveState: this.expired() ? 'Time is up' : dirty ? 'Reconcile' : 'Saved', loading: false }); this.refreshDiffs();
+        } catch (e) {
+            if (!this.owns(owner) || seq !== this.reading) return;
+            if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false, saveState: 'No access' }); }
+            else if (!initial) this.publish({ saveState: this.expired() ? 'Time is up' : 'Check failed' });
+            if (initial) this.publish({ loadErrorStatus: e instanceof ApiError ? e.status ?? null : null, loadErrorMessage: e instanceof Error ? e.message : "We couldn't load this attempt." });
+        } finally { if (this.owns(owner) && seq === this.reading) this.publish({ loading: false }); }
+    }
+    payload(): B3AnswersWrite {
+        return { answers: this.state.attempt!.questions.map(q => ({ questionId: q.questionId, selectedOptions: [...this.state.localAnswers[q.questionId]] })) };
+    }
+    saveNow(owner: symbol, final = false): Promise<boolean> {
+        if (!this.owns(owner) || !this.state.attempt || this.state.submittedResult || !writable(this.state.saveState) || this.submission && !final) return Promise.resolve(false);
+        if (this.expired()) { this.timeUp(); return Promise.resolve(false); }
+        if (this.save) return this.save;
+        this.cancelDebounce();
+        const payload = this.payload();
+        this.publish({ saveState: 'Saving' });
+        // Reserve synchronously; callbacks captured before React commits cannot overlap writes.
+        const operation = Promise.resolve().then(async () => {
+            if (!this.current() || this.expired()) { if (this.current()) this.timeUp(); return false; }
             try {
-                const updated = await saveQuizAnswers(
-                    courseId,
-                    quizId,
-                    attemptId,
-                    { answers: toPayload(cur.questions, snapshot) },
-                    { isCurrent: () => auth.generation === gen }
-                );
-                if (!alive.current || auth.generation !== gen || saveSeq.current !== seq) return false;
-
-                attemptRef.current = updated;
-                setAttempt(updated);
-                const srvRec = answersToRecord(updated.questions);
-                setServerAnswers(srvRec);
-
-                if (areAnswersEqual(localRef.current, srvRec)) {
-                    setDifferingIds([]);
-                    sessionMemoryAnswers.set(attemptId, { generation: gen, answers: localRef.current, dirty: false });
-                    updateSaveState('Saved');
-                    return true;
-                } else {
-                    updateSaveState('Pending');
-                    inFlightSave.current = null;
-                    return executeSave();
-                }
-            } catch (err: unknown) {
-                if (!alive.current || auth.generation !== gen) return false;
-                if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-                    sessionMemoryAnswers.delete(attemptId);
-                    updateSaveState('No access');
-                    return false;
-                }
-                await runCheck();
+                const a = await saveQuizAnswers(this.course, this.quiz, this.id, payload, { isCurrent: this.current });
+                if (!this.current()) return false;
+                this.acceptAttempt(a);
+                const dirty = !equal(this.state.localAnswers, this.confirmed);
+                this.publish({ dirty, differingIds: [], saveState: this.expired() ? 'Time is up' : dirty ? 'Pending' : 'Saved' });
+                return true;
+            } catch (e) {
+                if (!this.current()) return false;
+                this.cancelDebounce();
+                this.publish({ saveState: noAccess(e) ? 'No access' : this.expired() ? 'Time is up' : 'Check failed' });
+                if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false }); }
                 return false;
-            } finally {
-                if (saveSeq.current === seq) inFlightSave.current = null;
             }
-        })();
-
-        inFlightSave.current = promise;
-        return promise;
-    }, [courseId, quizId, attemptId, auth.isAuthenticated, auth.generation, isExpired, clearDebounce, updateSaveState, runCheck]);
-
-    useEffect(() => {
-        if (!attempt || attempt.status === 'overdue') return;
-        const msLeft = new Date(attempt.expiresAt).getTime() - Date.now();
-        if (msLeft <= 0) {
-            clearDebounce();
-            updateSaveState('Time is up');
-            return;
-        }
-        const timer = setTimeout(() => {
-            clearDebounce();
-            updateSaveState('Time is up');
-        }, msLeft);
-        return () => clearTimeout(timer);
-    }, [attempt, clearDebounce, updateSaveState]);
-
-    const setAnswer = useCallback(
-        (questionId: string, selectedOptions: boolean[]) => {
-            const state = saveStateRef.current;
-            if (state === 'Time is up' || state === 'No access') return;
-
-            const nextLocal = { ...localRef.current, [questionId]: selectedOptions };
-            localRef.current = nextLocal;
-            setLocalAnswers(nextLocal);
-
-            if (attemptId) {
-                sessionMemoryAnswers.set(attemptId, {
-                    generation: auth.generation,
-                    answers: nextLocal,
-                    dirty: true,
-                });
-            }
-
-            if (state === 'Checking' || state === 'Check failed' || state === 'Reconcile' || state === 'Saving') {
-                return;
-            }
-
-            updateSaveState('Pending');
-            clearDebounce();
-            debounceTimer.current = setTimeout(() => {
-                void executeSave();
-            }, 1000);
-        },
-        [attemptId, auth.generation, updateSaveState, clearDebounce, executeSave]
-    );
-
-    const flushSavePoint = useCallback(() => {
-        if (saveStateRef.current === 'Pending') {
-            void executeSave();
-        }
-    }, [executeSave]);
-
-    const reconcileUseLocal = useCallback(() => {
-        updateSaveState('Pending');
-        void executeSave();
-    }, [updateSaveState, executeSave]);
-
-    const reconcileUseServer = useCallback(() => {
-        localRef.current = serverAnswers;
-        setLocalAnswers(serverAnswers);
-        setDifferingIds([]);
-        if (attemptId) {
-            sessionMemoryAnswers.set(attemptId, {
-                generation: auth.generation,
-                answers: serverAnswers,
-                dirty: false,
-            });
-        }
-        updateSaveState('Saved');
-    }, [serverAnswers, attemptId, auth.generation, updateSaveState]);
-
-    const submit = useCallback(async (): Promise<B3AttemptResult | null> => {
-        const cur = attemptRef.current;
-        if (!courseId || !quizId || !attemptId || !cur || submitting) return null;
-        const state = saveStateRef.current;
-        if (state !== 'Saved' && state !== 'Pending' && state !== 'Saving') return null;
-
-        setSubmitError(null);
-        setSubmitting(true);
-        const gen = auth.generation;
-
+        });
+        this.save = operation;
+        void operation.then(async ok => {
+            if (this.save !== operation) return;
+            this.save = null;
+            if (!this.owns(owner) || final || this.submission) return;
+            if (!ok && this.state.saveState === 'Check failed') await this.read(owner);
+            else if (ok && this.state.saveState === 'Pending') void this.saveNow(owner);
+        });
+        return operation;
+    }
+    setAnswer(owner: symbol, question: string, mask: boolean[]) {
+        if (!this.owns(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || this.state.saveState === 'No access') return;
+        if (this.expired()) { this.timeUp(); return; }
+        const q = this.state.attempt.questions.find(q => q.questionId === question);
+        if (!q || mask.length !== q.options.length || !mask.every(v => typeof v === 'boolean') || q.kind !== 'multiple_choice' && mask.filter(Boolean).length > 1) return;
+        const localAnswers = { ...this.state.localAnswers, [question]: [...mask] };
+        const suspended = !writable(this.state.saveState);
+        this.publish({ localAnswers, dirty: !equal(localAnswers, this.confirmed), saveState: suspended || this.save ? this.state.saveState : 'Pending' });
+        if (suspended) { this.refreshDiffs(); return; }
+        this.cancelDebounce();
+        if (!this.save) this.debounce = setTimeout(() => { void this.saveNow(owner); }, 1000);
+    }
+    flush(owner: symbol) { if (!this.submission && this.state.saveState === 'Pending') void this.saveNow(owner); }
+    choose(owner: symbol, local: boolean, presented: Snapshot) {
+        if (presented !== this.state) return;
+        if (!this.owns(owner) || this.state.saveState !== 'Reconcile' || this.save || this.submission) return;
+        if (this.expired()) { this.timeUp(); return; }
+        if (local) { this.publish({ saveState: 'Pending' }); void this.saveNow(owner); }
+        else this.publish({ localAnswers: this.confirmed, differingIds: [], dirty: false, saveState: 'Saved' });
+    }
+    async submit(owner: symbol): Promise<B3AttemptResult | null> {
+        if (!this.owns(owner) || !this.state.attempt || this.state.loading || this.submission || this.state.submittedResult || !writable(this.state.saveState)) return null;
+        if (this.expired()) { this.timeUp(); return null; }
+        this.submission = true; this.cancelDebounce(); this.publish({ submitting: true, submitError: null });
+        let needsCheck = false;
         try {
-            if (inFlightSave.current) {
-                const ok = await inFlightSave.current;
-                if (!ok) {
-                    setSubmitError("We couldn't save your answers, so the quiz wasn't submitted. Your answers are still on this page.");
-                    return null;
-                }
-            }
-
-            if (saveStateRef.current === 'Pending' || !areAnswersEqual(localRef.current, serverAnswers)) {
-                const savedOk = await executeSave();
-                if (!savedOk) {
-                    setSubmitError("We couldn't save your answers, so the quiz wasn't submitted. Your answers are still on this page.");
-                    return null;
-                }
-            }
-
-            if (isExpired()) {
-                updateSaveState('Time is up');
-                return null;
-            }
-
-            const result = await submitQuizAttempt(
-                courseId,
-                quizId,
-                attemptId,
-                { answers: toPayload(cur.questions, localRef.current) },
-                { isCurrent: () => auth.generation === gen }
-            );
-            if (!alive.current || auth.generation !== gen) return null;
-
-            sessionMemoryAnswers.delete(attemptId);
-            setSubmittedResult(result);
-            return result;
-        } catch (err: unknown) {
-            if (!alive.current || auth.generation !== gen) return null;
-            if (err instanceof ApiError && err.status === 409) {
-                await runCheck();
-            } else {
-                setSubmitError('Something went wrong on our side. Your saved answers are kept. Try submitting again.');
+            if (this.save && !await this.save) { if (this.snapshot().saveState === 'No access') return null; needsCheck = true; throw new Error('final-save'); }
+            if (!this.owns(owner) || this.expired()) { if (this.current()) this.timeUp(); return null; }
+            // Always send a distinct final full-set save, including when everything was Saved.
+            const saved = await this.saveNow(owner, true);
+            if (!saved) { if (this.snapshot().saveState === 'No access') return null; needsCheck = true; throw new Error('final-save'); }
+            if (!this.owns(owner) || this.expired()) { if (this.current()) this.timeUp(); return null; }
+            const payload = this.payload(); // edits are synchronously locked for this entire action
+            const result = await submitQuizAttempt(this.course, this.quiz, this.id, payload, { isCurrent: this.current });
+            if (!this.current()) return null;
+            this.finish(result); return this.owns(owner) ? result : null;
+        } catch (e) {
+            if (!this.current()) return null;
+            if (noAccess(e)) { this.confirmed = {}; this.publish({ localAnswers: {}, dirty: false, saveState: 'No access' }); }
+            else {
+                const finalFailure = e instanceof Error && e.message === 'final-save';
+                needsCheck = needsCheck || !(e instanceof ApiError && e.status === 500 && e.kind === 'http');
+                this.publish({ submitError: finalFailure ? "We couldn't save your answers, so the quiz wasn't submitted. Your answers are still on this page." : needsCheck ? "We couldn't confirm whether the quiz was submitted. Check the attempt before submitting again." : 'Something went wrong on our side. Your saved answers are kept. Try submitting again.', saveState: this.expired() ? 'Time is up' : needsCheck ? 'Check failed' : 'Saved' });
             }
             return null;
         } finally {
-            if (alive.current) setSubmitting(false);
+            this.submission = false;
+            if (this.current()) this.publish({ submitting: false });
+            if (needsCheck && this.owns(owner) && this.snapshot().saveState !== 'No access') await this.read(owner);
         }
-    }, [courseId, quizId, attemptId, submitting, auth.generation, serverAnswers, executeSave, isExpired, updateSaveState, runCheck]);
+    }
+}
 
-    return {
-        attempt,
-        submittedResult,
-        discardedNotice,
-        loading,
-        loadErrorStatus,
-        loadErrorMessage,
-        localAnswers,
-        differingIds,
-        saveState,
-        submitting,
-        submitError,
-        setAnswer,
-        flushSavePoint,
-        checkAgain: runCheck,
-        reconcileUseLocal,
-        reconcileUseServer,
-        submit,
-        retryLoad: loadAttempt,
-    };
+export function useQuizAttempt(courseId?: string, quizId?: string, attemptId?: string) {
+    const auth = useAuth(), generation = auth.generation;
+    const key = `${generation}|${auth.user?.id}|${courseId}|${quizId}|${attemptId}`;
+    const binding = useMemo(() => {
+        for (const record of records.values()) if (!record.current()) record.discard();
+        let record = records.get(key);
+        if (!record) { record = new AttemptRecord(courseId ?? '', quizId ?? '', attemptId ?? '', generation, auth, key); if (attemptId) records.set(key, record); }
+        return { record, owner: Symbol(key) };
+    }, [key]);
+    const { record, owner } = binding;
+    const state = useSyncExternalStore(record.subscribe, record.snapshot);
+    useEffect(() => {
+        record.owner = owner;
+        if (attemptId) {
+            if (![courseId, quizId, attemptId].every(validQuizId)) record.publish({ loading: false, loadErrorStatus: 400, loadErrorMessage: 'Invalid attempt link.' });
+            else void record.read(owner, true);
+        } else record.publish({ loading: false });
+        return () => { record.flush(owner); record.cancelDebounce(); if (record.owner === owner) record.owner = null; record.reading++; };
+    }, [record, owner]);
+    return { ...state, setAnswer: (question: string, mask: boolean[]) => record.setAnswer(owner, question, mask), flushSavePoint: () => record.flush(owner), checkAgain: () => record.read(owner), retryLoad: () => record.read(owner, true), reconcileUseLocal: () => record.choose(owner, true, state), reconcileUseServer: () => record.choose(owner, false, state), submit: () => record.submit(owner) };
 }

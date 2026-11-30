@@ -2,7 +2,7 @@ import { Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
-import { DataTable } from '../../../shared/components/DataTable';
+import { DataTable, PaginationBar } from '../../../shared/components/DataTable';
 import { EmptyView } from '../../../shared/components/StatusViews';
 import type { AttemptView } from '../types/assessmentTypes';
 import { useEffect, useState } from 'react';
@@ -39,6 +39,8 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
     const [errorStatus, setErrorStatus] = useState<number | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [revision, retry] = useState(0);
+    const [page, setPage] = useState(0);
+    const [totals, setTotals] = useState({ totalPages: 0, totalElements: 0 });
 
     useEffect(() => {
         let alive = true;
@@ -48,15 +50,15 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
         setErrorStatus(null);
         setErrorMessage(null);
 
-        listAttemptHistory(courseId, quizId, 0, 50, {
+        listAttemptHistory(courseId, quizId, page, 20, {
             signal: controller.signal,
-            isCurrent: () => alive && auth.generation === gen,
+            isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.generation === gen) setAttempts(res.content);
+                if (alive && auth.isCurrent(gen)) { if (res.totalElements === 0 && page !== 0) { setPage(0); return; } if (res.totalPages > 0 && page >= res.totalPages) { setPage(res.totalPages - 1); return; } setAttempts(res.content); setTotals(res); }
             })
             .catch((err: unknown) => {
-                if (!alive || auth.generation !== gen || (err instanceof ApiError && err.kind === 'cancelled')) return;
+                if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
                 if (err instanceof ApiError) {
                     setErrorStatus(err.status ?? null);
                     setErrorMessage(err.message);
@@ -65,16 +67,17 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
                 }
             })
             .finally(() => {
-                if (alive && auth.generation === gen) setLoading(false);
+                if (alive && auth.isCurrent(gen)) setLoading(false);
             });
 
         return () => {
             alive = false;
             controller.abort();
         };
-    }, [courseId, quizId, auth.generation, revision]);
+    }, [courseId, quizId, auth.generation, revision, page]);
 
     if (loading) return <Page><LoadingView message="Loading attempt history…" /></Page>;
+    if (errorStatus === 403) return <Page><SystemStateView icon="lock" title="Access denied" message="Rejoin this course to see your attempts." actions={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}`}>Back to course</Button>} /></Page>;
     if (errorStatus === 404) {
         return <Page><SystemStateView icon="search" title="Quiz not available" message="This quiz may have been hidden." actions={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="contained">Back to assessments</Button>} /></Page>;
     }
@@ -91,6 +94,7 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
             />
             <DataTable
                 label={`Attempts for ${quizTitle}`}
+                footer={<PaginationBar page={page} totalPages={totals.totalPages} totalItems={totals.totalElements} pageSize={20} itemsOnPage={attempts.length} onChange={setPage} noun="attempts" nounOne="attempt" />}
                 rows={attempts}
                 getRowId={(a) => a.attemptId}
                 empty={<EmptyView icon="quiz" title="No attempts yet" message="Your submitted attempts and their scores will appear here." />}

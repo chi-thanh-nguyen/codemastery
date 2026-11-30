@@ -12,6 +12,7 @@ import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.course.application.service.LessonProgressService;
 import com.codemastery.modules.course.domain.model.Enrollment;
 import com.codemastery.modules.course.domain.model.EnrollmentStatus;
+import com.codemastery.modules.course.domain.repository.CourseContentRepository;
 import com.codemastery.modules.course.domain.repository.CourseRepository;
 import com.codemastery.modules.course.domain.repository.CourseRepository.StoredAdaptiveConfiguration;
 import com.codemastery.modules.course.domain.repository.CourseRepository.TransactionFacts;
@@ -79,12 +80,13 @@ class LessonProgressServiceTest {
     @Mock UserAccountService identities;
     @Mock CourseAccessService access;
     @Mock CourseRepository courses;
+    @Mock CourseContentRepository content;
     LessonProgressService service;
 
     private final UUID actor = UUID.randomUUID(), course = UUID.randomUUID(), row = UUID.randomUUID();
     private final UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
 
-    @BeforeEach void setup() { service = new LessonProgressService(repository, identities, access, courses); }
+    @BeforeEach void setup() { service = new LessonProgressService(repository, identities, access, courses, content); }
 
     private void learner() { when(identities.requireCurrentIdentity()).thenReturn(new CurrentIdentity(actor, IdentityRole.LEARNER)); }
     private Enrollment enrollment(EnrollmentStatus status, UUID resume) { return new Enrollment(row, actor, course, status, resume); }
@@ -702,21 +704,76 @@ class LessonProgressServiceTest {
         verifyNoInteractions(repository, courses);
     }
 
+    // CT08-EXECUTION-MAPPING-ANCESTRY-2026-11-29-r1 (ADR011 §24): execution-only mapping ancestry assertion.
+
+    @Test void executionAncestryRefusesWithoutTheHeldRootBeforeAnyAncestryRead() {
+        assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(a)));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(a)));
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+        for (var facts : List.of(new Object[]{"repeatable read", false, course}, new Object[]{"read committed", true, course},
+                new Object[]{"read committed", false, UUID.randomUUID()}, new Object[]{"read committed", false, null})) {
+            heldRoot((String) facts[0], (Boolean) facts[1], (UUID) facts[2]);
+            assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(a)));
+        }
+        verifyNoInteractions(content, repository, identities, access);
+    }
+
+    @Test void executionAncestryAcceptsEverySameCourseTargetRegardlessOfPublicationInOneSetRead() {
+        heldRoot();
+        // The provider reports ancestry for hidden and published Lessons alike; nothing is returned to the caller.
+        when(content.findLessonCourseIds(Set.of(a, b))).thenReturn(Map.of(a, course, b, course));
+        service.requireExecutionMappedLessonsInCourse(course, Set.of(a, b));
+        verify(content, times(1)).findLessonCourseIds(Set.of(a, b));
+        verifyNoMoreInteractions(content);
+        verifyNoInteractions(repository, identities, access);
+        verify(courses, never()).findAdaptiveConfiguration(any());
+    }
+
+    @Test void executionAncestryOfAnEmptyTargetSetDoesNoSql() {
+        heldRoot();
+        service.requireExecutionMappedLessonsInCourse(course, Set.of());
+        verifyNoInteractions(content, repository);
+    }
+
+    @Test void executionAncestryRejectsForeignOrMissingTargetsAsIntegrityFailures() {
+        heldRoot();
+        when(content.findLessonCourseIds(Set.of(a, b))).thenReturn(Map.of(a, course, b, UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(a, b)));
+        when(content.findLessonCourseIds(Set.of(a, c))).thenReturn(Map.of(a, course));
+        assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(a, c)));
+        when(content.findLessonCourseIds(Set.of(c))).thenReturn(null);
+        assertThrows(IllegalStateException.class, () -> service.requireExecutionMappedLessonsInCourse(course, Set.of(c)));
+        verifyNoInteractions(repository, identities, access);
+    }
+
+    @Test void executionAncestryNullArgumentsAreInternalErrorsBeforeAnyRead() {
+        var withNull = new java.util.HashSet<UUID>(); withNull.add(null);
+        assertThrows(IllegalArgumentException.class, () -> service.requireExecutionMappedLessonsInCourse(null, Set.of(a)));
+        assertThrows(IllegalArgumentException.class, () -> service.requireExecutionMappedLessonsInCourse(course, null));
+        assertThrows(IllegalArgumentException.class, () -> service.requireExecutionMappedLessonsInCourse(course, withNull));
+        verifyNoInteractions(content, courses, repository);
+    }
+
     /** ADR011 §3 allowlist: only Adaptive's execution orchestration may call the participant; no REST or scheduler. */
     @Test void participantMethodsHaveOnlyTheApprovedCallers() throws Exception {
         Path root = Path.of("src", "main", "java", "com", "codemastery");
-        var allowed = Set.of(root.resolve("modules/course/application/service/LessonProgressService.java"),
+        var original = Set.of(root.resolve("modules/course/application/service/LessonProgressService.java"),
                 root.resolve("modules/adaptive/application/mastery/MasteryUpdateService.java"),
                 root.resolve("modules/adaptive/application/decision/AdaptiveDecisionService.java"));
+        var reads = new HashSet<>(original);
+        reads.add(root.resolve("modules/adaptive/application/recommendation/RecommendationService.java"));
         try (var files = Files.walk(root)) {
-            var callers = files.filter(file -> file.toString().endsWith(".java")).filter(file -> {
-                try {
-                    var calls = calledMethods(Files.readString(file));
-                    return calls.contains("readExecutionState") || calls.contains("applyMasterySkips");
-                } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
-            }).toList();
-            // No production caller is required before upstream integration; declarations are not callers.
-            assertTrue(allowed.containsAll(callers), () -> "Unapproved CT22.atomic callers: " + callers);
+            for (var file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                var calls = calledMethods(Files.readString(file));
+                if (calls.contains("readExecutionState")) assertTrue(reads.contains(file), () -> "Unapproved CT22 execution read: " + file);
+                if (calls.contains("applyMasterySkips")) assertTrue(original.contains(file), () -> "Unapproved CT22 skip writer: " + file);
+                // ADR011 §24: the execution ancestry assertion has exactly one production caller.
+                if (calls.contains("requireExecutionMappedLessonsInCourse")) assertTrue(file.equals(
+                        root.resolve("modules/adaptive/application/mastery/MasteryUpdateService.java")),
+                        () -> "Unapproved execution ancestry caller: " + file);
+            }
         }
     }
 
@@ -749,7 +806,8 @@ class LessonProgressServiceTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"readLearnerState", "readExecutionState", "applyMasterySkips"})
+    @ParameterizedTest @ValueSource(strings = {"readLearnerState", "readExecutionState", "applyMasterySkips",
+            "requireExecutionMappedLessonsInCourse"})
     void callerScanDetectsInvocationsAndReferencesWithoutMatchingDeclarationsOrNonCode(String method) throws Exception {
         for (String expression : List.of("service." + method + "(id)", method + "(id)",
                 "service :: " + method, "service :: <UUID> " + method)) {

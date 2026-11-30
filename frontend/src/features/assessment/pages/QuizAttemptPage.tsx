@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, ButtonBase, IconButton, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { StatusPill } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { ThemeControl } from '../../../shared/components/AppHeader';
 import { FactList, Tile } from '../../../shared/components/Tile';
@@ -14,13 +15,14 @@ import { quizKindLabel } from '../types/assessmentTypes';
 import type { QuestionView, QuizSummaryView } from '../types/assessmentTypes';
 import { control, focusRingOnChrome, radius, roles } from '../../../app/theme/theme';
 import { useRef } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CircularProgress } from '@mui/material';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { listAttemptHistory, listLearnerQuizzes, startQuizAttempt } from '../api/quizApi';
+import { listAttemptHistory, startQuizAttempt } from '../api/quizApi';
 import { useQuizAttempt } from '../hooks/useQuizAttempt';
-import { CURRENT_DOC_INSTANCE } from './CourseAssessmentsPage';
+import { cachedQuizSummary, CURRENT_DOC_INSTANCE, useQuizSummary } from '../hooks/useQuizSummary';
+import { isDestinationLive } from '../../../routes/routePaths';
 import type { B3AttemptSummary, B3QuizSummary, SaveMachineState } from '../types/assessmentTypes'; import { ApiError } from '../../../shared/types/apiTypes';
 
 export interface QuizIntroViewProps { quiz: QuizSummaryView; onStart: () => void; starting?: boolean; error?: string; back?: Crumb; note?: ReactNode; title?: string; children?: ReactNode }
@@ -141,24 +143,18 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
     const auth = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    const navState = location.state as { docInstance?: string; quizSummary?: B3QuizSummary; provisionalTitle?: string } | null;
-    const validDocSummary =
-        navState?.docInstance === CURRENT_DOC_INSTANCE &&
-            navState.quizSummary?.id === quizId &&
-            navState.quizSummary?.courseId === courseId
-            ? navState.quizSummary
-            : null;
-
-    const [summary, setSummary] = useState<B3QuizSummary | null>(validDocSummary);
-    const [lookupState, setLookupState] = useState<'idle' | 'loading' | 'done' | 'missing'>(
-        validDocSummary ? 'done' : 'loading'
-    );
+    const navState = location.state as { courseId?: string; quizId?: string; provisionalTitle?: string; difficulty?: string; docInstance?: string; notice?: string } | null;
+    const [revision, retry] = useState(0);
+    const { summary, loading: summaryLoading } = useQuizSummary(courseId, quizId, revision, location.state);
+    const lookupState = summaryLoading ? 'loading' : summary ? 'done' : 'missing';
     const [history, setHistory] = useState<B3AttemptSummary[] | null>(null);
     const [historyError, setHistoryError] = useState<string | null>(null);
     const [accessStatus, setAccessStatus] = useState<number | null>(null);
     const [starting, setStarting] = useState(false);
     const [startError, setStartError] = useState<string | null>(null);
-    const [revision, retry] = useState(0);
+    const startLock = useRef(false), mounted = useRef(false), historyPending = useRef(true);
+    const [historyBusy, setHistoryBusy] = useState(true);
+    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
     // Authoritative history & access check on mount (D12-1)
     useEffect(() => {
@@ -167,16 +163,18 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
         const gen = auth.generation;
         setAccessStatus(null);
         setHistoryError(null);
+        historyPending.current = true; setHistoryBusy(true);
 
         listAttemptHistory(courseId, quizId, 0, 20, {
             signal: controller.signal,
-            isCurrent: () => alive && auth.generation === gen,
+            isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.generation === gen) setHistory(res.content);
+                if (alive && auth.isCurrent(gen)) { setHistory(res.content); historyPending.current = false; setHistoryBusy(false); }
             })
             .catch((err: unknown) => {
-                if (!alive || auth.generation !== gen || (err instanceof ApiError && err.kind === 'cancelled')) return;
+                if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
+                historyPending.current = false; setHistoryBusy(false);
                 if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
                     setAccessStatus(err.status);
                 } else {
@@ -189,54 +187,6 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
             controller.abort();
         };
     }, [courseId, quizId, auth.generation, revision]);
-
-    // Bounded list lookup when no complete summary exists (G2 / D11-3)
-    useEffect(() => {
-        if (summary) return;
-        let alive = true;
-        const controller = new AbortController();
-        const gen = auth.generation;
-        setLookupState('loading');
-
-        void (async () => {
-            try {
-                const first = await listLearnerQuizzes(courseId, 0, 100, {
-                    signal: controller.signal,
-                    isCurrent: () => alive && auth.generation === gen,
-                });
-                const hit = first.content.find((q) => q.id === quizId);
-                if (hit) {
-                    if (alive && auth.generation === gen) {
-                        setSummary(hit);
-                        setLookupState('done');
-                    }
-                    return;
-                }
-                for (let p = 1; p < first.totalPages; p += 1) {
-                    const next = await listLearnerQuizzes(courseId, p, 100, {
-                        signal: controller.signal,
-                        isCurrent: () => alive && auth.generation === gen,
-                    });
-                    const found = next.content.find((q) => q.id === quizId);
-                    if (found) {
-                        if (alive && auth.generation === gen) {
-                            setSummary(found);
-                            setLookupState('done');
-                        }
-                        return;
-                    }
-                }
-                if (alive && auth.generation === gen) setLookupState('missing');
-            } catch {
-                if (alive && auth.generation === gen) setLookupState('missing');
-            }
-        })();
-
-        return () => {
-            alive = false;
-            controller.abort();
-        };
-    }, [courseId, quizId, summary, auth.generation, revision]);
 
     if (accessStatus === 404) {
         return (
@@ -277,27 +227,36 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
     const overdueAttempt = latest?.status === 'overdue' ? latest : null;
     const nextNumber = latest ? latest.attemptNumber + 1 : 1;
 
-    if (summary?.kind === 'diagnostic') {
-        return <Navigate to={`/courses/${encodeURIComponent(courseId)}/diagnostic`} replace />;
-    }
+    const diagnosticPath = `/courses/${encodeURIComponent(courseId)}/diagnostic`;
+    if (summary?.kind === 'diagnostic') return <Page><SystemStateView icon="quiz" title="Placement diagnostic" message="Open the diagnostic when its production screen is available." actions={isDestinationLive(diagnosticPath, 'Learner') ? <Button component={Link} to={diagnosticPath}>Open diagnostic</Button> : <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`}>Back to assessments</Button>} /></Page>;
 
     const handleStart = async () => {
-        if (starting) return;
+        if (startLock.current || historyPending.current || accessStatus || !auth.isAuthenticated) return;
+        startLock.current = true;
+        const generation = auth.generation;
+        const current = () => mounted.current && auth.isCurrent(generation);
         setStarting(true);
         setStartError(null);
         try {
-            const started = await startQuizAttempt(courseId, quizId);
-            navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(started.attemptId)}`);
+            const started = await startQuizAttempt(courseId, quizId, { isCurrent: current });
+            if (!current()) return;
+            navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(started.attemptId)}`, { state: { existingAttempt: started.startStatus === 200 } });
         } catch (err: unknown) {
-            if (err instanceof ApiError && err.status === 409) {
+            if (!current()) return;
+            if (err instanceof ApiError && (err.status === 403 || err.status === 404)) setAccessStatus(err.status);
+            else if (err instanceof ApiError && err.status === 400) setStartError('Please check the quiz link.');
+            else if (err instanceof ApiError && err.status === 409) {
+                historyPending.current = true; setHistoryBusy(true);
                 retry((r) => r + 1);
                 setStartError("This quiz can't be started right now.");
             } else {
+                historyPending.current = true; setHistoryBusy(true);
                 retry((r) => r + 1);
                 setStartError("We couldn't confirm whether the quiz started. Check your attempt history or try again.");
             }
         } finally {
-            setStarting(false);
+            startLock.current = false;
+            if (current()) setStarting(false);
         }
     };
 
@@ -305,7 +264,8 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
         navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(attId)}`);
     };
 
-    const displayTitle = summary?.title ?? navState?.provisionalTitle ?? 'Quiz';
+    const difficulty = navState?.docInstance === CURRENT_DOC_INSTANCE && navState.courseId === courseId && navState.quizId === quizId && ['easy', 'medium', 'hard'].includes(navState.difficulty ?? '') ? navState.difficulty : null;
+    const displayTitle = summary?.title ?? (navState?.courseId === courseId && navState?.quizId === quizId ? navState.provisionalTitle : null) ?? 'Quiz';
 
     return (
         <Page width="form">
@@ -322,6 +282,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                 }
             />
             <Tile padding={{ xs: 3, sm: 4 }} sx={{ maxWidth: 720 }}>
+                {difficulty && <StatusPill tone="neutral" size="tag">{difficulty[0].toUpperCase() + difficulty.slice(1)}</StatusPill>}
                 {lookupState === 'loading' && <Typography role="status" variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Loading quiz details…</Typography>}
                 {lookupState === 'missing' && (
                     <Alert severity="info" sx={{ mb: 3 }} action={<Button size="small" onClick={() => retry((r) => r + 1)}>Try again</Button>}>
@@ -347,6 +308,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                         {historyError} If an attempt is in progress, starting reopens it with its timer still running; otherwise a new attempt starts.
                     </Alert>
                 )}
+                {navState?.notice && <Alert severity="info" sx={{ mt: 2 }}>{navState.notice}</Alert>}
                 {startError && <Alert severity="error" sx={{ mt: 2 }}>{startError}</Alert>}
                 {overdueAttempt ? (
                     <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" onClick={() => retry((r) => r + 1)}>Check again</Button>}>
@@ -357,7 +319,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                         Resume attempt
                     </Button>
                 ) : (
-                    <Button variant="contained" sx={{ mt: 3 }} onClick={() => { void handleStart(); }} disabled={starting}>                        {starting ? 'Starting…' : history && history.length > 0 ? 'Start another attempt' : 'Start quiz'}
+                    <Button variant="contained" sx={{ mt: 3 }} onClick={() => { void handleStart(); }} disabled={starting || historyBusy}>{starting ? 'Starting…' : history && history.length > 0 ? 'Start another attempt' : 'Start quiz'}
                     </Button>
                 )}
             </Tile>
@@ -366,6 +328,8 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
 }
 
 export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; quizId: string }) {
+    const auth = useAuth();
+    const location = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
     const attemptId = searchParams.get('attemptId') ?? undefined;
@@ -378,7 +342,9 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
             return;
         }
         let alive = true;
-        listAttemptHistory(courseId, quizId, 0, 1)
+        const controller = new AbortController();
+        const generation = auth.generation;
+        listAttemptHistory(courseId, quizId, 0, 1, { signal: controller.signal, isCurrent: () => alive && auth.isCurrent(generation) })
             .then((res) => {
                 if (!alive) return;
                 const latest = res.content[0];
@@ -398,9 +364,9 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                 if (alive) setResolvingId(false);
             });
         return () => {
-            alive = false;
+            alive = false; controller.abort();
         };
-    }, [attemptId, courseId, quizId, navigate, setSearchParams]);
+    }, [auth.generation, attemptId, courseId, quizId, navigate, setSearchParams]);
 
     const {
         attempt,
@@ -421,17 +387,20 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
         reconcileUseServer,
         submit,
         retryLoad,
+        dirty,
     } = useQuizAttempt(courseId, quizId, attemptId);
 
     const [currentIndex, setCurrentIndex] = useState(0);
+    const questionFrame = useRef<HTMLElement | null>(null), questionNavFocus = useRef(false);
+    useLayoutEffect(() => { if (questionNavFocus.current) { questionNavFocus.current = false; questionFrame.current?.querySelector<HTMLElement>('fieldset legend')?.focus(); } }, [currentIndex]);
     const [dialog, setDialog] = useState<'submit' | 'leave' | null>(null);
     const [remainingSeconds, setRemainingSeconds] = useState(0);
-    const leavePendingRef = useRef(false);
+
 
     // Live countdown ticker synced strictly to server expiresAt
     useEffect(() => {
         if (!attempt) return;
-        const calc = () => Math.max(0, Math.floor((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000));
+        const calc = () => Math.max(0, Math.ceil((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000));
         setRemainingSeconds(calc());
         const id = setInterval(() => setRemainingSeconds(calc()), 1000);
         return () => clearInterval(id);
@@ -449,18 +418,11 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     // Warn on tab close/reload while unsaved changes exist
     useEffect(() => {
-        if (saveState !== 'Pending' && saveState !== 'Saving' && saveState !== 'Reconcile') return;
+        if (!dirty) return;
         const guard = (event: BeforeUnloadEvent) => event.preventDefault();
         window.addEventListener('beforeunload', guard);
         return () => window.removeEventListener('beforeunload', guard);
-    }, [saveState]);
-
-    // Save point on unmount / Back navigation
-    useEffect(() => {
-        return () => {
-            if (!leavePendingRef.current) flushSavePoint();
-        };
-    }, [flushSavePoint]);
+    }, [dirty]);
 
     if (resolvingId || loading) {
         return <Page><LoadingView message="Loading quiz attempt…" /></Page>;
@@ -499,7 +461,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     const questions = attempt.questions.slice().sort((a, b) => a.position - b.position);
     const currentQ = questions[currentIndex];
-    const totalSeconds = Math.max(1, Math.floor((new Date(attempt.expiresAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000));
+    const totalSeconds = Math.max(1, Math.ceil((new Date(attempt.expiresAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000));
     const locked = saveState === 'Time is up' || submitting;
     const canSubmit = (saveState === 'Saved' || saveState === 'Pending' || saveState === 'Saving') && !submitting;
 
@@ -524,7 +486,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
         options: q.options.map((label, idx) => ({ id: String(idx), label })),
     });
 
-    const selectedIndices = (localAnswers[currentQ.questionId] ?? [])
+    const selectedIndices = (localAnswers[currentQ?.questionId] ?? [])
         .map((val, idx) => (val ? String(idx) : null))
         .filter((v): v is string => v !== null);
 
@@ -534,8 +496,8 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
     };
 
     const goQuestion = (idx: number) => {
-        flushSavePoint();
-        setCurrentIndex(idx);
+        if (idx < 0 || idx >= questions.length) return;
+        flushSavePoint(); questionNavFocus.current = true; setCurrentIndex(idx);
     };
 
     return (
@@ -546,8 +508,8 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                         <PresentationIcon name="close" />
                     </IconButton>
                     <ThemeControl />
-                    <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', flex: { sm: '1 1 auto', md: '0 1 auto' } }}>
-                        Attempt {attempt.attemptNumber}
+                    <Typography component="p" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 600, fontSize: '1rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: { sm: '1 1 auto', md: '0 1 auto' } }}>
+                        {cachedQuizSummary(auth.generation, courseId, quizId)?.title ?? `Attempt ${attempt.attemptNumber}`}
                     </Typography>
                     <Typography component="p" className="cm-tabular" sx={{ color: roles.chrome.muted, flex: 1, textAlign: 'center', display: { xs: 'none', md: 'block' } }}>
                         Question {currentIndex + 1} of {questions.length}
@@ -561,17 +523,25 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                 </Box>
             </Box>
 
-            <Box component="main" id="main-content" tabIndex={-1} sx={{ flex: 1, bgcolor: roles.bg.canvas, mx: { md: 1 }, mb: { md: 1 }, borderRadius: { md: `${radius.xl}px` }, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 300px' } }}>
+            <Box sx={{ display: { md: 'none' }, bgcolor: roles.bg.canvas, px: 2, py: 1.5 }}>
+                <Typography sx={{ overflowWrap: 'anywhere' }}>{cachedQuizSummary(auth.generation, courseId, quizId)?.title ?? `Attempt ${attempt.attemptNumber}`} · Question {currentIndex + 1} of {questions.length}</Typography>
+                <Box component="nav" aria-label="Questions" sx={{ display: 'flex', overflowX: 'auto', gap: 1, py: 1 }}>
+                    {questions.map((q, idx) => <Button key={q.questionId} aria-current={idx === currentIndex ? 'step' : undefined} aria-label={`Question ${idx + 1}, ${(localAnswers[q.questionId] ?? []).some(Boolean) ? 'answered' : 'not answered'}${differingIds.includes(q.questionId) ? ', answers differ' : ''}`} onClick={() => goQuestion(idx)} sx={{ minWidth: 44, height: 44, borderRadius: '50%' }} variant={(localAnswers[q.questionId] ?? []).some(Boolean) ? 'contained' : 'outlined'}>{idx + 1}</Button>)}
+                </Box>
+                <Typography variant="caption" role="status">{answeredCount} of {questions.length} answered · {saveLineMap[saveState]}</Typography>
+            </Box>
+            <Box component="main" ref={questionFrame} id="main-content" tabIndex={-1} sx={{ flex: 1, bgcolor: roles.bg.canvas, mx: { md: 1 }, mb: { md: 1 }, borderRadius: { md: `${radius.xl}px` }, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 300px' } }}>
                 <Box sx={{ px: { xs: 2, sm: 4, lg: 6 }, py: { xs: 3, md: 6 }, maxWidth: 820, width: '100%', mx: 'auto', boxSizing: 'border-box' }}>
                     <Typography variant="h1" className="cm-visually-hidden">Quiz Attempt {attempt.attemptNumber}</Typography>
 
+                    {(location.state as { existingAttempt?: boolean } | null)?.existingAttempt && <Alert severity="info" sx={{ mb: 2 }}>You already had an attempt in progress. Its timer kept running.</Alert>}
                     {saveState === 'Time is up' && (
                         <Alert severity="warning" role="status" sx={{ mb: 3 }} action={
                             <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/attempts/${encodeURIComponent(attempt.attemptId)}?quizId=${encodeURIComponent(quizId)}`} size="small" color="inherit">
                                 View result
                             </Button>
                         }>
-                            Time is up. Your last saved answers will be submitted automatically.
+                            Time is up. Your last saved answers will be submitted automatically. {dirty && "Answers that weren't saved before time ran out can't be included."}
                         </Alert>
                     )}
 
@@ -605,11 +575,11 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                         />
                     )}
 
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 4 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mt: 4 }}>
                         <Button variant="outlined" onClick={() => goQuestion(currentIndex - 1)} disabled={currentIndex === 0 || locked} startIcon={<PresentationIcon name="arrow-left" />}>
                             Previous
                         </Button>
-                        <Typography role="status" variant="caption" sx={{ color: 'text.secondary' }}>
+                        <Typography role="status" variant="caption" sx={{ color: 'text.secondary', order: { xs: 3, sm: 0 }, flexBasis: { xs: '100%', sm: 'auto' }, textAlign: 'center' }}>
                             {saveLineMap[saveState]}
                         </Typography>
                         {currentIndex < questions.length - 1 ? (
@@ -635,6 +605,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                                 <Box component="li" key={q.questionId}>
                                     <ButtonBase
                                         onClick={() => goQuestion(idx)}
+                                        aria-label={`Question ${idx + 1}, ${done ? 'answered' : 'not answered'}${diff ? ', answers differ' : ''}`}
                                         aria-current={isCur ? 'step' : undefined}
                                         sx={{
                                             width: 44, height: 44, borderRadius: '50%', fontWeight: 600, fontSize: '0.9375rem',
@@ -679,7 +650,6 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                 isDestructive
                 onCancel={() => setDialog(null)}
                 onConfirm={() => {
-                    leavePendingRef.current = true;
                     flushSavePoint();
                     setDialog(null);
                     navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}`);

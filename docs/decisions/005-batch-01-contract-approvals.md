@@ -1444,3 +1444,206 @@ result/scanning qualification is unavailable. This supersedes only the earlier
 reapprove sound technical decisions. An authorized administrator must restore the
 intended scanning and obtain the exact-head result. Eligible protected human review,
 all required checks and separate implementation authorization remain outstanding.
+
+## 17. AD08 bounded execution and explainable errors — 29 November 2026
+
+**DELEGATED_APPROVED; AD08-BOUNDS-2026-11-29-r1.** OpenAI Codex selected this
+bounded implementation decision under the Project Leader/Owner's explicit
+“PR #314 Full AD08 Implementation Completion, Bounded Upstream Remediation,
+Delegated Technical Decisions & Comprehensive Final Audit” instruction. That
+instruction authorizes AD08 completion, supporting Course/security/runtime changes,
+and the missing technical decisions necessary for them. This is delegated technical
+approval, not a personal Leader review, independent review, operational-risk
+acceptance, production provisioning, merge or deployment authorization.
+
+### Selection and technical basis
+
+Only `tryWithCourseConfigurationWrite` installs PostgreSQL 17 transaction-local
+`statement_timeout` and `transaction_timeout`, before Course admission/root SQL.
+The default authoring/graph and Assessment entries do not install settings limits.
+All providers keep the same physical READ COMMITTED unit and Course-root identity;
+joining a compatible outer unit retains the limits until its commit/rollback.
+The same transaction also registers a monotonic budget and checks interruption at
+entry, callback return and before outer commit. Nested settings entry reuses the
+first budget and never resets its clock. Invalid nonpositive budgets, or transaction
+budget <= statement budget, fail closed before callback effects.
+
+Select configurable **2,000 ms per statement and 10,000 ms per settings transaction**,
+via `ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS` and
+`ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS`. These are engineering failure bounds,
+not a measured production latency or capacity promise, and are unrelated to mastery
+thresholds. The use case has only local predicate/graph/coverage reads and one
+configuration replacement, with no learner loop, history replay or external I/O.
+Two seconds permits substantial headroom over the small local qualification's
+individual statements while bounding relation/query waits; the ten-second cap
+allows several statement windows for the complete multi-query unit while remaining
+below the existing twenty-second concurrency-test observation budget. Larger
+workloads can fail safely and require operator workload qualification before any
+adjustment; no automatic retry or acceptance waiver is introduced. Both host
+configuration and Compose forward the same documented inputs.
+
+PostgreSQL's existing nonzero statement timeout is preserved when shorter.
+An existing transaction timer <= the settings cap is left running. A longer existing
+nonzero transaction timer is an incompatible context and is rejected: PostgreSQL 17's
+`assign_transaction_timeout` does not re-arm an already active timer on a nonzero
+change. Resetting it could extend an earlier deadline; assuming a shorter GUC value
+shortens that timer is incorrect. A zero timer is enabled once for this unit.
+A statement timeout cancels the statement and the Spring unit rolls back. A hard
+transaction timeout terminates the session and PostgreSQL rolls back/releases locks
+even while Java is between statements; the dead connection must be discarded by
+the pool. Transaction-local settings revert on normal completion; unrelated later
+Course operations retain their previous settings. No global database timeout or
+new cancellation executor/library is introduced.
+
+Mechanism evidence: [PostgreSQL 17 client timeouts](https://www.postgresql.org/docs/17/runtime-config-client.html),
+[PostgreSQL 17 timer assignment](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/backend/tcop/postgres.c),
+and [Spring programmatic transactions](https://docs.spring.io/spring-framework/reference/data-access/transaction/programmatic.html).
+NOWAIT alone cannot bound queries; Spring transaction timeout alone is insufficient
+for idle Java intervals and compatible outer transactions. A separate watchdog,
+connection-abort thread or global role timeout adds resource/lifecycle or unrelated
+operation effects; neither is selected. Cooperative interruption cannot prove that
+a client disconnect was observed. Cancellation noticed before commit aborts; after
+commit or uncertain commit/transport failure, require fresh authorized GET and
+explicit reconciliation. Do not promise rollback from an HTTP/connection error.
+
+### HTTP and supporting scope
+
+CT03 Course ownership is checked before conditional-header syntax without reading
+or validating configuration. Missing If-Match therefore requires no policy/history/
+readiness provider query and returns 428 even when the authorized owner's stored
+policy is malformed; an ordinary GET still fails closed on that policy. Repeated
+wildcards across or within If-None-Match lines are invalid, since multiple lines
+form one list and only a standalone wildcard is permitted. No condition semantics,
+ETag bytes, N1 validator prohibition or ABA behavior is superseded.
+
+`BusinessRuleException` gains a bounded 400/409 code-owned public-detail factory.
+AD08 readiness failures expose only fixed condition labels/counts and configured n;
+threshold freeze uses fixed safe text. Untrusted diagnostics, SQL, identifiers,
+names, answer keys and rejected input are never copied into ProblemDetail.
+This implements Issue #166's explainable refusal criterion without weakening CT18's
+sanitization. All other exception mappings retain their behavior.
+
+CO14 supporting extension is estimated at **10–20%** of that Issue's complete
+producer/guard/storage scope: only settings-specific deadline installation and
+completion checks, with tests. Its authentication, root identity, default lock,
+transaction compatibility, stale-state protection and compare-and-set are preserved.
+No AD07 or AS18 production extension is needed. AD06's existence projection remains
+Adaptive-owned. AD13's absent orchestration is a separate large capability, excluded
+by the assignment; tests at AD06's available guarded producer boundary do not claim
+AD13 execution or QA04 acceptance.
+
+### Verification obligations and retained gates
+
+Use the existing `AdaptiveSettingsServiceTest`, `AdaptiveLearningFlowIntegrationTest`
+and `AdaptivePersistenceIntegrationTest` locations. Verify real SQLSTATE 57014
+statement cancellation, hard transaction termination during a barrier, committed
+state from another connection, released locks, pool replacement/usability, no LOCAL
+setting leakage, interruption before outer commit versus response loss after commit,
+compatible/incompatible outer contexts, both history/settings orderings, both
+readiness/settings orderings, stale combined conditions, and runtime-role writes.
+CT17-P6 r19 is recorded in deployment.md and adds only the two exercised columns
+inside ADR012 §19.2's ceiling. See testing.md for actual command outcomes, including
+failed runs and remaining operational qualification. Independent review, required CI,
+protected integration, AD13/QA04 and release/deployment gates remain separate.
+
+## 18. FE18 bounded public errors and production settings — 29 November 2026
+
+**DELEGATED_APPROVED; FE18-N7-2026-11-29-r1.** Codex's delegated technical
+approval under the Project Leader/Repository Owner's explicit “Full FE18
+Implementation, Bounded Upstream Remediation, Delegated Contract Reconciliation,
+Parallel Frontend Integration & Comprehensive Final Audit” instruction. Scope is
+Issue #203, its eleven consumed operations and the bounded supporting changes
+below. This is author-side implementation/technical selection, not independent
+acceptance, personal Leader review, operational risk acceptance or merge authority.
+
+### Deficiency, selection and predecessor clauses
+
+S20 requires explainable refusals, but CT16's implemented status-only error
+normalizer discarded even §17's safe AD08 details. AD07 used diagnostic-only
+exceptions for self-edges/cycles/referenced deletion. FE16-N7-2026-11-27-r1
+explicitly excludes S20 and cannot resolve this discrepancy.
+
+Retain CT18's envelope checks and diagnostic isolation. Amend only CT16's
+status-only normalization for the following authenticated operation/status pairs:
+
+- `replaceCourseAdaptiveSettings`, 409: the two exact threshold-freeze messages
+  already emitted by AD08; the fixed busy message “Course configuration is busy.
+  Reload settings before trying again.”; and §17's readiness grammar.
+- `addCoursePrerequisite`, 409: “This prerequisite would create a cycle.”
+- Add/remove prerequisite, 400: “A skill cannot be its own prerequisite.”
+- `deleteCourseSkill`, 409: “A referenced skill cannot be deleted.” This also
+  covers the existing specifically identified FK refusal for Question/mastery
+  references; no SQL message or constraint name reaches the response.
+
+Admission requires the expected UUID route, HTTP method, authenticated request,
+actual status and the existing `about:blank`/title/status/instance envelope.
+Readiness detail is a closed, ordered, nonduplicated list of §17's four labels:
+no skills; no published Lessons; positive int64 count of unmapped published
+Lessons; positive int64 count of skills below positive int32 configured n.
+The whole message is bounded to 400 characters. No identifiers, names, arbitrary
+extensions, rejected values or arbitrary field messages are admitted. Unknown
+wording, malformed counts/envelopes, other operations/methods/statuses and all
+unrelated consumers retain the existing safe fallback.
+
+Mapping 400/404 and generic validation failures retain CT18's safe form/row
+fallback. AD08's closed deserializer does not promise field-level errors: local
+exact integer/rational validation supplies actionable form guidance; no backend
+field details are fabricated. No global public-detail forwarding or generic
+caller-provided decoder is introduced. Rejected alternatives were globally
+exposing `detail`, guessing causes from status alone, and adding a new public
+error-code schema across every producer. The closed existing-message grammar is
+the smallest compatible change; later producer wording changes must update the
+bounded consumer and tests together.
+
+This supersedes only the status-only handling of those named S20 pairs. It
+preserves §17, CT18 sanitization, N1, R1–R3, CT03 concealment, every unrelated
+consumer and FE16-N7's separate scope. OpenAPI descriptions record the same
+bounded messages without changing response DTOs or permissions.
+
+### Settings, concurrency and supporting scope
+
+**FE18-SETTINGS-2026-11-29-r1.** Preserve S20/D11-2. GET body and a syntactically
+strong single ETag are one immutable write snapshot. Draft text is separate;
+positive bounded-int fractions use BigInt cross-products. No default policy is
+invented for disabled/null-policy Courses. One deliberately submitted PUT uses
+only the snapshot tag, never If-None-Match. 400/409 retain the snapshot/draft;
+412/428 and unknown outcomes invalidate and read again, compare every field and
+require a deliberate reconciliation. Acknowledged PUT body is shown while the
+mandatory GET runs; failed refresh never negates the save. No mutation replay.
+
+The Course shell's existing synchronous operation owner serializes settings,
+Lesson/mapping and complete multi-step skill saves. Each skill HTTP operation
+still commits independently; acknowledged, refused, unknown and unattempted
+steps are reported separately. The composing owner retains sent work across
+child unmounts. A remounted Settings tab invalidates any read begun before that
+retained write settles and obtains a new paired GET before another write.
+Course/session keys, cancellation ownership and dirty-navigation guards remain
+mandatory. A current GET after transport loss is inspection, not proof that an
+unobserved server operation has terminated.
+
+Estimated supporting scope by functional responsibility: FE03 #56 **5–10%**
+(closed error admission and regression coverage); AD07 #165 **under 5%** (three
+safe refusal texts, including its FK adapter); AD08 #166 **under 5%** (busy text);
+FE14 #199 **under 5%** (optional mark-only graph-staleness notification, avoiding
+a duplicate GET when the existing shared owner owns refresh). Existing A14
+metadata/no-content/session/CORS capabilities are consumed, not reimplemented.
+No migrations, new dependencies, module boundary or major upstream capability.
+AD13, diagnostics, learner Mastery Map and Instructor insights remain excluded.
+
+Implementation/test locations and actual verification are recorded in
+repository-structure.md, setup.md and testing.md. Required independent review,
+hosted CI, protected integration, QA and release/deployment remain separate.
+
+**FE18-HEADER-2026-11-29-r1 (same explicit delegation).** Real Chromium/WebKit
+S20 reflow qualification exposed a shared header defect: at 360 px with the
+notification utility and account button, flex shrank the account button to 12 px
+while its nonshrinking avatar remained 40 px; document scroll width became 377 px.
+This is FE34 #255 supporting scope, estimated **under 5%** of its full theme/shell
+foundation. Preserve the mobile account target at 52 px. At widths below 390 px
+only when both an account and header utility exist, reuse the existing mark-only
+lockup; retain its accessible home-link name. This narrowly amends DESIGN's
+below-360-only wordmark hiding clause for that complete signed-in header. Other
+headers, logo proportions, typography steps, themes and desktop account behavior
+remain unchanged. Shrinking hit targets, clipping page overflow and weakening the
+reflow assertion were rejected. Actual browser geometry and regression evidence
+belong in testing.md; no accessibility conformance claim is made.

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, IconButton, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { getCourseMembership, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
-import type { CourseMembership, MembershipCourse, MembershipFilter, MembershipPage, MembershipStatus } from '../types/learningTypes';
+import { getCourseMembership, listMyCourseProgress, getMyEnrolledCourses, enrollInCourse, leaveCourse } from '../api/learningApi';
+import type { CourseMembership, CourseProgressSummary, MembershipCourse, MembershipFilter, MembershipPage, MembershipStatus } from '../types/learningTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
@@ -16,8 +16,9 @@ import type { PresentationIconName } from '../../../shared/components/Presentati
 import { SegmentedControl } from '../../../shared/components/ViewRail';
 import { PaginationBar, TableToolbar } from '../../../shared/components/DataTable';
 import { Page } from '../../../layouts/DashboardLayout';
-import { CourseTile } from '../../../shared/components/Tile';
+import { CourseTile, ProgressLine } from '../../../shared/components/Tile';
 import { isPlainClick } from '../../../shared/components/SidebarNav';
+import { isDestinationLive } from '../../../routes/routePaths';
 import { control } from '../../../app/theme/theme';
 
 const failure = (error: unknown) => error instanceof ApiError ? error.message : 'The request could not be completed. Please try again.';
@@ -64,6 +65,8 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
             {membership && (joined
                 ? <Button ref={primary} variant="outlined" disabled={busy} onClick={() => setConfirm(true)}>Leave course</Button>
                 : <Button ref={primary} variant="contained" disabled={busy} onClick={() => void mutate(true)}>{membership.status === 'left' ? 'Re-enroll' : 'Enroll in course'}</Button>)}
+            {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/learn`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Open course</Button>}
+            {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/assessments`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined" disabled={busy}>Assessments</Button>}
             <Button component={Link} to="/my-courses" variant={joined ? 'contained' : 'outlined'}>My courses</Button>
         </Box>
         {busy && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{membership ? 'Updating membership…' : 'Checking membership…'}</Typography>}
@@ -108,11 +111,12 @@ export function MembershipTileMenu({ title, status, detailsHref, onDetails, onLe
 }
 
 /** One joined course: the tile opens course details; the overflow menu changes membership. */
-export function MembershipCourseTile({ course, href, onOpen, menu }: { course: Pick<MembershipCourse, 'title' | 'description' | 'instructorDisplayName' | 'status'>; href: string; onOpen: () => void; menu?: ReactNode }) {
+export function MembershipCourseTile({ course, href, onOpen, menu, progress }: { course: Pick<MembershipCourse, 'title' | 'description' | 'instructorDisplayName' | 'status'>; href: string; onOpen: () => void; menu?: ReactNode; progress?: ReactNode }) {
     return <CourseTile title={course.title} description={course.description} byline={`Instructor · ${course.instructorDisplayName ?? 'Instructor name unavailable'}`}
-        href={href} onOpen={onOpen} extraActions={menu}
+        href={href} onOpen={onOpen} extraActions={menu} children={progress}
         status={<><span className="cm-visually-hidden">Membership: </span><MembershipPill status={course.status} /></>} />;
 }
+
 
 const MEMBERSHIP_FILTERS: readonly MembershipFilter[] = ['joined', 'active', 'completed', 'left', 'all'];
 /** `?status=` preselects a filter (for example from Learner home); a missing or unknown value means Joined. */
@@ -139,10 +143,12 @@ export function MyCoursesPage() {
     const [data, setData] = useState<MembershipPage | null>(null);
     const [revision, retry] = useState(0);
     const [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null);
+    const [progressError,setProgressError]=useState(false);
+    const [progressMap, setProgressMap] = useState<Record<string, CourseProgressSummary>>({});
     useEffect(() => {
         let alive = true, recovering = false; const controller = new AbortController();
         const current = () => alive && auth.isCurrent(generation);
-        setLoading(true); setError(null); setData(null);
+        setLoading(true); setError(null); setData(null); setProgressMap({}); setProgressError(false);
         getMyEnrolledCourses(page, filter, { signal: controller.signal, isCurrent: current }).then((value) => {
             if (!current()) return;
             if (value.totalPages > 0 && page >= value.totalPages) {
@@ -151,6 +157,10 @@ export function MyCoursesPage() {
                 return;
             }
             setData(value);
+            const ids=value.content.filter(c=>c.status==='active').map(c=>c.id);
+            if(ids.length) void listMyCourseProgress(0,100,{signal:controller.signal,isCurrent:current},ids)
+                .then(result=>{if(current())setProgressMap(Object.fromEntries(result.content.map(c=>[c.courseId.toLowerCase(),c])));})
+                .catch(()=>{if(current())setProgressError(true);});
         })
             .catch((error: unknown) => { if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) setError(failure(error)); })
             .finally(() => { if (current() && !recovering) setLoading(false); });
@@ -204,12 +214,16 @@ export function MyCoursesPage() {
         {error && <ErrorView title="Couldn't load your courses" message={error} onRetry={() => retry((value) => value + 1)} />}
         {!loading && !error && data?.totalElements === 0 && <EmptyView icon="my-courses" title={empty[filter].title} message={empty[filter].message}
             action={<Button component={Link} to="/courses" variant="contained">Browse courses</Button>} />}
+        {progressError && <Alert severity="warning" action={<Button onClick={()=>retry(n=>n+1)}>Try again</Button>}>Couldn't load course progress.</Alert>}
         {data && data.content.length > 0 && <Box component="ul" aria-label="Your courses" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 3, mb: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
             {data.content.map((course) => {
-                const href = `/courses/${encodeURIComponent(course.id)}`;
+                const detailsHref = `/courses/${encodeURIComponent(course.id)}`;
+                const href = course.status==='left'?detailsHref:`${detailsHref}/learn`;
+                const summary = course.status === 'active' ? progressMap[course.id.toLowerCase()] : undefined;
                 return <Box component="li" key={course.id} sx={{ minWidth: 0 }} aria-busy={mutating === course.id || undefined}>
                     <MembershipCourseTile course={course} href={href} onOpen={() => navigate(href)}
-                        menu={<MembershipTileMenu title={course.title} status={course.status} detailsHref={href} onDetails={() => navigate(href)} disabled={mutating !== null}
+                        progress={summary ? <ProgressLine completed={summary.completedLessons} total={summary.totalLessons} percent={summary.progressPercentage} label={`${course.title} progress`} /> : undefined}
+                        menu={<MembershipTileMenu title={course.title} status={course.status} detailsHref={detailsHref} onDetails={() => navigate(detailsHref)} disabled={mutating !== null}
                             onLeave={() => setLeaving(course)} onReenroll={() => void changeMembership(course, true)} />} />
                 </Box>;
             })}

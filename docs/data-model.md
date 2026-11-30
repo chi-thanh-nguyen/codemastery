@@ -773,3 +773,29 @@ Execution of V008 against a shared or production database is not authorized here
 No other module reads or writes these tables, and they never appear in a REST
 representation.
 
+
+
+### IN06 executable consumer — 27 November 2026
+
+PR #303 consumes the existing V006 `discussion_posts` and `content_reports`
+representations without schema changes. CT30 pages visible root questions newest
+first, embeds visible replies oldest first, and hides descendants of hidden roots.
+Reply insertion takes the question's `FOR SHARE` lock and creates the derived-ID
+notification inside the same transaction. CT32 locks content first, then all open
+reports for that target in UUID order, and writes only `is_hidden` or
+`status,resolved_at`. Resolved and dismissed reports remain terminal. The IN06
+handoff requires the Admin caller's read-write READ COMMITTED transaction; Admin
+retains Course-root hiding and audit orchestration. The exact tooling privileges
+are CT17-P6 r17 in `deployment.md`; no shared database grant is applied here.
+
+
+### AD08 implementation note — 29 November 2026
+
+PR #314 implements the existing V002 `adaptive_enabled`/JSONB `adaptive_settings`
+write through Course's guarded expected-state replacement. ADR005 §6.2's closed
+integer/rational policy and §§13/15/16 lifecycle and HTTP representation remain
+normative. No column, migration, policy ledger or stored revision is introduced.
+Request duplicate keys are rejected before JSONB canonicalization; malformed stored
+numeric types are never coerced into integers. Runtime UPDATE on only these two
+additional columns follows CT17-P6 r19; actual production grants remain a separate
+operation. Implementation does not establish AD13 or deployment acceptance.

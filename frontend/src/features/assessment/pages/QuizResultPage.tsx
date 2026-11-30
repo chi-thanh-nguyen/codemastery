@@ -1,3 +1,6 @@
+import { cachedQuizSummary } from '../hooks/useQuizSummary';
+import { isDestinationLive } from '../../../routes/routePaths';
+import type { QuizRequestOptions } from '../api/quizApi';
 import type { ReactNode } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
@@ -69,7 +72,7 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
                     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between' }}>
                         <Box sx={{ minWidth: 0, flex: '1 1 320px' }}>
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>Question {item.position}</Typography>
-                            <Typography variant="h4" component="h3" sx={{ mt: .5 }}>{item.prompt}</Typography>
+                            <Typography variant="h4" component="h3" sx={{ mt: .5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.prompt}</Typography>
                         </Box>
                         <StatusPill size="tag" tone={item.correct ? 'mint' : 'rose'} icon={item.correct ? 'check-circle' : 'alert-circle'}>{item.correct ? 'Correct' : 'Incorrect'}</StatusPill>
                     </Box>
@@ -85,7 +88,8 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Live S12 Quiz Result: reads `?quizId=`, displays own selections + correctness only (answer keys withheld per ADR007 §11). */
-export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; attemptId: string }) {
+interface ResultGuidance { adaptiveEnabled: boolean; currentRecommendation: { type: 'continue' | 'remedial'; targetLessonId: string; reason: string; targetCompleted: boolean } | null }
+export function LiveQuizResultPage({ courseId, attemptId, readGuidance }: { courseId: string; attemptId: string; readGuidance: (course: string, options: QuizRequestOptions) => Promise<ResultGuidance> }) {
     const auth = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -93,13 +97,16 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
     const quizId = searchParams.get('quizId');
     const navState = location.state as { discardedNotice?: boolean; quizTitle?: string } | null;
 
+    const [guidance, setGuidance] = useState<ResultGuidance | null>(null);
+    const [guidanceError, setGuidanceError] = useState(false);
+    const [guidanceRevision, retryGuidance] = useState(0);
     const [result, setResult] = useState<B3AttemptResult | null>(null);
     const [loading, setLoading] = useState(true);
     const [errorStatus, setErrorStatus] = useState<number | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [revision, retry] = useState(0);
 
-    const validQuizId = quizId && uuidPattern.test(quizId) ? quizId : null;
+    const validQuizId = quizId && uuidPattern.test(quizId) && uuidPattern.test(courseId) && uuidPattern.test(attemptId) ? quizId : null;
 
     useEffect(() => {
         if (!validQuizId) {
@@ -115,13 +122,13 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
 
         readAttemptResult(courseId, validQuizId, attemptId, {
             signal: controller.signal,
-            isCurrent: () => alive && auth.generation === gen,
+            isCurrent: () => alive && auth.isCurrent(gen),
         })
             .then((res) => {
-                if (alive && auth.generation === gen) setResult(res);
+                if (alive && auth.isCurrent(gen)) setResult(res);
             })
             .catch((err: unknown) => {
-                if (!alive || auth.generation !== gen || (err instanceof ApiError && err.kind === 'cancelled')) return;
+                if (!alive || !auth.isCurrent(gen) || (err instanceof ApiError && err.kind === 'cancelled')) return;
                 if (err instanceof ApiError) {
                     setErrorStatus(err.status ?? null);
                     setErrorMessage(err.message);
@@ -130,7 +137,7 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
                 }
             })
             .finally(() => {
-                if (alive && auth.generation === gen) setLoading(false);
+                if (alive && auth.isCurrent(gen)) setLoading(false);
             });
 
         return () => {
@@ -139,13 +146,23 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
         };
     }, [courseId, validQuizId, attemptId, auth.generation, revision]);
 
+    useEffect(() => {
+        if (!result) return;
+        let active = true; const controller = new AbortController(), generation = auth.generation;
+        setGuidance(null); setGuidanceError(false);
+        readGuidance(courseId, { signal: controller.signal, isCurrent: () => active && auth.isCurrent(generation) }).then(value => {
+            if (active && auth.isCurrent(generation)) setGuidance(value);
+        }).catch(() => { if (active && auth.isCurrent(generation)) setGuidanceError(true); });
+        return () => { active = false; controller.abort(); };
+    }, [result, courseId, auth.generation, guidanceRevision, readGuidance]);
+
     if (!validQuizId) {
         return (
             <Page>
                 <SystemStateView
                     icon="search"
                     title="We can't show this result from this link"
-                    message="This link is missing the quiz identifier."
+                    message="This link is missing a valid quiz or attempt identifier."
                     actions={
                         <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="contained">
                             Go to assessments
@@ -178,6 +195,8 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
         );
     }
 
+    if (errorStatus === 403) return <Page><SystemStateView icon="lock" title="Access denied" message="Rejoin this course to see your results." actions={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}`}>Back to course</Button>} /></Page>;
+
     if (errorStatus === 404) {
         return (
             <Page>
@@ -196,6 +215,14 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
     }
 
     const autoSubmitted = result.submittedAt === result.expiresAt;
+    const summary = cachedQuizSummary(auth.generation, courseId, validQuizId);
+    const mapPath = `/courses/${encodeURIComponent(courseId)}/mastery`;
+    const rec = guidance?.currentRecommendation;
+    const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';
+    const recommendation = <Box>
+        {guidanceError ? <Alert severity="warning" action={<Button onClick={() => retryGuidance(n => n + 1)}>Try again</Button>}>Couldn't load adaptive guidance.</Alert> : !guidance ? <Typography role="status">Loading next step…</Typography> : !guidance.adaptiveEnabled ? <Typography>Adaptive guidance is off for this course. Follow the lessons in order.</Typography> : rec ? <><Typography variant="h3">{rec.type === 'remedial' ? 'Recommended review' : 'Continue learning'}</Typography><Typography sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>{rec.targetCompleted && <Typography>You've completed this lesson. Reviewing it again is still recommended.</Typography>}{isDestinationLive(lessonPath, 'Learner') && <Button component={Link} to={lessonPath}>Open lesson</Button>}</> : <Typography>No current recommendation.</Typography>}
+        {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath}>Open Mastery Map</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
+    </Box>;
     const correctCount = result.answers.filter((a) => a.correct).length;
     const reviewItems: ReviewItemView[] = result.answers
         .slice()
@@ -228,8 +255,9 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
 
     return (
         <QuizResultPage
-            quizTitle={navState?.quizTitle ?? 'Quiz result'}
-            kindLabel={quizKindLabel.test}
+            quizTitle={summary?.title ?? 'Quiz result'}
+            kindLabel={summary ? quizKindLabel[summary.kind] : 'Quiz'}
+            recommendation={recommendation}
             score={result.scorePercentage}
             correct={correctCount}
             total={result.answers.length}
@@ -239,7 +267,6 @@ export function LiveQuizResultPage({ courseId, attemptId }: { courseId: string; 
             notice={notice}
             onBack={() => navigate(`/courses/${encodeURIComponent(courseId)}/learn`)}
             onHistory={() => navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(validQuizId)}/history`)}
-            onOpenMap={() => navigate(`/courses/${encodeURIComponent(courseId)}/mastery`)}
             back={{ label: 'Assessments', href: `/courses/${encodeURIComponent(courseId)}/assessments` }}
         />
     );

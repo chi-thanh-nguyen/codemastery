@@ -48,4 +48,26 @@ public interface LearnerSkillMasteryRepository {
      * @return an immutable map from skill to stored state
      */
     Map<UUID, MasteryState> findStates(UUID learnerId, Collection<UUID> skillIds);
+
+    /**
+     * Checks whether any learner has a stored mastery row for any of {@code skillIds}, in the
+     * caller's transaction (ADR005 §13.2 threshold-change barrier). An empty {@code skillIds}
+     * returns {@code false} without SQL.
+     *
+     * <p>The statement queries only {@code skill_id}, staying within
+     * {@code CT17-P6-PRIVILEGES-2026-11-23-r8}'s {@code SELECT (user_id, skill_id, state)} grant.
+     */
+    boolean existsAnyForSkills(Collection<UUID> skillIds);
+
+    /**
+     * Reads the stored states of {@code learnerIds} for {@code skillIds} in one set-based query,
+     * in the caller's transaction and snapshot (ADR011 §14, ADR012 §13.2). Only existing rows are
+     * returned; absent pairs are omitted and interpreted as {@code Unknown} by the caller. Empty
+     * inputs return an empty map without SQL.
+     *
+     * <p>Reads only {@code user_id}, {@code skill_id} and {@code state} (within the r8 column grant).
+     *
+     * @return an immutable map of {@code learnerId -> (skillId -> stored MasteryState)}
+     */
+    Map<UUID, Map<UUID, MasteryState>> findStatesForLearners(Collection<UUID> learnerIds, Collection<UUID> skillIds);
 }
