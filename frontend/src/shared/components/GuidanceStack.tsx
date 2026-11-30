@@ -51,7 +51,7 @@ export function GuidanceEntry({ entry, component = 'li' }: { entry: GuidanceEntr
         {entry.action && <ButtonBase component="a" href={entry.action.href ?? '#'}
             onClick={(event: MouseEvent) => {
                 const action = entry.action;
-                if (!action?.onClick) return;
+                if (!action?.onClick || event.defaultPrevented) return;
                 // A real destination keeps native modified clicks (for example a new tab).
                 if (action.href && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
                 event.preventDefault(); action.onClick();

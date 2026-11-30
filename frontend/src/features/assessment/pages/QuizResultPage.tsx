@@ -89,7 +89,8 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /**
  * S9 handoff without a lookup: placement Quiz identities that this session read from authoritative
- * CT33 guidance (`placementQuizId`). Document memory only, scoped to session generation and course,
+ * CT33 guidance (`placementQuizId`) confirmed after an attempt exists and freezes its Quiz kind.
+ * Document memory only, scoped to session generation and course,
  * purged when the session ends. A new document holds nothing, so S12 then keeps its generic handoff.
  */
 const placementQuizzes = new Map<string, Set<string>>();

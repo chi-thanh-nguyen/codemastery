@@ -671,6 +671,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
 interface PlacementGuidance { placementOffered: boolean; placementQuizId: string | null }
 interface DiagnosticRead { quizId: string | null; latest: B3AttemptSummary | null; historyFailed: boolean; withdrawn: boolean }
+type DiagnosticRecovery = { kind: 'refused' | 'unknown'; quizId: string } | null;
 const NO_LONGER_AVAILABLE = 'The placement diagnostic is no longer available.';
 
 /**
@@ -683,11 +684,18 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
     const coursePath = `/courses/${encodeURIComponent(courseId)}`, pathHref = `${coursePath}/learn`, mapHref = `${coursePath}/mastery`;
     const [revision, reload] = useState(0);
     const [read, setRead] = useState<{ revision: number; value: DiagnosticRead | null; error: unknown }>({ revision: -1, value: null, error: null });
-    const [notice, setNotice] = useState<string | null>(null);
     const [startError, setStartError] = useState<string | null>(null);
     const [starting, setStarting] = useState(false);
-    const [uncertainStart, setUncertainStart] = useState(false);
+    const [recovery, setRecovery] = useState<DiagnosticRecovery>(null);
     const startLock = useRef(false), mounted = useRef(false);
+    async function rememberAttemptedPlacement(quizId: string, options: QuizRequestOptions) {
+        try {
+            const confirmed = await readGuidance(courseId, options);
+            if (!options.signal?.aborted && options.isCurrent?.() && confirmed.placementOffered && confirmed.placementQuizId?.toLowerCase() === quizId.toLowerCase()) {
+                rememberPlacementQuiz(generation, courseId, quizId, lifetime);
+            }
+        } catch { /* Optional display evidence: preserve authoritative attempt/result recovery. */ }
+    }
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     useEffect(() => {
         const controller = new AbortController();
@@ -699,20 +707,29 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
             if (!quizId) return { quizId: null, latest: null, historyFailed: false, withdrawn: false };
             try {
                 const history = await listAttemptHistory(courseId, quizId, 0, 1, options);
+                // A never-attempted Quiz can still be hidden and change kind. Once an attempt
+                // exists its definition is frozen (CT23); confirm the placement identity after
+                // that read, rather than retaining an offer that may predate an edit.
+                if (history.content.length) await rememberAttemptedPlacement(quizId, options);
                 return { quizId, latest: history.content[0] ?? null, historyFailed: false, withdrawn: false };
             } catch (error) {
                 // The offered Quiz disappeared between the two reads; membership refusals stay page errors.
                 if (error instanceof ApiError && error.status === 404) return { quizId: null, latest: null, historyFailed: false, withdrawn: true };
                 if (error instanceof ApiError && (error.status === 403 || error.kind === 'cancelled')) throw error;
-                // A failed history read keeps Start: a diagnostic start reopens an active attempt (CT25.binding).
+                // An initial failed history read keeps Start (CT25.binding); recovery gates it below.
                 return { quizId, latest: null, historyFailed: true, withdrawn: false };
             }
         };
         load().then((value) => {
             if (!current()) return;
-            // The authoritative offer identifies this course's placement Quiz for the S9 result handoff.
-            if (value.quizId) rememberPlacementQuiz(generation, courseId, value.quizId, lifetime);
-            setRead({ revision, value, error: null }); if (!value.historyFailed) setUncertainStart(false);
+            setRead({ revision, value, error: null });
+            setRecovery(previous => {
+                // A new server-chosen Quiz is a new offer. An unchanged refused offer cannot
+                // prove that retrying Start is safe, even when its history is empty.
+                if (value.quizId && previous?.quizId !== value.quizId.toLowerCase()) return null;
+                return previous?.kind === 'unknown' && !value.historyFailed ? null : previous;
+            });
+            if (!value.historyFailed) setStartError(null);
         })
             .catch((error: unknown) => { if (current()) setRead({ revision, value: null, error }); });
         return () => controller.abort();
@@ -725,28 +742,32 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
     if (error instanceof ApiError && error.status === 404) return <Page><SystemStateView icon="search" title="Course not available" message="This course doesn't exist or isn't published."
         actions={<Button component={Link} to="/courses" variant="contained">Back to catalogue</Button>} /></Page>;
     if (error || !value) return <Page><ErrorView title="Couldn't load the placement diagnostic" message="Please try again." onRetry={() => reload((n) => n + 1)} /></Page>;
-    if (!value.quizId) return <Page><SystemStateView icon="quiz" title={notice ?? (value.withdrawn ? NO_LONGER_AVAILABLE : "The placement diagnostic isn't available for you in this course.")}
+    if (!value.quizId) return <Page><SystemStateView icon="quiz" title={recovery?.kind === 'refused' || value.withdrawn ? NO_LONGER_AVAILABLE : "The placement diagnostic isn't available for you in this course."}
         message="You can follow the lessons in course order."
         actions={<><Button component={Link} to={pathHref} variant="contained">Back to course</Button>
             {isDestinationLive(mapHref, 'Learner') && <Button component={Link} to={mapHref} variant="outlined">Open Mastery Map</Button>}</>} /></Page>;
 
     const quizId = value.quizId, latest = value.latest;
+    const refused = recovery?.kind === 'refused' && recovery.quizId === quizId.toLowerCase();
     const attemptHref = (attemptId: string) => `${coursePath}/quizzes/${encodeURIComponent(quizId)}/attempt?attemptId=${encodeURIComponent(attemptId)}`;
     const start = async () => {
-        if (startLock.current) return;
+        if (startLock.current || recovery) return;
         startLock.current = true;
         const current = () => mounted.current && isCurrent(generation);
-        setStarting(true); setStartError(null); setNotice(null);
+        setStarting(true); setStartError(null);
         try {
             const started = await startQuizAttempt(courseId, quizId, { isCurrent: current });
+            if (!current()) return;
+            // Optional display evidence must not turn a committed Start into an unknown outcome.
+            await rememberAttemptedPlacement(quizId, { isCurrent: current, signal: lifetime });
             if (!current()) return;
             navigate(attemptHref(started.attemptId), { state: { existingAttempt: started.startStatus === 200 } });
         } catch (err: unknown) {
             if (!current()) return;
-            if (err instanceof ApiError && (err.status === 404 || err.status === 409)) { setNotice(NO_LONGER_AVAILABLE); reload((n) => n + 1); }
+            if (err instanceof ApiError && (err.status === 404 || err.status === 409)) { setRecovery({ kind: 'refused', quizId: quizId.toLowerCase() }); reload((n) => n + 1); }
             else if (err instanceof ApiError && err.status === 403) reload((n) => n + 1);
             else if (err instanceof ApiError && err.status === 400) setStartError('Please check the diagnostic link.');
-            else { setUncertainStart(true); setStartError("We couldn't confirm whether the diagnostic started. Check below before starting again."); reload((n) => n + 1); }
+            else { setRecovery({ kind: 'unknown', quizId: quizId.toLowerCase() }); setStartError("We couldn't confirm whether the diagnostic started. Check below before starting again."); reload((n) => n + 1); }
         } finally {
             startLock.current = false;
             if (current()) setStarting(false);
@@ -756,10 +777,10 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
         <PageHeader title="Placement diagnostic" back={{ label: 'Course path', href: pathHref }} />
         <Tile padding={{ xs: 3, sm: 4 }} sx={{ maxWidth: 720 }}>
             <Typography sx={{ maxWidth: '65ch' }}>Answer a short quiz so CodeMastery can mark the skills you already know. Lessons that only cover those skills will count as complete. You can take it once.</Typography>
-            {notice && latest?.status !== 'overdue' && latest?.status !== 'active' && <Alert severity="info" sx={{ mt: 3 }}>{notice}</Alert>}
+            {refused && !latest && <Alert severity="info" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Check again</Button>}>{NO_LONGER_AVAILABLE}</Alert>}
             {startError && <Alert severity="error" sx={{ mt: 3 }}>{startError}</Alert>}
             {value.historyFailed && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" disabled={starting} onClick={() => reload((n) => n + 1)}>Try again</Button>}>
-                We couldn't check for a diagnostic in progress. Starting reopens one that's already in progress.
+                {recovery ? "We couldn't check for a diagnostic in progress. Check again before continuing." : "We couldn't check for a diagnostic in progress. Starting reopens one that's already in progress."}
             </Alert>}
             {latest?.status === 'overdue' && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Check again</Button>}>
                 Your diagnostic is being submitted because time ran out.
@@ -770,7 +791,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
                     ? <Button component={Link} to={attemptHref(latest.attemptId)} variant="contained">Resume diagnostic</Button>
                     : latest?.status === 'submitted'
                         ? <Button component={Link} to={`${coursePath}/attempts/${encodeURIComponent(latest.attemptId)}?quizId=${encodeURIComponent(quizId)}`} variant="contained">View diagnostic result</Button>
-                        : latest?.status !== 'overdue' && <Button variant="contained" onClick={() => { void start(); }} disabled={starting || uncertainStart}>{starting ? 'Starting…' : 'Start diagnostic'}</Button>}
+                        : latest?.status !== 'overdue' && !refused && <Button variant="contained" onClick={() => { void start(); }} disabled={starting || recovery?.kind === 'unknown'}>{starting ? 'Starting…' : 'Start diagnostic'}</Button>}
                 <Button component={Link} to={pathHref} variant="text" disabled={starting} onClick={(event) => { if (startLock.current) event.preventDefault(); }}>Skip and start from the beginning</Button>
             </Box>
         </Tile>
