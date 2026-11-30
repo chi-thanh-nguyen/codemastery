@@ -271,13 +271,14 @@ test('cleanup rejects a hidden owned identity returned under a journey title, on
 test('cleanup keeps every owned Course it already hid excluded while hiding the next one', async () => {
     const unrelated = Array.from({ length: 98 }, (_, n) => row(n));
     const first = { id, title: 'Owned Course A' }, second = { id: other, title: 'Owned Course B' };
-    const tracked = new OwnedCourses(); tracked.track(id, {}); tracked.track(other, {});
+    // The first identity is tracked in upper case: the already-hidden check must normalize it too.
+    const tracked = new OwnedCourses(); tracked.track(id.toUpperCase(), {}); tracked.track(other, {});
     const hidden = new Set();
     const failures = await cleanup(tracked, cleanupRequest(() => {
         if (hidden.has(other)) return pageOf([...unrelated, { id: id.toUpperCase(), title: `${JOURNEY_TITLE_PREFIX}L-N1 x` }]);
         return pageOf([...unrelated, ...[first, second].filter(course => !hidden.has(course.id))]);
     }, { hide: async url => {
-        const owned = new URL(url).pathname.split('/')[4]; hidden.add(owned);
+        const owned = new URL(url).pathname.split('/')[4].toLowerCase(); hidden.add(owned);
         return response(owned === id ? first : second);
     } }));
     assert.deepEqual(failures, [`Course ${other}: hidden owned Course ${id} remains in public catalogue`]);

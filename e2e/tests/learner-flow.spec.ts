@@ -16,6 +16,34 @@ const desktop = (name: string) => name.endsWith('-desktop');
 /** ADR014 cookie name: `__Host-` over HTTPS, the HTTP loopback development name otherwise. */
 const refreshCookie = () => new URL(target.base).protocol === 'https:' ? '__Host-cm_refresh' : 'cm_refresh';
 
+/**
+ * Exact instant of an OpenAPI date-time (RFC 3339 §5.6). Calendar and clock ranges are checked before any
+ * conversion, because Date.parse normalizes values such as T24:00 or Nov 31. The server emits java.time.Instant
+ * (UTC, microseconds), which never carries a leap second, so second 60 is rejected. Fractions compare exactly.
+ */
+function rfc3339Instant(value: unknown): { seconds: number; fraction: string } {
+    const match = typeof value === 'string'
+        ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-])(\d{2}):(\d{2}))$/i.exec(value) : null;
+    if (!match) throw new Error(`not an RFC 3339 date-time: ${String(value)}`);
+    const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = [1, 2, 3, 4, 5, 6, 9, 10].map(group => Number(match[group] ?? 0));
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (!days || day < 1 || day > days || hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59)
+        throw new Error(`invalid RFC 3339 calendar or clock value: ${value}`);
+    const utc = new Date(0);
+    utc.setUTCFullYear(year, month - 1, day);
+    utc.setUTCHours(hour, minute, second, 0);
+    return { seconds: utc.getTime() / 1000 - (match[8] === '-' ? -1 : 1) * (offsetHour * 3600 + offsetMinute * 60), fraction: match[7] ?? '' };
+}
+
+/** Sign of a − b for two RFC 3339 instants, without millisecond truncation. */
+function compareInstants(a: unknown, b: unknown) {
+    const [x, y] = [rfc3339Instant(a), rfc3339Instant(b)];
+    const width = Math.max(x.fraction.length, y.fraction.length);
+    const [p, q] = [x.fraction.padEnd(width, '0'), y.fraction.padEnd(width, '0')];
+    return Math.sign(x.seconds - y.seconds) || (p < q ? -1 : p > q ? 1 : 0);
+}
+
 test.describe('catalogue and course detail (anonymous)', () => {
     test.skip(!target.fixture, 'Needs the deterministic catalogue fixture of the disposable stack.');
 
@@ -1210,10 +1238,11 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         const receipt = await reportResponse.json();
         expect(receipt).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i),
             status: 'open', createdAt: expect.any(String) });
-        // An RFC 3339 instant (OpenAPI date-time) from the server clock, not before the reported reply was created.
-        expect(receipt.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/);
-        expect(Date.parse(receipt.createdAt), 'the receipt is created for this report, after the reply').toBeGreaterThanOrEqual(Date.parse(reply.createdAt));
-        expect([asked.id, reply.id], 'the receipt identifies the report, not a post').not.toContain(receipt.id);
+        // A valid RFC 3339 instant (OpenAPI date-time) from the server clock, not before the reported reply was created.
+        expect(compareInstants(receipt.createdAt, reply.createdAt), 'the receipt is created for this report, after the reply').toBeGreaterThanOrEqual(0);
+        // UUIDs are case-insensitive: the same post identity in another letter case is still a post.
+        expect([asked.id, reply.id].map((postId: string) => postId.toLowerCase()), 'the receipt identifies the report, not a post')
+            .not.toContain(receipt.id.toLowerCase());
         await expect(dialog).toHaveCount(0);
         await expect(page.getByRole('status').filter({ hasText: 'Thanks. An administrator will review this report.' })).toBeVisible();
 
