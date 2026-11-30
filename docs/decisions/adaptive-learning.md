@@ -976,10 +976,10 @@ submitted GitHub review. Its earlier executed tests are not reruns of this revis
 
 | Amendment | Exact predecessor and retained scope | Replacement scope |
 | --- | --- | --- |
-| `CT06-ENABLEMENT-2026-11-08-r2` | `CT06-ENABLEMENT-2026-11-08-r1`; preserve readiness, ownership, configuration schema, disabled-mode mastery and earned progress | §§13.1–13.2 replace unconditional settings writes and automatic whole-Course threshold/re-enable recomputation. Approve only the necessary Assessment history-presence read below, not CT04 lifecycle or CT08 execution. |
-| `CT03-B1-2026-11-08-r3` | `CT03-B1-2026-11-08-r2`; preserve U07, structural projection, all seven assertions and Course-owned guard | Expected-state storage write, fail-fast settings admission on the same guard, and §13.3 acceptance requirements. |
-| `CT14-B1-COVERAGE-2026-11-08-r2` | `CT14-B1-COVERAGE-2026-11-08-r1`; preserve existing test paths/harness and B1-O01–O09/O11 | Replace B1-O10 as below; add precise F1–F4 implementation/evaluation obligations. No new test file, runner or complete CT36/CT14 Final approval. |
-| `CT18-B1-ERRORS-2026-11-08-r2` | `CT18-B1-ERRORS-2026-11-08-r1`; preserve graph errors, safe ProblemDetail and authentication/concealment | Settings-only 412/428 and precise 409 lifecycle/busy mappings in §13.1. |
+| `CT06-ENABLEMENT-2026-11-08-r2` | `CT06-ENABLEMENT-2026-11-08-r1`; preserve readiness, ownership, configuration schema, disabled-mode mastery and earned progress | [Conditional settings writes](#adr005-conditional-settings-writes-f1) and [threshold lifecycle](#adr005-threshold-lifecycle-and-bounded-settings-work-f2) replace unconditional settings writes and automatic whole-Course threshold/re-enable recomputation. Approve only the necessary Assessment history-presence read below, not CT04 lifecycle or CT08 execution. |
+| `CT03-B1-2026-11-08-r3` | `CT03-B1-2026-11-08-r2`; preserve U07, structural projection, all seven assertions and Course-owned guard | Expected-state storage write, fail-fast settings admission on the same guard, and [Course transaction acceptance requirements](course.md#adr005-133-course-transaction-enforcement-and-contention-f3). |
+| `CT14-B1-COVERAGE-2026-11-08-r2` | `CT14-B1-COVERAGE-2026-11-08-r1`; preserve existing test paths/harness and B1-O01–O09/O11 | Replace B1-O10 under the [F1–F4 verification obligations](verification-and-evaluation.md#adr005-verification-direct-consumers-and-retained-gates); retain the [F4 small-sample limitation](#adr005-small-sample-limitation-and-ct36-handoff-f4). No new test file, runner or complete CT36/CT14 Final approval. |
+| `CT18-B1-ERRORS-2026-11-08-r2` | `CT18-B1-ERRORS-2026-11-08-r1`; preserve graph errors, safe ProblemDetail and authentication/concealment | Settings-only 412/428 and precise 409 lifecycle/busy mappings in [F1](#adr005-conditional-settings-writes-f1). |
 
 The other eight checkpoint revision IDs and `CT24-CALCULATION-2026-11-08-r2`
 are unchanged. F4 adds a limitation/verification obligation to CT06.production r1,
@@ -1002,10 +1002,10 @@ submitted GitHub approval or personal Leader/module review.
 
 | Revision | Exact scope and predecessor |
 | --- | --- |
-| `CT06-ENABLEMENT-R1-2026-11-09-r1` | Amends only §13.1's `Set<String>` update input, parsing/comparison channel and conditional-failure wording. Both tag conditions reach one guarded decision as specified below. Retains `CT06-ENABLEMENT-2026-11-08-r2`, §15's `CT06-ENABLEMENT-N1-2026-11-08-r1`, lifecycle, schema, readiness, ABA semantics and all other clauses. |
+| `CT06-ENABLEMENT-R1-2026-11-09-r1` | Amends only §13.1's `Set<String>` update input, parsing/comparison channel and conditional-failure wording. Both tag conditions reach [one guarded decision](#adr005-r1-one-guarded-http-precondition-decision). Retains `CT06-ENABLEMENT-2026-11-08-r2`, §15's `CT06-ENABLEMENT-N1-2026-11-08-r1`, lifecycle, schema, readiness, ABA semantics and all other clauses. |
 | `CT18-B1-ERRORS-2026-11-09-r3` | Amends only `CT18-B1-ERRORS-2026-11-08-r2`'s settings 412 detail and adds explicit optional-header validation; preserves its envelope, native error binding, 428 and all other mappings. |
-| `CT16-B1-NO-CONTENT-2026-11-09-r1` | Bounded extension of `CT16-2026-10-24-r1`'s JSON-only transport scope for the five existing §8.1 204 operations. Adds no-content success mode; preserves JSON callers, Auth/security and error/cancellation semantics. No new REST operation or response status. |
-| `CT14-B1-COVERAGE-2026-11-09-r3` | Extends `CT14-B1-COVERAGE-2026-11-08-r2` and N1's B1-O17 with B1-O18/O19 below in existing suites only. No new test location, harness or whole Final approval. |
+| `CT16-B1-NO-CONTENT-2026-11-09-r1` | Bounded extension of `CT16-2026-10-24-r1`'s JSON-only transport scope for the five existing §8.1 204 operations. Adds [no-content success mode](frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension); preserves JSON callers, Auth/security and error/cancellation semantics. No new REST operation or response status. |
+| `CT14-B1-COVERAGE-2026-11-09-r3` | Extends `CT14-B1-COVERAGE-2026-11-08-r2` and N1's B1-O17 with [B1-O18/O19](verification-and-evaluation.md#adr005-ct14-acceptance-oracles-and-direct-consumer-traceability) in existing suites only. No new test location, harness or whole Final approval. |
 
 Original revisions, authority and historical assessments remain intact. These
 replacements govern only their named scopes. All nine checkpoint approvals and

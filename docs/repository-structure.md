@@ -861,15 +861,6 @@ codemastery/
 │   │   └── openapi.yaml
 │   ├── decisions/
 │   │   ├── README.md
-│   │   ├── 001-modular-monolith-module-boundaries.md
-│   │   ├── 002-interim-delegated-contracts.md
-│   │   ├── 004-leader-approval-of-delegated-records.md
-│   │   ├── 005-batch-01-contract-approvals.md
-│   │   ├── 006-batch-02-contract-approvals.md
-│   │   ├── 007-batch-03-contract-approvals.md
-│   │   ├── 010-batch-05-contract-approvals.md
-│   │   ├── 011-batch-06-contract-approvals.md
-│   │   ├── 012-batch-07-contract-approvals.md
 │   │   ├── 013-batch-08-contract-approvals.md
 │   │   ├── architecture.md
 │   │   ├── governance.md
@@ -899,9 +890,12 @@ codemastery/
 
 The Leader's PR #309 consolidation instruction authorizes the flat topic tree
 shown above, consolidating the normative content of ADR001–ADR017 and three
-extracted records into eleven topic records and one index. Ten numbered paths
-referenced by unchanged OpenAPI metadata remain short compatibility entries;
-they link exact originals and current owners without duplicating contracts.
+extracted records into eleven topic records and one index. The Leader's subsequent
+ADR001–ADR012 retirement instruction removes their numbered compatibility files
+and migrates OpenAPI documentation-reference values to precise current owners or
+immutable approval sources. Only ADR013 retains a numbered compatibility entry
+for its unchanged OpenAPI reference; it links its original and current owners
+without duplicating contracts.
 Stable guide paths remain. `release.md`,
 `deployment.md` and `recovery.md` separate artifact, runtime and state recovery
 responsibilities. The decision index maps every legacy ADR/revision to its owner
