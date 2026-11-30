@@ -69,6 +69,12 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @Test
     void bulkCreationFlushesPendingJpaParentsAndPreservesExactLargeBatchCounts() {
         inRolledBackTransaction(() -> {
+            // DDL and counter are rolled back with this test; no shared trigger survives it.
+            jdbc.execute("CREATE TEMP TABLE in08_insert_statements (witness integer) ON COMMIT DROP");
+            jdbc.execute("CREATE FUNCTION pg_temp.in08_count_insert_statement() RETURNS trigger LANGUAGE plpgsql "
+                    + "AS 'BEGIN INSERT INTO pg_temp.in08_insert_statements VALUES (1); RETURN NULL; END'");
+            jdbc.execute("CREATE TRIGGER in08_insert_statement AFTER INSERT ON public.notifications "
+                    + "FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.in08_count_insert_statement()");
             UUID recipient=UUID.randomUUID();
             entityManager.persist(new com.codemastery.modules.auth.infrastructure.persistence.entity.UserEntity(
                     recipient,"in08-"+recipient+"@example.test","not-a-login-hash","Pending recipient","learner","active"));
@@ -77,7 +83,11 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             recipient,"Bulk "+index)).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
             requests.add(new NewNotification(requests.getFirst().id(),recipient,"Duplicate must not replace the first message"));
             assertEquals(2048,service.create(requests));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pg_temp.in08_insert_statements", Integer.class),
+                    "fan-out must execute exactly one INSERT statement");
             assertEquals(0,service.create(requests));
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM pg_temp.in08_insert_statements", Integer.class),
+                    "conflict-ignore replay is also one statement");
             assertEquals(2048L,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=?",Long.class,recipient));
             assertEquals("Bulk 0",jdbc.queryForObject("SELECT message FROM notifications WHERE id=?",String.class,requests.getFirst().id()));
             assertEquals(1,jdbc.queryForObject("SELECT count(DISTINCT created_at) FROM notifications WHERE user_id=?",Integer.class,recipient));

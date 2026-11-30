@@ -20751,3 +20751,105 @@ by Leader login `chi-thanh-nguyen`. These are distinct sources and establish no
 legal identity, verified signature, human authorship of this AI-assisted work or
 independent acceptance of the integration edits. Final commit/push/readback and
 hosted check snapshot are recorded in PR #323 to avoid a self-referential SHA.
+
+## IN08 PR #323 CodeRabbit test remediation and E2E budget — 30 November 2026
+
+### Authority, baseline and evidence classification
+
+The Leader explicitly requested correction of all four newly available CodeRabbit
+test/fixture findings, meaningful negative controls, commit/push and PR-body
+synchronization, plus inspection of historical E2E runs and a justified timeout
+increase. Incoming PR HEAD is `2c08730512b73287800a615910d84eae84a3a94f`.
+No production Java, application resource, API, schema, dependency, runtime grant,
+Dockerfile, browser test, per-test timeout or lifecycle cleanup policy is changed.
+OpenAI Codex authored these corrections; their disposition is
+**FIXED_AUTHOR_VERIFIED**, not independent closure. The prior full-scope production
+review remains applicable; its no-further-review recommendation predates this
+new material test delta and is superseded for this delta only. Focused independent
+closure should cover the three test files and E2E budget adjustment, not repeat
+unchanged production review. No approval, merge, deployment or Issue/Project write.
+
+### Findings and corrections
+
+| Finding | Incoming failure/gap | Correction and qualification |
+| --- | --- | --- |
+| CR-TEST-01 / P2 / inline 4732088015 | A failed `ReminderFixture` constructor never reaches try-with-resources close; committed Course/Chapter/Lesson rows can prevent user teardown and invalidate later JVM fixtures. | Catch RuntimeException and Error after instructor creation; run fixture-owned FK-safe cleanup and rethrow the identical original cause, adding either cleanup RuntimeException or Error as suppressed. Eight setup-failure schedules cover four committed stages and both Throwable categories. A real PostgreSQL DELETE fault proves original Error identity, suppressed cleanup failure, retained isolation fence and retirement of only the observed simulation. |
+| CR-TEST-02 / P2 / inline 4732088021 | Waiting is observed only before notification insertion; final cardinality cannot prove admission lifetime through commit. | Delegate to the real NotificationService, pause after its successful INSERT before returning to commit, observe the inserted row inside the candidate but not through an independent reader, and re-establish a real `pg_blocking_pids` wait behind the insert connection for all four Assignment writers before allowing commit. |
+| CR-TEST-03 / P2 / inline 4732088027 | Exported scheduling inputs fill missing properties and make deterministic startup negatives fail. | A test-local ApplicationContextRunner factory removes system-environment/system-property sources while preserving explicit case properties. Quiz missing-input cases now remove each key with every other scheduling input valid, eliminating a false witness from missing reminder configuration. No production environment precedence changes. |
+| CR-TEST-04 / P2 / review 6103630949 nitpick | Correct final rows also result from 2,048 per-recipient statements, so state assertions alone miss violation of IN08-D02. | An AFTER INSERT FOR EACH STATEMENT trigger writes a private temporary counter. First fan-out increments once; conflict-ignore replay increments once more. Existing parent-flush, count, duplicate-first-wins, timestamps and row assertions remain. Counter, function and trigger are transactionally rolled back. |
+
+### Executed verification and sensitivity
+
+Environment: macOS arm64, Temurin 25.0.4.1, Maven Wrapper 3.9.16,
+Spring Boot 4.1.1 / Spring Framework 7.0.9, Docker Desktop 29.8.1 and the existing
+disposable PostgreSQL 17.11 harness. Final intended source was verified with:
+
+```sh
+cd backend
+./mvnw -o -B '-Dtest=AppConfigTest,DeadlineReminderSchedulerTest,NotificationServiceTest,NotificationEventListenerTest' '-Dit.test=InteractionAdminIntegrationTest#deadlineReminder*,InteractionAdminIntegrationTest$NotificationSubscriptions,NotificationRepositoryIntegrationTest' verify
+```
+
+**PASS: 96 unit and 97 PostgreSQL testcase identities**, zero failures/errors/skips;
+JaCoCo generation succeeds. PostgreSQL split: 32 IN08 (23 retained + nine setup/
+fence cases), 56 IN15 and nine repository cases. Failsafe's enclosing/nested report
+labels aggregate 88 Interaction cases; testcase names confirm the 32/56 split.
+An earlier incremental run passed 76 unit and 36 PostgreSQL cases before expanding
+setup qualification to Error and suppressed-cleanup/fence cases; it is not added
+to the final counts.
+
+All four controls ran in an isolated clone; temporary production mutations never
+entered the delivery checkout or a commit:
+
+| Mutation | Observed non-passing witness |
+| --- | --- |
+| Omit failed-constructor cleanup | One fixture assertion finds one surviving Course instead of zero. The ensuing FK teardown/isolation-loss cascade prevents the other seven parameter cases; these are not seven independent findings. |
+| Execute an early SQL COMMIT after the admission barrier, before INSERT | Four writer cases fail at the post-insert blocker check; the earlier pre-insert blocker observation was reached. This intentionally invalid managed transaction exists only in the disposable control clone. |
+| Replace bulk execution with the prior JPA per-recipient INSERT path | Counter reads 2,048 rather than one despite unchanged row cardinality. |
+| Remove runner source isolation and export seven valid synthetic scheduling inputs | Both reminder and quiz missing-input tests fail because their context starts; expected missing-property assertions are reached. |
+
+After byte-for-byte restoration, the same synthetic exported inputs plus the
+following command pass **45 AppConfig units and 14 PostgreSQL cases**, zero
+failures/errors/skips (eight setup stages/categories, one suppression/fence case,
+four lock cases and one bulk statement witness):
+
+```sh
+cd backend
+./mvnw -o -B verify -Dtest=AppConfigTest '-Dit.test=InteractionAdminIntegrationTest#deadlineReminderFailedSetup*+deadlineReminderSetupKeepsOriginalError*+deadlineReminderShareLockSurvives*,NotificationRepositoryIntegrationTest#bulkCreationFlushes*'
+```
+
+These positive counts overlap the main run. All control source files are restored
+and match the intended delivery source; no temporary trigger or counter survives
+the rolled-back qualification transaction. The original ambient-input reproduction
+also failed with `APP_DEADLINE_REMINDER_DELAY_MS=1000`, then passed after that one
+synthetic export was removed. Expected mutant failures are not green test runs.
+
+### Measured E2E history and bounded budget adjustment
+
+Durations below are the suite step, excluding queue/preparation/recovery time.
+GitHub job details, attempt-specific details and check annotations were inspected.
+
+| Run / attempt | Observed suite outcome |
+| --- | --- |
+| [46280422870 / attempt 1](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46280422870/attempts/1), this PR's incoming `2c08730` | 25m06s; check annotation explicitly says the suite timed out after 25 minutes. |
+| [46280422870 / attempt 2](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46280422870/attempts/2), same HEAD | PASS in 21m23s; recovery succeeds. |
+| [46261527964](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46261527964), `621e970` | 25m06s; explicit 25-minute timeout annotation; recovery succeeds. |
+| [46250612422 / attempt 2](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46250612422/attempts/2) | PASS in 22m15s. |
+| [46296706599](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46296706599) | PASS in 22m18s. |
+| [46353783531](https://github.com/chi-thanh-nguyen/codemastery/actions/runs/46353783531), different branch HEAD `4a9e27b917` | Five FE10 CLI cases fail; 179 pass in 24.6m. This is an actual test failure, not a suite-budget timeout, and is not repaired or hidden by this change. |
+
+The 25-minute suite cap has little headroom over observed successful runs and has
+interrupted the same revision that later passes. `.github/workflows/ci-e2e.yml`
+therefore raises only the suite step **25→40 minutes** and outer job **110→125
+minutes**. Explicit step budgets sum to 113 minutes, retaining the prior 12-minute
+outer margin. Browser install, single worker, five projects, individual assertions/
+timeouts, failure propagation, eight-minute always-run recovery and two-minute
+always-run summary remain intact. Forty minutes supplies headroom for slower
+runs; it does not guarantee absence of stalls or cure application/test failures.
+
+The edited workflow passes `actionlint` 1.7.12 using the existing local image and
+read-only repository mount. Budget arithmetic, cleanup/summary guards, exact suite
+command and absence of continue-on-error were also checked. The workflow-only
+budget does not affect local browser execution; a redundant full browser campaign
+was omitted. This is no new-head hosted E2E PASS claim. Required new-head CI is
+read without waiting or manual dispatch. Earlier 1,530-unit/295-PostgreSQL and
+runtime evidence remain historical, source-scoped evidence from the prior review.

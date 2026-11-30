@@ -22,7 +22,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AppConfigTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(AppConfig.class)
+    private static ApplicationContextRunner isolatedRunner() {
+        return new ApplicationContextRunner().withInitializer(context -> {
+            var sources = context.getEnvironment().getPropertySources();
+            sources.remove(org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+            sources.remove(org.springframework.core.env.StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        });
+    }
+
+    private final ApplicationContextRunner runner = isolatedRunner().withUserConfiguration(AppConfig.class)
             .withPropertyValues("app.quiz.auto-submit.enabled=false", "app.quiz.auto-submit.delay-ms=1000",
                     "app.quiz.auto-submit.batch-size=2", "app.deadline-reminder.enabled=false",
                     "app.deadline-reminder.delay-ms=1000", "app.deadline-reminder.lead-minutes=90",
@@ -30,8 +38,22 @@ class AppConfigTest {
 
     @Test
     void quizExpiryInputsAreMandatoryEvenWhenSchedulingIsDisabled() {
-        new ApplicationContextRunner().withUserConfiguration(AppConfig.class)
-                .run(context -> assertNotNull(context.getStartupFailure()));
+        var valid = new java.util.LinkedHashMap<String, String>();
+        valid.put("app.quiz.auto-submit.enabled", "false");
+        valid.put("app.quiz.auto-submit.delay-ms", "1000");
+        valid.put("app.quiz.auto-submit.batch-size", "2");
+        valid.put("app.deadline-reminder.enabled", "false");
+        valid.put("app.deadline-reminder.delay-ms", "1000");
+        valid.put("app.deadline-reminder.lead-minutes", "90");
+        valid.put("app.deadline-reminder.batch-size", "2");
+        for (String property : List.of("enabled", "delay-ms", "batch-size")) {
+            var missing = new java.util.LinkedHashMap<>(valid);
+            String key = "app.quiz.auto-submit." + property;
+            missing.remove(key);
+            isolatedRunner().withUserConfiguration(AppConfig.class)
+                    .withPropertyValues(missing.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new))
+                    .run(context -> assertNotNull(context.getStartupFailure(), "missing " + key));
+        }
         for (String property : List.of("enabled", "delay-ms", "batch-size")) {
             for (String value : property.equals("enabled") ? List.of("", "yes", "1", "TRUE")
                     : List.of("", "0", "-1", "1.0", "2147483648", "+1", "${UNSET}")) {
@@ -81,12 +103,12 @@ class AppConfigTest {
                 String key = "app.deadline-reminder." + property;
                 var missing = new java.util.LinkedHashMap<>(valid);
                 missing.remove(key);
-                new ApplicationContextRunner().withUserConfiguration(AppConfig.class)
+                isolatedRunner().withUserConfiguration(AppConfig.class)
                         .withPropertyValues(missing.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new))
                         .run(context -> assertNotNull(context.getStartupFailure(), "missing " + key));
                 for (String invalid : property.equals("enabled") ? List.of("", "yes", "1", "TRUE", " false")
                         : List.of("", "0", "-1", "1.0", "2147483648", "+1", " 1", "${UNSET}", "9".repeat(100))) {
-                    new ApplicationContextRunner().withUserConfiguration(AppConfig.class)
+                    isolatedRunner().withUserConfiguration(AppConfig.class)
                             .withPropertyValues(valid.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new))
                             .withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
                                     new org.springframework.core.env.MapPropertySource("invalid-case", java.util.Map.of(key, invalid))))
@@ -108,7 +130,7 @@ class AppConfigTest {
     @Test
     void reminderEnvironmentInputsBindThroughTheProductionYaml() throws Exception {
         var source = new YamlPropertySourceLoader().load("production", new ClassPathResource("application.yml")).getFirst();
-        new ApplicationContextRunner().withUserConfiguration(AppConfig.class)
+        isolatedRunner().withUserConfiguration(AppConfig.class)
                 .withInitializer(context -> context.getEnvironment().getPropertySources().addLast(source))
                 .withPropertyValues("APP_QUIZ_AUTO_SUBMIT_ENABLED=false", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000",
                         "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2", "APP_DEADLINE_REMINDER_ENABLED=false",

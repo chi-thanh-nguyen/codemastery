@@ -1460,12 +1460,25 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         final UUID instructor;
         final String courseTitle = "IN08 " + course;
         final List<UUID> assignmentIds = new ArrayList<>();
-        ReminderFixture() {
+        ReminderFixture() { this((step, id) -> { }); }
+        ReminderFixture(java.util.function.BiConsumer<String, UUID> afterStep) {
             instructor = user("instructor", "IN08 Instructor");
-            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES (?,?,?,'Fixture','published',false)", course,instructor,courseTitle);
-            jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)",chapter,course);
-            jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'published')",lesson,chapter);
-            join(fixtureTarget,"active");
+            try {
+                jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES (?,?,?,'Fixture','published',false)", course,instructor,courseTitle);
+                afterStep.accept("course", course);
+                jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)",chapter,course);
+                afterStep.accept("chapter", course);
+                jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'published')",lesson,chapter);
+                afterStep.accept("lesson", course);
+                join(fixtureTarget,"active");
+                afterStep.accept("join", course);
+            } catch (RuntimeException | Error failure) {
+                try { close(); }
+                catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
         }
         UUID learner(String status) {
             UUID learner = user("learner", "IN08 Learner");
@@ -1508,6 +1521,57 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 jdbc.update("DELETE FROM chapters WHERE course_id=?",course);
                 jdbc.update("DELETE FROM courses WHERE id=?",course);
             });
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"course,false","chapter,false","lesson,false","join,false",
+            "course,true","chapter,true","lesson,true","join,true"})
+    void deadlineReminderFailedSetupCleansCommittedRowsAndPreservesOriginalFailure(String step, boolean fatal) {
+        var id = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        Throwable original = fatal ? new AssertionError("Synthetic reminder setup failure")
+                : new IllegalStateException("Synthetic reminder setup failure");
+        assertSame(original, assertThrows(original.getClass(), () -> new ReminderFixture((created, course) -> {
+            id.set(course);
+            if (created.equals(step)) {
+                if (original instanceof Error error) throw error;
+                throw (RuntimeException) original;
+            }
+        })));
+        assertNotNull(id.get());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM courses WHERE id=?", Integer.class, id.get()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM chapters WHERE course_id=?", Integer.class, id.get()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM enrollments WHERE course_id=?", Integer.class, id.get()));
+        org.junit.jupiter.api.Assertions.assertNull(isolationLoss(), "successful partial-setup cleanup must preserve shared isolation");
+    }
+
+    @Test void deadlineReminderSetupKeepsOriginalErrorAndSuppressedCleanupFailureWithTheFenceIntact() {
+        var id = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        String fault = "in08_cleanup_" + UUID.randomUUID().toString().replace("-", "");
+        var original = new AssertionError("Synthetic setup error before join");
+        Throwable observedCleanup = null;
+        try {
+            assertSame(original, assertThrows(AssertionError.class, () -> new ReminderFixture((step, course) -> {
+                if (!step.equals("lesson")) return;
+                id.set(course);
+                jdbc.execute("CREATE FUNCTION " + fault + "() RETURNS trigger LANGUAGE plpgsql "
+                        + "AS 'BEGIN RAISE EXCEPTION ''Synthetic fixture cleanup failure''; END'");
+                jdbc.execute("CREATE TRIGGER " + fault + " BEFORE DELETE ON courses FOR EACH ROW "
+                        + "WHEN (OLD.id='" + course + "'::uuid) EXECUTE FUNCTION " + fault + "()");
+                throw original;
+            })));
+            assertEquals(1, original.getSuppressed().length);
+            observedCleanup = original.getSuppressed()[0];
+            assertSame(observedCleanup, isolationLoss(), "failed cleanup must retain the shared isolation fence");
+            assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> {
+                throw new AssertionError("the fence must refuse fixture mutations");
+            }));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS " + fault + " ON courses");
+            jdbc.execute("DROP FUNCTION IF EXISTS " + fault + "()");
+            if (observedCleanup != null) assertTrue(clearSimulatedIsolationLoss(observedCleanup),
+                    "retire only this fully observed cleanup-failure simulation");
+            if (id.get() != null) cleanupSharedPostgresql(() -> jdbc.update("DELETE FROM courses WHERE id=?", id.get()));
         }
     }
 
@@ -1761,6 +1825,20 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         try(var fixture=new ReminderFixture()) {
             var deadline=REMINDER_START.plusSeconds(60); UUID assignment=fixture.assignment(deadline);
             var admitted=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var inserted = new java.util.concurrent.CountDownLatch(1);
+            var allowCommit = new java.util.concurrent.CountDownLatch(1);
+            var insertPid = new java.util.concurrent.atomic.AtomicInteger();
+            var actualInsert = new com.codemastery.modules.interaction.application.service.NotificationService(reminderRepository) {
+                @Override public int create(java.util.Collection<NewNotification> requests) {
+                    int count = reminderNotifications.create(requests);
+                    assertEquals(1, count);
+                    insertPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM notifications WHERE id=?", Integer.class,
+                            requests.iterator().next().id()));
+                    inserted.countDown(); reminderAwait(allowCommit);
+                    return count;
+                }
+            };
             var holderPid=new java.util.concurrent.atomic.AtomicInteger();
             var clock=reminderClock(new java.util.concurrent.atomic.AtomicReference<>(REMINDER_NOW),()->{
                 assertEquals("read committed",jdbc.queryForObject("SHOW transaction_isolation",String.class));
@@ -1768,7 +1846,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 admitted.countDown();reminderAwait(release);
             });
             try(var workers=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
-                var run=workers.submit(()->reminderScheduler(clock,reminderNotifications).runPass());
+                var run=workers.submit(()->reminderScheduler(clock,actualInsert).runPass());
                 try {
                     reminderAwait(admitted);
                     var edit=workers.submit(()->writable().execute(status->{
@@ -1794,10 +1872,15 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     }));
                     reminderBlockedBy(holderPid.get(),edit);
                     assertEquals(0,fixture.count());
-                    release.countDown();assertEquals(1,run.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                    release.countDown(); reminderAwait(inserted);
+                    assertEquals(holderPid.get(), insertPid.get(), "admission and INSERT use the same physical connection");
+                    reminderBlockedBy(insertPid.get(), edit);
+                    assertFalse(edit.isDone(), "Assignment writer must remain blocked after INSERT until reminder commit");
+                    assertEquals(0, fixture.count(), "insert remains uncommitted at the post-insert barrier");
+                    allowCommit.countDown(); assertEquals(1,run.get(10,java.util.concurrent.TimeUnit.SECONDS));
                     assertEquals(1,edit.get(10,java.util.concurrent.TimeUnit.SECONDS));
                     assertEquals(1,fixture.count()); // reminder uses the pre-change locked snapshot
-                } finally {release.countDown();}
+                } finally {release.countDown();allowCommit.countDown();}
             }
         }
     }
