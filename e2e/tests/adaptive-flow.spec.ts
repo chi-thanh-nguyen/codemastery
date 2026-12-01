@@ -8,6 +8,7 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
     test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
     test.setTimeout(240_000);
+    const originalViewport = page.viewportSize()!;
     const url = (path: string) => new URL(`/api${path}`, target.api).href;
     const login = async (account: { email: string; password: string }) => {
         const context = await playwrightRequest.newContext();
@@ -71,10 +72,15 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
     await page.getByRole('link', { name: 'Mastery Map', exact: true }).click();
     await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
+    await expect(page.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('fe09-s9-eligible.png'),fullPage:true});
     await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
     await page.waitForURL('**/attempt?attemptId=*');
     const attemptUrl = page.url();
-    await page.goBack(); await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
+    await page.goBack();
+    await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
+    await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
     await expect(page).toHaveURL(attemptUrl);
     expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
     const answerAndSubmit = async (answer: string) => {
@@ -143,26 +149,49 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const targetLesson=weakGuidance.currentRecommendation.targetLessonId??canonical.nextLessonId;
     const practiceRead=await request.get(url(`${course}/lessons/${targetLesson}/practice-recommendation`),{headers:own});expect(practiceRead.status()).toBe(200);
     const chosen=(await practiceRead.json()).recommendation;expect(chosen).not.toBeNull();expect(chosen.quizId).toBe(lessonPractices[lessonIds.indexOf(targetLesson)].id);
+    const guidanceContrast:{scheme:string;ratio:number}[]=[];
     const checkGuidance=async()=>{
         await expect(page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first()).toBeVisible();
         const start=page.getByRole('link',{name:'Start practice',exact:true});await expect(start).toHaveAttribute('href',`${course}/quizzes/${chosen.quizId}`);
         await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
         await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
+        await expect(page.locator('main#main-content')).toHaveCount(1);await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
+        const box=await start.boundingBox();expect(box!.height).toBeGreaterThanOrEqual(44);expect(box!.width).toBeGreaterThanOrEqual(44);
+        const back=page.locator('main header a').first(),backBox=await back.boundingBox();expect(backBox!.height).toBeGreaterThanOrEqual(44);
+        const ratio=await page.getByText(chosen.reason,{exact:true}).evaluate(el=>{
+            const luminance=(color:string)=>{const rgb=color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
+            let ground:Element|null=el;while(ground&&['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(ground).backgroundColor))ground=ground.parentElement;
+            const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(ground!).backgroundColor);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        });expect(ratio).toBeGreaterThanOrEqual(4.5);guidanceContrast.push({scheme:await page.locator('html').getAttribute('data-color-scheme')??'',ratio});
     };
     for(const [name,path] of [['course',`${course}/learn`],['lesson',`${course}/lessons/${targetLesson}`]]){
         await page.goto(new URL(path,target.base).href);await checkGuidance();
         if(name==='lesson')await expect(page.getByText('Recommended review.',{exact:true})).toBeVisible();
-        for(const theme of ['Light','Dark','System']){
+        for(const [theme,scheme] of [['Light','dark'],['Dark','light'],['System','light'],['System','dark']] as const){
             await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:/^Theme:/}).click();await page.getByRole('menuitemradio',{name:new RegExp(`^${theme}`)}).click();
-            await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-color-scheme',theme==='Light'?'light':'dark');
+            await page.emulateMedia({colorScheme:scheme});await expect(page.locator('html')).toHaveAttribute('data-color-scheme',theme==='System'?scheme:theme.toLowerCase());
             for(const width of [360,768,1024,1280,1440]){
                 await page.setViewportSize({width,height:900});
                 await expect.poll(async()=>page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:document.documentElement.clientWidth})),{message:`FE09 ${name}/${theme}/${width} reflow`}).toEqual({scroll:width,width});
-                await checkGuidance();if([360,1280].includes(width))await page.screenshot({path:info.outputPath(`fe09-${name}-${theme}-${width}.png`),fullPage:true});
+                await checkGuidance();await page.screenshot({path:info.outputPath(`fe09-${name}-${theme}-${scheme}-${width}.png`),fullPage:true});
             }
         }
     }
+    // Restore the device viewport before the inherited mobile drawer/Map oracles.
+    await page.setViewportSize(originalViewport);
     const attemptsBeforePractice=mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`)).length;
+    if(!touch){
+        const link=page.getByRole('link',{name:'Start practice',exact:true}),before=page.url();
+        await link.evaluate(el=>el.addEventListener('click',e=>e.preventDefault(),{capture:true,once:true}));
+        await link.click();await expect(page).toHaveURL(before);
+        // Chromium is the native background-tab witness. This WebKit driver handles
+        // middle-click as same-tab navigation; shared component tests still forbid
+        // interception of modified/auxiliary events on every real href.
+        if(info.project.name==='chromium-desktop'){
+            const opened=page.context().waitForEvent('page');await link.click({button:'middle'});const tab=await opened;
+            await expect(tab.getByRole('button',{name:'Start quiz',exact:true})).toBeVisible();await tab.close();await expect(page).toHaveURL(before);
+        }
+    }
     const practiceLink=page.getByRole('link',{name:'Start practice',exact:true});await practiceLink.focus();await page.keyboard.press('Enter');
     await expect(page.getByRole('button',{name:'Start quiz',exact:true})).toBeVisible();
     expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
@@ -229,6 +258,170 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
         await expect(page.getByText('Mastered · Counted as complete',{exact:true}).first()).toBeVisible();
     }
 
+    // CR08: routing delays dispatch, never replaces a response. Separate synthetic
+    // learners commit real mastery changes without disturbing the inherited FE12 oracles.
+    for (const surface of ['course','lesson']) {
+        const concurrent=newAccount(`CR08-${surface}`);await registerThroughApi(request,concurrent);const headers=await login(concurrent);
+        expect((await request.put(url(`${course}/membership`),{headers})).status()).toBe(200);
+        const submit=async(quizId:string,correct:boolean)=>{
+            const started=await request.post(url(`${course}/quizzes/${quizId}/attempts`),{headers});expect(started.status()).toBe(201);const attempt=await started.json();
+            const submitted=await request.post(url(`${course}/quizzes/${quizId}/attempts/${attempt.attemptId}/submission`),{headers,data:{answers:attempt.questions.map((q:{questionId:string})=>({questionId:q.questionId,selectedOptions:correct?[true,false]:[false,true]}))}});
+            expect(submitted.status()).toBe(200);
+        };
+        // The primary journey has switched adaptation off; restore the synthetic policy.
+        const settings=await request.get(url(`${course}/adaptive-settings`),{headers:teacher});
+        expect((await request.put(url(`${course}/adaptive-settings`),{headers:{...teacher,'If-Match':settings.headers().etag},data:{adaptiveEnabled:true,policy:(await settings.json()).policy}})).status()).toBe(200);
+        await submit(diagnostic.id,false);
+        expect((await request.put(url(`${course}/lessons/${lessonIds[0]}/completion`),{headers,data:{completed:true}})).status()).toBe(200);
+        const before=await (await request.get(url(`${course}/adaptive-guidance`),{headers})).json();
+        expect(before.currentRecommendation).toMatchObject({type:'remedial',targetLessonId:lessonIds[0],targetCompleted:true});
+        const context=await page.context().browser()!.newContext({viewport:originalViewport});const race=await context.newPage();
+        const reads:string[]=[],writes:string[]=[];race.on('pageerror',e=>errors.push(e.message));
+        race.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith(`/api${course}/`)){if(r.method()==='GET')reads.push(path);else writes.push(`${r.method()} ${path}`);}});
+        let release!:()=>void,started!:()=>void;const held=new Promise<void>(yes=>release=yes),seen=new Promise<void>(yes=>started=yes);
+        let hold=true;
+        await race.route(`**/api${course}/lessons/${lessonIds[0]}/practice-recommendation`,async route=>{if(hold){hold=false;started();await held;}await route.continue();});
+        try {
+            await signIn(race,concurrent);
+            await race.goto(new URL(`${course}/lessons/${lessonIds[1]}`,target.base).href);
+            const warning=race.getByRole('alert').filter({hasText:"You haven't mastered Values"});await expect(warning).toBeVisible();
+            await expect(warning.getByRole('link',{name:'Values',exact:true})).toHaveAttribute('href',`${mapPath}?skill=${skillIds[0]}`);
+            await warning.getByRole('button',{name:'Close',exact:true}).focus();await race.keyboard.press('Enter');await expect(warning).toBeHidden();await expect(race.getByRole('heading',{name:'If Statements',exact:true})).toBeFocused();
+            const visited=writes.length;
+            await race.goto(new URL(surface==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
+            await seen;
+            await expect(race.getByText("You've completed this lesson. Reviewing it again is still recommended.",{exact:true}).first()).toBeVisible();
+            await race.screenshot({path:info.outputPath(`fe09-${surface}-completed-remedial.png`),fullPage:true});
+            await submit(lessonPractices[0].id,true);release();
+            await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toBeVisible();
+            await expect(race.getByText(before.currentRecommendation.reason,{exact:true})).toHaveCount(0);
+            await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+            const beforeRetry=writes.length,progressReads=reads.filter(p=>p.endsWith('/progress')).length;
+            const lessonArticle=surface==='lesson'?await race.locator('article').elementHandle():null;
+            await race.getByRole('button',{name:'Retry practice',exact:true}).focus();await race.keyboard.press('Enter');
+            const freshProgress=await (await request.get(url(`${course}/progress`),{headers})).json();
+            const freshTarget=surface==='course'?freshProgress.nextLessonId:lessonIds[0];
+            const fresh=await (await request.get(url(`${course}/lessons/${freshTarget}/practice-recommendation`),{headers})).json();
+            await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+            await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveAttribute('href',`${course}/quizzes/${fresh.recommendation.quizId}`);
+            await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
+            expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(progressReads+1);
+            expect(writes.length).toBe(beforeRetry);expect(writes.slice(visited).every(w=>w===`PUT /api${course}/resume`)).toBe(true);
+            if(lessonArticle)expect(await lessonArticle.evaluate(el=>el.isConnected)).toBe(true);
+            await race.screenshot({path:info.outputPath(`fe09-${surface}-recovered.png`),fullPage:true});
+            await info.attach(`cr08-${surface}-producer-recovery`,{body:JSON.stringify({before,freshProgress,fresh,reads,writes}),contentType:'application/json'});
+            if(info.project.name==='chromium-desktop' && surface==='lesson') {
+                // Controlled transport cases are separate from the producer-backed race above.
+                const practiceUrl=`**/api${course}/lessons/${lessonIds[0]}/practice-recommendation`;
+                await race.unroute(practiceUrl);
+                await race.route(practiceUrl,route=>route.fulfill({json:{...fresh,recommendation:null}}));
+                await race.reload();await expect(race.getByRole('heading',{name:'What a Program Is',exact:true})).toBeVisible();
+                await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+                await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
+                await race.screenshot({path:info.outputPath('fixture-practice-null.png'),fullPage:true});
+                for(const failure of ['transient','malformed']){
+                    await race.unroute(practiceUrl);
+                    await race.route(practiceUrl,route=>failure==='transient'?route.fulfill({status:503,json:{}}):route.fulfill({json:{...fresh,extra:true}}));
+                    await race.reload();await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toBeVisible();
+                    const canonicalReads=reads.filter(p=>p.endsWith('/progress')).length;
+                    await race.screenshot({path:info.outputPath(`fixture-practice-${failure}.png`),fullPage:true});
+                    await race.unroute(practiceUrl);await race.getByRole('button',{name:'Retry practice',exact:true}).click();
+                    await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+                    expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(canonicalReads);
+                }
+                const guidanceUrl=`**/api${course}/adaptive-guidance`;
+                await race.route(guidanceUrl,route=>route.fulfill({status:503,json:{}}));
+                await race.reload();await expect(race.getByText('Learn',{exact:true})).toBeVisible();
+                await expect(race.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
+                await race.unroute(guidanceUrl);await race.getByRole('button',{name:'Try again',exact:true}).click();
+                await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+
+                // Long-content fixtures retain real identities and state; only presentation
+                // strings change. They are not evidence of live producer wording.
+                const longName='A very long skill name with an unbroken suffix '+('Skill'.repeat(22));
+                const longTitle='A long learning title for responsive verification '+('Lesson'.repeat(22));
+                const longReason=('A multiline backend reason that must wrap without clipping.\n').repeat(6);
+                const courseUrl=`**/api${course}`,lessonUrl=`**/api${course}/lessons/${lessonIds[0]}`,mapUrl=`**/api${course}/mastery-map`;
+                await race.route(courseUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,title:longTitle,syllabus:body.syllabus.map((ch:{lessons:object[]})=>({...ch,lessons:ch.lessons.map(l=>({...l,title:longTitle}))}))}});});
+                await race.route(lessonUrl,async route=>{const response=await route.fetch();await route.fulfill({json:{...await response.json(),title:longTitle}});});
+                await race.route(mapUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,skills:body.skills.map((s:object)=>({...s,name:longName}))}});});
+                await race.route(guidanceUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,currentRecommendation:body.currentRecommendation?{...body.currentRecommendation,reason:longReason}:null}});});
+                await race.route(`**/api${course}/lessons/*/practice-recommendation`,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,recommendation:body.recommendation?{...body.recommendation,skillName:longName,quizTitle:longTitle,reason:longReason}:null}});});
+                for(const screen of ['course','lesson']){
+                    await race.goto(new URL(screen==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
+                    await expect(race.getByRole('link',{name:'Start practice',exact:true})).toBeVisible();
+                    for(const theme of ['Light','Dark']){
+                        await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:theme,exact:true}).click();await race.keyboard.press('Escape');
+                        for(const width of [360,768,1024,1280,1440]){
+                            await race.setViewportSize({width,height:900});await expect.poll(()=>race.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+                            if(screen==='lesson'){
+                                // The shell clips overflow: page scrollWidth alone misses text
+                                // painted beneath the aside. Inspect actual text line rectangles.
+                                const spills=await race.locator('article').evaluate(article=>{
+                                    const bounds=article.getBoundingClientRect(),walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT),spills:string[]=[];
+                                    let node:Node|null;while((node=walker.nextNode())){if(!node.textContent?.trim())continue;const range=document.createRange();range.selectNodeContents(node);
+                                        for(const rect of range.getClientRects())if(rect.width&& (rect.left<bounds.left-1||rect.right>bounds.right+1)){spills.push(node.textContent.slice(0,60));break;}}
+                                    return spills;
+                                });expect(spills).toEqual([]);
+                            }
+                            await race.screenshot({path:info.outputPath(`fixture-long-${screen}-${theme}-${width}.png`),fullPage:true});
+                        }
+                    }
+                }
+                for(const match of [courseUrl,lessonUrl,mapUrl,guidanceUrl,`**/api${course}/lessons/*/practice-recommendation`])await race.unroute(match);
+
+                // A held stale offer can legitimately meet newer history. All following S9
+                // bodies are labelled fixtures; they do not establish one-time backend admission.
+                const historyUrl=`**/api${course}/quizzes/${diagnostic.id}/attempts*`;
+                const realHistory=await (await request.get(url(`${course}/quizzes/${diagnostic.id}/attempts?page=0&size=1`),{headers})).json();
+                const summary=realHistory.content[0];expect(summary.status).toBe('submitted');
+                const guidance={...before,placementOffered:true,placementQuizId:diagnostic.id};
+                await race.route(guidanceUrl,route=>route.fulfill({json:guidance}));
+                for(const state of ['empty','overdue','submitted','history-failure']) {
+                    await race.route(historyUrl,route=>{
+                        if(route.request().method()!=='GET')return route.continue();
+                        if(state==='history-failure')return route.fulfill({status:503,json:{}});
+                        const row=state==='overdue'?{...summary,status:'overdue',submittedAt:null,scorePercentage:null}:summary;
+                        return route.fulfill({json:{...realHistory,content:state==='empty'?[]:[row],totalElements:state==='empty'?0:1,totalPages:state==='empty'?0:1}});
+                    });
+                    const beforeState=writes.length;
+                    await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                    if(state==='overdue'){await expect(race.getByText('Your diagnostic is being submitted because time ran out.',{exact:true})).toBeVisible();await expect(race.getByRole('button',{name:'Check again',exact:true})).toBeVisible();}
+                    else if(state==='submitted')await expect(race.getByRole('link',{name:'View diagnostic result',exact:true})).toBeVisible();
+                    else await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
+                    if(state==='empty'){
+                        for(const [theme,scheme] of [['Light','dark'],['Dark','light'],['System','light'],['System','dark']] as const){
+                            await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:new RegExp(`^${theme}`)}).click();await race.keyboard.press('Escape');
+                            await race.emulateMedia({colorScheme:scheme});await expect(race.locator('html')).toHaveAttribute('data-color-scheme',theme==='System'?scheme:theme.toLowerCase());
+                            for(const width of [360,768,1024,1280,1440]){await race.setViewportSize({width,height:900});await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();await race.screenshot({path:info.outputPath(`fixture-s9-${theme}-${scheme}-${width}.png`),fullPage:true});}
+                        }
+                    } else await race.screenshot({path:info.outputPath(`fixture-s9-${state}.png`),fullPage:true});
+                    expect(writes.length).toBe(beforeState);await race.unroute(historyUrl);
+                }
+                for(const failure of [404,409,'unknown'] as const){
+                    await race.route(historyUrl,route=>{
+                        if(route.request().method()==='GET')return route.fulfill({json:{...realHistory,content:[],totalElements:0,totalPages:0}});
+                        return failure==='unknown'?route.abort('failed'):route.fulfill({status:failure,json:{}});
+                    });
+                    await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                    await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeEnabled();
+                    const beforeStart=writes.length;
+                    await race.getByRole('button',{name:'Start diagnostic',exact:true}).click();
+                    if(failure==='unknown')await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeEnabled();
+                    else {await expect(race.getByText('The placement diagnostic is no longer available.',{exact:true})).toBeVisible();await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toHaveCount(0);}
+                    expect(writes.length).toBe(beforeStart+1);
+                    await race.screenshot({path:info.outputPath(`fixture-s9-start-${failure}.png`),fullPage:true});
+                    expect(writes.length).toBe(beforeStart+1);await race.unroute(historyUrl);
+                }
+                await race.unroute(guidanceUrl);
+                await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                await expect(race.getByRole('heading',{name:"The placement diagnostic isn't available for you in this course.",exact:true})).toBeVisible();
+                await race.screenshot({path:info.outputPath('fe09-s9-unavailable-real.png'),fullPage:true});
+                await info.attach('controlled-browser-scope',{body:JSON.stringify({cases:['null practice','transient practice recovery','malformed practice recovery','guidance recovery','stale offered S9: empty/overdue/submitted/failed history'],responseBodies:'explicit transport fixtures; not real integration evidence'}),contentType:'application/json'});
+            }
+        } finally {release();await context.close();}
+    }
+
     // DESIGN S12 starts no list lookup: a cold (new document) diagnostic result keeps the generic Map handoff.
     const lookups: string[] = [];
     page.on('request', r => { if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/courses/${courseId}/quizzes`) lookups.push(r.url()); });
@@ -243,5 +436,5 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect((await request.get(url(`${course}/mastery-map`), { headers: await login(other) })).status()).toBe(403);
     expect((await request.get(url(`${course}/mastery-map`), { headers: teacher })).status()).toBe(403);
     expect(errors).toEqual([]);
-    await info.attach('committed-adaptive-state', { body: JSON.stringify({ authoritative, progress, guidance, contrast }), contentType: 'application/json' });
+    await info.attach('committed-adaptive-state', { body: JSON.stringify({ authoritative, progress, guidance, contrast, guidanceContrast }), contentType: 'application/json' });
 });

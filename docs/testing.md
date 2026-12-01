@@ -254,7 +254,12 @@ covers the FE12/S9 diagnostic-to-mastery journey, committed mastery/progress/gui
 transitions, native graph interaction, responsive/theme behavior and lookup-free cold results.
 It also covers FE09 canonical placement Skip, Course/Lesson guidance and
 server-selected Recommended practice, keyboard entry without automatic Attempt
-start, adaptive-off suppression and retained Test-out completion.
+start, adaptive-off suppression and retained Test-out completion. Concurrent
+mastery changes must recover through fresh workspace/projection reads before
+practice is shown again, without replaying mutations or remounting admitted
+Lesson content. Controlled transport cases remain distinct from producer-backed
+integration; warning dismissal must be checked in the rendered browser, not only
+by the presence of a `hidden` attribute.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 
 `npm test` and `test:chromium` enter [lifecycle.py](../e2e/fixtures/lifecycle.py)

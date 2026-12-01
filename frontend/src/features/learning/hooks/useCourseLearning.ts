@@ -32,49 +32,61 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
     const [loading,setLoading] = useState(true), [error,setError] = useState<unknown>(null);
     const [completing,setCompleting] = useState(false), [completionError,setCompletionError] = useState<string|null>(null);
     const [projection,setProjection] = useState<{data:LearningProjection;workspace:Workspace}|null>(null), [projectionError,setProjectionError] = useState(false);
-    const [revision,retry] = useState(0), [projectionRevision,retryProjection] = useState(0);
+    const [revision,retry] = useState({value:0,advisory:false}), [projectionRevision,retryProjection] = useState(0);
+    const [workspaceRecovery,setWorkspaceRecovery] = useState<'idle'|'loading'|'failed'>('idle');
     const projectionRead = useRef<AbortController|null>(null);
-    const [practiceState,setPracticeState] = useState<{projection:LearningProjection;target:string;data:RecommendedPractice|null;error:boolean}|null>(null);
+    const [practiceState,setPracticeState] = useState<{projection:LearningProjection;target:string;data:RecommendedPractice|null;error:'read'|'reconciliation'|null}|null>(null);
     const [practiceRevision,retryPractice] = useState(0);
     const practiceRead = useRef<AbortController|null>(null);
-    const owner = useRef({courseId,generation,active:false});
+    const owner = useRef({courseId,generation,openLessonId,active:false});
     const read = useRef<AbortController|null>(null), mutation = useRef<AbortController|null>(null), visit = useRef<AbortController|null>(null);
     const authoritative = useRef<Workspace|null>(null);
     useLayoutEffect(() => {
-        const receipt = {courseId,generation,active:true}; owner.current = receipt;
+        const receipt = {courseId,generation,openLessonId,active:true}; owner.current = receipt;
         authoritative.current = null; mutation.current = null;
-        setWorkspace(null); setLoading(true); setError(null); setCompletionError(null); setCompleting(false);
+        setWorkspace(null); setLoading(true); setError(null); setCompletionError(null); setCompleting(false); setWorkspaceRecovery('idle');
         return () => { receipt.active=false; read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); mutation.current?.abort(); visit.current?.abort(); };
-    },[courseId,generation]);
-    const current = useCallback(() => owner.current.active && owner.current.courseId === courseId && owner.current.generation === generation && auth.isCurrent(generation),[courseId,generation,auth.isCurrent]);
+    },[courseId,generation,openLessonId]);
+    const current = useCallback(() => owner.current.active && owner.current.courseId === courseId && owner.current.generation === generation && owner.current.openLessonId === openLessonId && auth.isCurrent(generation),[courseId,generation,openLessonId,auth.isCurrent]);
     useEffect(() => {
+        // Completion may be admitted after recovery is scheduled but before this
+        // effect runs. Its acknowledged result and reconciliation own the workspace.
+        if (mutation.current) return;
         const c = new AbortController(); read.current = c;
         const owns = () => current() && read.current === c && !c.signal.aborted;
         const opts = {signal:c.signal,isCurrent:owns};
-        authoritative.current = null; setLoading(true); setError(null); setWorkspace(null);
+        const advisory = revision.advisory && authoritative.current !== null;
+        if (!advisory) { authoritative.current = null; setLoading(true); setError(null); setWorkspace(null); }
         void Promise.all([readers.readCourse(courseId,opts),getCourseProgress(courseId,opts),getCourseResume(courseId,opts)])
-            .then(([course,progress,resume]) => { if (owns()) { if(key(course.id)!==key(courseId)) throw protocolError(); const w = reconcileWorkspace(course,progress,resume); authoritative.current=w; setWorkspace(w); } })
-            .catch(e => { if (owns()) setError(e); })
+            .then(([course,progress,resume]) => { if (owns()) { if(key(course.id)!==key(courseId)) throw protocolError(); const w = reconcileWorkspace(course,progress,resume); authoritative.current=w; setWorkspace(w); setWorkspaceRecovery('idle'); } })
+            .catch(e => { if (owns()) { if(advisory) setWorkspaceRecovery('failed'); else setError(e); } })
             .finally(() => { if (owns()) setLoading(false); });
         return () => { c.abort(); if (read.current === c) read.current=null; };
     },[courseId,generation,revision,readers.readCourse,current]);
     useEffect(() => {
         setProjection(null); setProjectionError(false);
-        if (!workspace || loading || completing) return;
+        if (!workspace || loading || completing || workspaceRecovery!=='idle') return;
         const c = new AbortController(); projectionRead.current = c;
         const owns = () => current() && projectionRead.current === c && !c.signal.aborted;
         void readers.readProjection(courseId,{signal:c.signal,isCurrent:owns})
             .then(data => { if(owns()) setProjection({data,workspace}); })
             .catch(() => { if(owns()) setProjectionError(true); });
         return () => { c.abort(); if(projectionRead.current===c) projectionRead.current=null; };
-    },[courseId,generation,workspace,loading,completing,projectionRevision,readers.readProjection,current]);
-    const refresh = useCallback(() => { if (!mutation.current && current()) { authoritative.current=null; read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); setProjection(null); setPracticeState(null); setCompletionError(null); retry(n=>n+1); } },[current]);
+    },[courseId,generation,workspace,loading,completing,workspaceRecovery,projectionRevision,readers.readProjection,current]);
+    const refresh = useCallback(() => { if (!mutation.current && current()) { authoritative.current=null; read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); setProjection(null); setPracticeState(null); setCompletionError(null); setWorkspaceRecovery('idle'); retry(n=>({value:n.value+1,advisory:false})); } },[current]);
+    // Cross-read conflicts need a new canonical snapshot before the projection and practice.
+    // Keep admitted content mounted; a failed recovery remains an explicit advisory retry.
+    const recoverAdvice = () => { if (!mutation.current && current()) {
+        read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort();
+        setProjection(null); setPracticeState(null); setWorkspaceRecovery('loading');
+        retry(n=>({value:n.value+1,advisory:true}));
+    } };
     const markComplete = useCallback(async (lessonId:string) => {
         const before = authoritative.current;
         if (!current() || mutation.current || !before || !before.progress.lessons.some(l => key(l.lessonId)===key(lessonId) && !l.completed)) return;
         const c = new AbortController(); mutation.current=c;
         // Invalidate any earlier read before the mutation can settle.
-        read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); setProjection(null); setPracticeState(null); setCompleting(true); setCompletionError(null);
+        read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); setProjection(null); setPracticeState(null); setWorkspaceRecovery('idle'); setCompleting(true); setCompletionError(null);
         const owns = () => current() && mutation.current === c && !c.signal.aborted;
         const opts = {signal:c.signal,isCurrent:owns};
         let acknowledged=false;
@@ -101,8 +113,8 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
     },[courseId,current]);
     // Separately fetched authoritative projections can disagree after a concurrent write.
     // Discard advisory data as a unit; canonical content remains usable, with deliberate recovery.
-    const visible = owner.current.courseId===courseId && owner.current.generation===generation && auth.isCurrent(generation);
-    const advice = visible && !loading && !completing && projection?.workspace===workspace ? projection.data : null;
+    const visible = owner.current.courseId===courseId && owner.current.generation===generation && owner.current.openLessonId===openLessonId && auth.isCurrent(generation);
+    const advice = visible && !loading && !completing && workspaceRecovery==='idle' && projection?.workspace===workspace ? projection.data : null;
     const knownLessons=new Set(workspace?.course.syllabus.flatMap(c=>c.lessons.map(l=>key(l.id))) ?? []);
     const recommendation=advice?.recommendation;
     const projectionInvalid=!!(workspace && advice && (
@@ -128,18 +140,21 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
             const r=result.recommendation;
             const skill=r?reconciled.skills.find(s=>key(s.id)===key(r.skillId)):null;
             if(result.adaptiveEnabled!==reconciled.adaptiveEnabled || r && (!skill || skill.name!==r.skillName || skill.state!==r.skillState
-                || !skill.relatedLessonIds.some(id=>key(id)===key(practiceTarget)))) throw protocolError();
-            setPracticeState({projection:reconciled,target:practiceTarget,data:r,error:false});
-        }).catch(()=>{if(owns())setPracticeState({projection:reconciled,target:practiceTarget,data:null,error:true});});
+                || !skill.relatedLessonIds.some(id=>key(id)===key(practiceTarget)))) {
+                setPracticeState({projection:reconciled,target:practiceTarget,data:null,error:'reconciliation'}); return;
+            }
+            setPracticeState({projection:reconciled,target:practiceTarget,data:r,error:null});
+        }).catch(()=>{if(owns())setPracticeState({projection:reconciled,target:practiceTarget,data:null,error:'read'});});
         return ()=>{c.abort();if(practiceRead.current===c)practiceRead.current=null;};
     },[courseId,generation,reconciled,practiceTarget,practiceRevision,current]);
     const practiceVisible=visible && practiceState?.projection===reconciled && practiceState?.target===practiceTarget;
-    const refreshProjection=()=>{if(projectionInvalid){refresh();return;}if(current()) {projectionRead.current?.abort();practiceRead.current?.abort();setProjection(null);setPracticeState(null);retryProjection(n=>n+1);}};
-    const refreshPractice=()=>{if(current()){practiceRead.current?.abort();setPracticeState(null);retryPractice(n=>n+1);}};
+    const practiceConflict=practiceVisible && practiceState?.error==='reconciliation';
+    const refreshProjection=()=>{if(projectionInvalid || practiceConflict || workspaceRecovery==='failed'){recoverAdvice();return;}if(current()) {projectionRead.current?.abort();practiceRead.current?.abort();setProjection(null);setPracticeState(null);retryProjection(n=>n+1);}};
+    const refreshPractice=()=>{if(practiceConflict){recoverAdvice();return;}if(current()){practiceRead.current?.abort();setPracticeState(null);retryPractice(n=>n+1);}};
     return { course:visible?workspace?.course??null:null,progress:visible?workspace?.progress??null:null,resume:visible?workspace?.resume??null:null,
         loading:!visible||loading,errorStatus:error instanceof ApiError?error.status:null,errorMessage:error?"Couldn't load this course. Try again.":null,
-        refresh,markComplete,recordVisit,completing,completionError,projection:reconciled,projectionError:visible&&(projectionError||projectionInvalid),
-        projectionLoading:visible&&!!workspace&&!reconciled&&!projectionError&&!projectionInvalid,
+        refresh,markComplete,recordVisit,completing,completionError,projection:practiceConflict?null:reconciled,projectionError:visible&&(projectionError||projectionInvalid||workspaceRecovery==='failed'),
+        projectionLoading:visible&&!!workspace&&(workspaceRecovery==='loading'||!reconciled&&!projectionError&&!projectionInvalid&&workspaceRecovery!=='failed'),
         refreshProjection,isCurrent:current,practice:practiceVisible?practiceState?.data??null:null,
         practiceError:practiceVisible&&!!practiceState?.error,practiceLoading:!!practiceTarget&&!practiceVisible,refreshPractice };
 }

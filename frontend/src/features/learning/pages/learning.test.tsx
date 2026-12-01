@@ -286,7 +286,38 @@ it('FE09 successful null omits practice but preserves guidance mastery explanati
 it.each(['mode','unknown-skill','wrong-lesson-skill','state','name'])('FE09 mismatched practice %s is recoverable without contradictory practice',async bad=>{
     const p=advice();if(bad==='wrong-lesson-skill')p.skills[0].relatedLessonIds=[b];vi.mocked(readers.readProjection).mockResolvedValue(p);
     const r={...practiceRec};if(bad==='unknown-skill')r.skillId=a;if(bad==='state')r.skillState='weak';if(bad==='name')r.skillName='Foreign';
-    vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:bad!=='mode',recommendation:r});await mount();expect(host.textContent).toContain('Retry practice');expect(host.textContent).not.toContain(r.quizTitle);expect(host.textContent).toContain('Actual text');
+    if(bad==='state'){r.difficulty='easy';r.targetDifficulty='easy';}
+    vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:bad!=='mode',recommendation:bad==='mode'?null:r});await mount();expect(host.textContent).toContain('Retry practice');expect(host.textContent).not.toContain(r.quizTitle);expect(host.textContent).toContain('Actual text');
+    expect(host.textContent).not.toContain(p.recommendation!.reason);
+    const fresh=advice({skills:[{...p.skills[0],id:r.skillId,name:r.skillName,state:r.skillState,relatedLessonIds:[a,b]},p.skills[1]]});
+    if(bad==='mode'){fresh.adaptiveEnabled=false;fresh.recommendation=null;fresh.lessons=fresh.lessons.map(l=>({...l,unmasteredPrerequisiteSkillIds:[]}));}
+    vi.mocked(readers.readProjection).mockResolvedValue(fresh);
+    const content=host.querySelector('article'),pending=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValue(pending.promise);
+    await click('Retry practice');expect(host.querySelector('article')).toBe(content);expect(host.textContent).toContain('Actual text');expect(api.recordCourseVisit).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain('Loading adaptive guidance');expect(host.textContent).not.toContain(r.quizTitle);
+    await act(async()=>pending.resolve(progress));
+    expect(host.textContent).not.toContain('Retry practice');expect(host.textContent).toContain(bad==='mode'?'Adaptive guidance is off for this course.':r.quizTitle);
+    expect(api.completeCourseLesson).not.toHaveBeenCalled();
+});
+it.each(['course','lesson'])('FE09 CR08 %s retry refreshes authoritative snapshots and converges after concurrent mastery changes',async page=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());enablePractice();
+    await mount(<AdviceHook lessonId={page==='lesson'?a:undefined}/>);
+    expect(host.textContent).toContain(practiceRec.quizTitle);
+    const newer:RecommendedPractice={...practiceRec,quizTitle:'New easy Quiz',skillState:'weak',difficulty:'easy',targetDifficulty:'easy',reason:'New authoritative reason'};
+    vi.mocked(api.b8ReadPracticeRecommendation).mockImplementation(async(courseId,lessonId)=>({courseId,lessonId,adaptiveEnabled:true,recommendation:newer}));
+    // A replacement practice read observes mastery committed after the projection snapshot.
+    await act(async()=>hook.refreshPractice());
+    expect(hook.practiceError).toBe(true);expect(hook.practice).toBeNull();
+    const before={course:vi.mocked(readers.readCourse).mock.calls.length,progress:vi.mocked(api.getCourseProgress).mock.calls.length,resume:vi.mocked(api.getCourseResume).mock.calls.length,projection:vi.mocked(readers.readProjection).mock.calls.length};
+    const pending=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValue(pending.promise);
+    vi.mocked(readers.readProjection).mockResolvedValue(advice({skills:advice().skills.map(s=>s.id===c?{...s,state:'weak'}:s)}));
+    await act(async()=>hook.refreshPractice());
+    expect(readers.readCourse).toHaveBeenCalledTimes(before.course+1);expect(api.getCourseProgress).toHaveBeenCalledTimes(before.progress+1);expect(api.getCourseResume).toHaveBeenCalledTimes(before.resume+1);
+    expect(readers.readProjection).toHaveBeenCalledTimes(before.projection);expect(hook.practice).toBeNull();
+    await act(async()=>pending.resolve(progress));
+    expect(hook.practice?.quizTitle).toBe(newer.quizTitle);expect(hook.practiceError).toBe(false);expect(hook.projection?.skills[0].state).toBe('weak');
+    expect(readers.readProjection).toHaveBeenCalledTimes(before.projection+1);
+    expect(api.completeCourseLesson).not.toHaveBeenCalled();
 });
 it('FE09 replacement advice clears old practice synchronously when adaptation is disabled',async()=>{
     vi.mocked(readers.readProjection).mockResolvedValue(advice());enablePractice();await mount(<AdviceHook/>);expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);
@@ -316,7 +347,10 @@ it('FE09 prerequisite links preserve API order, target exact skills and dismiss 
     vi.mocked(readers.readProjection).mockResolvedValue(advice({lessons:[{lessonId:a,unmasteredPrerequisiteSkillIds:[b,c]},{lessonId:b,unmasteredPrerequisiteSkillIds:[]}]}));await mount();
     const alert=[...host.querySelectorAll('[role="alert"]')].find(el=>el.textContent?.startsWith("You haven't mastered"))!;
     expect([...alert.querySelectorAll('a')].map(a=>[a.textContent,a.getAttribute('href')])).toEqual([['Basics',`/courses/${c}/mastery?skill=${b}`],['Loops',`/courses/${c}/mastery?skill=${c}`]]);
-    await act(async()=>alert.querySelector<HTMLButtonElement>('button[title="Close"]')!.click());expect(alert.hasAttribute('hidden')).toBe(true);expect(button('Mark as complete').disabled).toBe(false);
+    const close=alert.querySelector<HTMLButtonElement>('button[title="Close"]')!;close.focus();
+    await act(async()=>close.click());expect(alert.isConnected).toBe(false);expect(document.activeElement).toBe(host.querySelector('h1'));expect(button('Mark as complete').disabled).toBe(false);
+    await mount(<LiveLessonPage key="new-visit" courseId={c} lessonId={a} readers={readers}/>);
+    expect(host.textContent).toContain("You haven't mastered Basics");
 });
 
 it('FE09 failed replacement guidance discards prior advice and practice, then recovers explicitly',async()=>{
@@ -353,4 +387,49 @@ it('FE09 unavailable destinations leave advice readable and expose no navigation
     vi.spyOn(destinationPolicy,'isDestinationLive').mockReturnValue(false);const entries=createLearningGuidance(c,course,advice(),practiceRec,vi.fn());
     expect(entries).toHaveLength(2);expect(entries.every(entry=>entry.action===undefined)).toBe(true);await mount(<GuidanceStack entries={entries}/>);
     expect(host.textContent).toContain(advice().recommendation!.reason);expect(host.textContent).toContain(practiceRec.reason);expect(host.textContent).toContain('Practice is not available yet.');expect(host.querySelector('a')).toBeNull();
+});
+
+
+it.each(['network','protocol'])('FE09 CR08 ordinary %s failures keep the narrower practice retry',async kind=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockRejectedValue(new ApiError(kind as 'network'|'protocol','rejected'));
+    await mount(<AdviceHook/>);const reads=vi.mocked(readers.readCourse).mock.calls.length,projections=vi.mocked(readers.readProjection).mock.calls.length;
+    enablePractice();await act(async()=>hook.refreshPractice());expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);
+    expect(readers.readCourse).toHaveBeenCalledTimes(reads);expect(readers.readProjection).toHaveBeenCalledTimes(projections);
+});
+it('FE09 CR08 failed authoritative recovery stays nonblocking and only explicit retry converges',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());
+    vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount();
+    vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('network','offline'));await click('Retry practice');
+    expect(host.textContent).toContain('Actual text');expect(host.textContent).toContain("Couldn't load course skills");expect(button('Mark as complete').disabled).toBe(false);
+    const reads=vi.mocked(api.getCourseProgress).mock.calls.length;await act(async()=>Promise.resolve());expect(api.getCourseProgress).toHaveBeenCalledTimes(reads);
+    vi.mocked(readers.readProjection).mockResolvedValue(advice({adaptiveEnabled:false,recommendation:null,lessons:advice().lessons.map(l=>({...l,unmasteredPrerequisiteSkillIds:[]}))}));
+    await click('Try again');expect(host.textContent).toContain('Adaptive guidance is off');expect(host.textContent).not.toContain("Couldn't load course skills");expect(api.completeCourseLesson).not.toHaveBeenCalled();expect(api.recordCourseVisit).toHaveBeenCalledOnce();
+});
+it.each(['session','course','lesson','unmount','replacement','completion'])('FE09 CR08 %s cancels obsolete recovery even when transport ignores abort',async change=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});
+    await mount(<AdviceHook lessonId={a}/>);const late=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValueOnce(late.promise);
+    await act(async()=>hook.refreshPractice());const old=vi.mocked(api.getCourseProgress).mock.calls.at(-1)![1]!;
+    enablePractice();
+    if(change==='session'){generation=2;auth={...auth,generation:2};await mount(<AdviceHook lessonId={a}/>);}
+    if(change==='course')await mount(<AdviceHook courseId={b} lessonId={a}/>);
+    if(change==='lesson')await mount(<AdviceHook lessonId={b}/>);
+    if(change==='unmount')await mount(<span>gone</span>);
+    if(change==='replacement')await act(async()=>hook.refresh());
+    if(change==='completion'){vi.mocked(api.getCourseProgress).mockResolvedValue(done);await act(async()=>hook.markComplete(a));}
+    expect(old.signal?.aborted).toBe(true);expect(old.isCurrent?.()).toBe(false);
+    await act(async()=>late.resolve(allDone));
+    if(change!=='unmount'&&change!=='course')expect(hook.progress?.completedLessons).toBe(change==='completion'?1:0);
+    expect(api.completeCourseLesson).toHaveBeenCalledTimes(change==='completion'?1:0);
+});
+
+it('FE09 recovery and completion in the same turn cannot admit a competing workspace read',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});
+    await mount(<AdviceHook lessonId={a}/>);const before=vi.mocked(api.getCourseProgress).mock.calls.length;
+    const completion=deferred<CourseProgress>();vi.mocked(api.completeCourseLesson).mockReturnValue(completion.promise);
+    let pending!:Promise<void>;
+    await act(async()=>{hook.refreshPractice();pending=hook.markComplete(a);});
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();expect(api.getCourseProgress).toHaveBeenCalledTimes(before);
+    vi.mocked(api.getCourseProgress).mockResolvedValue(done);enablePractice();
+    await act(async()=>{completion.resolve(done);await pending;});
+    expect(hook.progress?.completedLessons).toBe(1);expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);expect(hook.projectionLoading).toBe(false);
 });

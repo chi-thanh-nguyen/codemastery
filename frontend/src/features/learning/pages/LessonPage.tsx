@@ -103,7 +103,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
     return <Page aside={aside} asideLabel="Lesson details" stickyAside>
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
             {wide && <Box sx={{ position: 'sticky', top: 104, maxHeight: 'calc(100dvh - 140px)', overflowY: 'auto', pr: 1 }}>{outline}</Box>}
-            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720, pb:production?`${bar.height+48}px`:12 }}>
+            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720, overflowWrap:'anywhere', pb:production?`${bar.height+48}px`:12 }}>
                 <PageHeader title={lesson.title} titleId="lesson-title" back={back}
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
@@ -116,7 +116,15 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
-                {prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                {!warningsDismissed && prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={event=>{
+                    // MUI's display rule overrides the browser's [hidden] rule. Remove the
+                    // dismissed alert and return its focused close control to the reader heading.
+                    if(event.currentTarget.contains(document.activeElement)){
+                        const heading=reader.current?.querySelector<HTMLElement>('h1');
+                        if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+                    }
+                    setWarningsDismissed(true);
+                }}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
                 {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
