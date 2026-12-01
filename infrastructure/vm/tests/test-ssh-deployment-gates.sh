@@ -12,7 +12,15 @@ set -Eeuo pipefail
 name="cm-sshgate-$(printf '%s' "${GITHUB_RUN_ID:-local}$$" | cksum | awk '{print $1}')"
 image="codemastery-test/sshgate:${name}"
 work="$(mktemp -d)"; chmod 700 "${work}"
-cleanup() { docker rm -f "${name}" >/dev/null 2>&1 || true; docker image rm "${image}" >/dev/null 2>&1 || true; rm -rf "${work}"; }
+cleanup() {
+  local status=$? cleanup_status=0
+  docker rm -f "${name}" >/dev/null 2>&1 || true
+  docker image rm "${image}" >/dev/null 2>&1 || true
+  rm -rf "${work}" || cleanup_status=$?
+  # A secondary cleanup error must not replace the provisioning/test failure.
+  if [[ "${status}" -eq 0 ]]; then status="${cleanup_status}"; fi
+  exit "${status}"
+}
 trap cleanup EXIT
 pass() { printf '  PASS: %s\n' "$*"; }
 refused() {  # label substring command...
@@ -37,8 +45,8 @@ RUN apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
 CMD ["/usr/sbin/sshd", "-D", "-e"]
 DOCKERFILE
 if [[ "${build_status}" -ne 0 ]]; then
-  echo "SSH fixture image build failed (exit ${build_status}):" >&2
-  cat "${work}/build.log" >&2
+  echo "SSH fixture image build failed (exit ${build_status}):" >&2 || true
+  cat "${work}/build.log" >&2 || true
   exit "${build_status}"
 fi
 docker run -d --name "${name}" -p 127.0.0.1::2222 "${image}" sh -c 'ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e' >/dev/null
