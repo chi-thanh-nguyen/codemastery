@@ -14,6 +14,7 @@ import type {
     MembershipStatus,
     RelationalMaterial,
 } from '../types/learningTypes';
+import type { CurrentRecommendation } from '../types/learningTypes';
 
 export interface MembershipOptions { signal?: AbortSignal; isCurrent?: () => boolean }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -312,4 +313,95 @@ export function b5DownloadMaterialFile(courseId: string, lessonId: string, mater
     return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/materials/${encodeURIComponent(materialId)}/file`, {
         ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, responseMode: 'binary',
     }).then(file => { if (file.blob.type !== 'application/pdf') throw protocolError(); return file; });
+}
+
+export interface MyRecommendationItem {
+    courseId: string;
+    courseTitle: string;
+    recommendation: CurrentRecommendation | null;
+    targetLessonTitle: string | null;
+}
+
+export interface MyRecommendationsPage {
+    content: MyRecommendationItem[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+}
+
+function decodeMyRecommendationItem(value: unknown): MyRecommendationItem {
+    const row = object(value, ['courseId', 'courseTitle', 'recommendation', 'targetLessonTitle']);
+    if (
+        typeof row.courseId !== 'string' ||
+        !uuid.test(row.courseId) ||
+        typeof row.courseTitle !== 'string' ||
+        (row.recommendation !== null && typeof row.recommendation !== 'object') ||
+        (row.targetLessonTitle !== null && typeof row.targetLessonTitle !== 'string')
+    ) {
+        throw protocolError();
+    }
+    return {
+        courseId: row.courseId,
+        courseTitle: row.courseTitle,
+        recommendation: row.recommendation ? decodeCurrentRecommendation(row.recommendation) : null,
+        targetLessonTitle: row.targetLessonTitle,
+    };
+}
+
+function decodeMyRecommendationsPage(value: unknown): MyRecommendationsPage {
+    const row = object(value, ['content', 'page', 'size', 'totalElements', 'totalPages']);
+    if (
+        !Array.isArray(row.content) ||
+        !integer(row.page, 0) ||
+        !integer(row.size, 1) ||
+        row.size > 100 ||
+        !integer(row.totalElements, 0) ||
+        !integer(row.totalPages, 0)
+    ) {
+        throw protocolError();
+    }
+    return {
+        content: row.content.map(decodeMyRecommendationItem),
+        page: row.page,
+        size: row.size,
+        totalElements: row.totalElements,
+        totalPages: row.totalPages,
+    };
+}
+
+/** CT33 (b6ListMyRecommendations): Read current learner recommendations across active courses. */
+export function listMyRecommendations(
+    page = 0,
+    size = 20,
+    options: MembershipOptions = {}
+): Promise<MyRecommendationsPage> {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request('/me/recommendations', {
+        ...options,
+        method: 'GET',
+        auth: 'authenticated',
+        expectedStatus: 200,
+        decode: decodeMyRecommendationsPage,
+        query,
+    });
+}
+
+function decodeCurrentRecommendation(value: unknown): CurrentRecommendation {
+    const row = object(value, ['type', 'targetLessonId', 'reason', 'recommendedAt', 'targetCompleted']);
+    if (
+        (row.type !== 'continue' && row.type !== 'remedial') ||
+        typeof row.targetLessonId !== 'string' || !uuid.test(row.targetLessonId) ||
+        typeof row.reason !== 'string' || row.reason.trim().length === 0 ||
+        typeof row.recommendedAt !== 'string' || typeof row.targetCompleted !== 'boolean'
+    ) {
+        throw protocolError();
+    }
+    return {
+        type: row.type,
+        targetLessonId: row.targetLessonId,
+        reason: row.reason,
+        recommendedAt: row.recommendedAt,
+        targetCompleted: row.targetCompleted,
+    };
 }

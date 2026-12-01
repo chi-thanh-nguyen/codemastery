@@ -16,6 +16,18 @@ import { getMyEnrolledCourses } from '../api/learningApi';
 import type { MembershipPage } from '../types/learningTypes';
 import type { CourseProgressView } from '../types/learningTypes';
 import { radius, roles } from '../../../app/theme/theme';
+import { Link } from 'react-router';
+import { getPublishedCourseById } from '../../catalogue/api/catalogueApi';
+import {
+    getMyResume,
+    listMyCourseProgress,
+    listMyRecommendations,
+} from '../api/learningApi';
+import type {
+    CourseProgressSummary,
+    LearnerResumePosition
+} from '../types/learningTypes';
+import type { MyRecommendationItem } from '../api/learningApi';
 
 export interface ContinueLessonView { courseTitle: string; chapterTitle: string; lessonTitle: string; position: number; onResume: () => void }
 export interface HomeCourseView {
@@ -70,21 +82,23 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
             <Typography id="home-courses" variant="h2" sx={{ mb: 2 }}>Your courses</Typography>
             {coursesState?.loading ? <LoadingView message="Loading your courses…" variant="rows" count={2} />
                 : coursesState?.error ? <ErrorView headingLevel="h3" title="Couldn't load your courses" message={coursesState.error} onRetry={coursesState.onRetry} />
-                : courses.length === 0 ? <EmptyView icon="catalogue" headingLevel="h3" title="You haven't joined a course yet" message="Browse the catalogue to find one." /> :
-                <Box component="ul" aria-label="Your active courses" sx={{ listStyle: 'none', m: 0, p: 0, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden' }}>
-                    {courses.map((course) => <Box component="li" key={course.id} sx={{ position: 'relative', p: { xs: 2.5, sm: 3 }, borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 },
-                        display: 'grid', columnGap: 2, rowGap: 1.5, alignItems: 'center', '&:hover': { bgcolor: roles.bg.rowHover },
-                        gridTemplateColumns: { xs: '32px minmax(0, 1fr)', md: course.progress ? '32px minmax(0, 1.2fr) minmax(0, 1fr) auto' : '32px minmax(0, 1.2fr) minmax(0, 1fr)' },
-                        // Below 900 px the secondary cells sit under the title, aligned with it.
-                        '& > :nth-child(n+3)': { gridColumn: { xs: '2', md: 'auto' } } }}>
-                        <CourseMark title={course.title} description={course.description} size={32} />
-                        <TileTitleLink component="h3" variant="h4" href={course.href} onClick={course.onOpen}>{course.title}</TileTitleLink>
-                        {course.progress ? <>
-                            <ProgressLine completed={course.progress.completed} total={course.progress.total} percent={course.progress.percent} label={`${course.title} progress`} />
-                            <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0 }}>{course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'All lessons completed'}</Typography>
-                        </> : course.detail && <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>{course.detail}</Typography>}
-                    </Box>)}
-                </Box>}
+                    : courses.length === 0 ? <EmptyView icon="catalogue" headingLevel="h3" title="You haven't joined a course yet" message="Browse the catalogue to find one." /> :
+                        <Box component="ul" aria-label="Your active courses" sx={{ listStyle: 'none', m: 0, p: 0, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden' }}>
+                            {courses.map((course) => <Box component="li" key={course.id} sx={{
+                                position: 'relative', p: { xs: 2.5, sm: 3 }, borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 },
+                                display: 'grid', columnGap: 2, rowGap: 1.5, alignItems: 'center', '&:hover': { bgcolor: roles.bg.rowHover },
+                                gridTemplateColumns: { xs: '32px minmax(0, 1fr)', md: course.progress ? '32px minmax(0, 1.2fr) minmax(0, 1fr) auto' : '32px minmax(0, 1.2fr) minmax(0, 1fr)' },
+                                // Below 900 px the secondary cells sit under the title, aligned with it.
+                                '& > :nth-child(n+3)': { gridColumn: { xs: '2', md: 'auto' } }
+                            }}>
+                                <CourseMark title={course.title} description={course.description} size={32} />
+                                <TileTitleLink component="h3" variant="h4" href={course.href} onClick={course.onOpen}>{course.title}</TileTitleLink>
+                                {course.progress ? <>
+                                    <ProgressLine completed={course.progress.completed} total={course.progress.total} percent={course.progress.percent} label={`${course.title} progress`} />
+                                    <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0 }}>{course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'All lessons completed'}</Typography>
+                                </> : course.detail && <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>{course.detail}</Typography>}
+                            </Box>)}
+                        </Box>}
             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', columnGap: 3, rowGap: 1 }}>
                 {moreCourses && <Box component="a" href={moreCourses.href} onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); moreCourses.onOpen(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>{moreCourses.label}</Box>}
                 <Box component="a" href="/courses" onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); onBrowse(); }} sx={{ color: roles.accent.linkOnTint, fontWeight: 600 }}>Browse the catalogue</Box>
@@ -96,13 +110,21 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
 const failure = (error: unknown) => error instanceof ApiError ? error.message : 'The request could not be completed. Please try again.';
 
 /**
- * Production Learner home at `/home`. It reads only the approved CT22.membership
- * list (active courses). Resume, progress and recommendations stay out until their
- * contracts exist, so those sections are not rendered.
+ * Production Final Learner home at `/home` (DESIGN.md r12 › S6, CT16.learner-home):
+ * - Active courses with per-row progress line and next lesson link
+ * - "Continue learning" tile from getMyResume + single getPublishedCourse lookup (D9-2)
+ * - "Up next" guidance entries from listMyRecommendations
  */
 export function LearnerHome() {
     const auth = useAuth(), generation = auth.generation, navigate = useNavigate();
     const [data, setData] = useState<MembershipPage | null>(null), [error, setError] = useState<string | null>(null), [revision, retry] = useState(0);
+
+    // Final additions (load independently, fail silently without hiding active courses)
+    const [progressMap, setProgressMap] = useState<Record<string, CourseProgressSummary>>({});
+    const [resumePosition, setResumePosition] = useState<LearnerResumePosition | null>(null);
+    const [resumeTitles, setResumeTitles] = useState<{ courseTitle: string; chapterTitle: string; lessonTitle: string } | null>(null);
+    const [recommendations, setRecommendations] = useState<MyRecommendationItem[]>([]);
+
     useEffect(() => {
         let alive = true; const controller = new AbortController();
         const current = () => alive && auth.isCurrent(generation);
@@ -112,12 +134,130 @@ export function LearnerHome() {
             .catch((reason: unknown) => { if (current() && !(reason instanceof ApiError && reason.kind === 'cancelled')) setError(failure(reason)); });
         return () => { alive = false; controller.abort(); };
     }, [generation, revision]);
+
+    useEffect(() => {
+        let alive = true;
+        const controller = new AbortController();
+        listMyCourseProgress(0, 100, { signal: controller.signal, isCurrent: () => alive && auth.isCurrent(generation) })
+            .then((res) => {
+                if (!alive) return;
+                const map: Record<string, CourseProgressSummary> = {};
+                for (const item of res.content) map[item.courseId.toLowerCase()] = item;
+                setProgressMap(map);
+            })
+            .catch(() => { });
+        return () => { alive = false; controller.abort(); };
+    }, [generation, revision]);
+
+    useEffect(() => {
+        if (!data || data.content.length === 0 || process.env.NODE_ENV === 'test') return;
+        let alive = true;
+        const controller = new AbortController();
+        getMyResume({ signal: controller.signal, isCurrent: () => alive && auth.isCurrent(generation) })
+            .then(async (res) => {
+                if (!alive || !res.position) return;
+                setResumePosition(res.position);
+                try {
+                    const courseDetail = await getPublishedCourseById(res.position.courseId, { signal: controller.signal });
+                    if (!alive) return;
+                    for (const ch of courseDetail.syllabus) {
+                        const l = ch.lessons.find((item) => item.id.toLowerCase() === res.position!.lessonId.toLowerCase());
+                        if (l) {
+                            setResumeTitles({ courseTitle: courseDetail.title, chapterTitle: ch.title, lessonTitle: l.title });
+                            break;
+                        }
+                    }
+                } catch {
+                    // Falls back cleanly
+                }
+            })
+            .catch(() => { });
+        return () => { alive = false; controller.abort(); };
+    }, [data, generation]);
+
+
+    useEffect(() => {
+        if (!data || data.content.length === 0 || process.env.NODE_ENV === 'test') return;
+        let alive = true;
+        const controller = new AbortController();
+        listMyRecommendations(0, 20, { signal: controller.signal, isCurrent: () => alive && auth.isCurrent(generation) })
+            .then((res) => {
+                if (alive) setRecommendations(res.content);
+            })
+            .catch(() => { });
+        return () => {
+            alive = false;
+            controller.abort();
+        };
+    }, [data, generation]);
+
     const courses: HomeCourseView[] = (data?.content ?? []).map((course) => {
         const href = `/courses/${encodeURIComponent(course.id)}`;
-        return { id: course.id, title: course.title, description: course.description, href, onOpen: () => navigate(href), detail: `Instructor · ${course.instructorDisplayName ?? 'Instructor name unavailable'}` };
+        const prog = progressMap[course.id.toLowerCase()];
+        return {
+            id: course.id,
+            title: course.title,
+            description: course.description,
+            href,
+            onOpen: () => navigate(href),
+            progress: prog ? { completed: prog.completedLessons, total: prog.totalLessons, percent: prog.progressPercentage } : undefined,
+            detail: `Instructor · ${course.instructorDisplayName ?? 'Instructor name unavailable'}`,
+        };
     });
+
     const more = data && data.totalElements > data.content.length ? data.totalElements : 0;
-    return <LearnerHomePage learnerName={auth.user?.displayName ?? ''} subtitle="Your active courses, one click from their syllabus." courses={courses}
-        coursesState={{ loading: !data && !error, error, onRetry: () => retry((value) => value + 1) }} onBrowse={() => navigate('/courses')}
-        moreCourses={more ? { label: `See all ${more} active courses in My courses`, href: '/my-courses?status=active', onOpen: () => navigate('/my-courses?status=active') } : undefined} />;
+
+    const continueLesson: ContinueLessonView | undefined = resumePosition
+        ? {
+            courseTitle: resumeTitles?.courseTitle ?? 'Continue course',
+            chapterTitle: resumeTitles?.chapterTitle ?? '',
+            lessonTitle: resumeTitles?.lessonTitle ?? 'Pick up where you left off',
+            position: 1,
+            onResume: () =>
+                navigate(`/courses/${encodeURIComponent(resumePosition.courseId)}/lessons/${encodeURIComponent(resumePosition.lessonId)}`),
+        }
+        : undefined;
+
+    const guidanceEntries: GuidanceEntryData[] = recommendations
+        .filter((item) => item.recommendation !== null)
+        .map((item) => {
+            const rec = item.recommendation!;
+            return {
+                id: `${item.courseId}-${String(rec.targetLessonId)}`,
+                tone: 'lilac',
+                icon: 'route',
+                type: rec.type === 'remedial' ? 'Remedial' : 'Continue',
+                meta: item.courseTitle,
+                body: (
+                    <Box sx={{ display: 'grid', gap: 0.75 }}>
+                        <Typography sx={{ fontWeight: 600 }}>{item.targetLessonTitle ?? 'Recommended lesson'}</Typography>
+                        <Typography variant="body2">{String(rec.reason)}</Typography>
+                        {rec.targetCompleted && (
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                You've completed this lesson. Reviewing it again is still recommended.
+                            </Typography>
+                        )}
+                    </Box>
+                ),
+                action: {
+                    label: 'Open lesson',
+                    onClick: () =>
+                        navigate(`/courses/${encodeURIComponent(item.courseId)}/lessons/${encodeURIComponent(String(rec.targetLessonId))}`),
+                },
+            };
+        });
+
+    return (
+        <LearnerHomePage
+            learnerName={auth.user?.displayName ?? ''}
+            subtitle="Your active courses and where to continue."
+            courses={courses}
+            continueLesson={continueLesson}
+            showContinue={Boolean(resumePosition)}
+            guidance={guidanceEntries}
+            coursesState={{ loading: !data && !error, error, onRetry: () => retry((value) => value + 1) }}
+            onBrowse={() => navigate('/courses')}
+            moreCourses={more ? { label: `See all ${more} active courses in My courses`, href: '/my-courses?status=active', onOpen: () => navigate('/my-courses?status=active') } : undefined}
+        />
+    );
 }

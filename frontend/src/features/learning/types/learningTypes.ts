@@ -148,3 +148,10 @@ export interface LearningProjection {
     skills: (SkillTagView & { relatedLessonIds: string[] })[];
     lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
 }
+export interface CurrentRecommendation {
+    type: 'continue' | 'remedial';
+    targetLessonId: string;
+    reason: string;
+    recommendedAt: string;
+    targetCompleted: boolean;
+}
