@@ -400,8 +400,10 @@ Course, Lesson target, session and advice read; replacement reads discard old
 results. Guidance and practice failures have separate explicit read retries.
 A practice transport/decoding failure retries only practice. A cross-read conflict
 discards advice; deliberate recovery refreshes the canonical workspace, then CT33
-and practice, while admitted lesson content stays usable. Failed recovery waits
-for another explicit retry; no mutation is replayed.
+and practice. Transient recovery failures keep admitted lesson content usable
+and wait for explicit retry. Canonical workspace 403/404 refusals instead discard
+admission and show the existing access/unavailable state; optional advisory
+refusals do not establish loss of learning access. No mutation is replayed.
 
 <a id="ct16http--addressing-and-request-boundary"></a>
 

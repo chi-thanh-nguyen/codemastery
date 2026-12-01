@@ -433,3 +433,89 @@ it('FE09 recovery and completion in the same turn cannot admit a competing works
     await act(async()=>{completion.resolve(done);await pending;});
     expect(hook.progress?.completedLessons).toBe(1);expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);expect(hook.projectionLoading).toBe(false);
 });
+
+// Focused closure: canonical admission is distinct from optional advice availability.
+it.each([403,404])('FE09 canonical recovery refusal %s revokes Lesson content and actions, then allows an approved revisit',async status=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());
+    vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});
+    await mount(<LiveLessonPage courseId={c} lessonId={a} readers={readers} discussion={<span>Discussion access</span>} reportAction={<button>Report lesson access</button>}/>);
+    const late=deferred<Awaited<ReturnType<typeof api.b5DownloadMaterialFile>>>();vi.mocked(api.b5DownloadMaterialFile).mockReturnValue(late.promise);
+    await click('Download Slides');
+    vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('http','refused',status));await click('Retry practice');
+    expect(host.textContent).toContain(status===403?'Rejoin the course':'Lesson not available');
+    for(const text of ['Actual text','Discussion access','Report lesson access','Mark as complete','Download Slides'])expect(host.textContent).not.toContain(text);
+    await act(async()=>late.resolve({blob:new Blob(['pdf']),filename:'old.pdf'}));expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(api.completeCourseLesson).not.toHaveBeenCalled();expect(api.recordCourseVisit).toHaveBeenCalledOnce();
+    // Re-enter after rejoining/publication restoration, rather than replaying any operation.
+    enablePractice();await mount(<LiveLessonPage key="restored-access" courseId={c} lessonId={a} readers={readers}/>);
+    expect(host.textContent).toContain('Actual text');expect(button('Mark as complete').disabled).toBe(false);expect(api.recordCourseVisit).toHaveBeenCalledTimes(2);
+});
+it.each(['course','progress','resume'])('FE09 canonical %s refusal revokes Course workspace and stale completion callbacks',async endpoint=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});
+    await mount(<AdviceHook/>);const old=hook;
+    const reader=endpoint==='course'?readers.readCourse:endpoint==='progress'?api.getCourseProgress:api.getCourseResume;
+    vi.mocked(reader).mockRejectedValueOnce(new ApiError('http','refused',403));await act(async()=>hook.refreshPractice());
+    expect(hook.errorStatus).toBe(403);expect(hook.course).toBeNull();expect(hook.progress).toBeNull();expect(hook.projection).toBeNull();expect(hook.practice).toBeNull();expect(old.isCurrent()).toBe(false);
+    await act(async()=>old.markComplete(a));expect(api.completeCourseLesson).not.toHaveBeenCalled();
+});
+it('FE09 late canonical refusal outranks an earlier transient sibling failure',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount(<AdviceHook/>);
+    let refuse!:(e:unknown)=>void;const late=new Promise<CourseProgress>((_,no)=>{refuse=no;});vi.mocked(api.getCourseProgress).mockReturnValueOnce(late);
+    vi.mocked(api.getCourseResume).mockRejectedValueOnce(new ApiError('network','offline'));await act(async()=>hook.refreshPractice());
+    expect(hook.course).not.toBeNull();
+    await act(async()=>refuse(new ApiError('http','refused',404)));expect(hook.errorStatus).toBe(404);expect(hook.course).toBeNull();
+});
+it.each([403,404])('FE09 optional projection refusal %s remains nonblocking and retries only advice',async status=>{
+    vi.mocked(readers.readProjection).mockRejectedValue(new ApiError('http','optional unavailable',status));await mount();
+    const reads=vi.mocked(api.getCourseProgress).mock.calls.length;
+    expect(host.textContent).toContain('Actual text');expect(button('Mark as complete').disabled).toBe(false);
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());await click('Try again');expect(api.getCourseProgress).toHaveBeenCalledTimes(reads);
+});
+it.each(['success','failure'])('FE09 recovery during completion %s leaves a coherent explicitly recoverable workspace',async result=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount(<AdviceHook/>);
+    let reject!:(e:unknown)=>void;const completion=new Promise<CourseProgress>((resolve,no)=>{reject=no;if(result==='success')queueMicrotask(()=>resolve(done));});
+    if(result==='success')vi.mocked(api.getCourseProgress).mockResolvedValue(done);
+    vi.mocked(api.completeCourseLesson).mockReturnValue(completion);const reads=vi.mocked(api.getCourseProgress).mock.calls.length;
+    let pending!:Promise<void>;await act(async()=>{pending=hook.markComplete(a);hook.refreshPractice();hook.refreshPractice();if(result==='failure')reject(new ApiError('network','failed'));await pending;});
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();expect(api.getCourseProgress).toHaveBeenCalledTimes(reads+(result==='success'?1:0));
+    expect(hook.completing).toBe(false);expect(hook.projectionLoading).toBe(false);
+    enablePractice();await act(async()=>hook.refreshPractice());expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);
+});
+
+it.each([403,404])('FE09 Course recovery %s uses the existing access presentation',async status=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice({lessons:[]}));await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
+    vi.mocked(api.getCourseResume).mockRejectedValueOnce(new ApiError('http','refused',status));await click('Try again');
+    expect(host.textContent).toContain(status===403?'Join this course to see your path':'Course not available');expect(button('Start course')).toBeUndefined();
+});
+it('FE09 recovery removing the open Lesson suppresses its content and pending downloads without replay',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount();
+    const late=deferred<Awaited<ReturnType<typeof api.b5DownloadMaterialFile>>>();vi.mocked(api.b5DownloadMaterialFile).mockReturnValue(late.promise);await click('Download Slides');
+    vi.mocked(readers.readCourse).mockResolvedValue({...course,syllabus:[{...course.syllabus[0],lessons:[course.syllabus[0].lessons[1]]}]});
+    vi.mocked(api.getCourseProgress).mockResolvedValue({...progress,totalLessons:1,lessons:[progress.lessons[1]],nextLessonId:b});vi.mocked(api.getCourseResume).mockResolvedValue({courseId:c,resumeLessonId:null,nextLessonId:b});
+    await click('Retry practice');expect(host.textContent).toContain('Course content changed');expect(host.textContent).not.toContain('Actual text');expect(button('Mark as complete')).toBeUndefined();
+    await act(async()=>late.resolve({blob:new Blob(['pdf']),filename:'old.pdf'}));expect(URL.createObjectURL).not.toHaveBeenCalled();expect(api.recordCourseVisit).toHaveBeenCalledOnce();expect(api.completeCourseLesson).not.toHaveBeenCalled();
+});
+it('FE09 pointer dismissal with focus elsewhere does not steal focus',async()=>{
+    await mount();const complete=button('Mark as complete');complete.focus();
+    const alert=[...host.querySelectorAll('[role="alert"]')].find(el=>el.textContent?.startsWith("You haven't mastered"))!;
+    await act(async()=>alert.querySelector<HTMLButtonElement>('button[title="Close"]')!.click());expect(alert.isConnected).toBe(false);expect(document.activeElement).toBe(complete);
+});
+
+it('FE09 repeated explicit recovery in one turn admits one canonical read',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount(<AdviceHook/>);
+    const reads=vi.mocked(api.getCourseProgress).mock.calls.length,late=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValueOnce(late.promise);enablePractice();
+    await act(async()=>{hook.refreshPractice();hook.refreshPractice();});expect(api.getCourseProgress).toHaveBeenCalledTimes(reads+1);expect(hook.projection).toBeNull();
+    await act(async()=>late.resolve(progress));expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);expect(hook.projectionLoading).toBe(false);expect(api.completeCourseLesson).not.toHaveBeenCalled();
+});
+it('FE09 failed completion cancels in-flight recovery without losing explicit recovery or publishing late progress',async()=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});await mount(<AdviceHook/>);
+    const late=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValueOnce(late.promise);await act(async()=>hook.refreshPractice());const old=vi.mocked(api.getCourseProgress).mock.calls.at(-1)![1]!;
+    vi.mocked(api.completeCourseLesson).mockRejectedValueOnce(new ApiError('network','offline'));await act(async()=>hook.markComplete(a));expect(old.signal?.aborted).toBe(true);
+    await act(async()=>late.resolve(allDone));expect(hook.progress?.completedLessons).toBe(0);expect(hook.completing).toBe(false);expect(hook.projectionLoading).toBe(false);
+    enablePractice();await act(async()=>hook.refreshPractice());expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});
+
+it.each([false,true])('FE09 canonical completion refusal after acknowledgement=%s removes stale Lesson actions',async acknowledged=>{
+    await mount();if(acknowledged)vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('http','refused',403));else vi.mocked(api.completeCourseLesson).mockRejectedValueOnce(new ApiError('http','refused',403));
+    await click('Mark as complete');expect(host.textContent).toContain('Rejoin the course');expect(host.textContent).not.toContain('Actual text');expect(button('Mark as complete')).toBeUndefined();expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});

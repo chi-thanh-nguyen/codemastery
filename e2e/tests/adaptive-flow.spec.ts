@@ -1,8 +1,16 @@
+import type { Locator } from '@playwright/test';
 import { request as playwrightRequest } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { test, expect, target, registerThroughApi, newAccount, signIn } from '../fixtures/auth-fixture';
 
 test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
+
+/** Keep the 44px CSS contract and tolerate only sub-centipixel engine rounding.
+ * Poll the live locator because responsive replacement can detach an earlier node. */
+async function expectLearningTarget(link:Locator, checkWidth=false) {
+    await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
+    await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
+}
 
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
@@ -156,8 +164,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
         await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
         await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
         await expect(page.locator('main#main-content')).toHaveCount(1);await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
-        const box=await start.boundingBox();expect(box!.height).toBeGreaterThanOrEqual(44);expect(box!.width).toBeGreaterThanOrEqual(44);
-        const back=page.locator('main header a').first(),backBox=await back.boundingBox();expect(backBox!.height).toBeGreaterThanOrEqual(44);
+        await expectLearningTarget(start,true);await expectLearningTarget(page.locator('main header a').first());
         const ratio=await page.getByText(chosen.reason,{exact:true}).evaluate(el=>{
             const luminance=(color:string)=>{const rgb=color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
             let ground:Element|null=el;while(ground&&['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(ground).backgroundColor))ground=ground.parentElement;
@@ -437,4 +444,43 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect((await request.get(url(`${course}/mastery-map`), { headers: teacher })).status()).toBe(403);
     expect(errors).toEqual([]);
     await info.attach('committed-adaptive-state', { body: JSON.stringify({ authoritative, progress, guidance, contrast, guidanceContrast }), contentType: 'application/json' });
+});
+
+/** Canonical responses below are real; only contradictory advice and a 503 outage
+ * are controlled transport fixtures. No mastery/Quiz integration claim is made. */
+test('FE09 closure canonical recovery admission and responsive targets',{tag:'@catalogue-writer'},async({page,request,catalogue},info)=>{
+    test.skip(!target.fixture,'Requires this run’s disposable backend.');test.setTimeout(120000);
+    const url=(path:string)=>new URL('/api'+path,target.api).href;
+    const login=async(account:{email:string;password:string})=>{const client=await playwrightRequest.newContext();try{const r=await client.post(url('/auth/login'),{data:{email:account.email,password:account.password}});expect(r.status()).toBe(200);return{Authorization:`Bearer ${(await r.json()).accessToken}`};}finally{await client.dispose();}};
+    const teacher=await login(target.instructor!),learner=newAccount('FE09Closure');await registerThroughApi(request,learner);const own=await login(learner);
+    const created=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE09 closure ${randomUUID()}`,description:'Disposable closure.',prerequisiteDescription:null}});expect(created.status()).toBe(201);const course=await created.json();catalogue.track(course.id,teacher);
+    const base=`/instructor/courses/${course.id}`,learn=`/courses/${course.id}`;
+    const chapter=await request.post(url(`${base}/chapters`),{headers:teacher,data:{title:'Chapter'}});expect(chapter.status()).toBe(201);
+    const createdLesson=await request.post(url(`${base}/chapters/${(await chapter.json()).id}/lessons`),{headers:teacher,data:{title:'Closure reading',contentMarkdown:'Canonical content remains available only while admitted.'}});expect(createdLesson.status()).toBe(201);const lesson=await createdLesson.json();
+    expect((await request.put(url(`${base}/lessons/${lesson.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);await catalogue.recordPopulation();
+    expect((await request.put(url(`${learn}/membership`),{headers:own})).status()).toBe(200);
+    const writes:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&new URL(r.url()).pathname.startsWith(`/api${learn}/`))writes.push(`${r.method()} ${new URL(r.url()).pathname}`);});
+    let conflict=true,offline=false;
+    await page.route(`**/api${learn}/adaptive-guidance`,async route=>{const response=await route.fetch();if(response.status()!==200){await route.fulfill({response});return;}const body=await response.json();await route.fulfill({json:conflict?{...body,lessons:[]}:body});});
+    await page.route(`**/api${learn}/progress`,route=>offline?route.fulfill({status:503,json:{}}):route.continue());
+    await signIn(page,learner);await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);
+    const content=page.getByText('Canonical content remains available only while admitted.',{exact:true}),retry=page.getByRole('button',{name:'Try again',exact:true});
+    await expect(content).toBeVisible();await expect(retry).toBeVisible();const article=await page.locator('article').elementHandle();const before=writes.length;
+    offline=true;const outage=page.waitForResponse(r=>new URL(r.url()).pathname===`/api${learn}/progress`&&r.status()===503);await retry.click();await outage;await expect(retry).toBeVisible();await expect(content).toBeVisible();expect(await article!.evaluate(el=>el.isConnected)).toBe(true);expect(writes.length).toBe(before);
+    offline=false;expect((await request.delete(url(`${learn}/membership`),{headers:own})).status()).toBe(200);
+    // The first canonical refusal cancels sibling reads, so no specific sibling
+    // is required to finish after admission has already been revoked.
+    const canonicalPaths=[`/api${learn}`,`/api${learn}/progress`,`/api${learn}/resume`];
+    const refused403=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===403);await retry.click();await refused403;
+    await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();await expect(content).toHaveCount(0);await expect(page.getByRole('button',{name:'Mark as complete',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Report lesson',exact:true})).toHaveCount(0);expect(writes.length).toBe(before);
+    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();await page.getByRole('link',{name:'Open course',exact:true}).click();
+    for(const width of [360,1280,360]){await page.setViewportSize({width,height:900});await expectLearningTarget(page.getByRole('link',{name:'Resume',exact:true}),true);await expectLearningTarget(page.locator('main header a').first());}
+    await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);await expect(content).toBeVisible();await expect(retry).toBeVisible();const restored=writes.length;
+    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);
+    const refused404=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===404);await retry.click();await refused404;
+    await expect(page.getByRole('heading',{name:'Lesson not available',exact:true})).toBeVisible();await expect(content).toHaveCount(0);expect(writes.length).toBe(restored);
+    expect(writes.filter(w=>w.endsWith('/completion'))).toEqual([]);
+    await info.attach('closure-admission',{body:JSON.stringify({realCanonicalStatuses:[403,404],controlledFixtures:['contradictory advice','503'],writes}),contentType:'application/json'});
 });

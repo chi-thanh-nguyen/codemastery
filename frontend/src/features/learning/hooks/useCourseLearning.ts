@@ -48,6 +48,18 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
         return () => { receipt.active=false; read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); mutation.current?.abort(); visit.current?.abort(); };
     },[courseId,generation,openLessonId]);
     const current = useCallback(() => owner.current.active && owner.current.courseId === courseId && owner.current.generation === generation && owner.current.openLessonId === openLessonId && auth.isCurrent(generation),[courseId,generation,openLessonId,auth.isCurrent]);
+    const refuseWorkspace = useCallback((failure:unknown) => {
+        if (!(failure instanceof ApiError) || failure.kind!=='http' || failure.status!==403 && failure.status!==404) return false;
+        // Only canonical reads/mutations establish learning admission. Optional advice
+        // refusals keep their separate, nonblocking retry behavior.
+        authoritative.current=null; read.current?.abort(); visit.current?.abort();
+        projectionRead.current?.abort(); practiceRead.current?.abort();
+        setWorkspace(null); setProjection(null); setPracticeState(null); setError(failure);
+        setWorkspaceRecovery('idle'); setLoading(false);
+        return true;
+    },[]);
+    const contentCurrent = useCallback(() => current() && authoritative.current!==null
+        && (!openLessonId || authoritative.current.progress.lessons.some(l=>key(l.lessonId)===key(openLessonId))),[current,openLessonId]);
     useEffect(() => {
         // Completion may be admitted after recovery is scheduled but before this
         // effect runs. Its acknowledged result and reconciliation own the workspace.
@@ -57,12 +69,15 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
         const opts = {signal:c.signal,isCurrent:owns};
         const advisory = revision.advisory && authoritative.current !== null;
         if (!advisory) { authoritative.current = null; setLoading(true); setError(null); setWorkspace(null); }
-        void Promise.all([readers.readCourse(courseId,opts),getCourseProgress(courseId,opts),getCourseResume(courseId,opts)])
+        // Observe every canonical refusal, including one settling after a sibling's
+        // transient failure. Promise.all alone would retain only the first rejection.
+        const canonical = <T,>(request:Promise<T>) => request.catch(e=>{if(owns()) refuseWorkspace(e);throw e;});
+        void Promise.all([canonical(readers.readCourse(courseId,opts)),canonical(getCourseProgress(courseId,opts)),canonical(getCourseResume(courseId,opts))])
             .then(([course,progress,resume]) => { if (owns()) { if(key(course.id)!==key(courseId)) throw protocolError(); const w = reconcileWorkspace(course,progress,resume); authoritative.current=w; setWorkspace(w); setWorkspaceRecovery('idle'); } })
             .catch(e => { if (owns()) { if(advisory) setWorkspaceRecovery('failed'); else setError(e); } })
             .finally(() => { if (owns()) setLoading(false); });
         return () => { c.abort(); if (read.current === c) read.current=null; };
-    },[courseId,generation,revision,readers.readCourse,current]);
+    },[courseId,generation,revision,readers.readCourse,current,refuseWorkspace]);
     useEffect(() => {
         setProjection(null); setProjectionError(false);
         if (!workspace || loading || completing || workspaceRecovery!=='idle') return;
@@ -75,7 +90,7 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
     },[courseId,generation,workspace,loading,completing,workspaceRecovery,projectionRevision,readers.readProjection,current]);
     const refresh = useCallback(() => { if (!mutation.current && current()) { authoritative.current=null; read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort(); setProjection(null); setPracticeState(null); setCompletionError(null); setWorkspaceRecovery('idle'); retry(n=>({value:n.value+1,advisory:false})); } },[current]);
     // Cross-read conflicts need a new canonical snapshot before the projection and practice.
-    // Keep admitted content mounted; a failed recovery remains an explicit advisory retry.
+    // Keep admitted content mounted on transient failure; canonical refusals revoke it.
     const recoverAdvice = () => { if (!mutation.current && current()) {
         read.current?.abort(); projectionRead.current?.abort(); practiceRead.current?.abort();
         setProjection(null); setPracticeState(null); setWorkspaceRecovery('loading');
@@ -98,19 +113,18 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
             const [course,progress,resume] = await Promise.all([readers.readCourse(courseId,opts),getCourseProgress(courseId,opts),getCourseResume(courseId,opts)]);
             if(!owns()) return;
             if(key(course.id)!==key(courseId)) throw protocolError(); const w = reconcileWorkspace(course,progress,resume); authoritative.current=w; setWorkspace(w);
-            retryProjection(n=>n+1);
         } catch(e) {
-            if(owns()) setCompletionError(e instanceof ApiError && e.kind==='cancelled' ? null : acknowledged ? "Completion saved. Couldn't refresh progress. Refresh to try again." : "Couldn't save completion. Try again.");
-        } finally { if(owns()) { mutation.current=null; setCompleting(false); } }
-    },[courseId,current,readers.readCourse]);
+            if(owns() && !refuseWorkspace(e)) setCompletionError(e instanceof ApiError && e.kind==='cancelled' ? null : acknowledged ? "Completion saved. Couldn't refresh progress. Refresh to try again." : "Couldn't save completion. Try again.");
+        } finally { if(owns()) { mutation.current=null; setCompleting(false); retryProjection(n=>n+1); } }
+    },[courseId,current,readers.readCourse,refuseWorkspace]);
     const recordVisit = useCallback(async (lessonId:string) => {
-        if(!current()) return;
+        if(!contentCurrent()) return;
         const c = new AbortController(); visit.current?.abort(); visit.current=c;
-        const owns = () => current() && visit.current===c && !c.signal.aborted;
+        const owns = () => contentCurrent() && visit.current===c && !c.signal.aborted;
         try { await recordCourseVisit(courseId,lessonId,{signal:c.signal,isCurrent:owns}); }
         catch { /* CT22.resume: one silent attempt; never replay. */ }
         finally { if(visit.current===c) visit.current=null; }
-    },[courseId,current]);
+    },[courseId,contentCurrent]);
     // Separately fetched authoritative projections can disagree after a concurrent write.
     // Discard advisory data as a unit; canonical content remains usable, with deliberate recovery.
     const visible = owner.current.courseId===courseId && owner.current.generation===generation && owner.current.openLessonId===openLessonId && auth.isCurrent(generation);
@@ -155,6 +169,6 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
         loading:!visible||loading,errorStatus:error instanceof ApiError?error.status:null,errorMessage:error?"Couldn't load this course. Try again.":null,
         refresh,markComplete,recordVisit,completing,completionError,projection:practiceConflict?null:reconciled,projectionError:visible&&(projectionError||projectionInvalid||workspaceRecovery==='failed'),
         projectionLoading:visible&&!!workspace&&(workspaceRecovery==='loading'||!reconciled&&!projectionError&&!projectionInvalid&&workspaceRecovery!=='failed'),
-        refreshProjection,isCurrent:current,practice:practiceVisible?practiceState?.data??null:null,
+        refreshProjection,isCurrent:contentCurrent,practice:practiceVisible?practiceState?.data??null:null,
         practiceError:practiceVisible&&!!practiceState?.error,practiceLoading:!!practiceTarget&&!practiceVisible,refreshPractice };
 }
