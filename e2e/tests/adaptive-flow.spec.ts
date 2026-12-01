@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Frame, Locator, Response } from '@playwright/test';
 import { request as playwrightRequest } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { test, expect, target, registerThroughApi, newAccount, signIn } from '../fixtures/auth-fixture';
@@ -10,6 +10,28 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 async function expectLearningTarget(link:Locator, checkWidth=false) {
     await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
     await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
+}
+
+/** Read alignment and every text line in one layout snapshot. scrollWidth alone
+ * cannot detect the fixed bar painting beneath the shell's clipped aside. */
+async function lessonTextLayout(article: Locator) {
+    return article.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const bar = element.querySelector('[aria-label="Lesson actions"]')?.getBoundingClientRect();
+        const aligned = !!bar && Math.abs(bar.left - bounds.left) <= 1 && Math.abs(bar.width - bounds.width) <= 1;
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), spills: string[] = [];
+        let node: Node | null;
+        while ((node = walker.nextNode())) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange(); range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+                if (rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)) {
+                    spills.push(node.textContent.slice(0, 60)); break;
+                }
+            }
+        }
+        return { aligned, spills };
+    });
 }
 
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
@@ -82,15 +104,49 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
     await expect(page.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath('fe09-s9-eligible.png'),fullPage:true});
-    await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
-    await page.waitForURL('**/attempt?attemptId=*');
-    const attemptUrl = page.url();
-    await page.goBack();
-    await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
-    await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
-    await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
-    await expect(page).toHaveURL(attemptUrl);
-    expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
+    const diagnosticUrl = page.url();
+    const navigation: object[] = [], reads: object[] = [];
+    const transition = (frame: Frame) => {
+        if (frame !== page.mainFrame()) return;
+        const location = new URL(frame.url());
+        navigation.push({ path: location.pathname, attemptId: location.searchParams.get('attemptId') });
+    };
+    const canonicalRead = (response: Response) => {
+        const path = new URL(response.url()).pathname;
+        if (response.request().method() === 'GET' && path.startsWith(`/api${course}/`)
+            && (path.endsWith('/adaptive-guidance') || path.includes(`/quizzes/${diagnostic.id}/attempts`))) {
+            reads.push({ path, status: response.status() });
+        }
+    };
+    page.on('framenavigated', transition); page.on('response', canonicalRead);
+    try {
+        await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
+        await page.waitForURL('**/attempt?attemptId=*');
+        const attemptUrl = page.url();
+        // BrowserRouter pushes the URL before its concurrent React commit. Traverse
+        // from the rendered, canonically loaded attempt, not only its new address.
+        await expect(page.getByRole('radio', { name: 'A', exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(diagnosticUrl);
+        await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+        await page.goForward();
+        await expect(page).toHaveURL(attemptUrl);
+        await expect(page.getByRole('radio', { name: 'A', exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(diagnosticUrl);
+        await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+        await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
+        await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
+        await expect(page).toHaveURL(attemptUrl);
+        expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
+    } finally {
+        page.off('framenavigated', transition); page.off('response', canonicalRead);
+        await info.attach('diagnostic-native-navigation', {
+            body: JSON.stringify({ navigation, reads,
+                attemptPosts: mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`)).length }),
+            contentType: 'application/json',
+        });
+    }
     const answerAndSubmit = async (answer: string) => {
         for (let i = 0; i < 2; i++) {
             await page.getByRole('radio', { name: answer, exact: true }).check();
@@ -362,19 +418,32 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                         for(const width of [360,768,1024,1280,1440]){
                             await race.setViewportSize({width,height:900});await expect.poll(()=>race.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
                             if(screen==='lesson'){
-                                // The shell clips overflow: page scrollWidth alone misses text
-                                // painted beneath the aside. Inspect actual text line rectangles.
-                                const spills=await race.locator('article').evaluate(article=>{
-                                    const bounds=article.getBoundingClientRect(),walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT),spills:string[]=[];
-                                    let node:Node|null;while((node=walker.nextNode())){if(!node.textContent?.trim())continue;const range=document.createRange();range.selectNodeContents(node);
-                                        for(const rect of range.getClientRects())if(rect.width&& (rect.left<bounds.left-1||rect.right>bounds.right+1)){spills.push(node.textContent.slice(0,60));break;}}
-                                    return spills;
-                                });expect(spills).toEqual([]);
+                                // ResizeObserver and the responsive React commit may follow
+                                // setViewportSize. Wait for aligned bounds and inspect text
+                                // lines: scrollWidth misses content beneath the clipped aside.
+                                await expect.poll(() => lessonTextLayout(race.locator('article')),
+                                    { message: 'Lesson actions align with the reader and no text spills' })
+                                    .toEqual({ aligned: true, spills: [] });
                             }
                             await race.screenshot({path:info.outputPath(`fixture-long-${screen}-${theme}-${width}.png`),fullPage:true});
                         }
                     }
                 }
+                // A clipped glyph must still fail even when the action bar is aligned.
+                const completed = race.getByRole('region', { name: 'Lesson actions' }).getByRole('status');
+                const originalStyle = await completed.getAttribute('style');
+                try {
+                    await completed.evaluate(element => { element.style.transform = 'translateX(100vw)'; });
+                    const broken = await lessonTextLayout(race.locator('article'));
+                    expect(broken.aligned).toBe(true);
+                    expect(broken.spills).toContain('Lesson completed');
+                } finally {
+                    await completed.evaluate((element, style) => {
+                        if (style === null) element.removeAttribute('style'); else element.setAttribute('style', style);
+                    }, originalStyle);
+                }
+                await expect.poll(() => lessonTextLayout(race.locator('article')))
+                    .toEqual({ aligned: true, spills: [] });
                 for(const match of [courseUrl,lessonUrl,mapUrl,guidanceUrl,`**/api${course}/lessons/*/practice-recommendation`])await race.unroute(match);
 
                 // A held stale offer can legitimately meet newer history. All following S9
