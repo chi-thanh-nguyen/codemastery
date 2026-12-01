@@ -20,12 +20,13 @@ and remaining delivery boundaries are listed below.
   learning. Password recovery requires the documented delivery configuration.
 - Learners can take timed quizzes, save answers, submit and inspect results/history,
   and upload protected Assignment submissions. Instructors can author content,
-  questions and assessments, manage skill graphs/settings, and grade Assignments.
+  questions and assessments, manage skill graphs/settings, grade Assignments,
+  and inspect enrolled learners through progress, results, mastery and recommendation history.
 - Quiz submission connects rule-based mastery updates, test-out progress and
   explainable recommendations in one backend transaction. The Learner Mastery Map
   and placement-diagnostic screens are implemented; Course/Lesson views and quiz results
-  consume adaptive reads. Remaining FE09 guidance/practice, adaptive Home and
-  Instructor insights UI remain separate; operational-risk acceptance is pending.
+  consume adaptive reads. Remaining FE09 guidance/practice and adaptive Home
+  remain separate; operational-risk acceptance is pending.
 - Lesson Q&A, content reporting, in-app notifications and deadline reminders have
   backend implementations. Production screens support Q&A, notifications,
   Administrator Course hiding and report moderation.
@@ -46,7 +47,7 @@ The status and evidence below distinguish implementation from acceptance.
 
 ## Current project status
 
-Implementation snapshot: 1 December 2026, including the PR #308 candidate.
+Implementation snapshot: 1 December 2026, including the PR #324 candidate.
 The table describes repository source, not protected integration or runtime exposure;
 [Testing](docs/testing.md) identifies execution revisions and remaining obligations.
 Contract approval, implementation, passing tests, independent acceptance, release
@@ -57,9 +58,9 @@ publication and deployment are separate states.
 | Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; remaining FE09 guidance/practice composition. |
-| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads and Learner Mastery Map UI | Adaptive Home and Instructor insights UI; comparative evaluation and operational-risk acceptance. |
+| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Adaptive Home; comparative evaluation and operational-risk acceptance. |
 | Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, Course hiding, moderation and transactional audit | User administration and platform metrics composition; timely notification delivery and pool-capacity qualification. |
-| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home currently lists active courses. |
+| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home currently lists active courses. |
 | Data and storage | Flyway V001–V009, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
 [OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
@@ -225,6 +226,9 @@ deployment privileges, sample datasets, their verification/documentation and rev
 slides; detailed records retain tool and contributor attribution. For Assignment
 delivery Codex assisted source/contract inspection, bounded Auth/Course work,
 regressions, runtime privileges and the author audit ([PR #297](https://github.com/chi-thanh-nguyen/codemastery/pull/297)).
+For Instructor insights it assisted main integration, production routes, runtime
+decoding, request ownership, shared-graph integration, regressions and author audit
+([PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)).
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor

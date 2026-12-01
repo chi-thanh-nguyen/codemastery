@@ -11,6 +11,6 @@ export function RecommendationLogTable({ rows }: { rows: RecommendationLogRow[] 
         columns={[
             { key: 'time', header: 'Time', primary: true, width: 160, render: (row) => row.atLabel },
             { key: 'type', header: 'Type', width: 140, render: (row) => <RecommendationTag type={row.type} /> },
-            { key: 'lesson', header: 'Target lesson', render: (row) => <Typography sx={{ fontWeight: 600 }}>{row.targetLesson}</Typography> },
-            { key: 'reason', header: 'Reason', width: '40%', render: (row) => <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>{row.reason}</Typography> },]} />;
+            { key: 'lesson', header: 'Target lesson', render: (row) => <Typography sx={{ fontWeight: 600, minWidth: { xs: 0, sm: 160 }, overflowWrap: 'anywhere' }}>{row.targetLesson}</Typography> },
+            { key: 'reason', header: 'Reason', width: '40%', render: (row) => <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: { xs: 0, sm: 240 } }}>{row.reason}</Typography> },]} />;
 }

@@ -574,6 +574,14 @@ admission gap. Cancel binds the exact displayed controller/resource. Preserve
 verbatim safe error text, real multipart bytes and protected Object URL cleanup;
 no frontend token comparison invents backend CAS or exactly-once semantics.
 
+FE19 regressions are colocated in `learnerInsightsApi.test.ts`,
+`useLearnerInsights.test.tsx` and `learnerInsights.test.tsx`. Cover closed DTOs,
+response identity, graph integrity, answer masks without keys, out-of-order
+success/failure, sheet close/reopen, session replacement, Course/Attempt/history
+pagination boundaries and one FE14 Course read across routed list/detail views.
+`adaptive-flow.spec.ts` owns the disposable real-backend Instructor insight
+journey; controlled frontend responses alone do not establish that integration.
+
 ### Rendering, navigation and accessibility
 
 Test the approved Markdown AST and actual parser destination separately from its

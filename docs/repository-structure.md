@@ -904,6 +904,14 @@ introduced. The two CI-consumed Deployment references retain their original path
 
 ## Frontend and presentation placement
 
+### FE19 focused verification placement — 1 December 2026
+
+The Leader's PR #324 full-scope completion instruction authorizes three colocated
+tests under `frontend/src/features/instructor/learner-insights/`:
+`api/learnerInsightsApi.test.ts`, `hooks/useLearnerInsights.test.tsx` and
+`pages/learnerInsights.test.tsx`. The real-backend journey extends the existing
+`e2e/tests/adaptive-flow.spec.ts`. No production directory or boundary changes.
+
 <a id="fe21-focused-verification-placement--29-november-2026"></a>
 
 ### FE21 focused verification placement — 29 November 2026

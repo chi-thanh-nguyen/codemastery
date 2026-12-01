@@ -1,4 +1,5 @@
 /** Presentation view models; CT33 wire contracts are declared separately below. */
+import type { OwnedCourseSummary } from '../../course-management/api/instructorCourseApi';
 import type { MasteryState, RecommendationType } from '../../../../shared/components/StatusPill';
 
 export interface LearnerRow {
@@ -7,6 +8,7 @@ export interface LearnerRow {
     courseTitle: string;
     membershipStatus?: 'active' | 'completed';
     progress: { completed: number; total: number; percent: number };
+    /** Historical preview fixture field; never rendered as a list column. */
     latestScore?: number | null;
     mastery: Record<MasteryState, number>;
     lastRecommendation?: { type: RecommendationType; atLabel: string };
@@ -15,7 +17,7 @@ export interface LearnerRow {
 export interface RecommendationLogRow { id: string; atLabel: string; type: RecommendationType; targetLesson: string; reason: string }
 export interface ResultRow { id: string; quizId?: string; title: string; kindLabel: string; attempt: number; submittedAtLabel: string; score: number }
 
-/** CT33 wire contracts (ADR011 §§12–15); no production screen activation implied. */
+/** CT33 wire contracts (ADR011 §§12–15); runtime-decoded by the FE19 client. */
 export interface CourseLearnerResponse {
     learnerId: string;
     displayName: string | null;
@@ -46,8 +48,7 @@ export interface LearnerAttemptResponse {
 }
 
 export interface InsightsPageResponse<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number }
-export interface OwnedCourseOption { id: string; title: string; description: string; publicationStatus: 'hidden' | 'published' }
-export interface OwnedCourseLessonTitle { id: string; title: string }
+export type OwnedCourseOption = OwnedCourseSummary;
 
 export interface InsightMasterySkill {
     id: string; name: string; description: string | null; state: MasteryState;

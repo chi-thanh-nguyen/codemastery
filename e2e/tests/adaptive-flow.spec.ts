@@ -196,3 +196,119 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     expect(errors).toEqual([]);
     await info.attach('committed-adaptive-state', { body: JSON.stringify({ authoritative, progress, guidance, contrast }), contentType: 'application/json' });
 });
+
+/** FE19 consumes the real owner reads and shared FE14 Course context; no route interception. */
+test('FE19 owner learner insights, shared map and submitted result sheet', { tag: '@catalogue-writer' }, async ({ page, request, catalogue, browser }, info) => {
+    test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
+    test.setTimeout(180_000);
+    const url = (path: string) => new URL(`/api${path}`, target.api).href;
+    const login = async (account: { email: string; password: string }) => {
+        const context = await playwrightRequest.newContext();
+        try { const response = await context.post(url('/auth/login'), { data: { email: account.email, password: account.password } }); expect(response.status()).toBe(200); return { Authorization: `Bearer ${(await response.json()).accessToken}` }; }
+        finally { await context.dispose(); }
+    };
+    const owner = await login(target.instructor!), learner = newAccount('FE19');
+    learner.displayName = `FE19 ${'LongLearnerName'.repeat(6)}`;
+    const lessonTitles = [`First lesson ${'LongLessonTitle'.repeat(6)}`, `Second lesson ${'LongLessonTitle'.repeat(6)}`];
+    await registerThroughApi(request, learner); const own = await login(learner);
+    // The existing login response is the authoritative identity, not a name/list heuristic.
+    const loginContext = await playwrightRequest.newContext();
+    const signed = await loginContext.post(url('/auth/login'), { data: { email: learner.email, password: learner.password } });
+    expect(signed.status()).toBe(200); const learnerId = (await signed.json()).user.id; await loginContext.dispose();
+    const created = await request.post(url('/instructor/courses'), { headers: owner, data: { title: `FE19 ${'LongCourseTitle'.repeat(8)} ${randomUUID()}`, description: 'Disposable Instructor insight journey.', prerequisiteDescription: null } });
+    expect(created.status()).toBe(201); const courseId = (await created.json()).id; catalogue.track(courseId, owner);
+    const course = `/courses/${courseId}`, editor = `/instructor/courses/${courseId}`, scoped = `/teach/courses/${courseId}/learners`, detail = `${scoped}/${learnerId}`;
+    const ch = await request.post(url(`${editor}/chapters`), { headers: owner, data: { title: 'Chapter' } }); expect(ch.status()).toBe(201); const chapterId = (await ch.json()).id;
+    const lessons: string[] = [];
+    for (const title of lessonTitles) {
+        const r = await request.post(url(`${editor}/chapters/${chapterId}/lessons`), { headers: owner, data: { title, contentMarkdown: '# Study' } });
+        expect(r.status()).toBe(201); const id = (await r.json()).id; lessons.push(id);
+        expect((await request.put(url(`${editor}/lessons/${id}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    }
+    const sr = await request.post(url(`${course}/skills`), { headers: owner, data: { name: 'FE19 Loops', description: 'Instructor evidence' } }); expect(sr.status()).toBe(201); const skillId = (await sr.json()).id;
+    for (const id of lessons) expect((await request.put(url(`${course}/lessons/${id}/skills/${skillId}`), { headers: owner })).status()).toBe(204);
+    const questions: string[] = [];
+    for (const prompt of [`FE19 selected wrong ${'LongQuestionPrompt'.repeat(12)}`, `FE19 unanswered ${'LongQuestionPrompt'.repeat(12)}`]) {
+        const r = await request.post(url(`${course}/questions`), { headers: owner, data: { skillId, prompt, kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] } });
+        expect(r.status()).toBe(201); questions.push((await r.json()).id);
+    }
+    let quizId = '';
+    for (const kind of ['diagnostic', 'practice']) {
+        const r = await request.post(url(`${course}/quizzes`), { headers: owner, data: { title: `FE19 ${kind}`, kind, timeLimitSeconds: 600, questionIds: questions } });
+        expect(r.status()).toBe(201); const id = (await r.json()).id; if (kind === 'practice') quizId = id;
+        expect((await request.put(url(`${course}/quizzes/${id}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    }
+    const settings = await request.get(url(`${course}/adaptive-settings`), { headers: owner }); expect(settings.status()).toBe(200);
+    expect((await request.put(url(`${course}/adaptive-settings`), { headers: { ...owner, 'If-Match': settings.headers().etag }, data: { adaptiveEnabled: true,
+        policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 1 } } })).status()).toBe(200);
+    expect((await request.put(url(`${editor}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    await catalogue.recordPopulation();
+    expect((await request.put(url(`${course}/membership`), { headers: own })).status()).toBe(200);
+    const start = await request.post(url(`${course}/quizzes/${quizId}/attempts`), { headers: own }); expect(start.status()).toBe(201); const attemptId = (await start.json()).attemptId;
+    const submit = await request.post(url(`${course}/quizzes/${quizId}/attempts/${attemptId}/submission`), { headers: own, data: { answers: questions.map((questionId, i) => ({ questionId, selectedOptions: i === 0 ? [false, true] : [false, false] })) } });
+    expect(submit.status()).toBe(200); const authoritative = await submit.json(); expect(authoritative.scorePercentage).toBe(0);
+    const errors: string[] = [], reads: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (r.method() === 'GET') reads.push(new URL(r.url()).pathname); });
+    await signIn(page, target.instructor!, 'teach');
+    await page.goto(new URL('/teach/learners', target.base).href);
+    await expect(page.getByRole('heading', { name: 'Learners', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toBeVisible();
+    await page.goto(new URL(scoped, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Learners', exact: true })).toBeVisible();
+    await expect(page.getByText('History marker (unfiltered)', { exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Latest score', exact: true })).toHaveCount(0);
+    const courseReads = () => reads.filter(p => p === `/api${editor}`).length;
+    const before = courseReads();
+    await page.getByRole('button', { name: `Open ${learner.displayName}`, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${detail}$`)); await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+    expect(courseReads()).toBe(before);
+    await page.getByRole('button', { name: 'Results', exact: true }).click();
+    await page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Attempt result', exact: true }); await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Learner selected: B', { exact: true })).toBeVisible(); await expect(dialog.getByText('Learner selected: Not answered', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Incorrect', { exact: true })).toHaveCount(2); await expect(page).toHaveURL(new RegExp(`${detail}$`));
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Mastery Map', exact: true }).click(); await expect(page.locator('.react-flow')).toBeVisible();
+    await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'List', exact: true }).click(); await expect(page.getByText('FE19 Loops', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(lessonTitles.join(', '), { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Recommendation history', exact: true }).click();
+    const historyRead = await request.get(url(`${editor}/learners/${learnerId}/recommendations`), { headers: owner }); expect(historyRead.status()).toBe(200); const history = await historyRead.json(); expect(history.totalElements).toBeGreaterThan(0);
+    await expect(page.getByText(history.content[0].reason, { exact: true })).toBeVisible();
+    for (const scheme of ['light', 'dark', 'system']) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.evaluate(value => localStorage.setItem('codemastery.theme', value), scheme); await page.reload();
+        await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible(); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', scheme === 'system' ? 'dark' : scheme);
+        if (scheme === 'system') {
+            await page.emulateMedia({ colorScheme: 'light' }); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+            await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+        }
+        for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            for (const section of ['Progress', 'Results', 'Mastery Map', 'Recommendation history']) {
+                await page.getByRole('button', { name: section, exact: true }).click();
+                expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${scheme}/${width}/${section}`).toBe(true);
+            }
+            const back = await page.getByRole('main').getByRole('link', { name: 'Learners', exact: true }).boundingBox(); expect(back!.height).toBeGreaterThanOrEqual(44);
+            if (width === 360) await page.screenshot({ path: info.outputPath(`fe19-${scheme}-360.png`), fullPage: true });
+        }
+    }
+    await page.screenshot({ path: info.outputPath('fe19-recommendations-dark.png'), fullPage: true });
+    // The established browser harness models 200% of a 1280px window as 640 CSS px at 2x pixels.
+    const zoomContext = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 640, height: 450 }, deviceScaleFactor: 2 });
+    try {
+        const zoom = await zoomContext.newPage(); await zoom.goto(new URL(detail, target.base).href);
+        await expect(zoom.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+        for (const section of ['Progress', 'Results', 'Mastery Map', 'Recommendation history']) {
+            await zoom.getByRole('button', { name: section, exact: true }).click();
+            expect(await zoom.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        }
+        expect((await zoom.getByRole('table', { name: 'Recommendation log', exact: true }).getByText(lessonTitles[0], { exact: true }).boundingBox())!.width).toBeGreaterThanOrEqual(160);
+        await zoom.screenshot({ path: info.outputPath('fe19-200-percent-equivalent.png'), fullPage: true });
+    } finally { await zoomContext.close(); }
+    expect(errors).toEqual([]);
+    const resultRead = await request.get(url(`${course}/quizzes/${quizId}/owned-attempts/${attemptId}/result`), { headers: owner }); expect(resultRead.status()).toBe(200);
+    expect(await resultRead.json()).toEqual(authoritative); expect(JSON.stringify(authoritative)).not.toMatch(/correctOptions|answerKey/);
+    await info.attach('fe19-real-owner-evidence', { body: JSON.stringify({ courseId, learnerId, authoritative, history, reads }), contentType: 'application/json' });
+});
