@@ -9,6 +9,7 @@ import {appTheme} from '../../../app/theme/theme';
 import {AuthContext} from '../../../app/providers/AuthProvider';
 import type {AuthContextValue} from '../../../app/providers/AuthProvider';
 import {ApiError} from '../../../shared/types/apiTypes';
+import * as transport from '../../../shared/api/httpClient';
 import * as api from '../api/learningApi';
 import {LiveDiscussion} from '../../interaction/components/DiscussionPanel';
 import {LessonReportAction} from '../../interaction/components/ReportContentDialog';
@@ -515,7 +516,64 @@ it('FE09 failed completion cancels in-flight recovery without losing explicit re
     enablePractice();await act(async()=>hook.refreshPractice());expect(hook.practice?.quizTitle).toBe(practiceRec.quizTitle);expect(api.completeCourseLesson).toHaveBeenCalledOnce();
 });
 
-it.each([false,true])('FE09 canonical completion refusal after acknowledgement=%s removes stale Lesson actions',async acknowledged=>{
-    await mount();if(acknowledged)vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('http','refused',403));else vi.mocked(api.completeCourseLesson).mockRejectedValueOnce(new ApiError('http','refused',403));
-    await click('Mark as complete');expect(host.textContent).toContain('Rejoin the course');expect(host.textContent).not.toContain('Actual text');expect(button('Mark as complete')).toBeUndefined();expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+it.each([false,true].flatMap(acknowledged=>[403,404].map(status=>({acknowledged,status}))))('FE09 canonical completion refusal $status after acknowledgement=$acknowledged removes stale Lesson actions',async({acknowledged,status})=>{
+    await mount();if(acknowledged)vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('http','refused',status));else vi.mocked(api.completeCourseLesson).mockRejectedValueOnce(new ApiError('http','refused',status));
+    await click('Mark as complete');expect(host.textContent).toContain(status===403?'Rejoin the course':'Lesson not available');expect(host.textContent).not.toContain('Actual text');expect(button('Mark as complete')).toBeUndefined();expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});
+
+it.each([403,404])('FE09 post-completion late canonical %s survives a transient sibling through the real HTTP client',async status=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());enablePractice();
+    await mount(<LiveLessonPage courseId={c} lessonId={a} readers={readers} discussion={<span>Discussion access</span>} reportAction={<button>Report lesson access</button>}/>);
+    const download=deferred<Awaited<ReturnType<typeof api.b5DownloadMaterialFile>>>();vi.mocked(api.b5DownloadMaterialFile).mockReturnValue(download.promise);await click('Download Slides');
+    const late=deferred<Response>();vi.stubGlobal('fetch',vi.fn().mockReturnValue(late.promise));
+    const send=transport.createHttpClient('https://api.test',{
+        capture:()=>({generation:1,accessToken:'synthetic-session',expiresAt:Date.now()+10000}),isCurrent:g=>g===generation,invalidate:vi.fn(),
+    });
+    vi.spyOn(transport,'request').mockImplementation(send);
+    const real=await vi.importActual<typeof api>('../api/learningApi');let delivered:unknown;
+    vi.mocked(api.getCourseProgress).mockImplementationOnce((id,options)=>real.getCourseProgress(id,options).catch(e=>{delivered=e;throw e;}));
+    vi.mocked(api.getCourseResume).mockRejectedValueOnce(new ApiError('http','temporarily unavailable',503));
+    await click('Mark as complete');
+    expect(host.textContent).toContain('Completion saved.');expect(host.textContent).toContain('Counted as complete');expect(button('Mark as complete')).toBeUndefined();
+    const pending=vi.mocked(api.getCourseProgress).mock.calls.at(-1)![1]!;
+    await act(async()=>late.resolve(new Response(null,{status})));
+    expect(delivered).toMatchObject({kind:'http',status});
+    expect(host.textContent).toContain(status===403?'Rejoin the course':'Lesson not available');
+    for(const text of ['Actual text','Discussion access','Report lesson access','Download Slides','Recommended practice'])expect(host.textContent).not.toContain(text);
+    expect(pending.isCurrent?.()).toBe(false);
+    await act(async()=>download.resolve({blob:new Blob(['pdf']),filename:'old.pdf'}));expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();expect(api.recordCourseVisit).toHaveBeenCalledOnce();expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each(['lesson','session','unmount','refresh','recovery','completion'])('FE09 post-completion late refusal cannot revoke admission after %s supersession',async change=>{
+    vi.mocked(readers.readProjection).mockResolvedValue(advice());enablePractice();await mount(<AdviceHook lessonId={a}/>);
+    // Deliberately ignore abort here: the callback must also check read ownership.
+    const late=deferred<void>();vi.mocked(api.getCourseProgress).mockReturnValueOnce(late.promise.then(()=>{throw new ApiError('http','obsolete refusal',403);}));
+    vi.mocked(api.getCourseResume).mockRejectedValueOnce(new ApiError('network','offline'));
+    if(change==='recovery')vi.mocked(api.b8ReadPracticeRecommendation).mockResolvedValue({courseId:c,lessonId:a,adaptiveEnabled:false,recommendation:null});
+    await act(async()=>hook.markComplete(a));const old=vi.mocked(api.getCourseProgress).mock.calls.at(-1)![1]!;
+    expect(hook.progress?.completedLessons).toBe(1);expect(hook.completing).toBe(false);expect(old.isCurrent?.()).toBe(true);
+    vi.mocked(api.getCourseProgress).mockResolvedValue(done);enablePractice();
+    if(change==='lesson')await mount(<AdviceHook lessonId={b}/>);
+    if(change==='session'){generation=2;auth={...auth,generation:2};await mount(<AdviceHook lessonId={a}/>);}
+    if(change==='unmount')await mount(<span>gone</span>);
+    if(change==='refresh')await act(async()=>hook.refresh());
+    if(change==='recovery')await act(async()=>hook.refreshPractice());
+    if(change==='completion'){
+        vi.mocked(api.completeCourseLesson).mockResolvedValue(allDone);vi.mocked(api.getCourseProgress).mockResolvedValue(allDone);
+        await act(async()=>hook.markComplete(b));
+    }
+    expect(old.signal?.aborted).toBe(true);expect(old.isCurrent?.()).toBe(false);
+    const replacement=hook.course;await act(async()=>late.resolve());
+    if(change==='unmount')expect(host.textContent).toContain('gone');
+    else {expect(hook.course).toBe(replacement);expect(hook.course).not.toBeNull();expect(hook.errorStatus).toBeNull();expect(hook.progress?.completedLessons).toBe(change==='completion'?2:1);}
+    expect(api.completeCourseLesson).toHaveBeenCalledTimes(change==='completion'?2:1);
+});
+
+it('FE09 post-completion transient failure settles immediately and a late older success cannot replace acknowledgement',async()=>{
+    await mount(<AdviceHook lessonId={a}/>);const late=deferred<CourseProgress>();vi.mocked(api.getCourseProgress).mockReturnValueOnce(late.promise);
+    vi.mocked(api.getCourseResume).mockRejectedValueOnce(new ApiError('network','offline'));
+    await act(async()=>hook.markComplete(a));
+    expect(hook.completing).toBe(false);expect(hook.completionError).toContain('Completion saved.');expect(hook.progress?.completedLessons).toBe(1);
+    await act(async()=>late.resolve(progress));expect(hook.progress?.completedLessons).toBe(1);expect(api.completeCourseLesson).toHaveBeenCalledOnce();
 });

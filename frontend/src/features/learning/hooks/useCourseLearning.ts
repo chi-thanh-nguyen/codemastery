@@ -110,8 +110,15 @@ export function useCourseLearning(courseId: string, readers: LearningReaders, op
             if(!owns()) return;
             acknowledged=true;
             authoritative.current={...before,progress:updated}; setWorkspace({...before,progress:updated});
-            const [course,progress,resume] = await Promise.all([readers.readCourse(courseId,opts),getCourseProgress(courseId,opts),getCourseResume(courseId,opts)]);
-            if(!owns()) return;
+            // Reconciliation owns a workspace read independently of mutation settlement.
+            // A transient sibling releases completion/recovery immediately, while every
+            // still-current canonical refusal remains observable until superseded.
+            const r = new AbortController(); read.current=r;
+            const reconciles = () => current() && read.current===r && !r.signal.aborted;
+            const readOpts = {signal:r.signal,isCurrent:reconciles};
+            const canonical = <T,>(request:Promise<T>) => request.catch(e=>{if(reconciles()) refuseWorkspace(e);throw e;});
+            const [course,progress,resume] = await Promise.all([canonical(readers.readCourse(courseId,readOpts)),canonical(getCourseProgress(courseId,readOpts)),canonical(getCourseResume(courseId,readOpts))]);
+            if(!reconciles()) return;
             if(key(course.id)!==key(courseId)) throw protocolError(); const w = reconcileWorkspace(course,progress,resume); authoritative.current=w; setWorkspace(w);
         } catch(e) {
             if(owns() && !refuseWorkspace(e)) setCompletionError(e instanceof ApiError && e.kind==='cancelled' ? null : acknowledged ? "Completion saved. Couldn't refresh progress. Refresh to try again." : "Couldn't save completion. Try again.");
