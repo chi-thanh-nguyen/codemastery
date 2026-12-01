@@ -1205,7 +1205,6 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         // a Course view, so cold navigation cannot cancel its practice response in WebKit.
         const settleCoursePractice = () => expect(page.getByRole('link', { name: 'Start practice', exact: true }))
             .toHaveAttribute('href', `/courses/${fx.courseId}/quizzes/${practiceQuiz.id}`);
-        await settleCoursePractice();
         const writes: { method: string; path: string; intendedResume: boolean }[] = [];
         page.on('request', r => {
             const path = new URL(r.url()).pathname;
@@ -1218,6 +1217,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                 writes.push({ method: r.method(), path, intendedResume });
             }
         });
+        await settleCoursePractice();
         const skip = page.getByRole('link', { name: 'Skip and start from the beginning', exact: true });
         await expect(skip).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
         const visit = observeCompletedResponses(page, [
