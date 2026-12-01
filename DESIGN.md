@@ -2701,7 +2701,7 @@ See the current setup/testing records for evidence and separate gates.
 
 ### S22 Learner insights
 
-**Contract:** Approved (CT33.insights, CT33.map, CT33.results, ADR011 §14). **Delivery:** Preview only. **Fidelity:** A. **Data:** `listOwnedCourses`, `b6ListCourseLearners`, `b6ReadCourseLearner`, `b6ReadLearnerMasteryMap`, `b6ListLearnerRecommendations`, `b6ListLearnerAttempts`, `b3ReadOwnedAttemptResult`, `getOwnedCourse` (lesson titles).
+**Contract:** Approved (CT33.insights, CT33.map, CT33.results, ADR011 §14). **Delivery:** Production implementation in FE19 / [PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324); independent acceptance, protected integration and release remain separate. **Fidelity:** A. **Data:** `listOwnedCourses`, `b6ListCourseLearners`, `b6ReadCourseLearner`, `b6ReadLearnerMasteryMap`, `b6ListLearnerRecommendations`, `b6ListLearnerAttempts`, `b3ReadOwnedAttemptResult`, `getOwnedCourse` (lesson titles).
 
 - **Entry** (`/teach/learners`): choose an owned course.
 - **List** (per course): Learner (display name or "Name unavailable"), Membership (Active / Completed), Progress ("12 of 20 · 60%"), Mastery (four state counts as tags), Latest recommendation (type tag + time; unfiltered history marker, labelled as such). Only joined learners appear (US-14).
@@ -2990,7 +2990,7 @@ against invented endpoints, fixtures or mock services in production code.
 | `shared/components/CourseMark.tsx` + `course-logo-*.svg` | Course mark: logo registry, language resolution, optical sizing, generic mark |
 | `shared/components/PathSpine.tsx`, `GuidanceStack.tsx`, `ViewRail.tsx`, `DataTable.tsx`, `CodeBlock.tsx` | Path Spine, Guidance Stack, segmented control and View Rail, table with toolbar and pagination, code block |
 | `shared/components/MarkdownRenderer.tsx` | Lesson Markdown under CT37.markdown; a Markdown library is a separate dependency decision |
-| `shared/components/MasteryGraph.tsx`, `shared/utils/masteryGraphLayout.ts` (planned move) | Read-only Mastery Map graph and layout shared by the Learner map and Instructor learner detail (`STRUCT-MASTERY-MAP-2026-11-08-r1`); FE12 moves them from `features/mastery`; not moved yet |
+| `shared/components/MasteryGraph.tsx`, `shared/utils/masteryGraphLayout.ts` | Read-only Mastery Map graph and layout (`STRUCT-MASTERY-MAP-2026-11-08-r1`), moved by FE12 / PR #308; reused by production FE19 / PR #324 |
 | `features/learning/components/CourseOutline.tsx`, `LessonContent.tsx` | Path Spine and outline list; lesson content, video embed control |
 | `features/mastery/components/*` | `MasteryStateChip`, `NextRecommendedCard`, `SkillDetailPanel`, `PlacementPrompt` as specified |
 | `features/interaction/components/*` | `NotificationBell`, `NotificationItem`, `DiscussionPanel`, `ReportContentDialog` as specified |

@@ -169,6 +169,8 @@ function decodeOwnedCourse(value: unknown, expectedCourseId?: string): OwnedCour
         if (decoded.position !== index + 1) throw protocolError();
         return decoded;
     });
+    const lessonIds = chapters.flatMap(chapter => chapter.lessons.map(lesson => lesson.id.toLowerCase()));
+    if (new Set(chapters.map(chapter => chapter.id.toLowerCase())).size !== chapters.length || new Set(lessonIds).size !== lessonIds.length) throw protocolError();
     return {
         id: row.id,
         title: row.title,
@@ -193,16 +195,18 @@ function decodeOwnedCourseSummary(value: unknown): OwnedCourseSummary {
     };
 }
 
-function decodePage<T>(item: (value: unknown) => T, page: number, size: number) {
+function decodePage<T extends { id: string }>(item: (value: unknown) => T, page: number, size: number) {
     return (value: unknown): B3Page<T> => {
         const row = exact(value, ['content', 'page', 'size', 'totalElements', 'totalPages']);
         if (!Array.isArray(row.content) || row.page !== page || row.size !== size || !integer(row.totalElements, 0) ||
-            row.totalPages !== Math.ceil(row.totalElements / size) || row.content.length > size ||
-            row.content.length > row.totalElements || (row.content.length > 0 && page * size >= row.totalElements)) {
+            row.totalPages !== Math.ceil(row.totalElements / size) ||
+            row.content.length !== Math.min(size, Math.max(0, row.totalElements - page * size))) {
             throw protocolError();
         }
+        const content = row.content.map(item);
+        if (new Set(content.map(row => row.id.toLowerCase())).size !== content.length) throw protocolError();
         return {
-            content: row.content.map(item),
+            content,
             page,
             size,
             totalElements: row.totalElements,

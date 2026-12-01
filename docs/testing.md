@@ -358,11 +358,13 @@ dependencies, runs lifecycle regressions and all five projects with one worker,
 external target/image/account overrides unset and the owned disposable stack.
 Its separate `always()` recovery step also fails the job when cleanup is incomplete;
 only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 40-minute budget within the 125-minute job; explicit steps
-sum to 113 minutes with 12 minutes of outer margin. It includes source-free
+cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
+sum to 128 minutes with 12 minutes of outer margin. It includes source-free
 Maven dependency-layer preparation and explicitly enables quiz auto-submit.
 The eight-minute always-run recovery and two-minute summary remain bounded.
-Configured budgets do not establish performance guarantees or cure assertion failures.
+The suite budget includes stack setup and the complete single-worker inventory,
+with headroom for runner/build variance. Per-test limits and zero retries remain
+unchanged. Configured budgets do not establish performance guarantees or cure assertion failures.
 
 [CI VM](../.github/workflows/ci-vm.yml) has seven jobs: deployment script;
 PostgreSQL and containment; real-backend runtime privileges; containerd image
@@ -584,6 +586,14 @@ Read failure withdraws authority before unlocking; mutation→checking has no st
 admission gap. Cancel binds the exact displayed controller/resource. Preserve
 verbatim safe error text, real multipart bytes and protected Object URL cleanup;
 no frontend token comparison invents backend CAS or exactly-once semantics.
+
+FE19 regressions are colocated in `learnerInsightsApi.test.ts`,
+`useLearnerInsights.test.tsx` and `learnerInsights.test.tsx`. Cover closed DTOs,
+response identity, graph integrity, answer masks without keys, out-of-order
+success/failure, sheet close/reopen, session replacement, Course/Attempt/history
+pagination boundaries and one FE14 Course read across routed list/detail views.
+`adaptive-flow.spec.ts` owns the disposable real-backend Instructor insight
+journey; controlled frontend responses alone do not establish that integration.
 
 ### Rendering, navigation and accessibility
 
@@ -888,8 +898,11 @@ and equal-tree CodeQL fallback only within its approved scope. Malformed newer
 candidates cannot admit stale success. Admission verifies trusted tooling separately
 from product source before executing repository code. SSH/recovery tests preserve
 writer exclusion, interrupted evidence, full PostgreSQL plus same-image MinIO
-restore receipts and qualified publication/readback. Synthetic signed OIDC fixtures,
-cloud doubles and image scans do not establish actual GitHub identity, VM/Blob/NSG/
+restore receipts and qualified publication/readback. The SSH host fixture retries
+APT fetches a bounded number of times, rejects incomplete index updates and emits
+the captured image-build log on failure while preserving the build exit status.
+Synthetic signed OIDC fixtures, cloud doubles and image scans do not establish
+actual GitHub identity, VM/Blob/NSG/
 ACME/Keychain/reboot behavior, runtime advisory reachability or measured RPO/RTO.
 
 <a id="authorized-interim-verification-contracts"></a>
