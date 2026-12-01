@@ -837,6 +837,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @Test void transactionCompletionFailureRollsBackAccountSessionAndAudit() {
             UUID session = UUID.randomUUID();
             jdbc.update("INSERT INTO refresh_sessions VALUES(?,?,now(),now()+interval '1 day',NULL)", session, fixtureTarget);
+            var completionFailure = new IllegalStateException("Controlled transaction completion failure");
             doAnswer(call -> {
                 Object result = call.callRealMethod();
                 TransactionSynchronizationManager.registerSynchronization(
@@ -844,13 +845,14 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                             @Override public void beforeCommit(boolean readOnly) {
                                 assertEquals(1, jdbc.queryForObject(
                                         "SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
-                                throw new IllegalStateException("Controlled transaction completion failure");
+                                throw completionFailure;
                             }
                         });
                 return result;
             }).when(repository).revokeRefreshSessionsOfUser(any(), any());
             try {
-                assertThrows(IllegalStateException.class, () -> management.changeAccountStatus(fixtureTarget, "locked"));
+                assertSame(completionFailure, assertThrows(IllegalStateException.class,
+                        () -> management.changeAccountStatus(fixtureTarget, "locked")));
                 assertEquals("learner/active", committedAccount());
                 assertEquals(List.of("1"), independentRead(
                         "SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL", fixtureTarget));
