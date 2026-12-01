@@ -99,12 +99,12 @@ Select a suite by the boundary it actually exercises:
 
 | Suite | Principal responsibility |
 | --- | --- |
-| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, role/resource admission, representation and no denied effects. |
+| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, IN11 user administration, role/resource admission, representation and no denied effects. |
 | `CourseCatalogueIntegrationTest`, `EnrollmentIntegrationTest`, `repository/CourseRepositoryIntegrationTest` | Real Course queries/mappings, hidden-content filtering, progress/resume/authoring, root serialization and their distinct API/transaction boundaries. |
 | `repository/AssessmentPersistenceIntegrationTest` | Question/quiz/assignment/attempt/answer persistence, runtime privileges, clock/lock races, finalized evidence and owned worker lifecycle. |
 | `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement, AD16 and real AD13 submitted-quiz atomicity, including nested suites. |
 | `FileStorageIntegrationTest` | Actual pinned MinIO and PostgreSQL, real RANDOM_PORT Tomcat transport, material/submission admission, streaming, compensation and commit uncertainty. |
-| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
+| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin user/Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
 | `SampleDataSeedIntegrationTest` | Real psql/Flyway, independently owned scenario databases, dataset/attestation/credential guards, rule-level evaluation and actual protected PDF consumption. |
 | `SharedRestInfrastructureIntegrationTest` | Real MVC dispatcher/advice with test-only routes; no PostgreSQL or Auth security chain. |
 

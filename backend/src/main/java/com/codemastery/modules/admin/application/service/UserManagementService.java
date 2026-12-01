@@ -59,6 +59,12 @@ public class UserManagementService {
         }
     }
 
+    /** Stage-3 resource admission through Auth; carries no mutation lock into body parsing. */
+    public void requireUserForAdministration(UUID userId) {
+        requireAdministrator();
+        accounts.requireUserForAdministration(userId);
+    }
+
     /**
      * Users matching the optional filters, email order. Malformed values are 400 (stage 2) before the role 403
      * (stage 3). One read-only REPEATABLE READ snapshot keeps the count and the page consistent.

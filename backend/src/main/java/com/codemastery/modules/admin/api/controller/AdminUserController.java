@@ -3,8 +3,6 @@ package com.codemastery.modules.admin.api.controller;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.admin.api.dto.AdminRequests;
-import com.codemastery.modules.admin.api.dto.AdminRequests.AdminAccountStatusWrite;
-import com.codemastery.modules.admin.api.dto.AdminRequests.AdminRoleWrite;
 import com.codemastery.modules.admin.api.dto.AdminRequests.AdminUserSearch;
 import com.codemastery.modules.admin.api.dto.AdminResponses.AdminUser;
 import com.codemastery.modules.admin.api.dto.AdminResponses.AdminUserChange;
@@ -18,7 +16,6 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -55,12 +52,12 @@ public class AdminUserController {
     public ResponseEntity<AdminUserChange> changeRole(@PathVariable("userId") String userIdText,
             @RequestHeader(value = "Content-Type", required = false) String contentType,
             @RequestParam MultiValueMap<String, String> params,
-            @RequestBody(required = false) String json) throws HttpMediaTypeNotSupportedException {
+            jakarta.servlet.http.HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
         AdminRequests.requireUserJson(contentType);
         UUID userId = AdminRequests.userId(userIdText);
         if (!params.isEmpty()) throw new BusinessRuleException("Invalid query");
-        users.requireAdministrator();
-        String role = AdminRoleWrite.parse(json).role();
+        users.requireUserForAdministration(userId);
+        String role = AdminRequests.readUserProperty(request, "role");
         return noStore(AdminUserChange.from(users.changeRole(userId, role)));
     }
 
@@ -68,12 +65,12 @@ public class AdminUserController {
     public ResponseEntity<AdminUserChange> changeAccountStatus(@PathVariable("userId") String userIdText,
             @RequestHeader(value = "Content-Type", required = false) String contentType,
             @RequestParam MultiValueMap<String, String> params,
-            @RequestBody(required = false) String json) throws HttpMediaTypeNotSupportedException {
+            jakarta.servlet.http.HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
         AdminRequests.requireUserJson(contentType);
         UUID userId = AdminRequests.userId(userIdText);
         if (!params.isEmpty()) throw new BusinessRuleException("Invalid query");
-        users.requireAdministrator();
-        String accountStatus = AdminAccountStatusWrite.parse(json).accountStatus();
+        users.requireUserForAdministration(userId);
+        String accountStatus = AdminRequests.readUserProperty(request, "accountStatus");
         return noStore(AdminUserChange.from(users.changeAccountStatus(userId, accountStatus)));
     }
 

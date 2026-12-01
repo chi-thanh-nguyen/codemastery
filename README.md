@@ -229,6 +229,9 @@ regressions, runtime privileges and the author audit ([PR #297](https://github.c
 For Instructor insights it assisted main integration, production routes, runtime
 decoding, request ownership, shared-graph integration, regressions and author audit
 ([PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)).
+For Administrator user management it assisted Auth/Admin implementation, runtime
+privileges, PostgreSQL/session regressions and author audit
+([PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)).
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor

@@ -873,7 +873,7 @@ loopback ports.
 | CT17 P6 r1 + r2 (deployment record) | Extended by CT17-P6-PRIVILEGES-2026-11-16-r3 (two new relations). |
 | CT17 P7 ingress allowlist (deployment record) | Bounded amendment CT17-INGRESS-COOKIE-2026-11-16-r1 (three exact locations). |
 | AU07 / ADR006 §9.4 residual (earlier bearer valid after reset) | Superseded: reset revokes all refresh sessions and their access JWTs (§6). |
-| CT12.user (ADR012 §10.1, “Effects: no cascade”) | Binding addition for the future implementation: locking an account revokes its refresh sessions in the same transaction (§6). Not implemented here; CT12.user is unimplemented. |
+| CT12.user (ADR012 §10.1, “Effects: no cascade”) | Binding addition for the future implementation: locking an account revokes its refresh sessions in the same transaction (§6). Implemented by IN11 in PR #334; protected integration remains separate. |
 | Approved architecture, repository structure | Unchanged architecture (Auth module of the modular monolith). Three file additions recorded as STRUCT-AUTH-SESSION-2026-11-16-r1 (§10). |
 
 <a id="adr014-3-auth-session-2026-11-16-r1--access-jwt"></a>
@@ -1013,8 +1013,8 @@ Original record: [6. Lifecycle interactions, errors and abuse controls](https://
 | --- | --- |
 | Logout | Revokes the presented session; its access JWTs fail at once; the cookie is deleted. Other sessions (devices) stay valid; there is no “sign out everywhere” endpoint. |
 | Password reset (AU07) | The confirmation transaction, after updating the hash and consuming the capability, revokes every session of the account. Supersedes ADR006 §9.4's residual: a bearer issued before the reset is now rejected. |
-| Account lock (CT12.user, future) | Refresh and every protected request already fail for a locked account, and a refresh attempt revokes that session. **Binding on the CT12.user implementation:** a change to `locked` must also call `UserRepository.revokeRefreshSessionsOfUser` in the same transaction, so unlocking cannot revive older sessions. Role changes need no revocation (the role is read per request and per refresh). |
-| Unlock | With the binding above, an unlocked user signs in again. Until CT12.user is implemented, no runtime path locks accounts. |
+| Account lock (CT12.user) | Refresh and every protected request already fail for a locked account, and a refresh attempt revokes that session. **Binding on the CT12.user implementation:** a change to `locked` must also call `UserRepository.revokeRefreshSessionsOfUser` in the same transaction, so unlocking cannot revive older sessions. Role changes need no revocation (the role is read per request and per refresh). |
+| Unlock | With the binding above, an unlocked user signs in again. IN11 supplies the audited lock/unlock path. |
 | Errors | Refused refresh: generic 401. Untrusted origin: 403 `Access is denied.`. Storage failure: safe 500 (fail closed); no failure path issues tokens or cookies. |
 | Abuse controls | Unknown tokens cost one indexed read and take no lock; sign-in remains bounded by BCrypt cost 14; at most 10 active sessions per account; no request rate limiter is introduced (CT01 §11.5's production abuse-control gate remains open, §12). Counters: `auth.refresh.replay_detected`, `auth.refresh.rejected`, `auth.refresh.maintenance.failures` (no identifiers). |
 
@@ -1064,7 +1064,7 @@ Residual risks (**not accepted by the Leader**; recorded for review):
 5. **No request rate limiter**; abuse controls before external exposure remain the
    open CT01 §11.5 gate.
 6. **Purge** runs only after sign-ins; expired rows of inactive accounts persist.
-7. **CT12.user lock revocation** is a binding on a future implementation, not yet code.
+7. **CT12.user lock revocation** is implemented by IN11 in the account mutation transaction.
 8. **Cross-account early revocation** (added 17 November 2026, §16): a rejected sign-in
    presenting another account's cookie leaves that session revoked (availability only).
 

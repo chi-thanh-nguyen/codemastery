@@ -2995,6 +2995,109 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("DELETE FROM lessons WHERE id=?",lesson);jdbc.update("DELETE FROM chapters WHERE id=?",chapter);jdbc.update("DELETE FROM courses WHERE id=?",course);
         }
     }
+    @Nested
+    class AdminUserEndpoints {
+        private static final String PATH="/api/admin/users";
+        private UUID admin,target;
+        @BeforeEach void fixtures() { admin=insertUser("admin","active");target=insertUser("learner","active"); }
+        @AfterEach void auditCleanup() { cleanupSharedPostgresql(()->jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin)); }
+        private String bearer(UUID id) {return "Bearer "+sessionToken(id);}
+        private String path(Object id,String op){return PATH+"/"+id+"/"+op;}
+
+        @Test void authenticationMediaPathQueryRoleResourceAndBodyPrecedence() throws Exception {
+            for(String op:List.of("role","account-status")) {
+                mvc.perform(put(path("bad",op)).contentType("text/plain").content("bad"))
+                        .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control","no-store"));
+                String learner=bearer(target),administrator=bearer(admin);
+                mvc.perform(put(path(target,op)).header("Authorization",learner).contentType("text/plain").content("bad"))
+                        .andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Cache-Control","no-store"));
+                mvc.perform(put(path("1-1-1-1-1",op)).header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isBadRequest());
+                mvc.perform(put(path(target,op)).param("extra","1").header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isBadRequest());
+                mvc.perform(put(path(UUID.randomUUID(),op)).header("Authorization",learner).contentType("application/json").content("bad"))
+                        .andExpect(status().isForbidden());
+                mvc.perform(put(path(UUID.randomUUID(),op)).header("Authorization",administrator).contentType("application/json").content("bad"))
+                        .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control","no-store"));
+                for(String body:List.of("", "null", "[]", "{}", "bad", "{\"role\":\"Learner\",\"role\":\"Instructor\"}","{\"role\":\"Learner\"} {}", "{\"role\":4}","{\"role\":\"admin\"}","{\"accountStatus\":\"LOCKED\"}")) {
+                    mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json").content(body))
+                            .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+                }
+                mvc.perform(put(path(target,op)).header("Authorization",administrator))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            assertEquals("learner/active",jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?",String.class,target));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+        @Test void queryValidationAndNoStoreApplyBeforeRoleAndDefaultDenyStaysClosed() throws Exception {
+            String learner=bearer(target);
+            for(String key:List.of("unknown","size","role","accountStatus")) {
+                mvc.perform(get(PATH).param(key,key.equals("size")?"0":"invalid").header("Authorization",learner))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            }
+            mvc.perform(get(PATH).param("page","0","1").header("Authorization",learner)).andExpect(status().isBadRequest());
+            mvc.perform(get(PATH).header("Authorization",learner)).andExpect(status().isForbidden());
+            mvc.perform(get(PATH).header("Authorization",bearer(insertUser("instructor","active")))).andExpect(status().isForbidden());
+            mvc.perform(get(PATH).param("page","2147483647").param("size","100").header("Authorization",bearer(admin)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty()).andExpect(header().string("Cache-Control","no-store"));
+            for(HttpMethod method:List.of(HttpMethod.POST,HttpMethod.DELETE,HttpMethod.PATCH))
+                mvc.perform(request(method,PATH).header("Authorization",bearer(admin))).andExpect(status().isForbidden());
+            mvc.perform(get(PATH+"/unrecognized").header("Authorization",bearer(admin))).andExpect(status().isForbidden());
+        }
+
+        @Test void auditInsertFailureReturnsSafeNoStore500AndRollsBackAccount() throws Exception {
+            String fault="in11_http_"+UUID.randomUUID().toString().replace("-", "");
+            try {
+                jdbc.execute("CREATE FUNCTION public."+fault+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                        +"IF NEW.actor_id='"+admin+"'::uuid THEN RAISE EXCEPTION 'SQL password=must-not-leak' USING ERRCODE='P2001'; END IF; RETURN NEW; END $$");
+                jdbc.execute("CREATE TRIGGER "+fault+" BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION public."+fault+"()");
+                var result=mvc.perform(put(path(target,"account-status")).header("Authorization",bearer(admin)).contentType("application/json").content("{\"accountStatus\":\"locked\"}"))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store")).andReturn();
+                assertFalse(result.getResponse().getContentAsString().contains("must-not-leak"));
+                assertEquals("active",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,target));
+                assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+            } finally { cleanupSharedPostgresql(()->jdbc.execute("DROP TRIGGER IF EXISTS "+fault+" ON audit_logs"),()->jdbc.execute("DROP FUNCTION IF EXISTS public."+fault+"()")); }
+        }
+
+        @Test void encodingValidationPreservesStageOrder() throws Exception {
+            for(String charset:List.of("ISO-8859-1","unsupported-charset")) {
+                mvc.perform(put(path(target,"role")).header("Authorization",bearer(target)).contentType("application/json;charset="+charset).content("{}"))
+                        .andExpect(status().isUnsupportedMediaType());
+            }
+            byte[] invalid={(byte)0xff};
+            mvc.perform(put(path(target,"role")).header("Authorization",bearer(target)).contentType("application/json").content(invalid)).andExpect(status().isForbidden());
+            mvc.perform(put(path(UUID.randomUUID(),"role")).header("Authorization",bearer(admin)).contentType("application/json").content(invalid)).andExpect(status().isNotFound());
+            mvc.perform(put(path(target,"role")).header("Authorization",bearer(admin)).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
+
+        @Test void formTransportDoesNotPreemptAuthenticationOrMediaType() throws Exception {
+            var transport=webAppContextSetup(context).addFilters(context.getBean("formContentFilter",jakarta.servlet.Filter.class),
+                    new DelegatingFilterProxy("springSecurityFilterChain",context)).build();
+            transport.perform(put(path("bad","role")).contentType("application/x-www-form-urlencoded").content("bad=%Q"))
+                    .andExpect(status().isUnauthorized());
+            transport.perform(put(path(target,"role")).header("Authorization",bearer(admin)).contentType("application/x-www-form-urlencoded").content("bad=%Q"))
+                    .andExpect(status().isUnsupportedMediaType());
+        }
+
+        @Test void roleChangesApplyToExistingJwtAndLockRevocationSurvivesUnlock() throws Exception {
+            String administrator=bearer(admin), old=bearer(target);
+            mvc.perform(put(path(target,"role")).header("Authorization",administrator).contentType("application/json").content("{\"role\":\"Administrator\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("Administrator")).andExpect(jsonPath("$.changed").value(true));
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isOk());
+            mvc.perform(put(path(target,"role")).header("Authorization",administrator).contentType("application/json").content("{\"role\":\"Learner\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isForbidden());
+            mvc.perform(put(path(target,"account-status")).header("Authorization",administrator).contentType("application/json").content("{\"accountStatus\":\"locked\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.user.accountStatus").value("locked"));
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isUnauthorized());
+            mvc.perform(put(path(target,"account-status")).header("Authorization",administrator).contentType("application/json").content("{\"accountStatus\":\"active\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(PATH).header("Authorization",old)).andExpect(status().isUnauthorized());
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL",Integer.class,target));
+        }
+    }
+
     /** CT12.rest IN20 authorization, stage order, representation and cache policy. */
     @Nested
     class AdminCourseEndpoints {
@@ -3195,7 +3298,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         @Test void unimplementedAdministratorOperationsRetainDefaultDeny() throws Exception {
             String auth = bearer(admin);
             for (var req : List.of(post(PATH), request(HttpMethod.DELETE, PATH + "/" + course),
-                    get(PATH + "/" + course), put(PATH + "/" + course), get("/api/admin/users"),
+                    get(PATH + "/" + course), put(PATH + "/" + course), request(HttpMethod.DELETE,"/api/admin/users"),
                     post(path(course)), request(HttpMethod.DELETE, path(course)), request(HttpMethod.HEAD, PATH))) {
                 mvc.perform(req.header("Authorization", auth)).andExpect(status().isForbidden());
             }
@@ -3330,7 +3433,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             for(String query:List.of("unexpected=1","page=0","x=1&x=2","%70age=0"))
                 mvc.perform(put(java.net.URI.create(path(report)+"?"+query)).header("Authorization",auth).contentType("application/json").content(HIDE))
                         .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
-            for(var req:List.of(post(PATH),request(HttpMethod.HEAD,PATH),put(PATH),get(path(report)),post(path(report)),request(HttpMethod.DELETE,path(report)),put(path(report)+"/extra"),get("/api/admin/users")))
+            for(var req:List.of(post(PATH),request(HttpMethod.HEAD,PATH),put(PATH),get(path(report)),post(path(report)),request(HttpMethod.DELETE,path(report)),put(path(report)+"/extra"),request(HttpMethod.DELETE,"/api/admin/users")))
                 mvc.perform(req.header("Authorization",auth)).andExpect(status().isForbidden());
         }
 

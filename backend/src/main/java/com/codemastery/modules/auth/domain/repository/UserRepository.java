@@ -8,6 +8,20 @@ import java.util.UUID;
 
 public interface UserRepository {
 
+    /** Credential-free directory projection, private to Auth. */
+    record DirectoryUser(UUID userId, String email, String displayName, String role, String accountStatus) {}
+
+    java.util.List<DirectoryUser> searchUsers(String query, String role, String status, long offset, int size);
+    long countUsers(String query, String role, String status);
+    Optional<DirectoryUser> directoryUser(UUID id);
+    /** Transaction mutex first, then a fresh ordered Administrator-row locking statement (CT12.user r3). */
+    void lockAdministratorRows();
+    void lockAdministrationTarget(UUID id);
+    long countActiveAdministrators();
+    void updateRole(UUID id, String role);
+    void updateAccountStatus(UUID id, String status);
+
+
     Optional<User> findById(UUID id);
 
     Optional<User> findByEmail(String email);
@@ -52,7 +66,7 @@ public interface UserRepository {
     /** Revokes one session; false when it was already revoked or does not exist. */
     boolean revokeRefreshSession(UUID sessionId, Instant revokedAt);
 
-    /** Revokes every unrevoked session of the account (password reset, future CT12 lock). */
+    /** Revokes every unrevoked session of the account (password reset and CT12 account lock). */
     int revokeRefreshSessionsOfUser(UUID userId, Instant revokedAt);
 
     /**

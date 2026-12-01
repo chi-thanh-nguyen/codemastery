@@ -32,6 +32,77 @@ public class UserRepositoryImpl implements UserRepository {
         this.jdbc = jdbc;
     }
 
+    private static final String DIRECTORY_COLUMNS = "id, email, display_name, role, account_status";
+    private static final String DIRECTORY_FILTER = " WHERE (?::text IS NULL OR email ILIKE ? ESCAPE E'\\\\' "
+            + "OR display_name ILIKE ? ESCAPE E'\\\\') AND (?::text IS NULL OR role = ?) "
+            + "AND (?::text IS NULL OR account_status = ?)";
+
+    private static Object[] filterArguments(String query, String role, String status) {
+        String pattern = query == null ? null : "%" + query.replace("\\", "\\\\")
+                .replace("%", "\\%").replace("_", "\\_") + "%";
+        return new Object[]{query, pattern, pattern, role, role, status, status};
+    }
+
+    @Override
+    public List<DirectoryUser> searchUsers(String query, String role, String status, long offset, int size) {
+        var args = new java.util.ArrayList<Object>(java.util.Arrays.asList(filterArguments(query, role, status)));
+        args.add(size); args.add(offset);
+        return jdbc.query("SELECT " + DIRECTORY_COLUMNS + " FROM public.users" + DIRECTORY_FILTER
+                        + " ORDER BY email COLLATE \"C\", id LIMIT ? OFFSET ?",
+                (r, n) -> directory(r), args.toArray());
+    }
+
+    @Override
+    public long countUsers(String query, String role, String status) {
+        return jdbc.queryForObject("SELECT count(*) FROM public.users" + DIRECTORY_FILTER,
+                Long.class, filterArguments(query, role, status));
+    }
+
+    @Override
+    public Optional<DirectoryUser> directoryUser(UUID id) {
+        return jdbc.query("SELECT " + DIRECTORY_COLUMNS + " FROM public.users WHERE id = ?",
+                (r, n) -> directory(r), id).stream().findFirst();
+    }
+
+    @Override
+    public void lockAdministratorRows() {
+        // CT12-USER-2026-12-02-r3: serialize membership discovery before its statement snapshot.
+        // Transaction-scoped, two-int namespace (1129136468, 12), exclusive to CT12.user.
+        jdbc.execute("SELECT pg_advisory_xact_lock(1129136468, 12)");
+        jdbc.queryForList("SELECT id FROM public.users WHERE role = 'admin' ORDER BY id FOR NO KEY UPDATE",
+                UUID.class);
+    }
+
+    @Override
+    public void lockAdministrationTarget(UUID id) {
+        jdbc.queryForList("SELECT id FROM public.users WHERE id = ? FOR NO KEY UPDATE", UUID.class, id);
+    }
+
+    @Override
+    public long countActiveAdministrators() {
+        return jdbc.queryForObject("SELECT count(*) FROM public.users WHERE role = 'admin' "
+                + "AND account_status = 'active'", Long.class);
+    }
+
+    @Override
+    public void updateRole(UUID id, String role) {
+        requireOne(jdbc.update("UPDATE public.users SET role = ? WHERE id = ?", role, id));
+    }
+
+    @Override
+    public void updateAccountStatus(UUID id, String status) {
+        requireOne(jdbc.update("UPDATE public.users SET account_status = ? WHERE id = ?", status, id));
+    }
+
+    private static void requireOne(int rows) {
+        if (rows != 1) throw new IllegalStateException("Locked Auth user disappeared");
+    }
+
+    private static DirectoryUser directory(java.sql.ResultSet r) throws java.sql.SQLException {
+        return new DirectoryUser(r.getObject("id", UUID.class), r.getString("email"),
+                r.getString("display_name"), r.getString("role"), r.getString("account_status"));
+    }
+
     @Override
     public Optional<User> findById(UUID id) {
         return userJpaRepository.findById(id).map(userMapper::toDomain);

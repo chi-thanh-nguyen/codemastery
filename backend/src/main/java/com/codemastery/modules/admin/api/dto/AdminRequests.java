@@ -57,6 +57,30 @@ public final class AdminRequests {
     /** Media type check of the user write operations, also on an empty request. */
     public static void requireUserJson(String contentType) throws HttpMediaTypeNotSupportedException {
         requireCourseJson(contentType);
+        try {
+            var charset = MediaType.parseMediaType(contentType).getCharset();
+            if (charset != null && !charset.equals(java.nio.charset.StandardCharsets.UTF_8)) {
+                throw new HttpMediaTypeNotSupportedException("JSON requires UTF-8");
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new HttpMediaTypeNotSupportedException("Invalid JSON charset");
+        }
+    }
+
+    /** Consume the UTF-8 stream only after stage-3 Auth admission. */
+    public static String readUserProperty(jakarta.servlet.http.HttpServletRequest request, String name) {
+        try (var reader = new java.io.InputStreamReader(request.getInputStream(),
+                java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT))) {
+            var body = JSON.readTree(reader);
+            if (body != null && body.isObject() && body.size() == 1 && body.has(name) && body.get(name).isString()) {
+                return body.get(name).asString();
+            }
+        } catch (java.io.IOException | tools.jackson.core.JacksonException malformed) {
+            throw new BusinessRuleException("Invalid request body");
+        }
+        throw new BusinessRuleException("Invalid request body");
     }
 
     /** A body that is exactly one JSON object with one string property; anything else is 400. */

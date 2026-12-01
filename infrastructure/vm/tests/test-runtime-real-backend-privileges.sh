@@ -789,6 +789,36 @@ await_reminders 6
 check "IN08 changed deadline creates one new reminder for each eligible learner" "$(reminder_count)" 6
 check "IN08 runtime matrix unchanged" "$(verify_runtime_privileges complete >/dev/null && echo exact)" exact
 
+echo "== IN11 Administrator user management under the restricted runtime identity (r20)"
+call POST /api/auth/register "" "{\"email\":\"in11.target@example.test\",\"password\":\"$password\",\"displayName\":\"IN11 target\"}"
+check "IN11 register target" "$STATUS" 201
+in11_target="$(psql_admin <<<"SELECT id FROM users WHERE email='in11.target@example.test';")"
+call POST /api/auth/login "" "{\"email\":\"in11.target@example.test\",\"password\":\"$password\"}"
+check "IN11 target sign-in" "$STATUS" 200
+in11_old_token="$(field accessToken)"
+call GET "/api/admin/users?query=in11.target&role=Learner&accountStatus=active" "$token_adm"
+check "IN11 bounded directory and API role" "$STATUS/$(field totalElements)/$(field content.0.role)" "200/1/Learner"
+for in11_role in Instructor Administrator Learner; do
+  call PUT "/api/admin/users/$in11_target/role" "$token_adm" "{\"role\":\"$in11_role\"}"
+  check "IN11 targeted role update to $in11_role" "$STATUS/$(field changed)/$(field user.role)" "200/True/$in11_role"
+  call PUT "/api/admin/users/$in11_target/role" "$token_adm" "{\"role\":\"$in11_role\"}"
+  check "IN11 role no-op" "$STATUS/$(field changed)" "200/False"
+done
+call PUT "/api/admin/users/$in11_target/account-status" "$token_adm" '{"accountStatus":"locked"}'
+check "IN11 atomic account lock" "$STATUS/$(field changed)" "200/True"
+check "IN11 revoked all target sessions" "$(psql_admin <<<"SELECT count(*) FROM refresh_sessions WHERE user_id='$in11_target' AND revoked_at IS NULL;")" 0
+call POST /api/auth/login "" "{\"email\":\"in11.target@example.test\",\"password\":\"$password\"}"
+check "IN11 locked account cannot sign in" "$STATUS" 401
+call GET /api/admin/users "$in11_old_token"; check "IN11 locked access JWT rejected" "$STATUS" 401
+call PUT "/api/admin/users/$in11_target/account-status" "$token_adm" '{"accountStatus":"active"}'
+check "IN11 unlock" "$STATUS/$(field changed)" "200/True"
+call GET /api/admin/users "$in11_old_token"; check "IN11 unlock never revives sessions" "$STATUS" 401
+check "IN11 exact audit catalogue (no rows for reads/no-ops)" "$(psql_admin <<<"SELECT string_agg(action,',' ORDER BY action) FROM audit_logs WHERE target_reference='$in11_target';")" "user_locked,user_role_set_admin,user_role_set_instructor,user_role_set_learner,user_unlocked"
+call PUT "/api/admin/users/$admin_id/role" "$token_adm" '{"role":"Learner"}'
+check "IN11 self-change protection" "$STATUS" 409
+call GET /api/admin/users "$token_a"; check "IN11 learner refusal" "$STATUS" 403
+check "IN11 preserves immutable user fields" "$(psql_admin <<<"SELECT email||'/'||display_name FROM users WHERE id='$in11_target';")" "in11.target@example.test/IN11 target"
+
 echo "== no permission failure anywhere, and the matrix is unchanged"
 denials="$(docker logs "$backend" 2>&1 | count_permission_errors)"
 check "backend log entries reporting permission denied / SQLSTATE 42501" "$denials" 0

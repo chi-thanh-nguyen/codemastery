@@ -98,7 +98,7 @@ Approve §3's prerequisite slices first, then the table order.
 | CP-070 | CT30.posts / #146 | `CT30-POSTS-2026-11-15-r1` | §6.2 | CP-066 |
 | CP-071 | CT30.reports / #146 | `CT30-REPORTS-2026-11-15-r1` | §6.3 | CP-066 |
 | CP-072 | CT31.read / #147 | `CT31-READ-2026-11-15-r1` | §7.3 | CP-067; §3.4 |
-| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2` | §10.1 | CP-067, CP-068; CT01 r1 |
+| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2`; r3 amendment in §10.1 | §10.1 | CP-067, CP-068; CT01 r1 |
 | CP-074 | CT13.metrics / [#139](https://github.com/chi-thanh-nguyen/codemastery/issues/139) | `CT13-METRICS-2026-11-15-r1` | §13.1 | CP-011 CT22.progress r1 |
 | CP-075 | CT26.event / [#142](https://github.com/chi-thanh-nguyen/codemastery/issues/142) | `CT26-EVENT-2026-11-15-r1` | §9.1 | CP-015 CT21.authoring r1 |
 | CP-076 | CT27.subscription / #143 | `CT27-SUBSCRIPTION-2026-11-15-r2` | §9.2 | CP-069, CP-064; §§3.2, 3.3 |
@@ -698,10 +698,42 @@ public PageResponse<AdminUserView> searchUsers(String query, String role,
         String accountStatus, int page, int size);
 public UserChange changeRole(UUID userId, String newRole);
 public UserChange changeAccountStatus(UUID userId, String newStatus);
+public void requireUserForAdministration(UUID userId);
 public record AdminUserView(UUID userId, String email, String displayName, String role,
         String accountStatus) {}
 public record UserChange(AdminUserView user, boolean changed) {}
 ```
+
+**Effective amendment: `CT12-USER-2026-12-02-r3`.** Under the Project Leader's
+explicit full-scope implementation and contract-correction delegation for
+[PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334), r3 adds a
+transaction-scoped PostgreSQL advisory mutex, `pg_advisory_xact_lock(1129136468, 12)`,
+exclusive to Auth CT12.user mutations. Acquire it before discovering Administrator
+rows; issue the ordered row-lock SELECT as a **separate statement after mutex
+admission**, so READ COMMITTED observes promotions/demotions committed while waiting.
+The mutex remains held through account/session changes, audit insertion and commit
+or rollback. No session writer, read operation or other module acquires it.
+
+R2's row locks alone admit a membership cycle: a queued mutation's SELECT snapshots
+the old admin set; a lower-ID user is promoted before it resumes; a third mutation
+locks that new admin and waits on an old admin held by the queued mutation, which
+then waits on its newly promoted target. The PostgreSQL regression in PR #334
+reproduces the deadlock. Merely re-reading membership after the old locks would
+still acquire the new lower-ID row out of order. The mutex stabilizes membership
+before row-lock discovery without a schema change, broader privileges, stronger
+row locks, table-wide exclusion of ordinary Auth writes or application retries.
+It preserves r2's FOR NO KEY UPDATE protocol and every REST shape/protection;
+no residual deadlock risk is accepted. This supersedes only r2's sufficiency claim
+for changing admin membership; its remaining decisions and approval history stay.
+
+The same delegation adds `requireUserForAdministration`: an Administrator-only,
+credential-free existence check through Auth for stage-3 resource admission before
+body validation (§12). It takes no mutation locks; mutation still revalidates the
+target and actor under the locked protocol. IN11 JSON bodies use strict UTF-8: an
+explicit non-UTF-8 or unsupported charset is 415 at stage 2; malformed UTF-8 is 400
+at stage 4. This follows the existing streaming-parser convention without a new
+payload-size policy. Independent acceptance, protected integration and production
+operations remain outside this delegation.
 
 - **Authorization.** Each method first requires the current identity to be an
   active `admin` through CT01.identity; Admin's controller and service check it too.
@@ -713,8 +745,8 @@ public record UserChange(AdminUserView user, boolean changed) {}
   the existing API role vocabulary of `PublicUser` (ADR001 §11.3): `Learner`,
   `Instructor`, `Administrator`, mapped one to one; storage literals stay internal and
   in audit codes. **Status change.** `active` or `locked`. Same value → `changed = false`, nothing audited.
-- **Protections (r2).** An Administrator cannot change their own role or status
-  (409). Under concurrency, each mutation, before any other row lock or write, locks
+- **Protections (r3; r2 row-lock semantics retained).** An Administrator cannot change their own role or status
+  (409). Under concurrency, each mutation first acquires the r3 mutex and then, before any other row lock or write, locks
   every `admin` user row in `id` order and then the target row with
   **`FOR NO KEY UPDATE`** (one native statement each, as the existing
   `UserRepositoryImpl` locks; never `FOR UPDATE`), then, with new statements issued

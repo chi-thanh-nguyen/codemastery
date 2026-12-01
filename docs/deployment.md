@@ -620,6 +620,15 @@ This minimal compatibility record is retained because the required runtime-matri
 | `courses` (course) | SELECT, INSERT; UPDATE (id, title, description, prerequisite_description, publication_status, adaptive_enabled, adaptive_settings) | CO14 guarded atomic settings replacement for AD08; existing CO06/root operations retained |
 
 
+### CT17-P6-PRIVILEGES-2026-12-02-r20 — IN11 user administration (2 December 2026)
+
+Delegated by the Project Leader's PR #334 full-scope implementation instruction,
+within the CT17-P6 ceiling and extension procedure. No live provisioning is authorized.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `users` (auth) | SELECT, INSERT; UPDATE (password_hash, role, account_status) | Existing Auth consumers retained; CT12.user ordered FOR NO KEY UPDATE locks and targeted role/status writes. Email, display_name and id updates and DELETE remain prohibited. |
+
 ## Compatibility references
 
 <a id="phase-4-release-pipeline--23-november-2026"></a>

@@ -81,6 +81,11 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/{notificationId}/read"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/read-all"));
 
+    private static final RequestMatcher ADMIN_USER_OPERATIONS = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/users"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/users/{userId}/role"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/users/{userId}/account-status"));
+
     private static final RequestMatcher ADMIN_COURSE_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/admin/courses"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/admin/courses/{courseId}/publication"));
@@ -152,7 +157,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(corsSettings)))
                 .headers(headers -> headers.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
                         new OrRequestMatcher(NOTIFICATION_OPERATIONS, ATTEMPT_OPERATIONS,
-                                ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
+                                ADMIN_USER_OPERATIONS, ADMIN_COURSE_OPERATIONS, MODERATION_OPERATIONS,
                                 ADAPTIVE_SETTINGS_OPERATIONS, CT33_OPERATIONS),
                         (request, response) -> response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"))))
                 .exceptionHandling(exceptions -> exceptions
@@ -180,6 +185,7 @@ public class SecurityConfig {
                         // (stage 3), which AuditLogService decides before any lookup. Other methods stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/admin/audit-logs").authenticated()
                         // ADR012 §12: authentication before input validation; Admin owns stage-3 role checks.
+                        .requestMatchers(ADMIN_USER_OPERATIONS).authenticated()
                         .requestMatchers(ADMIN_COURSE_OPERATIONS).authenticated()
                         .requestMatchers(MODERATION_OPERATIONS).authenticated()
                         // CT21.authoring (ADR006 §5): self Instructor; the Learner Lesson read is self Learner.
@@ -289,7 +295,7 @@ public class SecurityConfig {
         return new org.springframework.boot.servlet.filter.OrderedFormContentFilter() {
             @Override protected boolean shouldNotFilter(jakarta.servlet.http.HttpServletRequest request) {
                 return MATERIAL_OPERATIONS.matches(request) || ASSIGNMENT_OPERATIONS.matches(request)
-                        || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
+                        || ADMIN_USER_OPERATIONS.matches(request) || ADMIN_COURSE_OPERATIONS.matches(request) || MODERATION_OPERATIONS.matches(request);
             }
         };
     }

@@ -1,6 +1,18 @@
 package com.codemastery.modules.auth.application.service;
 
 import com.codemastery.modules.auth.domain.model.Role;
+import com.codemastery.common.api.PageResponse;
+import com.codemastery.common.exception.BusinessRuleException;
+import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.modules.auth.domain.repository.UserRepository.DirectoryUser;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.sql.Connection;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import com.codemastery.modules.auth.domain.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** Approved CT01.identity reads; security principal adaptation stays in Auth infrastructure. */
+/** Approved CT01.identity reads and CT12.user administration; principal adaptation stays in Auth infrastructure. */
 @Service
 public class UserAccountService {
 
@@ -87,6 +99,110 @@ public class UserAccountService {
         }
         return Map.copyOf(summaries);
     }
+
+    /** CT12.user directory reads share the caller's REPEATABLE READ snapshot. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<AdminUserView> searchUsers(String query, String role, String accountStatus, int page, int size) {
+        requireActiveAdministrator();
+        if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Connection.TRANSACTION_REPEATABLE_READ)) {
+            throw new IllegalStateException("User search requires a read-only REPEATABLE READ snapshot");
+        }
+        PageResponse.validateRequest(page, size);
+        validateDirectoryText(query);
+        if (role != null && !Set.of("learner", "instructor", "admin").contains(role)
+                || accountStatus != null && !Set.of("active", "locked").contains(accountStatus)) {
+            throw new BusinessRuleException("Invalid user filter");
+        }
+        String text = query == null ? null : query.strip();
+        if (text != null && text.isEmpty()) text = null;
+        long total = users.countUsers(text, role, accountStatus);
+        return new PageResponse<>(users.searchUsers(text, role, accountStatus, (long) page * size, size)
+                .stream().map(UserAccountService::view).toList(), page, size, total);
+    }
+
+    /** Stage-3 read admission only; mutation repeats all decisions under its locks. */
+    @Transactional(readOnly = true)
+    public void requireUserForAdministration(UUID userId) {
+        requireActiveAdministrator();
+        target(userId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+    public UserChange changeRole(UUID userId, String newRole) {
+        return change(userId, newRole, true);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+    public UserChange changeAccountStatus(UUID userId, String newStatus) {
+        return change(userId, newStatus, false);
+    }
+
+    private UserChange change(UUID userId, String value, boolean roleChange) {
+        CurrentIdentity actor = requireCurrentIdentity();
+        if (actor.role() != IdentityRole.ADMINISTRATOR) throw new AccessDeniedException("Access denied");
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),
+                        Connection.TRANSACTION_READ_COMMITTED)) {
+            throw new IllegalStateException("User administration requires a READ COMMITTED write transaction");
+        }
+        Objects.requireNonNull(userId, "userId");
+        users.lockAdministratorRows();
+        users.lockAdministrationTarget(userId);
+        // Fresh JDBC projections after both lock statements; no first-level entity cache.
+        requireActiveAdministrator();
+        DirectoryUser target = target(userId);
+        if (value == null || !(roleChange ? Set.of("learner", "instructor", "admin")
+                : Set.of("active", "locked")).contains(value)) throw new BusinessRuleException("Invalid user change");
+        if (actor.userId().equals(userId)) throw new BusinessRuleException(HttpStatus.CONFLICT, "Cannot change your own account");
+        boolean changed = !value.equals(roleChange ? target.role() : target.accountStatus());
+        if (!changed) return new UserChange(view(target), false);
+        if (target.role().equals("admin") && target.accountStatus().equals("active")
+                && (roleChange ? !value.equals("admin") : value.equals("locked"))
+                && users.countActiveAdministrators() <= 1) {
+            throw new BusinessRuleException(HttpStatus.CONFLICT, "An active Administrator must remain");
+        }
+        if (roleChange) users.updateRole(userId, value);
+        else {
+            users.updateAccountStatus(userId, value);
+            if (value.equals("locked")) users.revokeRefreshSessionsOfUser(userId, Instant.now().truncatedTo(ChronoUnit.MICROS));
+        }
+        return new UserChange(view(target(userId)), true);
+    }
+
+    private void requireActiveAdministrator() {
+        CurrentIdentity actor = requireCurrentIdentity();
+        if (actor.role() != IdentityRole.ADMINISTRATOR) throw new AccessDeniedException("Access denied");
+        DirectoryUser stored = users.directoryUser(actor.userId()).orElse(null);
+        if (stored == null || !stored.role().equals("admin") || !stored.accountStatus().equals("active")) {
+            throw new AccessDeniedException("Access denied");
+        }
+    }
+
+    private DirectoryUser target(UUID userId) {
+        return users.directoryUser(Objects.requireNonNull(userId)).orElseThrow(
+                () -> new ResourceNotFoundException("User not found"));
+    }
+
+    private static void validateDirectoryText(String text) {
+        if (text == null) return;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == 0 || Character.isLowSurrogate(c)
+                    || Character.isHighSurrogate(c) && (++i == text.length() || !Character.isLowSurrogate(text.charAt(i)))) {
+                throw new BusinessRuleException("Invalid query");
+            }
+        }
+    }
+
+    private static AdminUserView view(DirectoryUser user) {
+        return new AdminUserView(user.userId(), user.email(), user.displayName(), user.role(), user.accountStatus());
+    }
+
+    public record AdminUserView(UUID userId, String email, String displayName, String role, String accountStatus) {}
+    public record UserChange(AdminUserView user, boolean changed) {}
 
     public record UserSummary(UUID userId, String displayName, String role) {}
 }
