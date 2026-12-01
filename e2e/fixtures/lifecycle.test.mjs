@@ -998,3 +998,41 @@ print(json.dumps(l.group_members(4242)))`;
         assert.equal(readRecord(checkout.key).state, 'complete');
     });
 });
+
+describe('FE26 persistence witness worker admission', () => {
+    test('admits only a live worker of this canonical checkout and refuses forged or stale hand-downs', () => {
+        const checkout = fakeCheckout('witness-admission');
+        const moduleUrl = pathToFileURL(join(here, 'host-identity.mjs')).href;
+        const probe = `
+            import assert from 'node:assert/strict';
+            import { admittedWorkerRecord, processIdentity, processGroup } from ${JSON.stringify(moduleUrl)};
+            const checkout = ${JSON.stringify(checkout.root)};
+            assert.equal(admittedWorkerRecord(checkout).state, 'active');
+            const denied = options => assert.throws(() => admittedWorkerRecord(checkout, options));
+            denied({ env: {} });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_FENCE: '999999' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_INVENTORY: '/tmp/forged-inventory.json' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_RUN_ID: 'cm-e2e-wrong-run' } });
+            denied({ env: { ...process.env, CODEMASTERY_E2E_SUPERVISOR: '1' } });
+            denied({ ppid: 1 });
+            denied({ identity: pid => ({ ...processIdentity(pid), birth: 'reused-pid' }) });
+            denied({ identity: pid => ({ ...processIdentity(pid), reliable: false }) });
+            denied({ host: () => ({ boot: 'another-boot' }) });
+            denied({ group: () => ({ reliable: false, members: [] }) });
+            denied({ group: () => ({ reliable: true, members: [] }) });
+            assert.ok(processGroup(process.ppid).reliable);
+            console.log('WITNESS_ADMISSION_OK');
+        `;
+        const runner = `
+            import { spawnSync } from 'node:child_process';
+            import { confirmRecordedWriter } from ${JSON.stringify(moduleUrl)};
+            await confirmRecordedWriter(process.env.CODEMASTERY_E2E_INVENTORY, 'runner');
+            const child = spawnSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(probe)}], { encoding: 'utf8' });
+            process.stdout.write(child.stdout); process.stderr.write(child.stderr); process.exitCode = child.status ?? 1;
+        `;
+        const result = coordinate(checkout, ['run', '--', process.execPath, '--input-type=module', '-e', runner]);
+        assert.equal(result.status, 0, result.stderr + result.stdout);
+        assert.match(result.stdout, /WITNESS_ADMISSION_OK/);
+        assert.equal(readRecord(checkout.key).state, 'complete');
+    });
+});

@@ -269,8 +269,12 @@ readback checks the five-skill topology, ten-question bank and eleven published
 Quizzes. Oracles bind mastery, Test-out completion, guidance and practice to the
 authored identities and fixed contract reasons, including the absent-Medium fallback.
 Skip checks distinguish API projections from direct counts in a read-only PostgreSQL
-transaction, admitted through the lifecycle inventory, pinned daemon and labelled
-run-owned container. SQL never provisions or modifies learner state. Profiles use
+transaction after canonical checkout/registry, live coordinator/runner/worker, fence,
+pinned local daemon and immutable container checks. These checks establish resource
+ownership. The Leader-authorized exception in [PR #298](https://github.com/chi-thanh-nguyen/codemastery/pull/298)
+to CT19's direct-SQL restriction is
+limited to CT35 A-3's read-only counts on this disposable PostgreSQL; it permits no
+learner-state provisioning or writes. Profiles use
 Playwright-owned contexts and the production sign-out/sign-in flow.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 

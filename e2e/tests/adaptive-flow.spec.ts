@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { inventoryPath, readInventory } from '../fixtures/run-inventory.mjs';
+import { admittedWorkerRecord } from '../fixtures/host-identity.mjs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { makeDocker } from '../fixtures/stack-recovery.mjs';
 import type { MasteryMapResponse, MasteryStateCode, AdaptiveGuidanceResponse } from '../../frontend/src/features/mastery/types/masteryTypes';
 import type { CourseProgress, PracticeRecommendationResponse } from '../../frontend/src/features/learning/types/learningTypes';
@@ -926,22 +928,28 @@ async function expectAdaptiveGuidance(page: Page, fx: AdaptiveCourseFixture, sta
 
 /** Read-only persistence witness, using CT34's existing trusted inventory and exact resource IDs.
  * Credentials stay inside the run's PostgreSQL container; no state is provisioned through SQL. */
-function adaptivePersistenceCounts(courseId: string, learnerId: string) {
+function adaptivePersistenceAccess() {
     expect(target.fixture).toBe(true);
-    for (const id of [courseId, learnerId]) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    const file = inventoryPath();
-    expect(file, 'lifecycle inventory is required for persistence reads').toBeTruthy();
-    const record = readInventory(file!);
-    expect(record).toMatchObject({ state: 'active', runId: process.env.CODEMASTERY_E2E_RUN_ID, lockKey: process.env.CODEMASTERY_E2E_LOCK_KEY,
-        fence: Number(process.env.CODEMASTERY_E2E_FENCE), ownerUid: process.getuid!() });
+    const checkout = dirname(dirname(fileURLToPath(import.meta.url)));
+    const record = admittedWorkerRecord(checkout);
     const postgres = record.intents.filter((intent: { kind: string; role?: string }) => intent.kind === 'container' && intent.role === 'postgres');
     expect(postgres).toHaveLength(1);
+    expect(postgres[0]).toMatchObject({ state: 'created', name: `${record.runId}-postgres`, volumes: 'recorded' });
+    expect(postgres[0].dockerId).toMatch(/^[0-9a-f]{64}$/);
+    expect(record.docker.endpoint).toMatch(/^(unix|npipe):\/\//);
     const docker = makeDocker(record.docker.endpoint, 10_000);
     const daemon = docker(['info', '--format', '{{.ID}}']);
     expect(daemon.ok).toBe(true); expect(daemon.stdout.trim()).toBe(record.docker.daemonId);
-    const inspected = docker(['inspect', '--type', 'container', postgres[0].dockerId, '--format', '{{json .Config.Labels}}']);
+    const inspected = docker(['inspect', '--type', 'container', postgres[0].dockerId, '--format', '{"Id":{{json .Id}},"Name":{{json .Name}},"State":{"Running":{{json .State.Running}}},"Config":{"Labels":{{json .Config.Labels}}}}']);
     expect(inspected.ok).toBe(true);
-    expect(JSON.parse(inspected.stdout)).toMatchObject({ 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': record.runId, 'codemastery.e2e.owner': String(record.ownerUid) });
+    expect(JSON.parse(inspected.stdout)).toMatchObject({ Id: postgres[0].dockerId, Name: `/${record.runId}-postgres`, State: { Running: true },
+        Config: { Labels: { 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': record.runId, 'codemastery.e2e.owner': String(record.ownerUid) } } });
+    return { record, docker, containerId: postgres[0].dockerId, checkout };
+}
+
+function adaptivePersistenceCounts(courseId: string, learnerId: string) {
+    for (const id of [courseId, learnerId]) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    const { record, docker, containerId, checkout } = adaptivePersistenceAccess();
     const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: record.docker.endpoint }; delete env.DOCKER_CONTEXT;
     const query = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
         SET LOCAL statement_timeout = '5s';
@@ -951,13 +959,15 @@ function adaptivePersistenceCounts(courseId: string, learnerId: string) {
           'progress', (SELECT count(*) FROM lesson_progress p JOIN enrollments e ON e.id=p.enrollment_id WHERE e.user_id='${learnerId}' AND e.course_id='${courseId}'),
           'recommendations', (SELECT count(*) FROM path_recommendations r JOIN enrollments e ON e.id=r.enrollment_id WHERE e.user_id='${learnerId}' AND e.course_id='${courseId}')
         ); ROLLBACK;`;
-    const result = spawnSync('docker', ['exec', '-i', postgres[0].dockerId, 'sh', '-c',
+    expect(admittedWorkerRecord(checkout).fence).toBe(record.fence);
+    const result = spawnSync('docker', ['exec', '-i', containerId, 'sh', '-c',
         'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
     { env, input: query, encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 });
     expect(result.status, 'read-only counts from the lifecycle-owned PostgreSQL').toBe(0);
     // Recheck identity after the observation, rather than accepting a changed daemon.
     const after = docker(['info', '--format', '{{.ID}}']);
     expect(after.ok).toBe(true); expect(after.stdout.trim()).toBe(record.docker.daemonId);
+    expect(admittedWorkerRecord(checkout).fence).toBe(record.fence);
     return JSON.parse(result.stdout) as { masteries: number; attempts: number; progress: number; recommendations: number };
 }
 
@@ -970,6 +980,7 @@ const adaptivePageErrors = new WeakMap<Page, string[]>();
 test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
     test.beforeEach(({ page }) => {
         test.skip(!target.fixture, 'CT35 requires this lifecycle-owned disposable stack; external targets receive no fixture mutations.');
+        adaptivePersistenceAccess();
         expect(target.instructor).not.toBeNull();
         test.setTimeout(300_000);
         const errors: string[] = [];
@@ -1047,7 +1058,18 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         });
         const skip = page.getByRole('link', { name: 'Skip and start from the beginning', exact: true });
         await expect(skip).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
+        const visit = [
+            ['GET', `/courses/${fx.courseId}/mastery-map`],
+            ['GET', `/courses/${fx.courseId}/adaptive-guidance`],
+            ['GET', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}/practice-recommendation`],
+            ['GET', `/lessons/${fx.lessons[0].id}/discussion`],
+            ['PUT', `/courses/${fx.courseId}/resume`],
+        ].map(([method, path]) => page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === `/api${path}`));
         await skip.click();
+        for (const response of await Promise.all(visit)) {
+            expect(response.status()).toBe(200);
+            expect(await response.finished()).toBeNull();
+        }
         await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
         await expect(page.getByRole('article').getByText('Content for E1 Conditionals.', { exact: true })).toBeVisible();
         await page.goto(`/courses/${fx.courseId}/learn`);
@@ -1063,6 +1085,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         expect(after).toEqual(before);
         const persisted = adaptivePersistenceCounts(fx.courseId, c.learnerId);
         expect(persisted).toEqual(empty);
+        expect(writes).toContainEqual({ method: 'PUT', path: `/api/courses/${fx.courseId}/resume` });
         expect(writes.every(write => write.method === 'PUT' && write.path === `/api/courses/${fx.courseId}/resume`)).toBe(true);
         const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `/courses/${fx.courseId}/quizzes/${fx.placementQuizId}/attempts?page=0&size=100`, c.headers);
         expect(history).toMatchObject({ totalElements: 0, content: [] });
@@ -1104,7 +1127,16 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                 await expectNoPageOverflow(page);
                 const practice = page.getByRole('link', { name: 'Start practice', exact: true });
                 await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
+                const attemptPosts: string[] = [];
+                const observeAttempt = (r: import('@playwright/test').Request) => {
+                    if (r.method() === 'POST' && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`) attemptPosts.push(r.method());
+                };
+                page.on('request', observeAttempt);
+                const introHistory = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`);
                 await practice.click();
+                const introResponse = await introHistory;
+                expect(introResponse.status()).toBe(200);
+                expect(await introResponse.finished()).toBeNull();
                 await expect(page).toHaveURL(`${target.base}${course}/quizzes/${quiz.id}`);
                 await expect(page.getByRole('heading', { name: quiz.title, exact: true })).toBeVisible();
                 await expect(page.getByRole('button', { name: 'Start quiz', exact: true })).toBeEnabled();
@@ -1112,6 +1144,8 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                 const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `${course}/quizzes/${quiz.id}/attempts?page=0&size=100`, learner.headers);
                 expect(history).toMatchObject({ totalElements: 0, content: [] });
                 await expectNoPageOverflow(page);
+                expect(attemptPosts, 'Opening the practice intro must send no Attempt POST').toEqual([]);
+                page.off('request', observeAttempt);
                 evidence.push({ learnerId: learner.learnerId, profile: profile.label, recommendation, history });
             }
             await signOut(page, learner.account);
