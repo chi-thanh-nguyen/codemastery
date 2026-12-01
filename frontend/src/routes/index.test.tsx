@@ -1425,3 +1425,45 @@ describe('FE12 production Mastery Map and FE09 diagnostic activation', () => {
         expect(requested()).toContain(`/api/courses/${id}/quizzes/${skillId}/attempts`); expect(fetcher.mock.calls.filter(([url, init]) => new URL(url).pathname.includes('/quizzes/') && (init as RequestInit | undefined)?.method !== 'GET')).toEqual([]);
     });
 });
+
+describe('FE09 live route composition',()=>{
+    const first='00000000-0000-4000-8000-000000000051',second='00000000-0000-4000-8000-000000000052',skill='00000000-0000-4000-8000-000000000053',quiz='00000000-0000-4000-8000-000000000054';
+    let offered:boolean,enabled:boolean,mapEnabled:boolean,historyReads:number;
+    function install(){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
+        const u=new URL(url),p=u.pathname;
+        if(p==='/api/me/notifications/unread-count')return json({unreadCount:0});
+        if(p===`/api/courses/${id}`)return json({...detail,syllabus:[{id,title:'Chapter',position:1,lessons:[{id:first,title:'First canonical',position:1},{id:second,title:'Second target',position:2}]}]});
+        if(p===`/api/courses/${id}/progress`)return json({courseId:id,title:course.title,membershipStatus:'active',completedLessons:0,totalLessons:2,progressPercentage:0,isComplete:false,nextLessonId:first,lessons:[first,second].map(lessonId=>({lessonId,completed:false,masterySkipped:false}))});
+        if(p===`/api/courses/${id}/resume`)return json({courseId:id,resumeLessonId:second,nextLessonId:second});
+        if(p===`/api/courses/${id}/mastery-map`)return json({courseId:id,learnerId:id,adaptiveEnabled:mapEnabled,skills:[{id:skill,name:'Server skill',description:null,state:offered?'unknown':'learning',prerequisiteSkillIds:[],relatedLessonIds:[first,second],latestScore:offered?null:65,latestAssessedAt:offered?null:'2026-10-24T10:00:00Z'}]});
+        if(p===`/api/courses/${id}/adaptive-guidance`)return json({courseId:id,adaptiveEnabled:enabled,placementOffered:enabled&&offered,placementQuizId:enabled&&offered?quiz:null,currentRecommendation:enabled&&!offered?{type:'continue',targetLessonId:second,reason:'Server guidance verbatim',recommendedAt:'2026-10-24T10:00:00Z',targetCompleted:false}:null,lessons:[first,second].map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))});
+        if(p.endsWith('/practice-recommendation'))return json({courseId:id,lessonId:p.split('/').at(-2),adaptiveEnabled:enabled,recommendation:enabled&&!offered?{quizId:quiz,quizTitle:'Server practice',difficulty:'medium',targetDifficulty:'medium',fallback:false,skillId:skill,skillName:'Server skill',skillState:'learning',reason:'Verbatim practice'}:null});
+        if(p===`/api/courses/${id}/lessons/${first}`)return json({id:first,courseId:id,chapterId:id,title:'First canonical',contentMarkdown:'Actual production reader',materials:[]});
+        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe('1');return json({content:[],page:0,size:1,totalElements:0,totalPages:0});}
+        return json({},404);
+    });}
+    beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
+    it('S7 reads guidance once through route composition and practice for its visible target, preserving native hrefs',async()=>{
+        await mount('/courses');await login();install();await go(`/courses/${id}/learn`);
+        expect(host.textContent).toContain('Server guidance verbatim');expect(host.textContent).toContain('Server practice');
+        expect(host.querySelector('a[href$="/quizzes/'+quiz+'"]')?.textContent).toContain('Start practice');expect(host.querySelector('a[href$="/mastery"]')).not.toBeNull();
+        const links=[...host.querySelectorAll<HTMLAnchorElement>('a')];const practice=links.find(a=>a.textContent?.includes('Start practice'))!;
+        const before=location.pathname;let native=true;await act(async()=>{native=practice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));});expect(native).toBe(true);expect(location.pathname).toBe(before);
+        expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/adaptive-guidance'))).toHaveLength(1);
+        expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/practice-recommendation')).at(-1)![0]).toContain(`/lessons/${second}/`);
+        expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // Only the explicit login.
+    });
+    it('S7 placement Skip follows progress canonical next, saves no preference and offers again on a later visit',async()=>{
+        await mount('/courses');await login();offered=true;install();await go(`/courses/${id}/learn`);
+        expect(host.querySelector('a[href$="/diagnostic"]')?.textContent).toBe('Start diagnostic');
+        const skip=[...host.querySelectorAll<HTMLAnchorElement>('a')].find(a=>a.textContent==='Skip and start from the beginning')!;expect(skip.getAttribute('href')).toBe(`/courses/${id}/lessons/${first}`);
+        const storage=[localStorage.length,sessionStorage.length];fetcher.mockClear();await act(async()=>skip.click());expect(location.pathname).toBe(`/courses/${id}/lessons/${first}`);expect(host.textContent).toContain('Actual production reader');
+        expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);expect([localStorage.length,sessionStorage.length]).toEqual(storage);
+        await go(`/courses/${id}/learn`);expect(host.textContent).toContain('Take a short placement diagnostic');await click('Start diagnostic');expect(location.pathname).toBe(`/courses/${id}/diagnostic`);expect(historyReads).toBe(1);
+        expect(fetcher.mock.calls.some(([,init])=>init?.method==='POST')).toBe(false);
+    });
+    it('mixed adaptive flags fail advisory composition without preventing canonical course access',async()=>{
+        await mount('/courses');await login();mapEnabled=false;install();await go(`/courses/${id}/learn`);
+        expect(host.textContent).toContain('First canonical');expect(host.textContent).toContain("Couldn't load course skills");expect(host.textContent).not.toContain('Server guidance verbatim');expect(host.textContent).not.toContain('Server practice');
+    });
+});
