@@ -84,7 +84,7 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                         <TileTitleLink component="h3" href={continueLesson.href} onClick={continueLesson.onResume}>{continueLesson.lessonTitle}</TileTitleLink>
                         {continueLesson.visitedAt && <VisitedTime instant={continueLesson.visitedAt} />}
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}><Typography sx={{ fontWeight: 600 }}>Resume</Typography><CircleAffordance icon="play" emphasis="primary" /></Box>
-                        {continueLesson.titleError && <TileLayer><Alert severity="warning" action={<Button onClick={continueLesson.onRetryTitles}>Try again</Button>}>Couldn't load lesson titles. You can still resume.</Alert></TileLayer>}
+                        {continueLesson.titleError && <TileLayer><Alert severity="warning" action={<Button onClick={continueLesson.onRetryTitles}>Try again</Button>}>Couldn't load lesson titles. Try the saved lesson link.</Alert></TileLayer>}
                     </Tile> : <EmptyView compact icon="book" headingLevel="h3" title="Nothing in progress" message="Open a course to start its first lesson." />}
         </Box>}
         <Box component="section" aria-labelledby="home-courses">

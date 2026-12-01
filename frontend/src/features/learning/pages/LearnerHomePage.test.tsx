@@ -90,6 +90,8 @@ it('pending resume, recommendation and progress have independent loading states 
 it.each(['failure','missing Lesson'])('keeps approved fallback and native resume target on syllabus %s; retry only enriches titles', async mode => {
     handlers.set(`/api/courses/${c}`, () => mode === 'failure' ? json({},503) : json({...course,syllabus:[]})); await mount();
     const tile = section('Continue learning'); expect(tile.textContent).toContain('Pick up where you left off'); expect(tile.textContent).not.toContain('Continue course'); expect(tile.textContent).not.toContain('Lesson 1'); expect(tile.textContent).not.toContain(course.title);
+    expect(tile.textContent).toContain("Couldn't load lesson titles. Try the saved lesson link.");
+    expect(tile.textContent).not.toContain('You can still resume.');
     const link = tile.querySelector('a')!; expect(link.getAttribute('href')).toBe(`/courses/${c}/lessons/${l}`);
     const modified = new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}); await act(async()=>link.dispatchEvent(modified)); expect(modified.defaultPrevented).toBe(false);
     handlers.set(`/api/courses/${c}`,()=>json(course)); await click('Try again',tile); expect(section('Continue learning').textContent).toContain('Actual resumed lesson'); expect(calls('/me/resume')).toHaveLength(1); expect(calls(`/courses/${c}`)).toHaveLength(2);
