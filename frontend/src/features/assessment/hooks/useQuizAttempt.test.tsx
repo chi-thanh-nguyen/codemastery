@@ -52,12 +52,12 @@ it('session-generation replacement rejects callbacks before render and continuat
 it('attempt change isolates late read and local answers',async()=>{const old=deferred<B3AttemptRead>();vi.mocked(api.readQuizAttempt).mockReturnValueOnce(old.promise).mockResolvedValue({...attempt,attemptId:b});await mount();await mount(b);await act(async()=>old.resolve(attempt));expect(hook.attempt?.attemptId).toBe(b);expect(hook.localAnswers[x]).toEqual([false,false]);});
 it('unknown submission outcome reads before any further deliberate write',async()=>{await mount();vi.mocked(api.submitQuizAttempt).mockRejectedValueOnce(new ApiError('network','unknown'));const read=deferred<B3AttemptRead>();vi.mocked(api.readQuizAttempt).mockReturnValueOnce(read.promise);let pending:Promise<unknown>;await act(async()=>{pending=hook.submit();});expect(hook.saveState).toBe('Checking');const count=vi.mocked(api.saveQuizAnswers).mock.calls.length;await act(async()=>hook.submit());expect(api.saveQuizAnswers).toHaveBeenCalledTimes(count);await act(async()=>{read.resolve(result);await pending!;});expect(hook.submittedResult).toEqual(result);expect(api.submitQuizAttempt).toHaveBeenCalledOnce();});
 it('known atomic 500 allows only a deliberate retry with another final save',async()=>{await mount();vi.mocked(api.submitQuizAttempt).mockRejectedValueOnce(new ApiError('http','rollback',500));await act(async()=>hook.submit());expect(api.readQuizAttempt).toHaveBeenCalledOnce();expect(hook.submitError).toContain('saved answers are kept');await act(async()=>hook.submit());expect(api.saveQuizAnswers).toHaveBeenCalledTimes(2);expect(api.submitQuizAttempt).toHaveBeenCalledTimes(2);});
-it.each([401,403,404])('denied save %s purges answers and never continues',async status=>{await mount();await edit();vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http','denied',status));await act(async()=>hook.flushSavePoint());expect(hook.saveState).toBe('No access');expect(hook.localAnswers).toEqual({});expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
+it.each([401,403,404])('denied save %s purges answers and never continues',async status=>{await mount();await edit();vi.mocked(api.saveQuizAnswers).mockImplementationOnce(async()=>{if(status===401)lifetime.abort();throw new ApiError('http','denied',status);});await act(async()=>hook.flushSavePoint());expect(hook.saveState).toBe('No access');expect(hook.localAnswers).toEqual({});expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
 it('same identity cannot extend its deadline through a later read',async()=>{await mount();vi.mocked(api.readQuizAttempt).mockResolvedValue({...attempt,expiresAt:'2026-11-29T00:06:00Z'});await act(async()=>hook.checkAgain());expect(hook.saveState).toBe('Check failed');expect(hook.attempt?.expiresAt).toBe(attempt.expiresAt);});
 
 it('reconciliation choices cannot apply an unseen newer edit through a stale callback',async()=>{await mount();await edit();vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('network','unknown'));await act(async()=>hook.flushSavePoint());expect(hook.saveState).toBe('Reconcile');const stale=hook.reconcileUseServer;await edit([false,true]);await act(async()=>stale());expect(hook.saveState).toBe('Reconcile');expect(hook.localAnswers[x]).toEqual([false,true]);});
 it('a submitted result including selections is purged synchronously with its session',async()=>{await mount();await act(async()=>hook.submit());expect(hook.submittedResult).not.toBeNull();await act(async()=>lifetime.abort());expect(hook.submittedResult).toBeNull();expect(hook.localAnswers).toEqual({});});
-it.each([401,403,404])('a denied mandatory final save %s retains No access without another read or POST',async status=>{await mount();vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http','denied',status));await act(async()=>hook.submit());expect(hook.saveState).toBe('No access');expect(hook.localAnswers).toEqual({});expect(api.readQuizAttempt).toHaveBeenCalledOnce();expect(api.submitQuizAttempt).not.toHaveBeenCalled();});
+it.each([401,403,404])('a denied mandatory final save %s retains No access without another read or POST',async status=>{await mount();vi.mocked(api.saveQuizAnswers).mockImplementationOnce(async()=>{if(status===401)lifetime.abort();throw new ApiError('http','denied',status);});await act(async()=>hook.submit());expect(hook.saveState).toBe('No access');expect(hook.localAnswers).toEqual({});expect(api.readQuizAttempt).toHaveBeenCalledOnce();expect(api.submitQuizAttempt).not.toHaveBeenCalled();});
 it('a terminal attempt is freshly read again on every mount instead of trusting a cached result',async()=>{vi.mocked(api.readQuizAttempt).mockResolvedValue(result);await mount();expect(hook.submittedResult).toEqual(result);await act(async()=>root.render(null));await mount();expect(api.readQuizAttempt).toHaveBeenCalledTimes(2);expect(hook.submittedResult).toEqual(result);});
 
 it.each(['initial', 'read', 'save', 'final', 'submit'] as const)('denied %s purges question content and remains denied after expiry and stale callbacks', async stage => {
@@ -213,4 +213,27 @@ it.each(['course', 'quiz'] as const)('invalid %s creates no session-owned listen
     await mount(a, identity === 'course' ? 'bad' : c, identity === 'quiz' ? 'bad' : q);
     expect(add.mock.calls.filter(([name]) => name === 'abort')).toHaveLength(0); expect(api.readQuizAttempt).not.toHaveBeenCalled();
     expect(hook.loadErrorStatus).toBe(400); add.mockRestore();
+});
+
+it('an old-bearer 401 preserves local answers, reconciles by read and never replays save or submit', async () => {
+    await mount(); await edit();
+    vi.mocked(api.saveQuizAnswers).mockRejectedValueOnce(new ApiError('http', 'Authentication failed.', 401));
+    await act(async () => hook.flushSavePoint());
+    expect(auth.isCurrent(generation)).toBe(true); expect(lifetime.signal.aborted).toBe(false);
+    expect(hook.attempt?.attemptId).toBe(a); expect(hook.localAnswers[x]).toEqual([true, false]);
+    expect(hook.saveState).toBe('Reconcile'); expect(api.readQuizAttempt).toHaveBeenCalledTimes(2);
+    expect(api.saveQuizAnswers).toHaveBeenCalledOnce(); expect(api.submitQuizAttempt).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1000)); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+});
+
+it('a superseded-bearer submission 401 is a confirmed refusal with read recovery and no replay', async () => {
+    await mount(); await edit();
+    vi.mocked(api.submitQuizAttempt).mockRejectedValueOnce(new ApiError('http', 'Authentication failed.', 401));
+    await act(async () => hook.submit());
+    expect(auth.isCurrent(generation)).toBe(true); expect(hook.localAnswers[x]).toEqual([true, false]);
+    expect(hook.submitError).toContain('submission request was not authenticated');
+    expect(hook.submitError).not.toContain("couldn't confirm whether"); expect(hook.submittedResult).toBeNull();
+    expect(api.readQuizAttempt).toHaveBeenCalledTimes(2); expect(api.saveQuizAnswers).toHaveBeenCalledOnce();
+    expect(api.submitQuizAttempt).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1000)); expect(api.submitQuizAttempt).toHaveBeenCalledOnce();
 });

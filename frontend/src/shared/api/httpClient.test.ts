@@ -145,7 +145,7 @@ describe('CT16 HTTP boundary', () => {
     it('suppresses stale feature operations and invalidates only current authenticated 401', async () => {
         const { access } = sessionAccess(); fetcher.mockResolvedValue(json(null, 401));
         await expect(createHttpClient('https://api.test', access)('/courses', operation())).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).not.toHaveBeenCalled();
-        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).toHaveBeenCalledExactlyOnceWith(1);
+        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).toHaveBeenCalledExactlyOnceWith(1, 'synthetic-session');
         await expect(createHttpClient('https://api.test')('/courses', operation({ isCurrent: () => false }))).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).toHaveBeenCalledTimes(2);
     });
 });
@@ -250,7 +250,7 @@ describe('explicit no-content mode', () => {
         const { access, logout } = sessionAccess(), send = createHttpClient('https://api.test', access);
         fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
         await expect(send('/courses/a', noContent({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 });
-        expect(access.invalidate).toHaveBeenCalledWith(1);
+        expect(access.invalidate).toHaveBeenCalledWith(1, 'synthetic-session');
         const second = sessionAccess(); let finish!: (response: Response) => void;
         fetcher.mockReturnValueOnce(new Promise<Response>((done) => { finish = done; }));
         const pending = createHttpClient('https://api.test', second.access)('/courses/a', noContent({ auth: 'authenticated' }));

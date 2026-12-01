@@ -15,7 +15,9 @@ interface Snapshot {
 const records = new Map<string, AttemptRecord>();
 const equal = (a: Answers, b: Answers) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => a[k].length === b[k]?.length && a[k].every((v, i) => v === b[k][i]));
 const fromAttempt = (a: B3Attempt): Answers => Object.fromEntries(a.questions.map(q => [q.questionId, [...q.selectedOptions]]));
-const noAccess = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 401);
+// Current-bearer 401 ends the provider session. A 401 still owned by this session
+// belongs to a superseded bearer; preserve answers and use read reconciliation.
+const noAccess = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404);
 const writable = (s: SaveMachineState) => s === 'Saved' || s === 'Pending' || s === 'Saving';
 
 /** Document-owned operation state. A view subscription is deliberately shorter than a dispatched save. */
@@ -209,8 +211,9 @@ class AttemptRecord {
             if (noAccess(e)) this.deny();
             else {
                 const finalFailure = e instanceof Error && e.message === 'final-save';
+                const refusedBearer = e instanceof ApiError && e.kind === 'http' && e.status === 401;
                 needsCheck = needsCheck || !(e instanceof ApiError && e.status === 500 && e.kind === 'http');
-                this.publish({ submitError: finalFailure ? "We couldn't save your answers, so the quiz wasn't submitted. Your answers are still on this page." : needsCheck ? "We couldn't confirm whether the quiz was submitted. Check the attempt before submitting again." : 'Something went wrong on our side. Your saved answers are kept. Try submitting again.', saveState: this.expired() ? 'Time is up' : needsCheck ? 'Check failed' : 'Saved' });
+                this.publish({ submitError: finalFailure ? "We couldn't save your answers, so the quiz wasn't submitted. Your answers are still on this page." : refusedBearer ? 'The submission request was not authenticated. Your answers are kept. Check the attempt before submitting again.' : needsCheck ? "We couldn't confirm whether the quiz was submitted. Check the attempt before submitting again." : 'Something went wrong on our side. Your saved answers are kept. Try submitting again.', saveState: this.expired() ? 'Time is up' : needsCheck ? 'Check failed' : 'Saved' });
             }
             return null;
         } finally {

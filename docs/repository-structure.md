@@ -1059,8 +1059,9 @@ Resolves [DESIGN.md r6](https://github.com/chi-thanh-nguyen/codemastery/blob/4eb
 The shared graph takes data through props only and defines its own node and edge view types; it imports no API, hook or feature type. The page, `SkillDetailPanel`, `NextRecommendedCard`, `PlacementPrompt`, `MasteryStateChip`, `ExampleMasteryMap`, hooks, API and types stay in `features/mastery`. The intended Instructor learner-detail integration composes the shared graph with its own CT33.insights data, the shared `DataTable` as its list equivalent and the shared `MasteryLegend`. The skill-graph editor canvas is unchanged; merging it is not decided.
 
 **Implementation.** [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
-performs this move; the tree above records the shared paths. FE19 is an intended
-consumer; its production insights integration remains separate.
+performs this move; the tree above records the shared paths. The Instructor
+preview reuses the graph through `LearnerDetailPage`'s `masteryMap` slot;
+production FE19 insights integration remains separate.
 `masteryApi.test.ts` remains feature-owned, while
 `e2e/tests/adaptive-flow.spec.ts` owns the real-backend FE12/diagnostic journey.
 The `/frontend/src/shared/` CODEOWNERS rule covers the moved files. This inventory

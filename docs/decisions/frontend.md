@@ -512,8 +512,13 @@ AuthProvider owns the memory-only access token and validated user snapshot; useA
 The bearer must be valid at dispatch. Response/body completion checks the live
 expiry of the same session generation: in-place renewal can preserve pending
 responses after the dispatched bearer expires. Logout, replacement, live session
-expiry, cancellation and feature-level guards still reject stale completion;
-renewal never replays a request. This implements the existing generation contract
+expiry, cancellation and feature-level guards still reject stale completion.
+A 401 may clear authentication only when both its captured generation and bearer
+still match the installed session; the provider checks them atomically. A refused
+superseded-bearer request remains an HTTP 401, preserves the renewed session and
+allows explicit read recovery without treating a refused mutation as successful
+or replaying it. Consumers must not infer session termination from that status
+alone. This implements the existing generation contract
 in [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), without a
 new authentication or backend admission policy.
 
@@ -737,7 +742,7 @@ of caller-supplied targets and logout behavior are unchanged.
 
 *Amendment, 8 November 2026 (`CT16-ROUTES-2026-11-08-r1`, delegated technical approval; see [the CT16 route map](#ct16routes--ct16-routes-2026-11-08-r1--delegated_approved)):* Instructors start at `/teach` and Administrators at `/admin` once those screens are routed in production; until then both keep `/courses`. The Learner fallback, return capture and one-time consumption are unchanged.
 
-Expiry, logout or current-generation authenticated 401 invalidates the session
+Expiry, logout or an [eligible authenticated 401](#ct16auth--memory-session-and-concurrency) invalidates the session
 before personal content can be published and replaces the active protected route
 with /login. Navigating back cannot reveal the discarded session. Evaluate
 current eligibility before rendering, not only in a post-render redirect effect;

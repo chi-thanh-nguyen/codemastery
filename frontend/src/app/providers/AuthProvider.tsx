@@ -214,7 +214,9 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         alive.current = true;
         const unbind = bindAuthSession({
             capture: () => { expire(); return eligible(); }, isCurrent,
-            invalidate: (value) => { if (isCurrent(value)) clear(); },
+            invalidate: (value, accessToken) => {
+                if (isCurrent(value) && session.current?.accessToken === accessToken) clear();
+            },
         });
         return () => {
             unbind(); alive.current = false;

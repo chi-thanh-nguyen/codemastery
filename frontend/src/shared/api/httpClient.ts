@@ -5,7 +5,8 @@ export interface HttpSession { generation: number; accessToken: string; expiresA
 export interface AuthSessionAccess {
     capture(): HttpSession | null;
     isCurrent(generation: number): boolean;
-    invalidate(generation: number): void;
+    /** Atomically clear only the session and bearer that received the refusal. */
+    invalidate(generation: number, accessToken: string): void;
 }
 export interface RequestOptions<T> {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -230,7 +231,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         requireCurrent();
         // Do not await an untrusted error stream before invalidating current 401.
         if (response.status === 401 && session) {
-            access!.invalidate(session.generation);
+            access!.invalidate(session.generation, session.accessToken);
             throw httpFailure(401, undefined, '', url.pathname, options);
         }
         if (multipart && response.status >= 500) throw unknownUpload(response.status);
