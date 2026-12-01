@@ -2998,11 +2998,56 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Nested
     class AdminUserEndpoints {
         private static final String PATH="/api/admin/users";
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager userTransactions;
         private UUID admin,target;
         @BeforeEach void fixtures() { admin=insertUser("admin","active");target=insertUser("learner","active"); }
-        @AfterEach void auditCleanup() { cleanupSharedPostgresql(()->jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin)); }
+        @AfterEach void auditCleanup() {
+            org.mockito.Mockito.reset(userTransactions);
+            cleanupSharedPostgresql(()->jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin));
+        }
         private String bearer(UUID id) {return "Bearer "+sessionToken(id);}
         private String path(Object id,String op){return PATH+"/"+id+"/"+op;}
+
+        @Test void transactionSetupFailureCannotPreemptValidationOrAdministratorAdmission() throws Exception {
+            String administrator=bearer(admin),learner=bearer(target);
+            String instructor=bearer(insertUser("instructor","active"));
+            doAnswer(call->{
+                org.springframework.transaction.TransactionDefinition definition=call.getArgument(0);
+                if(definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ
+                        || definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive user transaction failure");
+                }
+                return call.callRealMethod();
+            }).when(userTransactions).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+            for(String token:List.of(administrator,learner,instructor)) {
+                for(String query:List.of("size=0","size=101","page=-1","role=invalid","accountStatus=invalid")) {
+                    mvc.perform(get(PATH+"?"+query).header("Authorization",token)).andExpect(status().isBadRequest())
+                            .andExpect(header().string("Cache-Control","no-store"));
+                }
+            }
+            for(String token:List.of(learner,instructor)) {
+                mvc.perform(get(PATH).header("Authorization",token)).andExpect(status().isForbidden())
+                        .andExpect(header().string("Cache-Control","no-store"));
+            }
+            for(String op:List.of("role","account-status")) {
+                String property=op.equals("role")?"role":"accountStatus";
+                mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json")
+                                .content("{\""+property+"\":\"invalid\"}"))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+                String value=op.equals("role")?"Instructor":"locked";
+                String body=mvc.perform(put(path(target,op)).header("Authorization",administrator).contentType("application/json")
+                                .content("{\""+property+"\":\""+value+"\"}"))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive"));
+            }
+            mvc.perform(get(PATH).header("Authorization",administrator)).andExpect(status().isInternalServerError())
+                    .andExpect(header().string("Cache-Control","no-store"));
+            assertEquals("learner/active",jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?",String.class,target));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
 
         @Test void authenticationMediaPathQueryRoleResourceAndBodyPrecedence() throws Exception {
             for(String op:List.of("role","account-status")) {

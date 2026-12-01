@@ -48,12 +48,14 @@ class UserManagementServiceTest {
     private UserAccountService accounts;
     @Mock
     private AuditLogService audit;
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactions;
 
     private UserManagementService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserManagementService(accounts, audit);
+        service = new UserManagementService(accounts, audit, transactions);
     }
 
     private void signedInAs(IdentityRole role) {
@@ -77,7 +79,7 @@ class UserManagementServiceTest {
                 org.mockito.ArgumentMatchers.anyInt());
         verify(accounts, never()).changeRole(any(), any());
         verify(accounts, never()).changeAccountStatus(any(), any());
-        verifyNoInteractions(audit);
+        verifyNoInteractions(transactions, audit);
     }
 
     // ------------------------------------------------------------------------------- role change
@@ -214,6 +216,6 @@ class UserManagementServiceTest {
         assertThrows(BusinessRuleException.class, () -> service.list(null, null, "disabled", 0, 20));
         assertThrows(BusinessRuleException.class, () -> service.list("a\u0000b", null, null, 0, 20));
         assertThrows(BusinessRuleException.class, () -> service.list("\ud800", null, null, 0, 20));
-        verifyNoInteractions(accounts);
+        verifyNoInteractions(transactions, accounts);
     }
 }

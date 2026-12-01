@@ -66,6 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -525,11 +526,23 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @ParameterizedTest @ValueSource(booleans={false,true})
         void sessionIssuanceAndAccountLockSerializeInBothOrders(boolean issuanceFirst) throws Exception {
             var verified=repository.findById(fixtureTarget).orElseThrow();
-            CountDownLatch held=new CountDownLatch(1),release=new CountDownLatch(1),started=new CountDownLatch(1);
-            if(issuanceFirst) doAnswer(call->{Object result=call.callRealMethod();held.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));return result;})
-                    .when(repository).lockUserForSessionIssue(fixtureTarget);
-            else doAnswer(call->{Object result=call.callRealMethod();held.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));return result;})
-                    .when(repository).lockAdministrationTarget(fixtureTarget);
+            CountDownLatch held=new CountDownLatch(1),release=new CountDownLatch(1);
+            var holderPid=new java.util.concurrent.atomic.AtomicInteger();
+            var waiterPid=new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call->{
+                int pid=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
+                if(!issuanceFirst) waiterPid.set(pid);
+                Object result=call.callRealMethod();
+                if(issuanceFirst) {holderPid.set(pid);held.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));}
+                return result;
+            }).when(repository).lockUserForSessionIssue(fixtureTarget);
+            doAnswer(call->{
+                int pid=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
+                if(issuanceFirst) waiterPid.set(pid);
+                Object result=call.callRealMethod();
+                if(!issuanceFirst) {holderPid.set(pid);held.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));}
+                return result;
+            }).when(repository).lockAdministrationTarget(fixtureTarget);
             java.util.concurrent.Callable<Object> lock=()->{signIn(admin,Role.ADMIN);try{return management.changeAccountStatus(fixtureTarget,"locked");}finally{SecurityContextHolder.clearContext();}};
             java.util.concurrent.Callable<Object> issue=()->{
                 try{return sessions.start(verified,java.util.Optional.empty());}
@@ -539,9 +552,23 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 var first=pool.submit(issuanceFirst?issue:lock);
                 try {
                     assertTrue(held.await(10,TimeUnit.SECONDS));
-                    var second=pool.submit(()->{started.countDown();return (issuanceFirst?lock:issue).call();});
-                    assertTrue(started.await(10,TimeUnit.SECONDS));release.countDown();
-                    first.get(15,TimeUnit.SECONDS);second.get(15,TimeUnit.SECONDS);
+                    var second=pool.submit(issuanceFirst?lock:issue);
+                    awaitDatabaseLock(waiterPid);
+                    assertTrue(jdbc.queryForObject("SELECT ? = ANY(pg_blocking_pids(?))",Boolean.class,holderPid.get(),waiterPid.get()));
+                    assertFalse(second.isDone());
+                    release.countDown();
+                    Object firstResult=first.get(15,TimeUnit.SECONDS),secondResult=second.get(15,TimeUnit.SECONDS);
+                    var changed=assertInstanceOf(com.codemastery.modules.admin.application.service.UserManagementService.AdminUserOutcome.class,
+                            issuanceFirst?secondResult:firstResult);
+                    assertTrue(changed.changed());
+                    if(issuanceFirst) {
+                        var issued=assertInstanceOf(com.codemastery.modules.auth.application.service.RefreshSessionService.IssuedSession.class,firstResult);
+                        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NOT NULL",Integer.class,issued.sessionId()));
+                        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,()->sessions.rotate(issued.refreshToken()));
+                    } else {
+                        assertInstanceOf(org.springframework.security.authentication.BadCredentialsException.class,secondResult);
+                        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=?",Integer.class,fixtureTarget));
+                    }
                     assertEquals("locked",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,fixtureTarget));
                     assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL",Integer.class,fixtureTarget));
                 } finally {release.countDown();}
@@ -565,39 +592,108 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(0, committedAuditRows(admin));
         }
 
-        @Test void countAndPageUseOneSnapshotEvenWhenAnotherWriterCommits() {
-            var inserted = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        @Test void directoryCombinesFiltersBeforePagingWithAnIndependentCOrderOracle() {
+            String term="Directory"+UUID.randomUUID().toString().replace("-","");
+            var ordered=new ArrayList<UUID>();
+            for(String suffix:List.of("-","0","_","a")) {
+                UUID id=user("instructor",term);
+                jdbc.update("UPDATE users SET email=? WHERE id=?",term.toLowerCase(java.util.Locale.ROOT)+suffix+"@example.test",id);
+                ordered.add(id);
+            }
+            user("learner",term); // Matching text and status, wrong role.
+            UUID locked=user("instructor",term);
+            jdbc.update("UPDATE users SET account_status='locked' WHERE id=?",locked);
+            user("instructor","Unrelated directory decoy"); // Matching role and status, wrong text.
+            for(int page=0;page<2;page++) {
+                var result=management.list("  "+term.toLowerCase(java.util.Locale.ROOT)+"  ","Instructor","active",page,2);
+                assertEquals(4,result.totalElements());assertEquals(2,result.totalPages());
+                assertEquals(ordered.subList(page*2,page*2+2),result.content().stream().map(u->u.userId()).toList());
+            }
+            var beyond=management.list(term,"Instructor","active",2,2);
+            assertTrue(beyond.content().isEmpty());assertEquals(4,beyond.totalElements());
+            assertEquals(management.list(null,null,null,0,100),management.list("   ",null,null,0,100));
+        }
+
+        @ParameterizedTest @ValueSource(booleans={false,true})
+        void countAndPageUseOneSnapshotEvenWhenAnotherWriterCommits(boolean resultTimesOut) {
+            UUID inserted = UUID.randomUUID();
+            users.add(inserted); // Own the fixture even if get() times out after the INSERT commits.
+            long before=jdbc.queryForObject("SELECT count(*) FROM users",Long.class);
             doAnswer(call -> {
                 long count = (long) call.callRealMethod();
+                CountDownLatch committed=new CountDownLatch(1),release=new CountDownLatch(1);
                 try (var workers = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
-                    inserted.set(workers.submit(() -> {
-                        UUID id = UUID.randomUUID();
-                        jdbc.update("INSERT INTO users VALUES(?,?,'x','New','learner','active')",id,"new-"+id+"@example.test");
-                        return id;
-                    }).get(10,TimeUnit.SECONDS));
+                    var writer=workers.submit(()->{
+                        jdbc.update("INSERT INTO users VALUES(?,?,'x','New','learner','active')",inserted,"new-"+inserted+"@example.test");
+                        committed.countDown();
+                        if(resultTimesOut) assertTrue(release.await(10,TimeUnit.SECONDS));
+                        return inserted;
+                    });
+                    try {
+                        if(resultTimesOut) {
+                            assertTrue(committed.await(10,TimeUnit.SECONDS));
+                            writer.get(0,TimeUnit.NANOSECONDS); // The row committed, but the result is unavailable.
+                        } else writer.get(10,TimeUnit.SECONDS);
+                    } catch(java.util.concurrent.TimeoutException timeout) {
+                        throw new IllegalStateException("Controlled snapshot writer timeout",timeout);
+                    } finally {release.countDown();}
                 }
                 return count;
             }).when(repository).countUsers(any(),any(),any());
             try {
-                var result = management.list(null,null,null,0,100);
-                assertEquals(result.totalElements(),result.content().size());
-                assertFalse(result.content().stream().anyMatch(u -> u.userId().equals(inserted.get())));
-            } finally { org.mockito.Mockito.reset(repository); if(inserted.get()!=null) users.add(inserted.get()); }
+                if(resultTimesOut) {
+                    var failure=assertThrows(org.springframework.dao.InvalidDataAccessApiUsageException.class,
+                            ()->management.list(null,null,null,0,100));
+                    assertInstanceOf(java.util.concurrent.TimeoutException.class,failure.getMostSpecificCause());
+                } else {
+                    var result = management.list(null,null,null,0,100);
+                    assertEquals(before,result.totalElements());
+                    assertEquals(before,result.content().size());
+                    assertFalse(result.content().stream().anyMatch(u -> u.userId().equals(inserted)));
+                }
+                assertTrue(users.contains(inserted));
+                assertEquals(before+1,jdbc.queryForObject("SELECT count(*) FROM users",Long.class));
+            } finally { org.mockito.Mockito.reset(repository); }
         }
 
         @Test void allRoleTransitionsAndStatusNoOpsHaveExactlyTheirCatalogueRows() {
             String original = jdbc.queryForObject("SELECT password_hash||email||display_name FROM users WHERE id=?",String.class,fixtureTarget);
-            for(String role: List.of("Instructor","Administrator","Learner")) {
-                assertTrue(management.changeRole(fixtureTarget,role).changed());
-                assertFalse(management.changeRole(fixtureTarget,role).changed());
+            for(String source: List.of("learner","instructor","admin")) {
+                for(String role: List.of("Learner","Instructor","Administrator")) {
+                    // Fixture setup only: exercise every directed transition independently.
+                    jdbc.update("UPDATE users SET role=? WHERE id=?",source,fixtureTarget);
+                    String destination=role.equals("Administrator")?"admin":role.toLowerCase(java.util.Locale.ROOT);
+                    assertEquals(!source.equals(destination),management.changeRole(fixtureTarget,role).changed());
+                    assertFalse(management.changeRole(fixtureTarget,role).changed());
+                }
             }
             assertTrue(management.changeAccountStatus(fixtureTarget,"locked").changed());
             assertFalse(management.changeAccountStatus(fixtureTarget,"locked").changed());
             assertTrue(management.changeAccountStatus(fixtureTarget,"active").changed());
             assertFalse(management.changeAccountStatus(fixtureTarget,"active").changed());
-            assertEquals(List.of("user_locked","user_role_set_admin","user_role_set_instructor","user_role_set_learner","user_unlocked"),
+            assertEquals(List.of("user_locked","user_role_set_admin","user_role_set_admin","user_role_set_instructor","user_role_set_instructor","user_role_set_learner","user_role_set_learner","user_unlocked"),
                     jdbc.queryForList("SELECT action FROM audit_logs WHERE actor_id=? ORDER BY action",String.class,admin));
+            assertEquals(8,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=? AND target_type='user' AND target_reference=? AND occurred_at IS NOT NULL",Integer.class,admin,fixtureTarget.toString()));
             assertEquals(original,jdbc.queryForObject("SELECT password_hash||email||display_name FROM users WHERE id=?",String.class,fixtureTarget));
+        }
+
+        @Test void authBoundaryRejectsMissingTransactionsWrongIsolationAndStaleActors() {
+            assertThrows(IllegalTransactionStateException.class,()->accounts.changeRole(fixtureTarget,"instructor"));
+            assertThrows(IllegalTransactionStateException.class,()->accounts.changeAccountStatus(fixtureTarget,"locked"));
+            var repeatable=writable();
+            repeatable.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            assertThrows(IllegalStateException.class,()->repeatable.execute(tx->accounts.changeRole(fixtureTarget,"instructor")));
+            var readOnly=writable();readOnly.setReadOnly(true);
+            assertThrows(IllegalStateException.class,()->readOnly.execute(tx->accounts.changeAccountStatus(fixtureTarget,"locked")));
+            assertThrows(IllegalStateException.class,()->writable().execute(tx->accounts.searchUsers(null,null,null,0,20)));
+            assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                    ()->writable().execute(tx->accounts.changeRole(UUID.randomUUID(),"learner")));
+            jdbc.update("UPDATE users SET account_status='locked' WHERE id=?",admin);
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                    ()->writable().execute(tx->accounts.changeAccountStatus(fixtureTarget,"locked")));
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->accounts.requireUserForAdministration(fixtureTarget));
+            assertEquals("learner/active",jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?",String.class,fixtureTarget));
+            assertEquals(0,committedAuditRows(admin));
         }
 
         @Test void postgresAuditFailureRollsBackRoleStatusAndSessionRevocation() {
@@ -637,9 +733,16 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @ParameterizedTest @ValueSource(strings={"demote","lock"})
         void mutualAdministratorRemovalRevalidatesWaitingActor(String operation) throws Exception {
             UUID second=user("admin","Second administrator");
-            CountDownLatch locked=new CountDownLatch(1),release=new CountDownLatch(1),started=new CountDownLatch(1);
+            CountDownLatch locked=new CountDownLatch(1),release=new CountDownLatch(1);
+            var waiterPid=new java.util.concurrent.atomic.AtomicInteger();
             var first=new java.util.concurrent.atomic.AtomicBoolean(true);
-            doAnswer(call->{ Object value=call.callRealMethod(); if(first.getAndSet(false)) {locked.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));} return value; }).when(repository).lockAdministratorRows();
+            doAnswer(call->{
+                boolean holder=first.getAndSet(false);
+                if(!holder) waiterPid.set(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                Object value=call.callRealMethod();
+                if(holder) {locked.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));}
+                return value;
+            }).when(repository).lockAdministratorRows();
             try(var pool=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
                 var a=pool.submit(()-> {signIn(admin,Role.ADMIN);try {
                     if(operation.equals("demote")) management.changeRole(second,"Learner"); else management.changeAccountStatus(second,"locked");
@@ -647,12 +750,12 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 } finally {SecurityContextHolder.clearContext();}});
                 try {
                     assertTrue(locked.await(10,TimeUnit.SECONDS));
-                    var b=pool.submit(()->{signIn(second,Role.ADMIN);started.countDown();try {
+                    var b=pool.submit(()->{signIn(second,Role.ADMIN);try {
                         assertThrows(org.springframework.security.access.AccessDeniedException.class,()-> {
                             if(operation.equals("demote")) management.changeRole(admin,"Learner"); else management.changeAccountStatus(admin,"locked");
                         }); return true;
                     } finally {SecurityContextHolder.clearContext();}});
-                    assertTrue(started.await(10,TimeUnit.SECONDS)); release.countDown();
+                    awaitDatabaseLock(waiterPid); assertFalse(b.isDone()); release.countDown();
                     assertTrue(a.get(15,TimeUnit.SECONDS)); assertTrue(b.get(15,TimeUnit.SECONDS));
                     assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM users WHERE role='admin' AND account_status='active'",Integer.class));
                 } finally {release.countDown();}

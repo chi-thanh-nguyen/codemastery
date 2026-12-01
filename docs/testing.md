@@ -712,6 +712,13 @@ materializing the JSON tree still has memory cost and adds no arbitrary body cap
 Audit writes join/flush the caller unit, propagate failure and remain append-only;
 read metrics, actor projections and no-op action cardinality are distinct tests.
 
+IN11 witnesses require actual PostgreSQL lock waits for both session-issuance
+orders and mutual Administrator removal, plus the r3 membership and foreign-key
+counterexamples. Register concurrent fixtures before submission and settle workers
+before cleanup, including a timeout after commit. Transaction-start faults must
+preserve query/role/body admission before safe provider failures; account, session
+revocation and audit still share one READ COMMITTED unit.
+
 Admin Course list tests use literal case-insensitive substring matching (including
 `%`/`_`), title/UUID order, count/page and page-only distinct instructor-name reads
 in one read-only REPEATABLE READ snapshot. Hiding admits Course existence before

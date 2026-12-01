@@ -10,8 +10,9 @@ import com.codemastery.modules.auth.application.service.UserAccountService.Ident
 import com.codemastery.modules.auth.application.service.UserAccountService.UserChange;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -39,10 +40,18 @@ public class UserManagementService {
 
     private final UserAccountService accounts;
     private final AuditLogService audit;
+    private final TransactionTemplate snapshot;
+    private final TransactionTemplate writes;
 
-    public UserManagementService(UserAccountService accounts, AuditLogService audit) {
+    public UserManagementService(UserAccountService accounts, AuditLogService audit,
+                                 PlatformTransactionManager transactions) {
         this.accounts = Objects.requireNonNull(accounts);
         this.audit = Objects.requireNonNull(audit);
+        this.snapshot = new TransactionTemplate(Objects.requireNonNull(transactions));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.writes = new TransactionTemplate(transactions);
+        this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     /** One row of the Administrator user list ({@code B7AdminUser}); {@code role} uses the REST vocabulary. */
@@ -69,29 +78,28 @@ public class UserManagementService {
      * Users matching the optional filters, email order. Malformed values are 400 (stage 2) before the role 403
      * (stage 3). One read-only REPEATABLE READ snapshot keeps the count and the page consistent.
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<AdminUserItem> list(String query, String role, String accountStatus, Integer page,
                                             Integer size) {
         int pageNumber = page == null ? PageResponse.DEFAULT_PAGE : page;
         int pageSize = size == null ? PageResponse.DEFAULT_SIZE : size;
         PageResponse.validateRequest(pageNumber, pageSize);
         validateQuery(query);
-        String roleLiteral = null;
-        if (role != null) {
-            roleLiteral = ROLE_LITERALS.get(role);
-            if (roleLiteral == null) {
-                throw new BusinessRuleException("Invalid role");
-            }
+        String roleLiteral = role == null ? null : ROLE_LITERALS.get(role);
+        if (role != null && roleLiteral == null) {
+            throw new BusinessRuleException("Invalid role");
         }
         if (accountStatus != null && !ACCOUNT_STATUSES.contains(accountStatus)) {
             throw new BusinessRuleException("Invalid account status");
         }
         requireAdministrator();
 
-        PageResponse<AdminUserView> result =
-                accounts.searchUsers(query, roleLiteral, accountStatus, pageNumber, pageSize);
-        List<AdminUserItem> items = result.content().stream().map(UserManagementService::item).toList();
-        return new PageResponse<>(items, result.page(), result.size(), result.totalElements());
+        // Transaction acquisition can fail; syntax and role admission must already be decided.
+        return snapshot.execute(tx -> {
+            PageResponse<AdminUserView> result =
+                    accounts.searchUsers(query, roleLiteral, accountStatus, pageNumber, pageSize);
+            List<AdminUserItem> items = result.content().stream().map(UserManagementService::item).toList();
+            return new PageResponse<>(items, result.page(), result.size(), result.totalElements());
+        });
     }
 
     /**
@@ -99,7 +107,6 @@ public class UserManagementService {
      * operation joins it and takes its locks first (every Administrator row, then the target), and only an actual
      * change inserts the {@code user_role_set_*} audit row. Any failure rolls back both.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminUserOutcome changeRole(UUID userId, String role) {
         Objects.requireNonNull(userId, "userId");
         requireAdministrator();
@@ -108,19 +115,20 @@ public class UserManagementService {
             throw new BusinessRuleException("Invalid role");
         }
 
-        UserChange change = accounts.changeRole(userId, literal);
-        if (change.changed()) {
-            audit.record(switch (literal) {
-                case "learner" -> AuditAction.USER_ROLE_SET_LEARNER;
-                case "instructor" -> AuditAction.USER_ROLE_SET_INSTRUCTOR;
-                default -> AuditAction.USER_ROLE_SET_ADMIN;
-            }, userId);
-        }
-        return new AdminUserOutcome(item(change.user()), change.changed());
+        return writes.execute(tx -> {
+            UserChange change = accounts.changeRole(userId, literal);
+            if (change.changed()) {
+                audit.record(switch (literal) {
+                    case "learner" -> AuditAction.USER_ROLE_SET_LEARNER;
+                    case "instructor" -> AuditAction.USER_ROLE_SET_INSTRUCTOR;
+                    default -> AuditAction.USER_ROLE_SET_ADMIN;
+                }, userId);
+            }
+            return new AdminUserOutcome(item(change.user()), change.changed());
+        });
     }
 
     /** Locks or unlocks one account under the same rules as {@link #changeRole}; audit is {@code user_locked/unlocked}. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminUserOutcome changeAccountStatus(UUID userId, String accountStatus) {
         Objects.requireNonNull(userId, "userId");
         requireAdministrator();
@@ -128,11 +136,13 @@ public class UserManagementService {
             throw new BusinessRuleException("Invalid account status");
         }
 
-        UserChange change = accounts.changeAccountStatus(userId, accountStatus);
-        if (change.changed()) {
-            audit.record("locked".equals(accountStatus) ? AuditAction.USER_LOCKED : AuditAction.USER_UNLOCKED, userId);
-        }
-        return new AdminUserOutcome(item(change.user()), change.changed());
+        return writes.execute(tx -> {
+            UserChange change = accounts.changeAccountStatus(userId, accountStatus);
+            if (change.changed()) {
+                audit.record("locked".equals(accountStatus) ? AuditAction.USER_LOCKED : AuditAction.USER_UNLOCKED, userId);
+            }
+            return new AdminUserOutcome(item(change.user()), change.changed());
+        });
     }
 
     /** Reject only text PostgreSQL cannot represent faithfully, before the stage-3 role decision. */
