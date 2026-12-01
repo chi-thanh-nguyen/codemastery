@@ -718,6 +718,7 @@ counterexamples. Register concurrent fixtures before submission and settle worke
 before cleanup, including a timeout after commit. Transaction-start faults must
 preserve query/role/body admission before safe provider failures; account, session
 revocation and audit still share one READ COMMITTED unit.
+
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one
 read-only REPEATABLE READ physical snapshot, opened after syntax and Administrator
