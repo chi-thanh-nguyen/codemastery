@@ -96,4 +96,63 @@ public class LearnerSkillMasteryRepositoryImpl implements LearnerSkillMasteryRep
         }
         return Map.copyOf(states);
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean existsAnyForSkills(Collection<UUID> skillIds) {
+        Objects.requireNonNull(skillIds, "skillIds");
+        if (skillIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("skillIds must not contain null");
+        }
+        Set<UUID> requested = Set.copyOf(skillIds);
+        if (requested.isEmpty()) {
+            return false;
+        }
+        return masteries.existsAnyForSkills(requested);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<UUID, Map<UUID, MasteryState>> findStatesForLearners(
+            Collection<UUID> learnerIds, Collection<UUID> skillIds) {
+        Objects.requireNonNull(learnerIds, "learnerIds");
+        Objects.requireNonNull(skillIds, "skillIds");
+        if (learnerIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("learnerIds must not contain null");
+        }
+        if (skillIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("skillIds must not contain null");
+        }
+        Set<UUID> requestedLearners = Set.copyOf(learnerIds);
+        Set<UUID> requestedSkills = Set.copyOf(skillIds);
+        if (requestedLearners.isEmpty() || requestedSkills.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<UUID, Map<UUID, MasteryState>> grouped = new HashMap<>();
+        for (Object[] row : masteries.findStatesForLearners(requestedLearners, requestedSkills)) {
+            if (row == null || row.length != 3
+                    || !(row[0] instanceof UUID userId)
+                    || !(row[1] instanceof UUID skillId)
+                    || !(row[2] instanceof String code)
+                    || !requestedLearners.contains(userId)
+                    || !requestedSkills.contains(skillId)) {
+                throw new IllegalStateException("Stored mastery row violates V005");
+            }
+            MasteryState state;
+            try {
+                state = mapper.toState(code);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalStateException("Stored mastery row violates V005", invalid);
+            }
+            Map<UUID, MasteryState> learnerMap = grouped.computeIfAbsent(userId, ignored -> new HashMap<>());
+            if (learnerMap.putIfAbsent(skillId, state) != null) {
+                throw new IllegalStateException("Stored mastery rows repeat a learner-skill pair");
+            }
+        }
+
+        Map<UUID, Map<UUID, MasteryState>> result = new HashMap<>(grouped.size());
+        grouped.forEach((userId, states) -> result.put(userId, Map.copyOf(states)));
+        return Map.copyOf(result);
+    }
 }

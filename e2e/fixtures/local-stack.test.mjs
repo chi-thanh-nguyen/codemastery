@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import globalSetup, { BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
+import globalSetup, { quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
 import { readInventory, writeInventory } from './run-inventory.mjs';
 
@@ -37,8 +37,11 @@ const counter = path.join(dir, 'inspects');
 if (args[0] === 'context' && args[1] === 'show') console.log('stub-context');
 else if (args[0] === 'context') console.log('unix:///var/run/docker.sock');
 else if (args[0] === 'compose') {
-    for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE'])
-        if (!process.env[key]) fail('missing CT38 compose input ' + key);
+    const expected = { APP_QUIZ_AUTO_SUBMIT_ENABLED: 'true', APP_QUIZ_AUTO_SUBMIT_DELAY_MS: '1000',
+        APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE: '2', APP_DEADLINE_REMINDER_ENABLED: 'false',
+        APP_DEADLINE_REMINDER_DELAY_MS: '1000', APP_DEADLINE_REMINDER_LEAD_MINUTES: '90', APP_DEADLINE_REMINDER_BATCH_SIZE: '2' };
+    for (const [key, value] of Object.entries(expected))
+        if (process.env[key] !== value) fail('missing or invalid CT38 compose fixture input ' + key);
     console.log(JSON.stringify({ services: {
     minio: { image: 'fixture/minio@sha256:' + '1'.repeat(64), command: ['server', '/data'] },
     'minio-init': { image: 'fixture/mc@sha256:' + '2'.repeat(64), entrypoint: ['/bin/sh', '-ec'], command: ['echo "$$STORAGE_BUCKET"'] },
@@ -71,6 +74,10 @@ else if (args[0] === 'build') {
 }
 else if (args[0] === 'run') {
     if (process.env.JWT_SECRET) fs.writeFileSync(path.join(dir, 'secret'), process.env.JWT_SECRET);
+    const generated = Object.fromEntries(['POSTGRES_PASSWORD', 'JWT_SECRET', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']
+        .filter(key => process.env[key]).map(key => [key, process.env[key]]));
+    const secretFile = path.join(dir, 'generated-secrets');
+    fs.writeFileSync(secretFile, JSON.stringify({ ...(fs.existsSync(secretFile) ? JSON.parse(fs.readFileSync(secretFile, 'utf8')) : {}), ...generated }));
     const name = args[args.indexOf('--name') + 1], postgres = name.endsWith('-postgres');
     if (name.endsWith('-minio-init')) fs.writeFileSync(path.join(dir, 'storage-secret'), process.env.MINIO_ROOT_PASSWORD);
     if (name.endsWith('-backend') && args.some((arg) => arg.startsWith('MINIO_ROOT_'))) fail('administrative credentials reached backend');
@@ -99,6 +106,10 @@ else if (args[0] === 'inspect') {
     if (mode === 'diagnostics-fail') fail('Error response from daemon: connection refused');
     const secret = fs.existsSync(path.join(dir, 'secret')) ? fs.readFileSync(path.join(dir, 'secret'), 'utf8') : 'none';
     if (fs.existsSync(path.join(dir, 'storage-secret'))) console.log('storage diagnostic: ' + fs.readFileSync(path.join(dir, 'storage-secret'), 'utf8'));
+    if (fs.existsSync(path.join(dir, 'generated-secrets'))) {
+        for (const key of Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'generated-secrets'), 'utf8'))))
+            console.log('generated ' + key + ': ' + JSON.parse(fs.readFileSync(path.join(dir, 'generated-secrets'), 'utf8'))[key]);
+    }
     console.log('Flyway migration failed: relation already exists');
     console.log('jwt secret in a log line: ' + secret);
     process.stderr.write('APPLICATION FAILED TO START\\n');
@@ -133,8 +144,11 @@ before(() => {
     process.env.PATH = `${stub}:${saved.PATH}`; process.env.STUB_DIR = stub;
 });
 beforeEach(() => {
+    // Inherited operator values cannot hide an omitted synthetic fixture input.
+    for (const key of ['APP_QUIZ_AUTO_SUBMIT_ENABLED', 'APP_QUIZ_AUTO_SUBMIT_DELAY_MS', 'APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE',
+        'APP_DEADLINE_REMINDER_ENABLED', 'APP_DEADLINE_REMINDER_DELAY_MS', 'APP_DEADLINE_REMINDER_LEAD_MINUTES', 'APP_DEADLINE_REMINDER_BATCH_SIZE']) delete process.env[key];
     writeFileSync(join(stub, 'calls.log'), '');
-    for (const name of ['inspects', 'preview-stopped', 'resources.json', 'secret', 'hosts.log', 'build-progress', 'storage-secret']) rmSync(join(stub, name), { force: true });
+    for (const name of ['inspects', 'preview-stopped', 'resources.json', 'secret', 'hosts.log', 'build-progress', 'storage-secret', 'generated-secrets']) rmSync(join(stub, name), { force: true });
 });
 after(() => { process.env = saved; rmSync(stub, { recursive: true, force: true }); });
 
@@ -321,6 +335,13 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         const secret = readFileSync(join(stub, 'secret'), 'utf8');
         assert.ok(secret.length === 64 && !error.message.includes(secret), 'the JWT secret is redacted');
         assert.match(error.message, /jwt secret in a log line: \[redacted\]/);
+        const generated = JSON.parse(readFileSync(join(stub, 'generated-secrets'), 'utf8'));
+        assert.equal(Object.keys(generated).length, 6, 'all generated credential kinds reached the adversarial log');
+        for (const [key, value] of Object.entries(generated)) {
+            assert.ok(!error.message.includes(value) && !String(error.cause).includes(value), `${key} is redacted from diagnostics and cause`);
+            assert.ok(!JSON.stringify(record).includes(value), `${key} is absent from inventory`);
+            assert.ok(error.message.includes(`generated ${key}: [redacted]`), `${key} log witness was captured`);
+        }
         const log = calls(), backend = backendId(), backendName = backend.slice(4);
         assert.ok(log.indexOf(`logs --tail 100 ${backendName}`) >= 0, log.join('\n'));
         assert.ok(log.indexOf(`logs --tail 100 ${backendName}`) < log.indexOf(`rm -f ${backend}`), 'logs are read before the container is removed');
@@ -354,6 +375,19 @@ describe('backend readiness detects a failed start and keeps its diagnostics', (
         }
         assert.ok(starts.filter((line) => line.includes('-minio')).every((line) => !line.includes(' -p ')), 'storage stays private');
         assert.ok(!JSON.stringify(record).includes('MINIO_ROOT_PASSWORD'));
+    });
+    test('storage uses the CT19 bucket, region, path style and explicit upload limit (ADR013 §7.3)', async () => {
+        await setupFailure('exited');
+        const starts = calls().filter((line) => line.startsWith('run -d --name '));
+        const init = starts.find((line) => line.includes('-minio-init ')), backend = starts.find((line) => line.includes('-backend '));
+        assert.ok(init && backend, starts.join('\n'));
+        for (const line of [init, backend]) {
+            assert.ok(line.includes('-e STORAGE_BUCKET=codemastery-e2e ') && line.includes('-e STORAGE_REGION=us-east-1 '), line);
+            assert.ok(!line.includes('STORAGE_BUCKET=codemastery '), 'never the local-development bucket');
+        }
+        for (const value of ['STORAGE_ENDPOINT=http://minio:9000', 'STORAGE_PATH_STYLE_ACCESS=true', 'MAX_UPLOAD_SIZE=1MB'])
+            assert.ok(backend.includes(`-e ${value} `), `${value}: ${backend}`);
+        assert.ok(starts.indexOf(init) < starts.indexOf(backend), 'the backend starts only after the initializer');
     });
     test('every resource is recorded as an intent before it is created', async () => {
         const { record } = await setupFailure('exited');
@@ -453,4 +487,14 @@ describe('storage initializer completion is mandatory', () => {
             await assert.rejects(waitForStorageInitializer('owned-init', [], { timeoutMs: 20, intervalMs: 5 }), reason);
         }
     });
+});
+
+
+test('disposable Quiz scheduler cases are explicit and reject ambiguous values', () => {
+    assert.equal(quizExpiryCase(undefined).APP_QUIZ_AUTO_SUBMIT_ENABLED, process.env.E2E_QUIZ_AUTO_SUBMIT_ENABLED ?? 'true');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'true');
+    assert.equal(quizExpiryCase('false').APP_QUIZ_AUTO_SUBMIT_ENABLED, 'false');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_DELAY_MS, '1000');
+    assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE, '2');
+    for (const value of ['1', '', 'TRUE', 'yes']) assert.throws(() => quizExpiryCase(value), /must be true or false/);
 });

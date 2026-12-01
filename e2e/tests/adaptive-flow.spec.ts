@@ -1,51 +1,548 @@
-/**
- * Group B adaptive learning journey through the real frontend, REST API and PostgreSQL (F21 / CT35).
- * Exercises contrasting learner profiles (A-1), non-blocking prerequisite warnings (A-2),
- * skipped placement (A-3), and mastery-based practice difficulty selection & fallback (A-4).
- */
+import { spawnSync } from 'node:child_process';
+import { inventoryPath, readInventory } from '../fixtures/run-inventory.mjs';
+import { makeDocker } from '../fixtures/stack-recovery.mjs';
+import type { MasteryMapResponse, MasteryStateCode, AdaptiveGuidanceResponse } from '../../frontend/src/features/mastery/types/masteryTypes';
+import type { CourseProgress, PracticeRecommendationResponse } from '../../frontend/src/features/learning/types/learningTypes';
+import type { APIRequestContext, Page, TestInfo, Locator } from '@playwright/test';
+import { request as playwrightRequest } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
-import {
-    expect,
-    expectNoPageOverflow,
-    newAccount,
-    registerThroughApi,
-    signIn,
-    target,
-    test,
-    type Account,
-} from '../fixtures/auth-fixture';
+import { test, expect, target, registerThroughApi, newAccount, signIn, signOut, journeyTitle, expectNoPageOverflow, type Account } from '../fixtures/auth-fixture';
 
+test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
+
+/** Keep the 44px CSS contract and tolerate only sub-centipixel engine rounding.
+ * Poll the live locator because responsive replacement can detach an earlier node. */
+async function expectLearningTarget(link:Locator, checkWidth=false) {
+    await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
+    await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
+}
+
+/** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
+test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
+    test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
+    test.setTimeout(240_000);
+    const originalViewport = page.viewportSize()!;
+    const url = (path: string) => new URL(`/api${path}`, target.api).href;
+    const login = async (account: { email: string; password: string }) => {
+        const context = await playwrightRequest.newContext();
+        try { const response = await context.post(url('/auth/login'), { data: {email:account.email,password:account.password} }); expect(response.status()).toBe(200); return { Authorization: `Bearer ${(await response.json()).accessToken}` }; }
+        finally { await context.dispose(); }
+    };
+    const teacher = await login(target.instructor!), learner = newAccount('FE12');
+    await registerThroughApi(request, learner); const own = await login(learner);
+    const createdCourse = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: `FE12 ${randomUUID()}`, description: 'Disposable adaptive journey.', prerequisiteDescription: null } });
+    expect(createdCourse.status()).toBe(201); const courseId = (await createdCourse.json()).id; catalogue.track(courseId, teacher);
+    const course = `/courses/${courseId}`, ownerCourse = `/instructor/courses/${courseId}`, mapPath = `${course}/mastery`;
+    const chapterResponse = await request.post(url(`${ownerCourse}/chapters`), { headers: teacher, data: { title: 'Canonical chapter' } });
+    expect(chapterResponse.status()).toBe(201); const chapter = await chapterResponse.json();
+    const lessonIds: string[] = [];
+    for (const title of ['What a Program Is', 'If Statements']) {
+        const response = await request.post(url(`${ownerCourse}/chapters/${chapter.id}/lessons`), { headers: teacher, data: { title, contentMarkdown: '# Learn' } });
+        expect(response.status()).toBe(201); const lesson = await response.json(); lessonIds.push(lesson.id);
+        expect((await request.put(url(`${ownerCourse}/lessons/${lesson.id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    }
+    expect((await request.put(url(`${ownerCourse}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    await catalogue.recordPopulation();
+    expect((await request.put(url(`${course}/membership`), { headers: own })).status()).toBe(200);
+    const skillIds: string[] = [], questionIds: string[] = [];
+    for (const [i, name] of ['Values', 'Loops'].entries()) {
+        const skill = await request.post(url(`${course}/skills`), { headers: teacher, data: { name, description: `FE12 ${name}` } });
+        expect(skill.status()).toBe(201); const id = (await skill.json()).id; skillIds.push(id);
+        expect((await request.put(url(`${course}/lessons/${lessonIds[i]}/skills/${id}`), { headers: teacher })).status()).toBe(204);
+        const q = await request.post(url(`${course}/questions`), { headers: teacher, data: { skillId: id, prompt: `${name}?`, kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] } });
+        expect(q.status()).toBe(201); questionIds.push((await q.json()).id);
+    }
+    expect((await request.put(url(`${course}/skills/${skillIds[1]}/prerequisites/${skillIds[0]}`), { headers: teacher })).status()).toBe(204);
+    const createQuiz = async (kind: string, selectedQuestions=questionIds) => {
+        const r = await request.post(url(`${course}/quizzes`), { headers: teacher, data: { title: `FE12 ${kind} ${randomUUID()}`, kind, timeLimitSeconds: 600, questionIds:selectedQuestions } });
+        expect(r.status()).toBe(201); const quiz = await r.json();
+        expect((await request.put(url(`${course}/quizzes/${quiz.id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200); return quiz;
+    };
+    const diagnostic = await createQuiz('diagnostic'), practice = await createQuiz('practice');
+    const lessonPractices=[];for(const questionId of questionIds)lessonPractices.push(await createQuiz('practice',[questionId]));
+    const settings = await request.get(url(`${course}/adaptive-settings`), { headers: teacher }); expect(settings.status()).toBe(200);
+    // Explicit synthetic test policy, never a product default or production configuration.
+    const enabled = await request.put(url(`${course}/adaptive-settings`), { headers: { ...teacher, 'If-Match': settings.headers().etag }, data: { adaptiveEnabled: true, policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 1 } } });
+    expect(enabled.status(), await enabled.text()).toBe(200);
+    const errors: string[] = [], mutations: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (['POST','PUT','DELETE'].includes(r.method()) && new URL(r.url()).pathname.startsWith('/api/courses/')) mutations.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+    const mapRead = async () => { const r = await request.get(url(`${course}/mastery-map`), { headers: own }); expect(r.status()).toBe(200); return r.json(); };
+    expect((await mapRead()).skills.map((s: { state: string }) => s.state)).toEqual(['unknown','unknown']);
+    await signIn(page, learner);
+    await page.goto(new URL(mapPath, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    const beforeSkip = mutations.length;
+    await page.getByRole('link', { name: 'Skip and start from the beginning', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${course}/learn$`)); expect(mutations.length).toBe(beforeSkip);
+    // FE09 S7 offer follows canonical progress, while ordinary Resume remains the stored visit.
+    await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
+    const initialProgress=await (await request.get(url(`${course}/progress`),{headers:own})).json();
+    const courseSkip=page.getByRole('link',{name:'Skip and start from the beginning',exact:true});
+    await expect(courseSkip).toHaveAttribute('href',`${course}/lessons/${initialProgress.nextLessonId}`);
+    // Finish the real Lesson visit before the next cold navigation. URL settlement
+    // alone can cancel these reads and produce WebKit access-control page errors.
+    const skipReads=[
+        ['GET',`${course}/mastery-map`],['GET',`${course}/adaptive-guidance`],
+        ['GET',`/lessons/${initialProgress.nextLessonId}/discussion`],['PUT',`${course}/resume`],
+    ].map(([method,path])=>page.waitForResponse(r=>r.request().method()===method&&new URL(r.url()).pathname===`/api${path}`));
+    await courseSkip.click();await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
+    for(const response of await Promise.all(skipReads))expect(response.status()).toBe(200);
+    await expect(page.getByRole('heading',{name:'What a Program Is',exact:true})).toBeVisible();
+    await page.goto(new URL(`${course}/learn`,target.base).href);
+    await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
+    await page.getByRole('link', { name: 'Mastery Map', exact: true }).click();
+    await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
+    await expect(page.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('fe09-s9-eligible.png'),fullPage:true});
+    await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
+    await page.waitForURL('**/attempt?attemptId=*');
+    const attemptUrl = page.url();
+    await page.goBack();
+    await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
+    await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
+    await expect(page).toHaveURL(attemptUrl);
+    expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
+    const answerAndSubmit = async (answer: string) => {
+        for (let i = 0; i < 2; i++) {
+            await page.getByRole('radio', { name: answer, exact: true }).check();
+            await page.getByText('All answers saved', { exact: true }).first().waitFor();
+            if (i === 0) await page.getByRole('button', { name: 'Next', exact: true }).click();
+        }
+        await page.getByRole('button', { name: 'Submit quiz', exact: true }).first().click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Submit quiz', exact: true }).click();
+        await page.waitForURL('**/attempts/*?quizId=*');
+        await expect(page.getByRole('heading', { name: 'Question review', exact: true })).toBeVisible();
+    };
+    console.log('FE12: diagnostic resumed and saved; submitting');
+    await answerAndSubmit('B');
+    const diagnosticResultUrl = page.url();
+    console.log('FE12: diagnostic submitted');
+    expect((await mapRead()).skills.every((s: { state: string }) => s.state === 'weak')).toBe(true);
+    expect((await request.post(url(`${course}/quizzes/${diagnostic.id}/attempts`),{headers:own})).status()).toBe(409);
+    await page.getByRole('link', { name: 'See your Mastery Map', exact: true }).click();
+    // DESIGN S14: List view is the default below 900 px (mobile projects); the Graph stays available.
+    const touch = !!info.project.use.hasTouch, narrow = page.viewportSize()!.width < 900;
+    const graphView = page.getByRole('button', { name: 'Graph view', exact: true }), listView = page.getByRole('button', { name: 'List view', exact: true });
+    // The list view is a table from 600 px and a card list below it (shared DataTable).
+    const skillList = page.getByRole('table', { name: /^Skills in / }).or(page.getByRole('list', { name: /^Skills in / }));
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    if (narrow) {
+        await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.react-flow')).toHaveCount(0);
+        await expect(skillList.getByText('Updated', { exact: true })).toHaveCount(2);
+        await graphView.click();
+    }
+    await expect(graphView).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.react-flow')).toBeVisible();
+    await expect(page.locator('.react-flow__node button').filter({ hasText: 'Updated' })).toHaveCount(2);
+    const weakGuidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
+    const weakProgress = await (await request.get(url(`${course}/progress`), { headers: own })).json();
+    expect(weakGuidance.currentRecommendation).not.toBeNull();
+    expect(weakGuidance.currentRecommendation.targetCompleted).toBe(weakProgress.lessons.find((l: {lessonId: string})=>l.lessonId===weakGuidance.currentRecommendation.targetLessonId).completed);
+    await expect(page.locator('aside')).toContainText(weakGuidance.currentRecommendation.reason);
+    const canvas = page.locator('.react-flow'), node = canvas.getByRole('button', { name: /Loops, Weak/ }), firstNode = canvas.getByRole('button', { name: /Values, Weak/ });
+    // Real pointer (desktop) or touch (mobile) input must reach the node through the React Flow wrappers.
+    if (touch) await node.tap(); else await node.click();
+    await expect(node).toHaveAttribute('aria-pressed', 'true');
+    // Updated (2 px) and selection (4 px) rings coexist; an unselected Updated node keeps only its ring.
+    const bothRings = /0px 0px 0px 2px.*0px 0px 0px 4px/;
+    await expect(node).toHaveCSS('box-shadow', bothRings);
+    await expect(firstNode).toHaveCSS('box-shadow', /0px 0px 0px 2px/); await expect(firstNode).not.toHaveCSS('box-shadow', /0px 0px 0px 4px/);
+    if (!touch) { await node.hover(); await expect(node).toHaveCSS('box-shadow', bothRings); }
+    await node.focus(); await expect(node).toHaveCSS('box-shadow', bothRings);
+    await page.screenshot({ path: info.outputPath('updated-weak-selected.png'), fullPage: true });
+    await page.keyboard.press('Escape'); await expect(node).toHaveAttribute('aria-pressed', 'false');
+    await firstNode.focus(); await page.keyboard.press('Tab'); await expect(node).toBeFocused();
+    await expect(node).toHaveCSS('outline-style', 'solid'); await expect(node).toHaveCSS('outline-offset', '3px');
+    await page.keyboard.press('Enter'); await expect(node).toHaveAttribute('aria-pressed', 'true');
+    await expect(node).toHaveCSS('box-shadow', bothRings); await expect(node).toHaveCSS('outline-offset', '5px');
+    console.log('FE12: Updated graph rings verified');
+    await listView.click();
+    await expect(listView).toHaveAttribute('aria-pressed', 'true'); await expect(skillList).toBeVisible();
+    await expect(page.locator('aside')).toContainText('FE12 Loops');
+    await page.getByRole('link', { name: 'If Statements', exact: true }).click();
+    await page.getByRole('link', { name: 'Values', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`mastery\\?skill=${skillIds[0]}`));
+    await expect(page.locator('aside')).toContainText('FE12 Values');
+    console.log('FE12: prerequisite deep link verified');
+    // FE09: use real guidance/progress/practice reads in both production learning screens.
+    const canonical=await (await request.get(url(`${course}/progress`),{headers:own})).json();
+    const targetLesson=weakGuidance.currentRecommendation.targetLessonId??canonical.nextLessonId;
+    const practiceRead=await request.get(url(`${course}/lessons/${targetLesson}/practice-recommendation`),{headers:own});expect(practiceRead.status()).toBe(200);
+    const chosen=(await practiceRead.json()).recommendation;expect(chosen).not.toBeNull();expect(chosen.quizId).toBe(lessonPractices[lessonIds.indexOf(targetLesson)].id);
+    const guidanceContrast:{scheme:string;ratio:number}[]=[];
+    const checkGuidance=async()=>{
+        await expect(page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first()).toBeVisible();
+        const start=page.getByRole('link',{name:'Start practice',exact:true});await expect(start).toHaveAttribute('href',`${course}/quizzes/${chosen.quizId}`);
+        await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
+        await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
+        await expect(page.locator('main#main-content')).toHaveCount(1);await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
+        await expectLearningTarget(start,true);await expectLearningTarget(page.locator('main header a').first());
+        const ratio=await page.getByText(chosen.reason,{exact:true}).evaluate(el=>{
+            const luminance=(color:string)=>{const rgb=color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
+            let ground:Element|null=el;while(ground&&['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(ground).backgroundColor))ground=ground.parentElement;
+            const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(ground!).backgroundColor);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        });expect(ratio).toBeGreaterThanOrEqual(4.5);guidanceContrast.push({scheme:await page.locator('html').getAttribute('data-color-scheme')??'',ratio});
+    };
+    for(const [name,path] of [['course',`${course}/learn`],['lesson',`${course}/lessons/${targetLesson}`]]){
+        await page.goto(new URL(path,target.base).href);await checkGuidance();
+        if(name==='lesson')await expect(page.getByText('Recommended review.',{exact:true})).toBeVisible();
+        for(const [theme,scheme] of [['Light','dark'],['Dark','light'],['System','light'],['System','dark']] as const){
+            await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:/^Theme:/}).click();await page.getByRole('menuitemradio',{name:new RegExp(`^${theme}`)}).click();
+            await page.emulateMedia({colorScheme:scheme});await expect(page.locator('html')).toHaveAttribute('data-color-scheme',theme==='System'?scheme:theme.toLowerCase());
+            for(const width of [360,768,1024,1280,1440]){
+                await page.setViewportSize({width,height:900});
+                await expect.poll(async()=>page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:document.documentElement.clientWidth})),{message:`FE09 ${name}/${theme}/${width} reflow`}).toEqual({scroll:width,width});
+                await checkGuidance();await page.screenshot({path:info.outputPath(`fe09-${name}-${theme}-${scheme}-${width}.png`),fullPage:true});
+            }
+        }
+    }
+    // Restore the device viewport before the inherited mobile drawer/Map oracles.
+    await page.setViewportSize(originalViewport);
+    const attemptsBeforePractice=mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`)).length;
+    if(!touch){
+        const link=page.getByRole('link',{name:'Start practice',exact:true}),before=page.url();
+        await link.evaluate(el=>el.addEventListener('click',e=>e.preventDefault(),{capture:true,once:true}));
+        await link.click();await expect(page).toHaveURL(before);
+        // Chromium is the native background-tab witness. This WebKit driver handles
+        // middle-click as same-tab navigation; shared component tests still forbid
+        // interception of modified/auxiliary events on every real href.
+        if(info.project.name==='chromium-desktop'){
+            const opened=page.context().waitForEvent('page');await link.click({button:'middle'});const tab=await opened;
+            await expect(tab.getByRole('button',{name:'Start quiz',exact:true})).toBeVisible();await tab.close();await expect(page).toHaveURL(before);
+        }
+    }
+    const practiceLink=page.getByRole('link',{name:'Start practice',exact:true});await practiceLink.focus();await page.keyboard.press('Enter');
+    await expect(page.getByRole('button',{name:'Start quiz',exact:true})).toBeVisible();
+    expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
+    await page.goto(new URL(mapPath,target.base).href);
+
+    await page.getByRole('button', { name: 'Assessments', exact: true }).click();
+    await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    // Table row from 600 px, card list item below it (as in the FE10 journey).
+    const practiceRow = page.getByRole('row').filter({ hasText: practice.title }).or(page.getByRole('listitem').filter({ hasText: practice.title }));
+    await practiceRow.getByRole('link', { name: 'Open', exact: true }).click();
+    await page.getByRole('button', { name: 'Start quiz', exact: true }).click();
+    await page.waitForURL('**/attempt?attemptId=*'); await answerAndSubmit('A');
+    console.log('FE12: practice submitted');
+    const authoritative = await mapRead(); expect(authoritative.skills.every((s: { state: string }) => s.state === 'mastered')).toBe(true);
+    await page.getByRole('link', { name: 'Open Mastery Map', exact: true }).click();
+    await expect(page.getByText('Updated', { exact: false }).first()).toBeVisible();
+    const progress = await (await request.get(url(`${course}/progress`), { headers: own })).json();
+    expect(progress.lessons.filter((l: { masterySkipped: boolean }) => l.masterySkipped)).toHaveLength(2);
+    const guidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
+    expect(guidance.currentRecommendation).toBeNull(); expect(guidance.placementOffered).toBe(false);
+    console.log('FE12: committed mastery/progress/guidance verified');
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+    // Desktop projects emulate the documented widths; mobile projects check their own device viewport,
+    // where this fresh page mount (no explicit view choice) must open in List view.
+    const widths = narrow ? [page.viewportSize()!.width] : [360,768,899,900,1024,1280,1440];
+    const contrast: { theme: string; ratio: number }[] = [];
+    for (const theme of ['Light', 'Dark', 'System']) {
+        if (narrow) { // Below the desktop header the Theme control lives in the navigation drawer.
+            await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+            const radio = page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: new RegExp(`^${theme}`) });
+            await radio.click(); await expect(radio).toHaveAttribute('aria-checked', 'true'); await page.keyboard.press('Escape');
+            await expect(page.getByRole('radiogroup', { name: 'Theme' })).toHaveCount(0);
+        } else {
+            await page.getByRole('button', { name: /Theme/ }).first().click();
+            await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}`) }).click(); await page.keyboard.press('Escape');
+        }
+        await expect(page.locator('html')).toHaveAttribute('data-color-scheme', theme === 'Light' ? 'light' : 'dark');
+        for (const width of widths) {
+            if (!narrow) await page.setViewportSize({ width, height: 900 });
+            if (width === 899 || narrow) { await expect(skillList).toBeVisible(); await expect(page.locator('.react-flow')).toHaveCount(0); }
+            if (width === 900) {
+                await expect(page.locator('.react-flow')).toBeVisible();
+                const node = page.locator('.react-flow__node button').first();
+                expect(parseFloat(await node.evaluate(el=>getComputedStyle(el).transitionDuration))).toBeLessThanOrEqual(.001);
+                const ratio = await node.evaluate(el => {
+                    const luminance = (color: string) => { const rgb = color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}); return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722; };
+                    const a=luminance(getComputedStyle(el.querySelector('.MuiTypography-root')!).color), b=luminance(getComputedStyle(el).backgroundColor);
+                    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+                });
+                expect(ratio).toBeGreaterThanOrEqual(4.5); contrast.push({ theme, ratio });
+            }
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+            if (narrow || [360,900,1440].includes(width)) await page.screenshot({ path: info.outputPath(`map-${theme}-${width}.png`), fullPage: true });
+        }
+    }
+    await page.reload(); await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    await expect(page.getByText('Updated', { exact: true })).toHaveCount(0);
+    const currentSettings=await request.get(url(`${course}/adaptive-settings`),{headers:teacher});expect(currentSettings.status()).toBe(200);
+    expect((await request.put(url(`${course}/adaptive-settings`),{headers:{...teacher,'If-Match':currentSettings.headers().etag},data:{adaptiveEnabled:false,policy:(await currentSettings.json()).policy}})).status()).toBe(200);
+    for(const path of [`${course}/learn`,`${course}/lessons/${lessonIds[0]}`]){
+        await page.goto(new URL(path,target.base).href);
+        await expect(page.getByText('Adaptive guidance is off for this course. Follow the lessons in order.',{exact:true})).toBeVisible();
+        await expect(page.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+        await expect(page.getByText('Mastered · Counted as complete',{exact:true}).first()).toBeVisible();
+    }
+
+    // CR08: routing delays dispatch, never replaces a response. Separate synthetic
+    // learners commit real mastery changes without disturbing the inherited FE12 oracles.
+    for (const surface of ['course','lesson']) {
+        const concurrent=newAccount(`CR08-${surface}`);await registerThroughApi(request,concurrent);const headers=await login(concurrent);
+        expect((await request.put(url(`${course}/membership`),{headers})).status()).toBe(200);
+        const submit=async(quizId:string,correct:boolean)=>{
+            const started=await request.post(url(`${course}/quizzes/${quizId}/attempts`),{headers});expect(started.status()).toBe(201);const attempt=await started.json();
+            const submitted=await request.post(url(`${course}/quizzes/${quizId}/attempts/${attempt.attemptId}/submission`),{headers,data:{answers:attempt.questions.map((q:{questionId:string})=>({questionId:q.questionId,selectedOptions:correct?[true,false]:[false,true]}))}});
+            expect(submitted.status()).toBe(200);
+        };
+        // The primary journey has switched adaptation off; restore the synthetic policy.
+        const settings=await request.get(url(`${course}/adaptive-settings`),{headers:teacher});
+        expect((await request.put(url(`${course}/adaptive-settings`),{headers:{...teacher,'If-Match':settings.headers().etag},data:{adaptiveEnabled:true,policy:(await settings.json()).policy}})).status()).toBe(200);
+        await submit(diagnostic.id,false);
+        expect((await request.put(url(`${course}/lessons/${lessonIds[0]}/completion`),{headers,data:{completed:true}})).status()).toBe(200);
+        const before=await (await request.get(url(`${course}/adaptive-guidance`),{headers})).json();
+        expect(before.currentRecommendation).toMatchObject({type:'remedial',targetLessonId:lessonIds[0],targetCompleted:true});
+        const context=await page.context().browser()!.newContext({viewport:originalViewport});const race=await context.newPage();
+        const reads:string[]=[],writes:string[]=[];race.on('pageerror',e=>errors.push(e.message));
+        race.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith(`/api${course}/`)){if(r.method()==='GET')reads.push(path);else writes.push(`${r.method()} ${path}`);}});
+        let release!:()=>void,started!:()=>void;const held=new Promise<void>(yes=>release=yes),seen=new Promise<void>(yes=>started=yes);
+        let hold=true;
+        await race.route(`**/api${course}/lessons/${lessonIds[0]}/practice-recommendation`,async route=>{if(hold){hold=false;started();await held;}await route.continue();});
+        try {
+            await signIn(race,concurrent);
+            await race.goto(new URL(`${course}/lessons/${lessonIds[1]}`,target.base).href);
+            const warning=race.getByRole('alert').filter({hasText:"You haven't mastered Values"});await expect(warning).toBeVisible();
+            await expect(warning.getByRole('link',{name:'Values',exact:true})).toHaveAttribute('href',`${mapPath}?skill=${skillIds[0]}`);
+            await warning.getByRole('button',{name:'Close',exact:true}).focus();await race.keyboard.press('Enter');await expect(warning).toBeHidden();await expect(race.getByRole('heading',{name:'If Statements',exact:true})).toBeFocused();
+            const visited=writes.length;
+            await race.goto(new URL(surface==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
+            await seen;
+            await expect(race.getByText("You've completed this lesson. Reviewing it again is still recommended.",{exact:true}).first()).toBeVisible();
+            await race.screenshot({path:info.outputPath(`fe09-${surface}-completed-remedial.png`),fullPage:true});
+            await submit(lessonPractices[0].id,true);release();
+            await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toBeVisible();
+            await expect(race.getByText(before.currentRecommendation.reason,{exact:true})).toHaveCount(0);
+            await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+            const beforeRetry=writes.length,progressReads=reads.filter(p=>p.endsWith('/progress')).length;
+            const lessonArticle=surface==='lesson'?await race.locator('article').elementHandle():null;
+            await race.getByRole('button',{name:'Retry practice',exact:true}).focus();await race.keyboard.press('Enter');
+            const freshProgress=await (await request.get(url(`${course}/progress`),{headers})).json();
+            const freshTarget=surface==='course'?freshProgress.nextLessonId:lessonIds[0];
+            const fresh=await (await request.get(url(`${course}/lessons/${freshTarget}/practice-recommendation`),{headers})).json();
+            await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+            await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveAttribute('href',`${course}/quizzes/${fresh.recommendation.quizId}`);
+            await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
+            expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(progressReads+1);
+            expect(writes.length).toBe(beforeRetry);expect(writes.slice(visited).every(w=>w===`PUT /api${course}/resume`)).toBe(true);
+            if(lessonArticle)expect(await lessonArticle.evaluate(el=>el.isConnected)).toBe(true);
+            await race.screenshot({path:info.outputPath(`fe09-${surface}-recovered.png`),fullPage:true});
+            await info.attach(`cr08-${surface}-producer-recovery`,{body:JSON.stringify({before,freshProgress,fresh,reads,writes}),contentType:'application/json'});
+            if(info.project.name==='chromium-desktop' && surface==='lesson') {
+                // Controlled transport cases are separate from the producer-backed race above.
+                const practiceUrl=`**/api${course}/lessons/${lessonIds[0]}/practice-recommendation`;
+                await race.unroute(practiceUrl);
+                await race.route(practiceUrl,route=>route.fulfill({json:{...fresh,recommendation:null}}));
+                await race.reload();await expect(race.getByRole('heading',{name:'What a Program Is',exact:true})).toBeVisible();
+                await expect(race.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+                await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toHaveCount(0);
+                await race.screenshot({path:info.outputPath('fixture-practice-null.png'),fullPage:true});
+                for(const failure of ['transient','malformed']){
+                    await race.unroute(practiceUrl);
+                    await race.route(practiceUrl,route=>failure==='transient'?route.fulfill({status:503,json:{}}):route.fulfill({json:{...fresh,extra:true}}));
+                    await race.reload();await expect(race.getByRole('button',{name:'Retry practice',exact:true})).toBeVisible();
+                    const canonicalReads=reads.filter(p=>p.endsWith('/progress')).length;
+                    await race.screenshot({path:info.outputPath(`fixture-practice-${failure}.png`),fullPage:true});
+                    await race.unroute(practiceUrl);await race.getByRole('button',{name:'Retry practice',exact:true}).click();
+                    await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+                    expect(reads.filter(p=>p.endsWith('/progress')).length).toBe(canonicalReads);
+                }
+                const guidanceUrl=`**/api${course}/adaptive-guidance`;
+                await race.route(guidanceUrl,route=>route.fulfill({status:503,json:{}}));
+                await race.reload();await expect(race.getByText('Learn',{exact:true})).toBeVisible();
+                await expect(race.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
+                await race.unroute(guidanceUrl);await race.getByRole('button',{name:'Try again',exact:true}).click();
+                await expect(race.getByText(fresh.recommendation.reason,{exact:true})).toBeVisible();
+
+                // Long-content fixtures retain real identities and state; only presentation
+                // strings change. They are not evidence of live producer wording.
+                const longName='A very long skill name with an unbroken suffix '+('Skill'.repeat(22));
+                const longTitle='A long learning title for responsive verification '+('Lesson'.repeat(22));
+                const longReason=('A multiline backend reason that must wrap without clipping.\n').repeat(6);
+                const courseUrl=`**/api${course}`,lessonUrl=`**/api${course}/lessons/${lessonIds[0]}`,mapUrl=`**/api${course}/mastery-map`;
+                await race.route(courseUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,title:longTitle,syllabus:body.syllabus.map((ch:{lessons:object[]})=>({...ch,lessons:ch.lessons.map(l=>({...l,title:longTitle}))}))}});});
+                await race.route(lessonUrl,async route=>{const response=await route.fetch();await route.fulfill({json:{...await response.json(),title:longTitle}});});
+                await race.route(mapUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,skills:body.skills.map((s:object)=>({...s,name:longName}))}});});
+                await race.route(guidanceUrl,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,currentRecommendation:body.currentRecommendation?{...body.currentRecommendation,reason:longReason}:null}});});
+                await race.route(`**/api${course}/lessons/*/practice-recommendation`,async route=>{const response=await route.fetch(),body=await response.json();await route.fulfill({json:{...body,recommendation:body.recommendation?{...body.recommendation,skillName:longName,quizTitle:longTitle,reason:longReason}:null}});});
+                for(const screen of ['course','lesson']){
+                    await race.goto(new URL(screen==='course'?`${course}/learn`:`${course}/lessons/${lessonIds[0]}`,target.base).href);
+                    await expect(race.getByRole('link',{name:'Start practice',exact:true})).toBeVisible();
+                    for(const theme of ['Light','Dark']){
+                        await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:theme,exact:true}).click();await race.keyboard.press('Escape');
+                        for(const width of [360,768,1024,1280,1440]){
+                            await race.setViewportSize({width,height:900});await expect.poll(()=>race.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+                            if(screen==='lesson'){
+                                // The shell clips overflow: page scrollWidth alone misses text
+                                // painted beneath the aside. Poll actual text line rectangles so
+                                // the fixed action bar's ResizeObserver can settle after resizing.
+                                await expect.poll(()=>race.locator('article').evaluate(article=>{
+                                    const bounds=article.getBoundingClientRect(),walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT),spills:string[]=[];
+                                    let node:Node|null;while((node=walker.nextNode())){if(!node.textContent?.trim())continue;const range=document.createRange();range.selectNodeContents(node);
+                                        for(const rect of range.getClientRects())if(rect.width&& (rect.left<bounds.left-1||rect.right>bounds.right+1)){spills.push(node.textContent.slice(0,60));break;}}
+                                    return spills;
+                                })).toEqual([]);
+                            }
+                            await race.screenshot({path:info.outputPath(`fixture-long-${screen}-${theme}-${width}.png`),fullPage:true});
+                        }
+                    }
+                }
+                for(const match of [courseUrl,lessonUrl,mapUrl,guidanceUrl,`**/api${course}/lessons/*/practice-recommendation`])await race.unroute(match);
+
+                // A held stale offer can legitimately meet newer history. All following S9
+                // bodies are labelled fixtures; they do not establish one-time backend admission.
+                const historyUrl=`**/api${course}/quizzes/${diagnostic.id}/attempts*`;
+                const realHistory=await (await request.get(url(`${course}/quizzes/${diagnostic.id}/attempts?page=0&size=1`),{headers})).json();
+                const summary=realHistory.content[0];expect(summary.status).toBe('submitted');
+                const guidance={...before,placementOffered:true,placementQuizId:diagnostic.id};
+                await race.route(guidanceUrl,route=>route.fulfill({json:guidance}));
+                for(const state of ['empty','overdue','submitted','history-failure']) {
+                    await race.route(historyUrl,route=>{
+                        if(route.request().method()!=='GET')return route.continue();
+                        if(state==='history-failure')return route.fulfill({status:503,json:{}});
+                        const row=state==='overdue'?{...summary,status:'overdue',submittedAt:null,scorePercentage:null}:summary;
+                        return route.fulfill({json:{...realHistory,content:state==='empty'?[]:[row],totalElements:state==='empty'?0:1,totalPages:state==='empty'?0:1}});
+                    });
+                    const beforeState=writes.length;
+                    await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                    if(state==='overdue'){await expect(race.getByText('Your diagnostic is being submitted because time ran out.',{exact:true})).toBeVisible();await expect(race.getByRole('button',{name:'Check again',exact:true})).toBeVisible();}
+                    else if(state==='submitted')await expect(race.getByRole('link',{name:'View diagnostic result',exact:true})).toBeVisible();
+                    else await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
+                    if(state==='empty'){
+                        for(const [theme,scheme] of [['Light','dark'],['Dark','light'],['System','light'],['System','dark']] as const){
+                            await race.setViewportSize({width:1280,height:900});await race.getByRole('button',{name:/^Theme:/}).click();await race.getByRole('menuitemradio',{name:new RegExp(`^${theme}`)}).click();await race.keyboard.press('Escape');
+                            await race.emulateMedia({colorScheme:scheme});await expect(race.locator('html')).toHaveAttribute('data-color-scheme',theme==='System'?scheme:theme.toLowerCase());
+                            for(const width of [360,768,1024,1280,1440]){await race.setViewportSize({width,height:900});await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();await race.screenshot({path:info.outputPath(`fixture-s9-${theme}-${scheme}-${width}.png`),fullPage:true});}
+                        }
+                    } else await race.screenshot({path:info.outputPath(`fixture-s9-${state}.png`),fullPage:true});
+                    expect(writes.length).toBe(beforeState);await race.unroute(historyUrl);
+                }
+                for(const failure of [404,409,'unknown'] as const){
+                    await race.route(historyUrl,route=>{
+                        if(route.request().method()==='GET')return route.fulfill({json:{...realHistory,content:[],totalElements:0,totalPages:0}});
+                        return failure==='unknown'?route.abort('failed'):route.fulfill({status:failure,json:{}});
+                    });
+                    await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                    await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeEnabled();
+                    const beforeStart=writes.length;
+                    await race.getByRole('button',{name:'Start diagnostic',exact:true}).click();
+                    if(failure==='unknown')await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toBeEnabled();
+                    else {await expect(race.getByText('The placement diagnostic is no longer available.',{exact:true})).toBeVisible();await expect(race.getByRole('button',{name:'Start diagnostic',exact:true})).toHaveCount(0);}
+                    expect(writes.length).toBe(beforeStart+1);
+                    await race.screenshot({path:info.outputPath(`fixture-s9-start-${failure}.png`),fullPage:true});
+                    expect(writes.length).toBe(beforeStart+1);await race.unroute(historyUrl);
+                }
+                await race.unroute(guidanceUrl);
+                await race.goto(new URL(`${course}/diagnostic`,target.base).href);
+                await expect(race.getByRole('heading',{name:"The placement diagnostic isn't available for you in this course.",exact:true})).toBeVisible();
+                await race.screenshot({path:info.outputPath('fe09-s9-unavailable-real.png'),fullPage:true});
+                await info.attach('controlled-browser-scope',{body:JSON.stringify({cases:['null practice','transient practice recovery','malformed practice recovery','guidance recovery','stale offered S9: empty/overdue/submitted/failed history'],responseBodies:'explicit transport fixtures; not real integration evidence'}),contentType:'application/json'});
+            }
+        } finally {release();await context.close();}
+    }
+
+    // DESIGN S12 starts no list lookup: a cold (new document) diagnostic result keeps the generic Map handoff.
+    const lookups: string[] = [];
+    page.on('request', r => { if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/courses/${courseId}/quizzes`) lookups.push(r.url()); });
+    for (const load of [() => page.goto(diagnosticResultUrl), () => page.reload()]) {
+        await load();
+        await expect(page.getByRole('heading', { name: 'Question review', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Open Mastery Map', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'See your Mastery Map', exact: true })).toHaveCount(0);
+    }
+    expect(lookups).toEqual([]);
+    const other = newAccount('Other'); await registerThroughApi(request, other);
+    expect((await request.get(url(`${course}/mastery-map`), { headers: await login(other) })).status()).toBe(403);
+    expect((await request.get(url(`${course}/mastery-map`), { headers: teacher })).status()).toBe(403);
+    expect(errors).toEqual([]);
+    await info.attach('committed-adaptive-state', { body: JSON.stringify({ authoritative, progress, guidance, contrast, guidanceContrast }), contentType: 'application/json' });
+});
+
+/** Canonical responses below are real; only contradictory advice and a 503 outage
+ * are controlled transport fixtures. No mastery/Quiz integration claim is made. */
+test('FE09 closure canonical recovery admission and responsive targets',{tag:'@catalogue-writer'},async({page,request,catalogue},info)=>{
+    test.skip(!target.fixture,'Requires this run’s disposable backend.');test.setTimeout(120000);
+    const url=(path:string)=>new URL('/api'+path,target.api).href;
+    const login=async(account:{email:string;password:string})=>{const client=await playwrightRequest.newContext();try{const r=await client.post(url('/auth/login'),{data:{email:account.email,password:account.password}});expect(r.status()).toBe(200);return{Authorization:`Bearer ${(await r.json()).accessToken}`};}finally{await client.dispose();}};
+    const teacher=await login(target.instructor!),learner=newAccount('FE09Closure');await registerThroughApi(request,learner);const own=await login(learner);
+    const created=await request.post(url('/instructor/courses'),{headers:teacher,data:{title:`FE09 closure ${randomUUID()}`,description:'Disposable closure.',prerequisiteDescription:null}});expect(created.status()).toBe(201);const course=await created.json();catalogue.track(course.id,teacher);
+    const base=`/instructor/courses/${course.id}`,learn=`/courses/${course.id}`;
+    const chapter=await request.post(url(`${base}/chapters`),{headers:teacher,data:{title:'Chapter'}});expect(chapter.status()).toBe(201);
+    const createdLesson=await request.post(url(`${base}/chapters/${(await chapter.json()).id}/lessons`),{headers:teacher,data:{title:'Closure reading',contentMarkdown:'Canonical content remains available only while admitted.'}});expect(createdLesson.status()).toBe(201);const lesson=await createdLesson.json();
+    expect((await request.put(url(`${base}/lessons/${lesson.id}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);
+    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'published'}})).status()).toBe(200);await catalogue.recordPopulation();
+    expect((await request.put(url(`${learn}/membership`),{headers:own})).status()).toBe(200);
+    const writes:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&new URL(r.url()).pathname.startsWith(`/api${learn}/`))writes.push(`${r.method()} ${new URL(r.url()).pathname}`);});
+    let conflict=true,offline=false;
+    await page.route(`**/api${learn}/adaptive-guidance`,async route=>{const response=await route.fetch();if(response.status()!==200){await route.fulfill({response});return;}const body=await response.json();await route.fulfill({json:conflict?{...body,lessons:[]}:body});});
+    await page.route(`**/api${learn}/progress`,route=>offline?route.fulfill({status:503,json:{}}):route.continue());
+    await signIn(page,learner);await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);
+    const content=page.getByText('Canonical content remains available only while admitted.',{exact:true}),retry=page.getByRole('button',{name:'Try again',exact:true});
+    await expect(content).toBeVisible();await expect(retry).toBeVisible();const article=await page.locator('article').elementHandle();const before=writes.length;
+    offline=true;const outage=page.waitForResponse(r=>new URL(r.url()).pathname===`/api${learn}/progress`&&r.status()===503);await retry.click();await outage;await expect(retry).toBeVisible();await expect(content).toBeVisible();expect(await article!.evaluate(el=>el.isConnected)).toBe(true);expect(writes.length).toBe(before);
+    offline=false;expect((await request.delete(url(`${learn}/membership`),{headers:own})).status()).toBe(200);
+    // The first canonical refusal cancels sibling reads, so no specific sibling
+    // is required to finish after admission has already been revoked.
+    const canonicalPaths=[`/api${learn}`,`/api${learn}/progress`,`/api${learn}/resume`];
+    const refused403=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===403);await retry.click();await refused403;
+    await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();await expect(content).toHaveCount(0);await expect(page.getByRole('button',{name:'Mark as complete',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Report lesson',exact:true})).toHaveCount(0);expect(writes.length).toBe(before);
+    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();await page.getByRole('link',{name:'Open course',exact:true}).click();
+    for(const width of [360,1280,360]){await page.setViewportSize({width,height:900});await expectLearningTarget(page.getByRole('link',{name:'Resume',exact:true}),true);await expectLearningTarget(page.locator('main header a').first());}
+    await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);await expect(content).toBeVisible();await expect(retry).toBeVisible();const restored=writes.length;
+    expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);
+    const refused404=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===404);await retry.click();await refused404;
+    await expect(page.getByRole('heading',{name:'Lesson not available',exact:true})).toBeVisible();await expect(content).toHaveCount(0);expect(writes.length).toBe(restored);
+    expect(writes.filter(w=>w.endsWith('/completion'))).toEqual([]);
+    await info.attach('closure-admission',{body:JSON.stringify({realCanonicalStatuses:[403,404],controlledFixtures:['contradictory advice','503'],writes}),contentType:'application/json'});
+});
+
+/** CT35 r2 journeys use only production routes and real REST transactions. */
 interface AdaptiveCourseFixture {
     courseId: string;
     courseTitle: string;
     lessons: { id: string; title: string }[];
     skills: { id: string; name: string }[];
     placementQuizId: string;
+    practiceQuizzes: { id: string; title: string; skillIndex: number; difficulty: 'easy' | 'hard' }[];
     questions: { id: string; skillIndex: number; difficulty: 'easy' | 'hard'; prompt: string }[];
 }
 
-async function apiHeaders(request: APIRequestContext, account: Account) {
-    const res = await request.post(new URL('/api/auth/login', target.api).href, {
-        data: { email: account.email, password: account.password },
-    });
-    expect(res.status(), 'instructor login for adaptive fixture').toBe(200);
-    const { accessToken } = (await res.json()) as { accessToken: string };
-    return { Authorization: `Bearer ${accessToken}` };
+const adaptiveApi = (path: string) => new URL(`/api${path}`, target.api).href;
+
+async function adaptiveLogin(account: Account) {
+    const client = await playwrightRequest.newContext();
+    try {
+        const response = await client.post(adaptiveApi('/auth/login'), { data: { email: account.email, password: account.password } });
+        expect(response.status(), 'synthetic account login').toBe(200);
+        const body = await response.json();
+        return { headers: { Authorization: `Bearer ${body.accessToken}` }, learnerId: body.user.id as string };
+    } finally { await client.dispose(); }
+}
+
+async function adaptiveRead<T>(request: APIRequestContext, path: string, headers: Record<string, string>): Promise<T> {
+    const response = await request.get(adaptiveApi(path), { headers });
+    expect(response.status(), `GET ${path}`).toBe(200);
+    return response.json();
 }
 
 /**
- * Creates an isolated published Course mirroring the SD03 loops sub-graph (ADR013 §8.2):
+ * Creates an isolated published Course mirroring the SD03 loops sub-graph (CT35-FIXTURES-2026-11-15-r2):
  * K1 Conditionals; K2 While Loops -> K1; K3 For Loops -> K1; K4 Loop Control -> K2, K3; K5 Lists -> K3.
  */
 async function createAdaptiveCourseFixture(
     request: APIRequestContext,
-    instructor: Account
+    instructor: Account,
+    caseId: string
 ): Promise<AdaptiveCourseFixture> {
-    const headers = await apiHeaders(request, instructor);
+    // Fail closed before the first mutation, even if called outside this describe.
+    expect(target.fixture, 'CT35 fixture mutations require the lifecycle-owned disposable stack').toBe(true);
+    const { headers } = await adaptiveLogin(instructor);
     const api = (path: string) => new URL(path, target.api).href;
     const suffix = randomUUID().slice(0, 8);
-    const courseTitle = `~E2E Journey Adaptive ${suffix}`;
+    const courseTitle = journeyTitle(`CT35 ${caseId}`);
 
     // 1. Create Course (hidden)
     const courseRes = await request.post(api('/api/instructor/courses'), {
@@ -171,6 +668,7 @@ async function createAdaptiveCourseFixture(
     expect(pPubRes.status()).toBe(200);
 
     // 7. Create & publish easy and hard Practice Quizzes per Skill
+    const practiceQuizzes: AdaptiveCourseFixture['practiceQuizzes'] = [];
     for (let i = 0; i < 5; i += 1) {
         for (const difficulty of ['easy', 'hard'] as const) {
             const qIds = questions
@@ -192,6 +690,7 @@ async function createAdaptiveCourseFixture(
                 { headers, data: { publicationStatus: 'published' } }
             );
             expect(prPub.status()).toBe(200);
+            practiceQuizzes.push({ id: prId, title: `E2E practice K${i + 1} ${difficulty}`, skillIndex: i, difficulty });
         }
     }
 
@@ -223,208 +722,400 @@ async function createAdaptiveCourseFixture(
     );
     expect(pubCourse.status()).toBe(200);
 
-    return { courseId, courseTitle, lessons, skills, placementQuizId, questions };
+    const fx = { courseId, courseTitle, lessons, skills, placementQuizId, questions, practiceQuizzes };
+    await verifyAdaptiveFixture(request, fx, headers);
+    return fx;
 }
 
-async function enrollLearnerInCourse(page: Page, courseId: string) {
-    await page.goto(`/courses/${encodeURIComponent(courseId)}`);
-    await page.getByRole('button', { name: 'Enroll in course' }).click();
-    await expect(page.getByText('Membership: Active')).toBeVisible();
-    await page.goto(`/courses/${encodeURIComponent(courseId)}/learn`);
-}
-
-async function completePlacementThroughUi(
-    page: Page,
-    courseId: string,
-    chooseCorrectForPrompt: (promptText: string) => boolean
-) {
-    await page.getByRole('button', { name: 'Start diagnostic' }).click();
-    await expect(page).toHaveURL(new RegExp(`/courses/${courseId}/(diagnostic|quizzes/.+)`));
-    await page.getByRole('button', { name: 'Start quiz' }).click();
-    await expect(page).toHaveURL(new RegExp(`/courses/${courseId}/quizzes/.+/attempt`));
-    for (let i = 0; i < 8; i += 1) {
-        const legend = await page.locator('fieldset legend').innerText();
-        const label = chooseCorrectForPrompt(legend) ? 'Correct answer' : 'Wrong answer';
-        await page.getByRole('radio', { name: label }).click({ force: true });
-        if (i < 7) {
-            await page.getByRole('button', { name: 'Next', exact: true }).click();
-        }
+/** Read back the authored topology; neither readiness nor a title proves it. */
+async function verifyAdaptiveFixture(request: APIRequestContext, fx: AdaptiveCourseFixture, headers: Record<string, string>) {
+    const course = `/courses/${fx.courseId}`;
+    const graph = await adaptiveRead<{ courseId: string; skills: { id: string; name: string }[]; prerequisites: object[]; mappings: object[] }>(request, `${course}/skill-graph`, headers);
+    expect(graph.courseId).toBe(fx.courseId);
+    expect(graph.skills.map(({ id, name }) => ({ id, name })).sort((a, b) => a.id.localeCompare(b.id)))
+        .toEqual([...fx.skills].sort((a, b) => a.id.localeCompare(b.id)));
+    expect(graph.prerequisites).toHaveLength(5);
+    expect(graph.prerequisites).toEqual(expect.arrayContaining([[1, 0], [2, 0], [3, 1], [3, 2], [4, 2]].map(([skill, prerequisite]) => ({
+        skillId: fx.skills[skill].id, prerequisiteSkillId: fx.skills[prerequisite].id,
+    }))));
+    expect(graph.mappings).toHaveLength(5);
+    expect(graph.mappings).toEqual(expect.arrayContaining(fx.lessons.map((lesson, i) => ({ lessonId: lesson.id, skillId: fx.skills[i].id }))));
+    const bank = await adaptiveRead<{ totalElements: number; content: { id: string; skillId: string; difficulty: string }[] }>(request, `${course}/questions?page=0&size=100`, headers);
+    expect(bank.totalElements).toBe(10);
+    expect(bank.content).toHaveLength(10);
+    for (const question of fx.questions) expect(bank.content).toContainEqual(expect.objectContaining({
+        id: question.id, skillId: fx.skills[question.skillIndex].id, difficulty: question.difficulty,
+    }));
+    const quizzes = await adaptiveRead<{ totalElements: number; content: { id: string }[] }>(request, `${course}/owned-quizzes?page=0&size=100`, headers);
+    expect(quizzes.totalElements).toBe(11);
+    expect(quizzes.content.map(q => q.id).sort()).toEqual([fx.placementQuizId, ...fx.practiceQuizzes.map(q => q.id)].sort());
+    for (const quiz of [{ id: fx.placementQuizId, kind: 'diagnostic', questions: fx.questions.filter(q => q.skillIndex < 4) },
+        ...fx.practiceQuizzes.map(q => ({ id: q.id, kind: 'practice', questions: fx.questions.filter(question => question.skillIndex === q.skillIndex && question.difficulty === q.difficulty) }))]) {
+        const owned = await adaptiveRead<{ id: string; courseId: string; kind: string; published: boolean; questionCount: number; questions: { question: { id: string } }[] }>(request, `${course}/quizzes/${quiz.id}`, headers);
+        expect(owned).toMatchObject({ id: quiz.id, courseId: fx.courseId, kind: quiz.kind, published: true, questionCount: quiz.questions.length });
+        expect(owned.questions.map(q => q.question.id)).toEqual(quiz.questions.map(q => q.id));
     }
-    await page.getByRole('button', { name: 'Review and submit' }).click();
-    await page.getByRole('dialog', { name: 'Submit quiz?' }).getByRole('button', { name: 'Submit quiz' }).click();
-    await expect(page).toHaveURL(new RegExp(`/courses/${courseId}/attempts/`));
+    const settings = await adaptiveRead<object>(request, `${course}/adaptive-settings`, headers);
+    expect(settings).toMatchObject({ adaptiveEnabled: true, policy: {
+        weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 2,
+    } });
+    const published = await adaptiveRead<{ id: string; title: string; prerequisiteDescription: string | null; syllabus: { lessons: { id: string }[] }[] }>(request, course, {});
+    expect(published).toMatchObject({ id: fx.courseId, title: fx.courseTitle, prerequisiteDescription: null });
+    expect(published.title).toMatch(/^~E2E Journey CT35 A-/);
+    expect(published.title.toLowerCase()).not.toContain('foundations');
+    expect(published.syllabus.flatMap(chapter => chapter.lessons.map(lesson => lesson.id))).toEqual(fx.lessons.map(lesson => lesson.id));
 }
 
-// Reusable helper to eliminate SonarCloud code duplication
-async function setupLearnerSessionWithPlacement(
-    browser: Browser,
-    request: APIRequestContext,
-    courseId: string,
-    profileLabel: string,
-    evaluator: (prompt: string) => boolean
-): Promise<{ page: Page; context: BrowserContext }> {
-    const account = newAccount(profileLabel);
+async function enrollAdaptiveLearner(page: Page, request: APIRequestContext, fx: AdaptiveCourseFixture, label: string) {
+    const account = newAccount(label);
     await registerThroughApi(request, account);
-    const context = await browser.newContext({ baseURL: target.base }); const page = await context.newPage();
+    const auth = await adaptiveLogin(account);
     await signIn(page, account);
-    await enrollLearnerInCourse(page, courseId);
-    await completePlacementThroughUi(page, courseId, evaluator);
-    return { page, context };
+    await page.goto(`/courses/${fx.courseId}`);
+    await page.getByRole('button', { name: 'Enroll in course', exact: true }).click();
+    await expect(page.getByText('Membership: Active', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Open course', exact: true }).click();
+    await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/learn`);
+    await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+    return { ...auth, account };
 }
 
-test.describe('adaptive learning end-to-end journey (CT35)', () => {
-    test('A-1 & A-2: contrasting learner profiles produce divergent Mastery Maps, test-outs, remedial reasons and non-blocking warnings', async ({
-        browser,
-        request,
-    }) => {
-        test.setTimeout(150_000);
-        const instructor = target.instructor;
-        test.skip(!instructor, 'Needs an Instructor account to author the adaptive E2E course.');
-        const fx = await createAdaptiveCourseFixture(request, instructor!);
-        // Profile A: Strong foundation
-        const { page: pageA, context: ctxA } = await setupLearnerSessionWithPlacement(
-            browser,
-            request,
-            fx.courseId,
-            'StrongA',
-            () => true
-        );
-        await pageA.getByRole('button', { name: 'Open Mastery Map' }).click();
-        await expect(pageA).toHaveURL(new RegExp(`/courses/${fx.courseId}/mastery`));
-        await expect(pageA.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.')).toBeVisible();
-        await pageA.getByRole('button', { name: 'List view' }).click();
-        const tableA = pageA.getByRole('table', { name: `Skills in ${fx.courseTitle}` });
-        for (const masteredSkill of ['Conditionals', 'While Loops', 'For Loops', 'Loop Control']) {
-            await expect(tableA.getByRole('row', { name: new RegExp(masteredSkill) })).toContainText('Mastered');
-        }
-        await expect(tableA.getByRole('row', { name: /Lists/ })).toContainText('Unknown');
-        await pageA.goto(`/courses/${encodeURIComponent(fx.courseId)}/learn`);
-        await expect(pageA.getByText('Mastered · Counted as complete')).toHaveCount(4);
-        await expect(pageA.getByText('Continue with the next lesson in the course order.')).toBeVisible();
-        await expect(pageA.getByText('E5 Lists').first()).toBeVisible();
-        await expectNoPageOverflow(pageA);
-        await ctxA.close();
-        // Profile B: Loops prerequisite gap
-        const { page: pageB, context: ctxB } = await setupLearnerSessionWithPlacement(
-            browser,
-            request,
-            fx.courseId,
-            'GapB',
-            (prompt) => prompt.includes('K1 ')
-        );
-        await pageB.getByRole('button', { name: 'Open Mastery Map' }).click();
-        await expect(pageB).toHaveURL(new RegExp(`/courses/${fx.courseId}/mastery`));
-        await pageB.getByRole('button', { name: 'List view' }).click();
-        const tableB = pageB.getByRole('table', { name: `Skills in ${fx.courseTitle}` });
-        await expect(tableB.getByRole('row', { name: /Conditionals/ })).toContainText('Mastered');
-        for (const weakSkill of ['While Loops', 'For Loops', 'Loop Control']) {
-            await expect(tableB.getByRole('row', { name: new RegExp(weakSkill) })).toContainText('Weak');
-        }
-        await expect(tableB.getByRole('row', { name: /Lists/ })).toContainText('Unknown');
-        await pageB.goto(`/courses/${encodeURIComponent(fx.courseId)}/learn`);
-        await expect(
-            pageB.getByText(
-                'Review this lesson first: your skill "Loop Control" is Weak and its prerequisite "While Loops" is not yet Mastered.'
-            )
-        ).toBeVisible();
-        // A-2: Non-blocking prerequisite warning when opening E5 directly
-        await pageB.getByText('E5 Lists').first().click();
-        await expect(pageB).toHaveURL(new RegExp(`/courses/${fx.courseId}/lessons/${fx.lessons[4].id}`));
-        await expect(pageB.getByText(/You haven't mastered For Loops yet\./)).toBeVisible();
-        await expect(pageB.getByText('Content for E5 Lists.')).toBeVisible();
-        await expect(pageB.getByRole('button', { name: 'Mark as complete' })).toBeEnabled();
-        await expectNoPageOverflow(pageB);
-        await ctxB.close();
+/** The independent answer oracle is the authored bank, never the returned grade. */
+async function completeAdaptivePlacement(page: Page, request: APIRequestContext, fx: AdaptiveCourseFixture,
+    headers: Record<string, string>, correct: (question: AdaptiveCourseFixture['questions'][number]) => boolean) {
+    const course = `/courses/${fx.courseId}`, quiz = `${course}/quizzes/${fx.placementQuizId}`;
+    await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
+    await expect(page).toHaveURL(`${target.base}${course}/diagnostic`);
+    const started = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api${quiz}/attempts`);
+    await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
+    const start = await started;
+    expect(start.status()).toBe(201);
+    const attempt = await start.json();
+    expect(attempt).toMatchObject({ quizId: fx.placementQuizId, courseId: fx.courseId, status: 'active', attemptNumber: 1 });
+    const questions = fx.questions.filter(question => question.skillIndex < 4);
+    expect(attempt.questions.map((q: { questionId: string }) => q.questionId)).toEqual(questions.map(q => q.id));
+    await expect(page).toHaveURL(`${target.base}${quiz}/attempt?attemptId=${attempt.attemptId}`);
+    const attemptUrl = page.url();
+    // A stale Back/Resume must reopen this identity, without creating another Attempt.
+    await page.goBack();
+    await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
+    await expect(page).toHaveURL(attemptUrl);
+    for (const [index, question] of questions.entries()) {
+        await expect(page.locator('fieldset legend')).toContainText(question.prompt);
+        const save = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api${quiz}/attempts/${attempt.attemptId}/answers`);
+        await page.getByRole('radio', { name: correct(question) ? 'Correct answer' : 'Wrong answer', exact: true }).check();
+        expect((await save).status()).toBe(200);
+        await expect(page.getByText('All answers saved', { exact: true }).first()).toBeVisible();
+        if (index < questions.length - 1) await page.getByRole('button', { name: 'Next', exact: true }).click();
+    }
+    const submitted = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api${quiz}/attempts/${attempt.attemptId}/submission`);
+    await page.getByRole('button', { name: 'Submit quiz', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Submit quiz', exact: true }).click();
+    expect((await submitted).status()).toBe(200);
+    await expect(page).toHaveURL(`${target.base}${course}/attempts/${attempt.attemptId}?quizId=${fx.placementQuizId}`);
+    await expect(page.getByRole('heading', { name: 'Question review', exact: true })).toBeVisible();
+    const result = await adaptiveRead<{ status: string; attemptId: string; quizId: string; courseId: string; scorePercentage: number; answers: { questionId: string; selectedOptions: boolean[]; correct: boolean }[] }>(request, `${quiz}/attempts/${attempt.attemptId}/result`, headers);
+    expect(result).toMatchObject({ status: 'submitted', attemptId: attempt.attemptId, quizId: fx.placementQuizId, courseId: fx.courseId,
+        scorePercentage: questions.filter(correct).length / questions.length * 100 });
+    expect(result.answers).toHaveLength(8);
+    expect(result.answers.map(answer => ({ questionId: answer.questionId, selectedOptions: answer.selectedOptions, correct: answer.correct })))
+        .toEqual(questions.map(question => ({ questionId: question.id, selectedOptions: [correct(question), !correct(question)], correct: correct(question) })));
+    const history = await adaptiveRead<{ totalElements: number; content: { attemptId: string; status: string }[] }>(request, `${quiz}/attempts?page=0&size=100`, headers);
+    expect(history.totalElements).toBe(1);
+    expect(history.content).toHaveLength(1);
+    expect(history.content[0]).toMatchObject({ attemptId: attempt.attemptId, status: 'submitted' });
+    return result;
+}
+
+async function adaptiveState(request: APIRequestContext, fx: AdaptiveCourseFixture, headers: Record<string, string>) {
+    const course = `/courses/${fx.courseId}`;
+    const [map, progress, guidance] = await Promise.all([
+        adaptiveRead<MasteryMapResponse>(request, `${course}/mastery-map`, headers),
+        adaptiveRead<CourseProgress>(request, `${course}/progress`, headers),
+        adaptiveRead<AdaptiveGuidanceResponse>(request, `${course}/adaptive-guidance`, headers),
+    ]);
+    return { map, progress, guidance };
+}
+
+function expectAdaptiveProfile(fx: AdaptiveCourseFixture, state: Awaited<ReturnType<typeof adaptiveState>>, learnerId: string,
+    states: MasteryStateCode[], skipped: number[], nextIndex: number) {
+    expect(state.map).toMatchObject({ courseId: fx.courseId, learnerId, adaptiveEnabled: true });
+    expect(state.map.skills).toHaveLength(5);
+    expect(state.map.skills.map(skill => skill.id).sort()).toEqual(fx.skills.map(skill => skill.id).sort());
+    for (const [index, skill] of fx.skills.entries()) {
+        const actual = state.map.skills.find(row => row.id === skill.id)!;
+        expect(actual).toMatchObject({ id: skill.id, name: skill.name, state: states[index], relatedLessonIds: [fx.lessons[index].id] });
+        expect(actual.latestScore).toBe(states[index] === 'unknown' ? null : states[index] === 'mastered' ? 100 : states[index] === 'learning' ? 50 : 0);
+        if (states[index] === 'unknown') expect(actual.latestAssessedAt).toBeNull();
+        else expect(Number.isFinite(Date.parse(actual.latestAssessedAt!))).toBe(true);
+    }
+    expect(state.progress).toMatchObject({ courseId: fx.courseId, totalLessons: 5, completedLessons: skipped.length,
+        progressPercentage: skipped.length * 20, nextLessonId: fx.lessons[nextIndex].id, isComplete: false });
+    expect(state.progress.lessons.map(row => ({ lessonId: row.lessonId, completed: row.completed, masterySkipped: row.masterySkipped })))
+        .toEqual(fx.lessons.map((lesson, index) => ({ lessonId: lesson.id, completed: skipped.includes(index), masterySkipped: skipped.includes(index) })));
+}
+
+async function expectAdaptiveMap(page: Page, fx: AdaptiveCourseFixture, states: MasteryStateCode[], skipped: number[]) {
+    await page.goto(`/courses/${fx.courseId}/mastery`);
+    await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
+    await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'List view', exact: true }).click();
+    const stacked = page.viewportSize()!.width < 600;
+    const list = page.getByRole(stacked ? 'list' : 'table', { name: `Skills in ${fx.courseTitle}`, exact: true });
+    await expect(list).toBeVisible();
+    for (const [index, skill] of fx.skills.entries()) {
+        const row = list.getByRole(stacked ? 'listitem' : 'row').filter({ has: page.getByRole('button', { name: skill.name, exact: true }) });
+        const select = row.getByRole('button', { name: skill.name, exact: true });
+        // The State cell is distinct from the prerequisite tags in the same row.
+        const cell = row.locator(stacked ? 'dd' : 'td').first();
+        await expect(cell.getByText(states[index][0].toUpperCase() + states[index].slice(1), { exact: true })).toBeVisible();
+        await select.click();
+        const detail = page.getByRole('region', { name: skill.name, exact: true });
+        await expect(detail.getByRole('link', { name: fx.lessons[index].title, exact: true }))
+            .toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[index].id}`);
+        await expect(detail.getByText(skipped.includes(index) ? 'Mastered · Counted as complete' : 'Not started', { exact: true })).toBeVisible();
+    }
+    await expectNoPageOverflow(page);
+}
+
+async function expectAdaptiveHistory(request: APIRequestContext, fx: AdaptiveCourseFixture, learnerId: string,
+    skipped: number[], type: 'continue' | 'remedial', targetIndex: number) {
+    const { headers } = await adaptiveLogin(target.instructor!);
+    const history = await adaptiveRead<{ totalElements: number; content: { id: string; type: string; targetLessonId: string; reason: string; recommendedAt: string }[] }>(request,
+        `/instructor/courses/${fx.courseId}/learners/${learnerId}/recommendations?page=0&size=100`, headers);
+    expect(history.totalElements).toBe(skipped.length + 1);
+    expect(history.content).toHaveLength(skipped.length + 1);
+    expect(new Set(history.content.map(row => row.id)).size).toBe(skipped.length + 1);
+    expect(new Set(history.content.map(row => row.recommendedAt)).size).toBe(1);
+    expect(Number.isFinite(Date.parse(history.content[0].recommendedAt))).toBe(true);
+    expect(history.content.map(({ type, targetLessonId, reason }) => ({ type, targetLessonId, reason })))
+        .toEqual(expect.arrayContaining([
+            ...skipped.map(i => ({ type: 'skip', targetLessonId: fx.lessons[i].id,
+                reason: `Tested out: you have mastered every skill in this lesson ("${fx.skills[i].name}").` })),
+            { type, targetLessonId: fx.lessons[targetIndex].id, reason: type === 'continue' ? CONTINUE_REASON : REMEDIAL_REASON },
+        ]));
+    return history;
+}
+
+const CONTINUE_REASON = 'Continue with the next lesson in the course order.';
+const REMEDIAL_REASON = 'Review this lesson first: your skill "Loop Control" is Weak and its prerequisite "While Loops" is not yet Mastered.';
+const STRONG: MasteryStateCode[] = ['mastered', 'mastered', 'mastered', 'mastered', 'unknown'];
+const GAP: MasteryStateCode[] = ['mastered', 'weak', 'weak', 'weak', 'unknown'];
+
+async function expectAdaptiveGuidance(page: Page, fx: AdaptiveCourseFixture, state: Awaited<ReturnType<typeof adaptiveState>>, type: 'continue' | 'remedial', index: number) {
+    const reason = type === 'continue' ? CONTINUE_REASON : REMEDIAL_REASON;
+    expect(state.guidance).toMatchObject({ courseId: fx.courseId, adaptiveEnabled: true, placementOffered: false, placementQuizId: null,
+        currentRecommendation: { type, targetLessonId: fx.lessons[index].id, targetCompleted: false, reason } });
+    expect(Number.isFinite(Date.parse(state.guidance.currentRecommendation!.recommendedAt))).toBe(true);
+    await page.goto(`/courses/${fx.courseId}/learn`);
+    await expect(page.getByText(type === 'continue' ? 'Continue' : 'Remedial', { exact: true })).toBeVisible();
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+    const open = page.getByRole('link', { name: 'Open lesson', exact: true });
+    await expect(open).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[index].id}`);
+    for (const [i, lesson] of fx.lessons.entries()) {
+        const tile = page.getByRole('article').filter({ has: page.getByRole('link', { name: lesson.title, exact: true }) });
+        await expect(tile).toHaveCount(1);
+        await expect(tile.getByText(state.progress.lessons[i].masterySkipped ? 'Mastered · Counted as complete' : 'Not started', { exact: true })).toBeVisible();
+    }
+    await expectNoPageOverflow(page);
+    await open.click();
+    await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/lessons/${fx.lessons[index].id}`);
+    await expect(page.getByRole('heading', { name: fx.lessons[index].title, exact: true })).toBeVisible();
+    await expectNoPageOverflow(page);
+}
+
+/** Read-only persistence witness, using CT34's existing trusted inventory and exact resource IDs.
+ * Credentials stay inside the run's PostgreSQL container; no state is provisioned through SQL. */
+function adaptivePersistenceCounts(courseId: string, learnerId: string) {
+    expect(target.fixture).toBe(true);
+    for (const id of [courseId, learnerId]) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    const file = inventoryPath();
+    expect(file, 'lifecycle inventory is required for persistence reads').toBeTruthy();
+    const record = readInventory(file!);
+    expect(record).toMatchObject({ state: 'active', runId: process.env.CODEMASTERY_E2E_RUN_ID, lockKey: process.env.CODEMASTERY_E2E_LOCK_KEY,
+        fence: Number(process.env.CODEMASTERY_E2E_FENCE), ownerUid: process.getuid!() });
+    const postgres = record.intents.filter((intent: { kind: string; role?: string }) => intent.kind === 'container' && intent.role === 'postgres');
+    expect(postgres).toHaveLength(1);
+    const docker = makeDocker(record.docker.endpoint, 10_000);
+    const daemon = docker(['info', '--format', '{{.ID}}']);
+    expect(daemon.ok).toBe(true); expect(daemon.stdout.trim()).toBe(record.docker.daemonId);
+    const inspected = docker(['inspect', '--type', 'container', postgres[0].dockerId, '--format', '{{json .Config.Labels}}']);
+    expect(inspected.ok).toBe(true);
+    expect(JSON.parse(inspected.stdout)).toMatchObject({ 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': record.runId, 'codemastery.e2e.owner': String(record.ownerUid) });
+    const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: record.docker.endpoint }; delete env.DOCKER_CONTEXT;
+    const query = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+        SET LOCAL statement_timeout = '5s';
+        SELECT json_build_object(
+          'masteries', (SELECT count(*) FROM learner_skill_masteries m JOIN skills s ON s.id=m.skill_id WHERE m.user_id='${learnerId}' AND s.course_id='${courseId}'),
+          'attempts', (SELECT count(*) FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE a.user_id='${learnerId}' AND q.course_id='${courseId}'),
+          'progress', (SELECT count(*) FROM lesson_progress p JOIN enrollments e ON e.id=p.enrollment_id WHERE e.user_id='${learnerId}' AND e.course_id='${courseId}'),
+          'recommendations', (SELECT count(*) FROM path_recommendations r JOIN enrollments e ON e.id=r.enrollment_id WHERE e.user_id='${learnerId}' AND e.course_id='${courseId}')
+        ); ROLLBACK;`;
+    const result = spawnSync('docker', ['exec', '-i', postgres[0].dockerId, 'sh', '-c',
+        'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
+    { env, input: query, encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 });
+    expect(result.status, 'read-only counts from the lifecycle-owned PostgreSQL').toBe(0);
+    // Recheck identity after the observation, rather than accepting a changed daemon.
+    const after = docker(['info', '--format', '{{.ID}}']);
+    expect(after.ok).toBe(true); expect(after.stdout.trim()).toBe(record.docker.daemonId);
+    return JSON.parse(result.stdout) as { masteries: number; attempts: number; progress: number; recommendations: number };
+}
+
+async function attachAdaptiveEvidence(info: TestInfo, name: string, body: unknown) {
+    await info.attach(name, { body: JSON.stringify(body, null, 2), contentType: 'application/json' });
+}
+
+const adaptivePageErrors = new WeakMap<Page, string[]>();
+
+test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
+    test.beforeEach(({ page }) => {
+        test.skip(!target.fixture, 'CT35 requires this lifecycle-owned disposable stack; external targets receive no fixture mutations.');
+        expect(target.instructor).not.toBeNull();
+        test.setTimeout(300_000);
+        const errors: string[] = [];
+        adaptivePageErrors.set(page, errors);
+        page.on('pageerror', error => errors.push(error.message));
+    });
+    test.afterEach(({ page }) => {
+        expect(adaptivePageErrors.get(page) ?? [], 'CT35 production pages have no uncaught errors').toEqual([]);
+    });
+    // Playwright's page/context fixtures preserve every CT34 device, touch, locale and timezone
+    // setting and close on failure. Profiles switch through the production Sign out/Sign in flow.
+    test('A-1: contrasting profiles produce exact Mastery Maps, Test-outs and guidance (US-03/04/06/07)', async ({ page, request }, info) => {
+        const fx = await createAdaptiveCourseFixture(request, target.instructor!, 'A-1');
+        const a = await enrollAdaptiveLearner(page, request, fx, 'StrongA');
+        await completeAdaptivePlacement(page, request, fx, a.headers, () => true);
+        const strong = await adaptiveState(request, fx, a.headers);
+        expectAdaptiveProfile(fx, strong, a.learnerId, STRONG, [0, 1, 2, 3], 4);
+        const strongHistory = await expectAdaptiveHistory(request, fx, a.learnerId, [0, 1, 2, 3], 'continue', 4);
+        await expectAdaptiveMap(page, fx, STRONG, [0, 1, 2, 3]);
+        await expectAdaptiveGuidance(page, fx, strong, 'continue', 4);
+        await signOut(page, a.account);
+        const b = await enrollAdaptiveLearner(page, request, fx, 'GapB');
+        await completeAdaptivePlacement(page, request, fx, b.headers, question => question.skillIndex === 0);
+        const gap = await adaptiveState(request, fx, b.headers);
+        expectAdaptiveProfile(fx, gap, b.learnerId, GAP, [0], 1);
+        const gapHistory = await expectAdaptiveHistory(request, fx, b.learnerId, [0], 'remedial', 1);
+        await expectAdaptiveMap(page, fx, GAP, [0]);
+        await expectAdaptiveGuidance(page, fx, gap, 'remedial', 1);
+        expect(strong.map.learnerId).not.toBe(gap.map.learnerId);
+        // The second learner's submission cannot overwrite the first learner's state.
+        expect(await adaptiveState(request, fx, a.headers)).toEqual(strong);
+        expect(await expectAdaptiveHistory(request, fx, a.learnerId, [0, 1, 2, 3], 'continue', 4)).toEqual(strongHistory);
+        await attachAdaptiveEvidence(info, 'ct35-a1-authoritative-profiles', { strong, gap, strongHistory, gapHistory });
     });
 
-    test('A-3: skipping the placement diagnostic leaves all skills Unknown and starts at E1', async ({
-        page,
-        request,
-    }) => {
-        test.setTimeout(120_000);
-        const instructor = target.instructor;
-        test.skip(!instructor, 'Needs an Instructor account to author the adaptive E2E course.');
-        const fx = await createAdaptiveCourseFixture(request, instructor!);
-        const learnerC = newAccount('SkipC');
-        await registerThroughApi(request, learnerC);
-        await signIn(page, learnerC);
-        await enrollLearnerInCourse(page, fx.courseId);
-        await page.getByRole('button', { name: 'Skip and start from the beginning' }).click();
-        await expect(page.getByText('E1 Conditionals').first()).toBeVisible();
-        await page.getByRole('button', { name: 'Open Mastery Map' }).click();
-        await expect(page).toHaveURL(new RegExp(`/courses/${fx.courseId}/mastery`));
-        await page.getByRole('button', { name: 'List view' }).click();
-        const table = page.getByRole('table', { name: `Skills in ${fx.courseTitle}` });
-        for (const skill of fx.skills) {
-            await expect(table.getByRole('row', { name: new RegExp(skill.name) })).toContainText('Unknown');
-        }
+    test('A-2: For Loops prerequisite gap permits E5 content and completion (US-06)', async ({ page, request }, info) => {
+        const fx = await createAdaptiveCourseFixture(request, target.instructor!, 'A-2');
+        const b = await enrollAdaptiveLearner(page, request, fx, 'WarningB');
+        await completeAdaptivePlacement(page, request, fx, b.headers, question => question.skillIndex === 0);
+        const before = await adaptiveState(request, fx, b.headers);
+        expectAdaptiveProfile(fx, before, b.learnerId, GAP, [0], 1);
+        expect(before.guidance.lessons.find(lesson => lesson.lessonId === fx.lessons[4].id))
+            .toEqual({ lessonId: fx.lessons[4].id, unmasteredPrerequisiteSkillIds: [fx.skills[2].id] });
+        await page.goto(`/courses/${fx.courseId}/lessons/${fx.lessons[4].id}`);
+        const warning = page.getByRole('alert').filter({ hasText: "You haven't mastered" });
+        await expect(warning).toContainText('For Loops');
+        await expect(warning).toContainText('You can continue anyway.');
+        await expect(warning.getByRole('link', { name: 'For Loops', exact: true }))
+            .toHaveAttribute('href', `/courses/${fx.courseId}/mastery?skill=${fx.skills[2].id}`);
+        await expect(page.getByRole('article').getByText('Content for E5 Lists.', { exact: true })).toBeVisible();
+        const complete = page.getByRole('button', { name: 'Mark as complete', exact: true });
+        await expect(complete).toBeEnabled();
+        const completion = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/courses/${fx.courseId}/lessons/${fx.lessons[4].id}/completion`);
+        await complete.click(); expect((await completion).status()).toBe(200);
+        await expect(page.getByRole('article').getByText('Completed', { exact: true })).toBeVisible();
+        const after = await adaptiveState(request, fx, b.headers);
+        expect(after.progress.lessons.find(lesson => lesson.lessonId === fx.lessons[4].id)).toMatchObject({ completed: true, masterySkipped: false });
+        expect(after.map).toEqual(before.map);
+        await expectNoPageOverflow(page);
+        await attachAdaptiveEvidence(info, 'ct35-a2-nonblocking-completion', { before, after });
     });
 
-    test('A-4: recommended practice difficulty and fallback adapt to Mastered, Weak, Unknown and Learning states', async ({
-        browser,
-        request,
-    }) => {
-        const instructor = target.instructor;
-        test.skip(!instructor, 'Needs an Instructor account to author the adaptive E2E course.');
-        const fx = await createAdaptiveCourseFixture(request, instructor!);
+    test('A-3: Skip starts E1 without Attempt, mastery, progress or persistent dismissal (US-03)', async ({ page, request }, info) => {
+        const fx = await createAdaptiveCourseFixture(request, target.instructor!, 'A-3');
+        const c = await enrollAdaptiveLearner(page, request, fx, 'SkipC');
+        const before = await adaptiveState(request, fx, c.headers);
+        expectAdaptiveProfile(fx, before, c.learnerId, Array<MasteryStateCode>(5).fill('unknown'), [], 0);
+        expect(before.guidance).toMatchObject({ placementOffered: true, placementQuizId: fx.placementQuizId, currentRecommendation: null });
+        const empty = { masteries: 0, attempts: 0, progress: 0, recommendations: 0 };
+        expect(adaptivePersistenceCounts(fx.courseId, c.learnerId)).toEqual(empty);
+        const writes: { method: string; path: string }[] = [];
+        page.on('request', r => {
+            const path = new URL(r.url()).pathname;
+            if (r.method() !== 'GET' && path.startsWith(`/api/courses/${fx.courseId}/`)) writes.push({ method: r.method(), path });
+        });
+        const skip = page.getByRole('link', { name: 'Skip and start from the beginning', exact: true });
+        await expect(skip).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
+        await skip.click();
+        await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
+        await expect(page.getByRole('article').getByText('Content for E1 Conditionals.', { exact: true })).toBeVisible();
+        await page.goto(`/courses/${fx.courseId}/learn`);
+        await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+        await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Start diagnostic', exact: true })).toBeEnabled();
+        await page.getByRole('link', { name: 'Skip and start from the beginning', exact: true }).click();
+        await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/learn`);
+        await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), []);
+        const after = await adaptiveState(request, fx, c.headers);
+        expect(after).toEqual(before);
+        const persisted = adaptivePersistenceCounts(fx.courseId, c.learnerId);
+        expect(persisted).toEqual(empty);
+        expect(writes.every(write => write.method === 'PUT' && write.path === `/api/courses/${fx.courseId}/resume`)).toBe(true);
+        const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `/courses/${fx.courseId}/quizzes/${fx.placementQuizId}/attempts?page=0&size=100`, c.headers);
+        expect(history).toMatchObject({ totalElements: 0, content: [] });
+        await attachAdaptiveEvidence(info, 'ct35-a3-skip', { apiProjection: after, directPersistenceCounts: persisted, writes, history });
+    });
 
-        // 1. Learner A (K2 Mastered -> Hard practice on E2)
-        const { page: pageA, context: ctxA } = await setupLearnerSessionWithPlacement(
-            browser,
-            request,
-            fx.courseId,
-            'PracticeA',
-            () => true
-        );
-        await pageA.goto(`/courses/${encodeURIComponent(fx.courseId)}/lessons/${encodeURIComponent(fx.lessons[1].id)}`);
-        await expect(pageA.getByText('E2E practice K2 hard')).toBeVisible();
-        await expect(
-            pageA.getByText('Recommended practice: Hard, because your skill "While Loops" is Mastered.')
-        ).toBeVisible();
-        await ctxA.close();
-
-        // 2. Learner B (K2 Weak -> Easy practice on E2; K5 Unknown -> Easy practice on E5)
-        const { page: pageB, context: ctxB } = await setupLearnerSessionWithPlacement(
-            browser,
-            request,
-            fx.courseId,
-            'PracticeB',
-            (prompt) => prompt.includes('K1 ')
-        );
-        await pageB.goto(`/courses/${encodeURIComponent(fx.courseId)}/lessons/${encodeURIComponent(fx.lessons[1].id)}`);
-        await expect(pageB.getByText('E2E practice K2 easy')).toBeVisible();
-        await expect(
-            pageB.getByText('Recommended practice: Easy, because your skill "While Loops" is Weak.')
-        ).toBeVisible();
-
-        await pageB.goto(`/courses/${encodeURIComponent(fx.courseId)}/lessons/${encodeURIComponent(fx.lessons[4].id)}`);
-        await expect(pageB.getByText('E2E practice K5 easy')).toBeVisible();
-        await expect(
-            pageB.getByText('Recommended practice: Easy, because your skill "Lists" is not yet assessed.')
-        ).toBeVisible();
-        await ctxB.close();
-
-        // 3. Learner D (1/2 on K1 -> Learning -> Medium target, falls back to Easy)
-        const { page: pageD, context: ctxD } = await setupLearnerSessionWithPlacement(
-            browser,
-            request,
-            fx.courseId,
-            'FallbackD',
-            (prompt) => prompt.includes('K1 ') && prompt.includes('(easy)')
-        );
-        await pageD.goto(`/courses/${encodeURIComponent(fx.courseId)}/lessons/${encodeURIComponent(fx.lessons[0].id)}`);
-        await expect(pageD.getByText('E2E practice K1 easy')).toBeVisible();
-        await expect(
-            pageD.getByText(
-                'Recommended practice: Easy, because your skill "Conditionals" is Learning and no Medium practice quiz is available for this lesson.'
-            )
-        ).toBeVisible();
-        await expect(
-            pageD.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.')
-        ).toBeVisible();
-        const practiceLink = pageD.getByRole('link', { name: /E2E practice K1 easy|Practice|Start/i }).first();
-        await expect(practiceLink).toHaveAttribute('href', new RegExp(`/courses/${fx.courseId}/quizzes/`));
-        await expectNoPageOverflow(pageD);
-        await ctxD.close();
+    test('A-4: exact Hard, Easy and Medium-to-Easy fallback practice and production destinations', async ({ page, request }, info) => {
+        const fx = await createAdaptiveCourseFixture(request, target.instructor!, 'A-4');
+        const evidence: unknown[] = [];
+        const profiles = [
+            { label: 'PracticeA', correct: () => true, states: STRONG, skipped: [0, 1, 2, 3], next: 4,
+                practices: [{ skill: 1, state: 'mastered', difficulty: 'hard', target: 'hard', reason: 'Recommended practice: Hard, because your skill "While Loops" is Mastered.' }] },
+            { label: 'PracticeB', correct: (q: AdaptiveCourseFixture['questions'][number]) => q.skillIndex === 0, states: GAP, skipped: [0], next: 1,
+                practices: [{ skill: 1, state: 'weak', difficulty: 'easy', target: 'easy', reason: 'Recommended practice: Easy, because your skill "While Loops" is Weak.' },
+                    { skill: 4, state: 'unknown', difficulty: 'easy', target: 'easy', reason: 'Recommended practice: Easy, because your skill "Lists" is not yet assessed.' }] },
+            { label: 'FallbackD', correct: (q: AdaptiveCourseFixture['questions'][number]) => q.skillIndex === 0 && q.difficulty === 'easy',
+                states: ['learning', 'weak', 'weak', 'weak', 'unknown'] as MasteryStateCode[], skipped: [], next: 0,
+                practices: [{ skill: 0, state: 'learning', difficulty: 'easy', target: 'medium', reason: 'Recommended practice: Easy, because your skill "Conditionals" is Learning and no Medium practice quiz is available for this lesson.' }] },
+        ];
+        for (const profile of profiles) {
+            const learner = await enrollAdaptiveLearner(page, request, fx, profile.label);
+            await completeAdaptivePlacement(page, request, fx, learner.headers, profile.correct);
+            const state = await adaptiveState(request, fx, learner.headers);
+            expectAdaptiveProfile(fx, state, learner.learnerId, profile.states, profile.skipped, profile.next);
+            for (const expected of profile.practices) {
+                const course = `/courses/${fx.courseId}`, lesson = fx.lessons[expected.skill], skill = fx.skills[expected.skill];
+                const quiz = fx.practiceQuizzes.find(q => q.skillIndex === expected.skill && q.difficulty === expected.difficulty)!;
+                const recommendation = await adaptiveRead<PracticeRecommendationResponse>(request, `${course}/lessons/${lesson.id}/practice-recommendation`, learner.headers);
+                expect(recommendation).toEqual({ courseId: fx.courseId, lessonId: lesson.id, adaptiveEnabled: true, recommendation: {
+                    quizId: quiz.id, quizTitle: quiz.title, skillId: skill.id, skillName: skill.name, skillState: expected.state,
+                    difficulty: expected.difficulty, targetDifficulty: expected.target, fallback: expected.difficulty !== expected.target, reason: expected.reason,
+                } });
+                await page.goto(`${course}/lessons/${lesson.id}`);
+                await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
+                await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
+                await expect(page.getByText(expected.difficulty[0].toUpperCase() + expected.difficulty.slice(1), { exact: true })).toBeVisible();
+                await expect(page.getByText(expected.reason, { exact: true })).toBeVisible();
+                await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
+                await expectNoPageOverflow(page);
+                const practice = page.getByRole('link', { name: 'Start practice', exact: true });
+                await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
+                await practice.click();
+                await expect(page).toHaveURL(`${target.base}${course}/quizzes/${quiz.id}`);
+                await expect(page.getByRole('heading', { name: quiz.title, exact: true })).toBeVisible();
+                await expect(page.getByRole('button', { name: 'Start quiz', exact: true })).toBeEnabled();
+                // Choosing practice navigates to the real intro; it never starts a timed attempt.
+                const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `${course}/quizzes/${quiz.id}/attempts?page=0&size=100`, learner.headers);
+                expect(history).toMatchObject({ totalElements: 0, content: [] });
+                await expectNoPageOverflow(page);
+                evidence.push({ learnerId: learner.learnerId, profile: profile.label, recommendation, history });
+            }
+            await signOut(page, learner.account);
+        }
+        await attachAdaptiveEvidence(info, 'ct35-a4-practice-oracles', evidence);
     });
 });

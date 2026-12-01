@@ -327,7 +327,7 @@ write_smoke_env() (
     printf 'DB_NAME=codemastery\nDB_USER=cm_runtime\nDB_PASSWORD=%s\n' "$(secret)"
     printf 'SPRING_FLYWAY_URL=jdbc:postgresql://postgres:5432/codemastery\nSPRING_FLYWAY_USER=cm_migrator\nSPRING_FLYWAY_PASSWORD=%s\n' "$(secret)"
     printf 'MINIO_ROOT_USER=smoke-root\nMINIO_ROOT_PASSWORD=%s\nSTORAGE_ACCESS_KEY=smoke-app\nSTORAGE_SECRET_KEY=%s\n' "$(secret)" "$(secret)"
-    printf 'APP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\n'
+    printf 'APP_QUIZ_AUTO_SUBMIT_ENABLED=false\nAPP_QUIZ_AUTO_SUBMIT_DELAY_MS=1000\nAPP_QUIZ_AUTO_SUBMIT_BATCH_SIZE=2\nAPP_DEADLINE_REMINDER_ENABLED=false\nAPP_DEADLINE_REMINDER_DELAY_MS=1000\nAPP_DEADLINE_REMINDER_LEAD_MINUTES=90\nAPP_DEADLINE_REMINDER_BATCH_SIZE=2\n'
     printf 'JWT_SECRET=%s\nCORS_ALLOWED_ORIGINS=%s\n' "$(openssl rand -hex 32)" "$origin"
   } > "$destination"
 )

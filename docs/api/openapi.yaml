@@ -6,7 +6,7 @@
     "description": "Scoped REST contracts. Selected Auth, public Course catalogue/detail and CT22.membership operations are implemented in PR #101, the two AU07 password-recovery operations in PR #239, the six CO08 CT22.progress/resume operations (#174), and the fourteen CO06 CT21.authoring Course/Chapter/Lesson and Learner Lesson operations (#172, materials excluded), the eight AD07 CT05 skill-graph operations (#165), the five AS05 CT23.questions operations (#156) and the seven AS06 CT23.composition/publication operations (#157), the five AS09 CT10.rest owner Assignment authoring/read operations (#160, learner assignment/submission and grading operations excluded), and the CT31.read audit-log operation (IN10 #184), and the AD11 CT07-PRACTICE-RECOMMENDATION practice-recommendation read (#168); see docs/testing.md for executed evidence. FE07-2026-10-27-r1 is newly technically approved under explicit Leader delegation, pending protected integration. Existing effective approvals and remaining deferred slices are preserved in ADR001/ADR002; implementation does not establish protected merge or independent QA acceptance. ADR014 (16 November 2026, DELEGATED_APPROVED, implemented in the hybrid-authentication PR): login also starts a PostgreSQL refresh session and sets the HttpOnly refresh cookie; POST /api/auth/refresh rotates it and POST /api/auth/logout revokes it; every access JWT carries the session's sid claim."
   },
   "x-implementation-status": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_101",
-  "x-approval-reference": "../decisions/002-interim-delegated-contracts.md",
+  "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#status-and-authority",
   "paths": {
     "/api/auth/register": {
       "post": {
@@ -403,7 +403,7 @@
             }
           }
         },
-        "x-ct03-reconciliation-reference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation"
+        "x-ct03-reconciliation-reference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation"
       }
     },
     "/api/courses/{courseId}": {
@@ -464,7 +464,7 @@
             }
           }
         },
-        "x-ct03-reconciliation-reference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation"
+        "x-ct03-reconciliation-reference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation"
       }
     },
     "/api/courses/{courseId}/membership": {
@@ -1061,7 +1061,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#41-representation"
       }
     },
     "/api/courses/{courseId}/skills": {
@@ -1114,7 +1114,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "requestBody": {
           "required": true,
           "content": {
@@ -1186,7 +1186,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "requestBody": {
           "required": true,
           "content": {
@@ -1203,7 +1203,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Rejects any prerequisite, mapping, Question or mastery reference (409); no cascade. Missing skill is 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: reference 409 has code-owned public detail \"A referenced skill cannot be deleted.\", including Question/mastery FK refusals without database diagnostics.",
         "security": [
           {
             "bearerAuth": []
@@ -1252,14 +1252,14 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1269,7 +1269,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent add after both scoped endpoints validate. Self-edge 400, new cycle 409. Full DFS reachability and Course-row serialization required. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: code-owned public detail is \"A skill cannot be its own prerequisite.\" for self-edge 400 and \"This prerequisite would create a cycle.\" for cycle 409; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1327,14 +1327,14 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1342,7 +1342,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative.",
+        "description": "Idempotent remove after validating both endpoints; absent pair succeeds, missing/foreign endpoint 404. Owning Instructor only; Course admission and concealment follow ADR001 section 12.4. Implemented under AD07 (#165) in the Adaptive module behind an Instructor-only route rule; Course ownership/ancestry (CT03) and the Course-root guard (CO14) are Course's. Malformed path/query/body and self-edge 400 follow authentication and role admission and precede Course admission. The runtime database grants are recorded as CT17-P6-PRIVILEGES-2026-11-22-r5 within the ADR012 section 19.2 ceiling (docs/deployment.md) and implemented in the VM deployment script and its CI tests; they have not been applied to any production or shared database, which remains Leader-reserved. Independent review and protected integration remain gated. ADR005 is authoritative. FE18-N7-2026-11-29-r1: self-edge 400 has code-owned public detail \"A skill cannot be its own prerequisite.\"; other failures retain CT18 safe details.",
         "security": [
           {
             "bearerAuth": []
@@ -1397,14 +1397,14 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1469,14 +1469,14 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#43-lesson-mappings",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       },
       "delete": {
@@ -1539,14 +1539,14 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#43-lesson-mappings",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
-          "implementationStatus": "APPROVED_NOT_IMPLEMENTED"
+          "implementationStatus": "IMPLEMENTED"
         }
       }
     },
@@ -1556,7 +1556,7 @@
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Approved, not implemented.",
+        "description": "Reads Course-owned intent/policy and their strong ETag as one snapshot; disabled legacy policy may be null. Canonical response bytes and ABA scope are defined in ADR005 section 13.1. Owning Instructor only; not a readiness assertion. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -1616,15 +1616,15 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#7-ct06-enablement-and-u08"
       },
       "put": {
         "operationId": "replaceCourseAdaptiveSettings",
         "tags": [
           "Batch 1 contracts"
         ],
-        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Approved, not implemented.",
+        "description": "Conditional full replacement under ADR005 section 13: owning Instructor only, required If-Match (strong comparison), then optional If-None-Match (weak comparison), evaluated before effects against the same fresh guarded configuration under ADR005 section 16.1. Either failed condition is 412, never 304. Ignore If-Unmodified-Since when If-Match is present; ignore If-Modified-Since, Range and If-Range for this PUT. No pre-lock or post-write framework comparison may substitute for the guarded decision. Threshold changes permitted only before any submitted attempt and any stored mastery row; otherwise 409 with no replay. Same-policy toggles/n changes remain supported; every requested true requires fresh readiness. Settings use fail-fast admission on the same Course root (busy 409). No automatic retry, whole-Course recomputation or re-enable catch-up. Successful PUT returns the canonical body and no-store but MUST NOT include ETag, Last-Modified or other validator fields (RFC 9110 section 9.3.4; ADR005 section 15). Clients must subsequently GET the canonical body and its ETag before another update. Implemented in PR #314; author verification is recorded in docs/testing.md. Independent review, CI, protected integration and deployment remain separate. Malformed conditional headers follow Course ownership/concealment; missing If-Match requires no stored-policy validation. Repeated wildcard values are malformed. Settings-only finite PostgreSQL deadlines and precommit cancellation checks follow ADR005 section 17. FE18-N7-2026-11-29-r1 (ADR005 section 18): frontend admission is limited to the code-owned threshold-freeze messages, the fixed configuration-busy message, and the bounded ordered readiness condition/count grammar. No arbitrary detail, diagnostic, extension or field message is exposed.",
         "security": [
           {
             "bearerAuth": []
@@ -1751,8 +1751,8 @@
             }
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#7-ct06-enablement-and-u08",
         "requestBody": {
           "required": true,
           "content": {
@@ -1809,7 +1809,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
           {
             "in": "path",
@@ -1870,7 +1870,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
           {
             "in": "path",
@@ -1947,8 +1947,9 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
+          {"name": "courseId", "in": "query", "required": false, "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.", "style": "form", "explode": true, "schema": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}},
           {
             "in": "query",
             "name": "page",
@@ -2015,7 +2016,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#4-ct22resume--per-course-visit-and-resume",
         "parameters": [
           {
             "in": "path",
@@ -2074,7 +2075,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#4-ct22resume--per-course-visit-and-resume",
         "parameters": [
           {
             "in": "path",
@@ -2142,7 +2143,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#72-bounded-visit-time-schema-and-learner-level-resume-read"
       }
     },
     "/api/instructor/courses": {
@@ -2189,7 +2190,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "query",
@@ -2258,7 +2259,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "requestBody": {
           "required": true,
           "content": {
@@ -2315,7 +2316,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2374,7 +2375,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2445,7 +2446,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2519,7 +2520,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2590,7 +2591,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2670,7 +2671,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2744,7 +2745,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2821,7 +2822,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2889,7 +2890,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2969,7 +2970,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3049,7 +3050,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3127,7 +3128,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3205,7 +3206,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3292,7 +3293,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3378,7 +3379,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3435,7 +3436,7 @@
             "$ref": "#/components/responses/Batch2Failure"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#93-exact-rest-and-frontend-handoff",
         "requestBody": {
           "required": true,
           "content": {
@@ -3482,7 +3483,7 @@
             "$ref": "#/components/responses/Batch2Failure"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#93-exact-rest-and-frontend-handoff",
         "requestBody": {
           "required": true,
           "content": {
@@ -3550,7 +3551,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions",
         "requestBody": {
           "required": true,
           "content": {
@@ -3635,7 +3636,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       }
     },
     "/api/courses/{courseId}/questions/{questionId}": {
@@ -3702,7 +3703,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       },
       "put": {
         "operationId": "b3ReplaceUnusedQuestion",
@@ -3770,7 +3771,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions",
         "requestBody": {
           "required": true,
           "content": {
@@ -3848,7 +3849,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       }
     },
     "/api/courses/{courseId}/quizzes": {
@@ -3906,7 +3907,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition",
         "requestBody": {
           "required": true,
           "content": {
@@ -3991,7 +3992,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       }
     },
     "/api/courses/{courseId}/owned-quizzes": {
@@ -4068,7 +4069,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}": {
@@ -4135,7 +4136,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       },
       "put": {
         "operationId": "b3ReplaceUnusedHiddenQuiz",
@@ -4203,7 +4204,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition",
         "requestBody": {
           "required": true,
           "content": {
@@ -4281,7 +4282,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/publication": {
@@ -4351,7 +4352,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#6-ct23publication",
         "requestBody": {
           "required": true,
           "content": {
@@ -4370,7 +4371,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4398,7 +4399,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4431,7 +4432,7 @@
             "$ref": "#/components/responses/B3Conflict"
           },
           "200": {
-            "description": "Existing active Attempt; no new timer/number; specification only, NOT IMPLEMENTED.",
+            "description": "Existing active Attempt; no new timer/number; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4446,15 +4447,15 @@
             }
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#8-ct04start"
       },
       "get": {
         "operationId": "b3AttemptHistory",
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4501,7 +4502,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4531,8 +4532,8 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}": {
@@ -4541,7 +4542,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4578,7 +4579,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4608,8 +4609,8 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/answers": {
@@ -4618,7 +4619,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4655,7 +4656,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4688,8 +4689,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#9-ct04submission-and-saved-answers",
         "requestBody": {
           "required": true,
           "content": {
@@ -4708,7 +4709,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 approves synchronous in-transaction event execution, but AS12 and AD13 code are not delivered in this PR. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 synchronous in-transaction event execution is implemented through QuizSubmittedEventListener and MasteryUpdateService; exceptions roll back the enclosing Assessment unit. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4745,7 +4746,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4778,8 +4779,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#9-ct04submission-and-saved-answers",
         "requestBody": {
           "required": true,
           "content": {
@@ -4798,7 +4799,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4835,7 +4836,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4868,8 +4869,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/owned-attempts/{attemptId}/result": {
@@ -4878,7 +4879,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4915,7 +4916,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4948,8 +4949,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/instructor/courses/{courseId}/lessons/{lessonId}/file-materials": {
@@ -5023,7 +5024,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5118,7 +5119,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5211,7 +5212,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5306,7 +5307,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5398,7 +5399,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest"
       }
     },
     "/api/courses/{courseId}/assignments": {
@@ -5459,7 +5460,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5545,7 +5546,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/assignments/{assignmentId}": {
@@ -5613,7 +5614,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/assignments/{assignmentId}/submission": {
@@ -5705,7 +5706,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#10-ct10replacement",
         "requestBody": {
           "required": true,
           "content": {
@@ -5794,7 +5795,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments": {
@@ -5871,7 +5872,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}": {
@@ -5938,7 +5939,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       },
       "put": {
         "operationId": "b5ReplaceAssignment",
@@ -6006,7 +6007,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -6086,7 +6087,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -6183,7 +6184,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}/submissions/{submissionId}/file": {
@@ -6266,7 +6267,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}/submissions/{submissionId}/grade": {
@@ -6349,7 +6350,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#9-ct10grading",
         "requestBody": {
           "required": true,
           "content": {
@@ -6368,7 +6369,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner with ACTIVE/COMPLETED membership in a published Course. Every Course skill with stored state (absent is unknown), direct prerequisites, published related Lessons and latest per-skill score from the latest eligible attempt. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6417,8 +6418,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/courses/{courseId}/adaptive-guidance": {
@@ -6427,7 +6428,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 submission initialization remains blocked on AD13. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6446,7 +6447,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only REPEATABLE READ snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 initialization remains blocked on AD13; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -6476,8 +6477,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/courses/{courseId}/lessons/{lessonId}/practice-recommendation": {
@@ -6544,7 +6545,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-approval-reference": "../decisions/013-batch-08-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#194-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest"
       }
     },
     "/api/me/recommendations": {
@@ -6553,7 +6554,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Self Learner. One row per ACTIVE membership of a published Course, same population, order and paging as /api/me/course-progress, with the Course title, the visible current recommendation (ADR011 §15) and its target Lesson title: null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted and nothing is written. Same validity rule as /adaptive-guidance; clients add no filter. COMPLETED membership omits the Course row here, while course guidance can still show a valid completed remedial review. An included ACTIVE row without valid guidance has null recommendation and targetLessonTitle. No cross-Course ranking. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6612,8 +6613,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners": {
@@ -6622,7 +6623,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Owning Instructor; ACTIVE/COMPLETED learners ordered by learner UUID, with CT22 progress, mastery state counts and the unfiltered current recommendation marker (ADR011 §14). Display names via the ADR010 learner-name read. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6690,8 +6691,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}": {
@@ -6700,7 +6701,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "One learner row. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6758,8 +6759,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map": {
@@ -6768,7 +6769,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Mastery Map of that learner. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6826,8 +6827,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations": {
@@ -6836,7 +6837,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Full recommendation history (continue, skip, remedial) with target Lesson, reason and time, ordered by recommendedAt descending, then continue/remedial before skip, then target Lesson UUID ascending (ADR011 §9). Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6913,8 +6914,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/attempts": {
@@ -6923,7 +6924,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Submitted quiz attempts of that learner in the Course, newest first, without answer keys. Owning Instructor only; the learner must hold an ACTIVE or COMPLETED Enrollment in the Course (otherwise 404); Administrator 403. ADR011 is normative. Implemented in PR #313; author-side verification is recorded in docs/testing.md. Independent review, protected integration and deployment remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7000,8 +7001,8 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/me/notifications": {
@@ -7072,7 +7073,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/unread-count": {
@@ -7112,7 +7113,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/{notificationId}/read": {
@@ -7168,7 +7169,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/read-all": {
@@ -7208,7 +7209,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/lessons/{lessonId}/discussion": {
@@ -7217,7 +7218,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "CT03 requireLessonReadAccess on the Lesson (active/completed Learner member of the published Course and published Lesson, or owning Instructor including hidden preview); Administrator 403; other denials are the concealed 404. Questions newest first with all visible replies oldest first; hidden posts and replies of hidden questions never appear. CT30-ACCESS/POSTS/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "CT03 requireLessonReadAccess on the Lesson (active/completed Learner member of the published Course and published Lesson, or owning Instructor including hidden preview); Administrator 403; other denials are the concealed 404. Questions newest first with all visible replies oldest first; hidden posts and replies of hidden questions never appear. CT30-ACCESS/POSTS/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN06 (#181) in PR #303; independent review, hosted CI and protected integration remain gates.",
         "security": [
           {
             "bearerAuth": []
@@ -7255,7 +7256,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7285,15 +7286,15 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest"
       },
       "post": {
         "operationId": "b7CreateLessonDiscussionPost",
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the list. Creates a question (no parentPostId) or a one-level reply to a visible question of this Lesson; a reply to a reply is 400 and a hidden, missing or foreign parent is 404. Content is stored verbatim. A reply notifies the question author in the same transaction (CT30-NOTIFY-2026-11-15-r1). No edit or delete operation exists. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the list. Creates a question (no parentPostId) or a one-level reply to a visible question of this Lesson; a reply to a reply is 400 and a hidden, missing or foreign parent is 404. Content is stored verbatim. A reply notifies the question author in the same transaction (CT30-NOTIFY-2026-11-15-r1). No edit or delete operation exists. ADR012 is normative. Implemented by IN06 (#181) in PR #303; independent review, hosted CI and protected integration remain gates.",
         "security": [
           {
             "bearerAuth": []
@@ -7312,7 +7313,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7345,8 +7346,8 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7365,7 +7366,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the discussion list. Reports the Lesson itself; status open; duplicates are allowed and resolved together by moderation. CT30-REPORTS-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the discussion list. Reports the Lesson itself; status open; duplicates are allowed and resolved together by moderation. CT30-REPORTS-2026-11-15-r1. Implemented under IN06 (#181), checkpoint IN06.report, in the Interaction module; independent review, CI and protected integration remain gated. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7384,7 +7385,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7417,8 +7418,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7437,7 +7437,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Same admission as the discussion list; the post must be a visible post of this Lesson, else 404. Status open; duplicates are allowed. CT30-REPORTS-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Same admission as the discussion list; the post must be a visible post of this Lesson, else 404. Status open; duplicates are allowed. CT30-REPORTS-2026-11-15-r1. Implemented under IN06 (#181), checkpoint IN06.report, in the Interaction module; independent review, CI and protected integration remain gated. ADR012 is normative.",
         "security": [
           {
             "bearerAuth": []
@@ -7465,7 +7465,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Created; specification only, NOT IMPLEMENTED.",
+            "description": "Created.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7498,8 +7498,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7636,7 +7635,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#73-ct31read"
       }
     },
     "/api/admin/users": {
@@ -7732,7 +7731,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#103-ct12rest"
       }
     },
     "/api/admin/users/{userId}/role": {
@@ -7797,7 +7796,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
           "content": {
@@ -7872,7 +7871,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
           "content": {
@@ -7891,7 +7890,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Hidden and published Courses; optional case-insensitive title substring and publicationStatus filter; ordered by title (C collation), then id. instructorDisplayName comes from Auth user summaries for the page's instructor IDs (null for a missing account), never from the published-catalogue name lookup. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7938,7 +7937,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -7965,8 +7964,8 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#102-ct12course"
       }
     },
     "/api/admin/courses/{courseId}/publication": {
@@ -7975,7 +7974,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Authentication precedes malformed media type/path/query, then role and Course existence, then body validation. A missing Course is 404 even with an invalid body. Only hidden is accepted (published is 400). Same effects as the Instructor hidden publication change, under the Course root lock taken first; already hidden is changed=false and not audited; otherwise audited as course_hidden in the same transaction. The owner may republish. CT12-COURSE-2026-11-15-r2, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented in PR #312. Author-side local verification is recorded in docs/testing.md; independent owner review, QA acceptance and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -7994,7 +7993,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Implemented JSON outcome; no-store.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8027,8 +8026,8 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED_IN_PR_312",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#102-ct12course",
         "requestBody": {
           "required": true,
           "content": {
@@ -8047,7 +8046,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Reports with one status (default open), ordered createdAt ascending, then id; post content is shown verbatim as plain text, including hidden posts. CT32-QUEUE/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). Reports with one status (default open), ordered createdAt ascending, then id; post content is shown verbatim as plain text, including hidden posts. CT32-QUEUE/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN21; author verification does not establish independent acceptance or protected integration. ADR012 §12 error precedence and no-store apply to all responses; unknown or repeated query parameters are rejected.",
         "security": [
           {
             "bearerAuth": []
@@ -8089,7 +8088,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Moderation report page.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8116,8 +8115,8 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#111-ct32queue"
       }
     },
     "/api/admin/content-reports/{reportId}/decision": {
@@ -8126,7 +8125,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). On an open report only (else 409). hide: hides the post or the Lesson and resolves every open report on that target, one audit row each; dismiss: dismisses only this report. Statuses never reopen; nothing is deleted. CT32-HIDE/REST-2026-11-15-r1. ADR012 is normative. No runtime implementation, owner review or protected integration is claimed.",
+        "description": "Administrator only (any other role 403 before resource lookup). On an open report only (else 409). hide: hides the post or the Lesson and resolves every open report on that target, one audit row each; dismiss: dismisses only this report. Statuses never reopen; nothing is deleted. CT32-HIDE/REST-2026-11-15-r1. ADR012 is normative. Implemented by IN21; author verification does not establish independent acceptance or protected integration. ADR012 §12 error precedence and no-store apply to all responses; unknown or repeated query parameters are rejected.",
         "security": [
           {
             "bearerAuth": []
@@ -8145,7 +8144,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed moderation decision.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -8181,8 +8180,8 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#112-ct32hide",
         "requestBody": {
           "required": true,
           "content": {
@@ -8258,7 +8257,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
     },
     "/api/admin/metrics/courses/{courseId}": {
@@ -8317,7 +8316,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
     }
   },
@@ -9396,7 +9395,7 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]+$",
-            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 \u00a76."
+            "description": "Only the exact canonical URL; no query, fragment, port, credentials, escapes or additional segments. ADR006 §6."
           }
         },
         "required": [
@@ -11894,7 +11893,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -11948,7 +11947,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -12015,8 +12014,8 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S",
-            "description": "Stored verbatim; plain text."
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+            "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           },
           "parentPostId": {
             "type": [
@@ -12078,7 +12077,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -12104,8 +12103,8 @@
           "reason": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S",
-            "description": "Stored verbatim; plain text."
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+            "description": "Stored verbatim; plain text. NUL and unpaired UTF-16 surrogate escapes cannot be stored verbatim and receive a 400 field error after admission. No new text-length limit is imposed."
           }
         },
         "required": [
@@ -12480,7 +12479,7 @@
           "reason": {
             "type": "string",
             "minLength": 1,
-            "pattern": "\\S"
+            "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
           },
           "createdAt": {
             "type": "string",
@@ -13415,7 +13414,7 @@
   ],
   "x-ct01-completion-proposal": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration",
+    "decisionReference": "../decisions/authentication.md#adr001-11-ct01-approved-technical-contract--protected-integration-pending",
     "selectionAuthority": "Project Leader @chi-thanh-nguyen instruction CodeMastery — Complete CT01/CT03 Technical Approval Under Explicit Leader Delegation, 2026-10-21; Codex independently approves CT01-owned decisions. No manual GitHub review or implementation authority.",
     "unchangedBaseline": "ADR002 CT01.core, CT16.minimum, CT18.minimum and CT38.core",
     "approvalGates": [
@@ -13487,17 +13486,17 @@
     "approvalDate": "2026-10-21",
     "timezone": "Asia/Ho_Chi_Minh",
     "effectiveOnMain": true,
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md); effectiveOnMain was false until 2026-11-08"
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered); effectiveOnMain was false until 2026-11-08"
   },
   "x-ct03-access-proposal": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation",
+    "decisionReference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation",
     "approvalDisposition": "LEADER_APPROVED",
     "contractRevision": "CT03-2026-10-21-r1",
     "approvalDate": "2026-10-21",
     "timezone": "Asia/Ho_Chi_Minh",
     "effectiveOnMain": true,
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md); effectiveOnMain was false until 2026-11-08",
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered); effectiveOnMain was false until 2026-11-08",
     "authority": "Project Leader @chi-thanh-nguyen instruction CodeMastery — Complete CT01/CT03 Technical Approval Under Explicit Leader Delegation; Codex approves CT03-owned scope only.",
     "scope": "ADR001 section 12: learning/ownership/visibility/ancestry predicates, seven assertions, U03/U04 Course-side bindings and U07 authorization. Public catalogue and REST DTOs unchanged.",
     "u04Resolution": "Existing CourseAccessService.requireLessonReadAccess(UUID lessonId), void; Course privately derives ancestry. No new structural lookup or schema field. Exact concealment/error behavior in ADR001 section 12.4.",
@@ -13508,19 +13507,19 @@
     ],
     "batch1Amendment": {
       "contractRevision": "CT03-B1-2026-11-08-r2",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility",
       "approvalDisposition": "DELEGATED_APPROVED",
       "effectiveOnMain": false,
       "scope": "U07 structural/no-extra-read prerequisite technically resolved; bounded Course structure/guard/settings boundaries added. Original seven assertions, U03/U04 and access/error policy unchanged. New PR integration pending.",
-      "focusedCorrectionReference": "../decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026",
+      "focusedCorrectionReference": "../decisions/adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026",
       "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #228 merged ADR005 into main as 81806fc on 9 November 2026 with no approving review recorded; the effectiveOnMain/integrationStatus values in this object are the historical preparation state. Independent review remains outstanding."
     }
   },
   "x-fe07-delegated-approval": {
     "revision": "FE07-2026-10-27-r1",
     "status": "LEADER_APPROVED",
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md)",
-    "reference": "../decisions/002-interim-delegated-contracts.md#fe07-full-implementation--delegated-approval-27-october-2026",
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered)",
+    "reference": "../decisions/course.md#adr002-fe07-full-implementation--delegated-approval-27-october-2026",
     "scope": [
       "CT22.membership",
       "CT21.FE07 catalogue extension",
@@ -13536,7 +13535,7 @@
   },
   "x-batch-01-contract-approval": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/005-batch-01-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#2-checkpoint-dispositions-and-dependency-order",
     "approvalDate": "2026-11-08",
     "timezone": "Asia/Ho_Chi_Minh",
     "authority": "Codex independently selected and technically approved under explicit Project Leader Batch 1 delegation; no personal Leader/module review implied.",
@@ -13569,7 +13568,7 @@
     "focusedCorrection": {
       "status": "DELEGATED_APPROVED",
       "authority": "Project Leader explicit PR #228 Focused Technical Corrections & Revalidation; independently selected by Codex.",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026",
       "approvalDate": "2026-11-08",
       "effectiveOnMain": false,
       "currentRevisions": [
@@ -13588,7 +13587,7 @@
       "implementationStatus": "APPROVED_NOT_IMPLEMENTED",
       "httpValidatorCorrection": {
         "revision": "CT06-ENABLEMENT-N1-2026-11-08-r1",
-        "decisionReference": "../decisions/005-batch-01-contract-approvals.md#15-n1-http-validator-correction",
+        "decisionReference": "../decisions/adaptive-learning.md#adr005-settings-put-validator-correction",
         "scope": "Preserves CT06.enablement r2 approval provenance. Only GET emits a strong ETag; successful canonicalizing PUT emits no validator and clients GET again before another update. If-Match, wire fields, failure mappings and other approvals are unchanged.",
         "effectiveOnMain": false
       }
@@ -13597,7 +13596,7 @@
       "status": "DELEGATED_APPROVED",
       "approvalDate": "2026-11-09",
       "authority": "Codex independently selected under Project Leader explicit Resolve Independent Review Findings in PR #228 instruction; no personal Leader/module review implied.",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-r1r3-independent-review-corrections--9-november-2026",
       "revisions": [
         "CT06-ENABLEMENT-R1-2026-11-09-r1",
         "CT18-B1-ERRORS-2026-11-09-r3",
@@ -13611,7 +13610,7 @@
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #228 merged ADR005 into main as 81806fc on 9 November 2026 with no approving review recorded; the effectiveOnMain/integrationStatus values in this object are the historical preparation state. Independent review remains outstanding."
   },
   "x-batch-02-contracts": {
-    "decisionReference": "../decisions/006-batch-02-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#2-checkpoint-dispositions-and-approval-order",
     "status": "DELEGATED_APPROVED",
     "implementation": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_239",
     "checkpoints": [
@@ -13635,9 +13634,9 @@
     ]
   },
   "x-batch-03-contracts": {
-    "decisionReference": "../decisions/007-batch-03-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#2-inventory-dependency-order-and-dispositions",
     "status": "DELEGATED_APPROVED",
-    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED",
     "checkpoints": [
       "CT23.questions",
       "CT23.composition",
@@ -13657,8 +13656,8 @@
     "retainedGates": [
       "Independent review, required CI and protected integration",
       "AS08 implementation authorized in PR #296; independent acceptance and downstream consumers remain separate",
-      "CT08.execution and CT22.atomic approved by ADR011; AS12 publication and AD13 runtime integration remain absent",
-      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10/AD13 initialization and guidance remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
+      "CT08.execution and CT22.atomic approved by ADR011; AS12 synchronous publication (#302), AD13 atomic execution (#321) and AD10 initialization (#321) have implementations. Independent configured-Adaptive qualification and Leader risk acceptance remain separate",
+      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10 initialization (#321), AD13 execution (#321) and AD16 guidance have implementations; independent acceptance and downstream diagnostic UI remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
       "Configuration values and scheduler/deadline/privilege qualification"
     ],
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #230 merged ADR007 as 3eeacc8 on 9 November 2026. The retained gate naming CT08.execution/failure/verification-plan and CT22.atomic as pending is historical: ADR011 approved them (PR #236, c80fda9). CT25 is approved in ADR011 and CT28 in ADR012 (PR #244, open). No approving review is recorded for these merges."

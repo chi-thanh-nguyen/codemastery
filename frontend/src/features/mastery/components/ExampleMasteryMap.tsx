@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Box, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { MasteryGraph } from './MasteryGraph';
-import type { GraphSkill } from './MasteryGraph';
+import { MasteryGraph } from '../../../shared/components/MasteryGraph';
+import type { GraphSkill } from '../../../shared/components/MasteryGraph';
 import { MasteryLegend, MasteryTag } from '../../../shared/components/StatusPill';
 import { radius, roles } from '../../../app/theme/theme';
 
@@ -39,7 +39,7 @@ export default function ExampleMasteryMap() {
                     <MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
-            : <MasteryGraph label="Example skill map (illustration, not learner data)" skills={illustration} selectedId={selected} onSelect={setSelected} recommendedSkillId="conditionals" zoom={0.6} />}
+            : <MasteryGraph label="Example skill map (illustration, not learner data)" skills={illustration} selectedId={selected} onSelect={setSelected} zoom={0.6} />}
         <Box sx={{ mt: 1.5 }}><MasteryLegend dense /></Box>
     </Box>;
 }

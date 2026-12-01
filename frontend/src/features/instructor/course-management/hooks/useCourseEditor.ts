@@ -13,10 +13,11 @@ import type { SkillSource } from '../components/QuestionForm';
 import { ApiError, cancelled } from '../../../../shared/types/apiTypes';
 import type { AuthoringRequestOptions } from '../api/assessmentAuthoringApi';
 import type { AuthoringOperationOwner } from './useAssessmentEditor';
-import { isCancelled, outcomeUnknown, useAuthoringOperation, useOwnerRead } from './useAssessmentEditor';
+import { failureStatus, isCancelled, outcomeUnknown, useAuthoringOperation, useOwnerRead } from './useAssessmentEditor';
 import type { OwnerRead } from './useAssessmentEditor';
 import { useOwnedSkillGraph } from '../../skill-graph-editor/hooks/useSkillGraph';
 import type { OwnedSkillGraphRead } from '../../skill-graph-editor/hooks/useSkillGraph';
+import { useAdaptiveSettings } from '../../skill-graph-editor/hooks/useAdaptiveSettings';
 
 /*
  * Instructor course authoring state & shared course editor context (DESIGN.md S17, S18, D12-3;
@@ -60,6 +61,7 @@ export interface SettingsAcknowledgment {
     metadata: OwnedCourseWrite;
     reconcileAfter: number;
 }
+export interface SkillSaveResult { message: string; severity: 'info' | 'error' }
 
 export interface SharedCourseContextState {
     courseId: string;
@@ -73,6 +75,11 @@ export interface SharedCourseContextState {
         status: 'loading' | 'ready' | 'error';
         data: OwnedCourse | null;
         error: unknown;
+        /** Pending owner read, including refresh of a retained tree; optional for legacy overrides. */
+        loading?: boolean;
+        /** FE16-specific authority; other Course consumers keep their existing policies. */
+        assignmentRefusal?: 403 | 404;
+        assignmentWritesBlocked?: () => boolean;
         /** Sequence of the GET that supplied data; retained bodies keep their old sequence. */
         successfulRead: number;
         /** Schedules the shared read and returns its minimum eligible initiation sequence. */
@@ -86,9 +93,13 @@ export interface SharedCourseContextState {
     skills: SkillSource;
     /** Confirmed metadata awaiting a causally eligible GET; never a draft or shared-read evidence. */
     settingsAcknowledgment: SettingsAcknowledgment | null;
+    /** S20's lazy Course/session lifecycle, including sent outcomes while its view is absent. */
+    adaptiveSettings?: ReturnType<typeof useAdaptiveSettings>;
+    skillSaveResult?: SkillSaveResult | null;
+    recordSkillSaveResult?: (result: SkillSaveResult | null) => void;
     acknowledgeSettings: (metadata: OwnedCourseWrite) => void;
     /** Marks that S20 changed skills in this document, and triggers a fresh graph read. */
-    notifySkillsChanged: () => void;
+    notifySkillsChanged: (reread?: boolean) => void;
     /** Re-reads the skill graph if an earlier S20 skill mutation has not been freshly read yet (D12-3). */
     refreshSkillsIfStale: () => void;
     /** Registers whether the active tab currently holds unsaved changes for shell tab/back navigation. */
@@ -107,9 +118,12 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
     const identity = auth.isAuthenticated ? `${auth.generation}|${courseId}` : null;
     const [mutationFloor, setMutationFloor] = useState<{ identity: string; sequence: number } | null>(null);
     const [settingsSave, setSettingsSave] = useState<(SettingsAcknowledgment & { identity: string }) | null>(null);
+    const [skillSave, setSkillSave] = useState<(SkillSaveResult & { identity: string }) | null>(null);
     // Count actual GET initiations, not renders, reload scheduling or response arrival. The existing owner-read
     // lifecycle accepts only current, non-superseded results and retains this envelope unchanged on read failure.
     const readSequence = useRef(0);
+    const scheduledRead = useRef(0);
+    const assignmentBarrier = useRef(true);
     const courseRead = useOwnerRead(`owned-course|${courseId}`, async (options) => {
         const sequence = ++readSequence.current;
         const body = await getOwnedCourse(courseId, options);
@@ -117,6 +131,8 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
     });
     const reloadCourse = useCallback(() => {
         const minimumRead = readSequence.current + 1;
+        scheduledRead.current = minimumRead;
+        assignmentBarrier.current = true;
         courseRead.reload();
         return minimumRead;
     }, [courseRead.reload]);
@@ -146,11 +162,11 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         if (graph && !graphLoading && !graphError && !(skillsRefreshIdentity === identity && !graphReloadStarted.current)) skillsStaleRef.current = false;
     }, [graph, graphLoading, graphError, skillsRefreshIdentity, identity]);
 
-    const notifySkillsChanged = useCallback(() => {
+    const notifySkillsChanged = useCallback((reread = true) => {
         skillsStaleRef.current = true;
         graphReloadStarted.current = false;
         setSkillsRefreshIdentity(identity);
-        reloadGraph();
+        if (reread) reloadGraph();
     }, [reloadGraph, identity]);
 
     const refreshSkillsIfStale = useCallback(() => {
@@ -165,6 +181,30 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
 
     const courseData = courseRead.data?.body ?? null;
     const successfulRead = courseRead.data?.sequence ?? 0;
+    // The shell owns this evidence so incidental Assignment editor unmounts do not erase a refusal.
+    // Recovery must also satisfy any read already scheduled, even before its lifecycle starts.
+    const [assignmentDenial, setAssignmentDenial] = useState<{
+        identity: string; status: 403 | 404; read: number;
+    } | null>(null);
+    const currentStatus = failureStatus(courseRead.error);
+    let denial = assignmentDenial?.identity === identity ? assignmentDenial : null;
+    if (identity !== null && (currentStatus === 403 || currentStatus === 404)) {
+        if (!denial || denial.status !== currentStatus || denial.read !== readSequence.current) {
+            denial = { identity, status: currentStatus, read: readSequence.current };
+            setAssignmentDenial(denial);
+        }
+    } else if (denial && !courseRead.loading && !courseRead.error && courseData
+        && successfulRead > denial.read && successfulRead >= scheduledRead.current) {
+        denial = null;
+        setAssignmentDenial(null);
+    } else if (assignmentDenial && assignmentDenial.identity !== identity) {
+        setAssignmentDenial(null);
+    }
+    const assignmentRefusal = denial?.status;
+    assignmentBarrier.current = identity === null || !!assignmentRefusal || courseRead.loading
+        || readSequence.current < scheduledRead.current;
+    const assignmentWritesBlocked = useCallback(() => assignmentBarrier.current || !auth.isCurrent(auth.generation),
+        [auth.isCurrent, auth.generation]);
     // The provider outlives Settings. Retain only confirmed metadata while its read is unresolved, so a remounted
     // form cannot use the pre-save body for another full replacement. Resolve here even with Settings absent.
     // A refusal drops courseData; erase the acknowledgment before recovery can make it visible again.
@@ -241,6 +281,12 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
     const runGraph = useCallback<AuthoringOperationOwner['run']>((operation, signal) => runMutation('graph', operation, signal), [runMutation]);
     const courseMutations = useMemo(() => ({ busy: mutationBusy, pending: mutationPending, run: runCourse }), [mutationBusy, mutationPending, runCourse]);
     const graphMutations = useMemo(() => ({ busy: mutationBusy, pending: mutationPending, run: runGraph }), [mutationBusy, mutationPending, runGraph]);
+    const skillSaveResult = skillSave?.identity === identity ? skillSave : null;
+    const recordSkillSaveResult = useCallback((result: SkillSaveResult | null) => {
+        if (identity === null || !ownerLive.current || ownerIdentity.current !== identity || !auth.isCurrent(auth.generation)) return;
+        setSkillSave(result ? { ...result, identity } : null);
+    }, [identity, auth.generation, auth.isCurrent]);
+    const adaptiveSettings = useAdaptiveSettings(courseId, courseMutations, { mutationPending, writesBlocked }, true);
     const cancelMutation = useCallback(() => obligation.current?.controller.abort(), []);
     const courseStatus: 'loading' | 'ready' | 'error' = courseRead.error && !courseData
         ? 'error'
@@ -252,11 +298,14 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         status: courseStatus,
         data: courseData,
         error: courseRead.error,
+        loading: courseRead.loading,
+        assignmentRefusal,
+        assignmentWritesBlocked,
         successfulRead,
         reload: reloadCourse,
         revalidate: revalidateCourse,
         revalidating,
-    }), [courseStatus, courseData, courseRead.error, successfulRead, reloadCourse, revalidateCourse, revalidating]);
+    }), [courseStatus, courseData, courseRead.error, courseRead.loading, assignmentRefusal, assignmentWritesBlocked, successfulRead, reloadCourse, revalidateCourse, revalidating]);
 
     const skills = useMemo<SkillSource>(() => ({
         status: skillGraph.error ? 'error' : skillGraph.graph ? 'ready' : 'loading',
@@ -272,10 +321,12 @@ export function useSharedCourseState(courseId: string): SharedCourseContextState
         skillsRevalidating: identity !== null && skillsRefreshIdentity === identity,
         skills,
         settingsAcknowledgment,
+        adaptiveSettings,
+        skillSaveResult, recordSkillSaveResult,
         acknowledgeSettings,
         notifySkillsChanged,
         refreshSkillsIfStale,
         setTabDirty,
         isTabDirty,
-    }), [courseId, courseMutations, graphMutations, writesBlocked, mutationPending, uncertainIdentity, cancelMutation, course, skillGraph, skills, identity, skillsRefreshIdentity, settingsAcknowledgment, acknowledgeSettings, notifySkillsChanged, refreshSkillsIfStale, setTabDirty, isTabDirty]);
+    }), [courseId, courseMutations, graphMutations, writesBlocked, mutationPending, uncertainIdentity, cancelMutation, course, skillGraph, skills, identity, skillsRefreshIdentity, settingsAcknowledgment, adaptiveSettings, skillSaveResult, recordSkillSaveResult, acknowledgeSettings, notifySkillsChanged, refreshSkillsIfStale, setTabDirty, isTabDirty]);
 }
