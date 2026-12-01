@@ -105,6 +105,11 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const courseSkip=page.getByRole('link',{name:'Skip and start from the beginning',exact:true});
     await expect(courseSkip).toHaveAttribute('href',`${course}/lessons/${initialProgress.nextLessonId}`);
     await courseSkip.click();await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
+    // Verify the Skip destination has consumed its canonical advice before replacing
+    // its document. A URL alone can precede the Lesson's passive read effects.
+    await expect(page.getByRole('heading', { name: 'What a Program Is', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start practice', exact: true })).toHaveAttribute('href', `${course}/quizzes/${lessonPractices[0].id}`);
+
     await page.goto(new URL(`${course}/learn`,target.base).href);
     await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
     await page.getByRole('link', { name: 'Mastery Map', exact: true }).click();
