@@ -3339,4 +3339,404 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             replay(event); assertEquals(2, notificationCount());
         }
     }
+    /** IN12 / B7-O11: real owning reads, one physical snapshot and runtime SELECT ceiling. */
+    @Nested
+    class MetricsReporting {
+        @Autowired com.codemastery.modules.admin.application.reporting.PlatformMetricsService metrics;
+        @MockitoSpyBean com.codemastery.modules.course.application.service.EnrollmentService enrollmentReads;
+        @MockitoSpyBean com.codemastery.modules.assessment.application.service.AttemptService outcomeReads;
+        @MockitoSpyBean com.codemastery.modules.adaptive.application.mastery.MasteryQueryService masteryReads;
+
+        private final String tag = "in12-" + UUID.randomUUID();
+        private final List<UUID> courses = new ArrayList<>();
+        private final List<UUID> learners = new ArrayList<>();
+        private final List<UUID> skills = new ArrayList<>();
+        private UUID course, empty, noLessons, chapter, lesson, practice, test;
+        private final List<String> snapshots = new ArrayList<>();
+
+        @BeforeEach void metricsFixtures() {
+            UUID owner = user("instructor", "IN12 Owner");
+            for (int i = 0; i < 7; i++) learners.add(user("learner", "IN12 Learner " + i));
+            empty = course(owner, "A", "hidden");
+            course = course(owner, "B", "hidden");
+            noLessons = course(owner, "C", "published");
+            chapter = UUID.randomUUID(); lesson = UUID.randomUUID();
+            jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", chapter, course);
+            jdbc.update("INSERT INTO lessons(id,chapter_id,title,content_markdown,position,publication_status) "
+                    + "VALUES (?,?,'Required','Body',1,'published')", lesson, chapter);
+            for (int i = 0; i < 7; i++) {
+                UUID enrollment = UUID.randomUUID();
+                jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,?)",
+                        enrollment, learners.get(i), course, i == 6 ? "left" : i == 1 ? "completed" : "active");
+                // Actual CT22 completion intentionally disagrees with the stored completed status.
+                if (i == 0 || i == 2 || i == 6) jdbc.update(
+                        "INSERT INTO lesson_progress(id,enrollment_id,lesson_id,completed,mastery_skipped) VALUES (?,?,?,true,false)",
+                        UUID.randomUUID(), enrollment, lesson);
+            }
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,'completed')",
+                    UUID.randomUUID(), learners.getFirst(), noLessons);
+            for (String name : List.of("Alpha", "beta")) {
+                UUID skill = UUID.randomUUID(); skills.add(skill);
+                jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,?)", skill, course, name);
+            }
+            for (int i = 0; i < 4; i++) jdbc.update(
+                    "INSERT INTO learner_skill_masteries(id,user_id,skill_id,state) VALUES (?,?,?,?)",
+                    UUID.randomUUID(), learners.get(i), skills.getFirst(), List.of("learning", "mastered", "weak", "unknown").get(i));
+            jdbc.update("INSERT INTO learner_skill_masteries(id,user_id,skill_id,state) VALUES (?,?,?,'mastered')",
+                    UUID.randomUUID(), learners.get(6), skills.getFirst());
+            practice = quiz("practice"); test = quiz("test"); UUID diagnostic = quiz("diagnostic");
+            attempt(learners.get(0), practice, 1, 10, 30, "33.33");
+            attempt(learners.get(0), practice, 2, 0, 30, "100.00"); // started_at wins before attempt_number
+            attempt(learners.get(0), practice, 3, 40, null, null); // unsubmitted never wins
+            attempt(learners.get(1), practice, 1, 0, 20, "100.00");
+            attempt(learners.get(1), practice, 2, 0, 20, "0.00"); // attempt_number breaks the remaining tie
+            attempt(learners.get(2), test, 1, 0, 20, "33.33");
+            attempt(learners.get(3), test, 1, 0, 20, "0.00");
+            attempt(learners.get(0), diagnostic, 1, 0, 20, "100.00");
+            attempt(learners.get(6), practice, 1, 0, 20, "100.00");
+            signIn(admin, Role.ADMIN);
+        }
+
+        @AfterEach void removeMetricsFixtures() {
+            org.mockito.Mockito.reset(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+            cleanupSharedPostgresql(() -> {
+                for (UUID id : courses) {
+                    jdbc.update("DELETE FROM learner_skill_masteries WHERE skill_id IN (SELECT id FROM skills WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM attempts WHERE quiz_id IN (SELECT id FROM quizzes WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM quizzes WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM skills WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM lesson_progress WHERE enrollment_id IN (SELECT id FROM enrollments WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM enrollments WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM lessons WHERE chapter_id IN (SELECT id FROM chapters WHERE course_id=?)", id);
+                    jdbc.update("DELETE FROM chapters WHERE course_id=?", id);
+                    jdbc.update("DELETE FROM courses WHERE id=?", id);
+                }
+                jdbc.update("DELETE FROM users WHERE email LIKE ?", tag + "-%@example.test");
+            });
+        }
+
+        private <T> T target(T bean) { return AopTestUtils.getUltimateTargetObject(bean); }
+
+        private UUID course(UUID owner, String suffix, String state) {
+            UUID id = UUID.randomUUID(); courses.add(id);
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                    + "VALUES (?,?,?,'IN12 fixture',?,false)", id, owner, tag + " " + suffix, state);
+            return id;
+        }
+        private UUID quiz(String kind) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) "
+                    + "VALUES (?,?,'Hidden quiz',?,60,'hidden')", id, course, kind);
+            return id;
+        }
+        private void attempt(UUID learner, UUID quiz, int number, int started, Integer submitted, String score) {
+            var base = java.time.OffsetDateTime.parse("2026-11-15T00:00:00Z");
+            jdbc.update("INSERT INTO attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) "
+                    + "VALUES (?,?,?,?,?,?,?,?)", UUID.randomUUID(), learner, quiz, number, base.plusSeconds(started),
+                    base.plusSeconds(started + 60), submitted == null ? null : base.plusSeconds(submitted),
+                    score == null ? null : new java.math.BigDecimal(score));
+        }
+        private void snapshotWitness() {
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+            assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
+            assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
+            String physical = jdbc.queryForObject("SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class);
+            assertEquals(physical, entityManager.createNativeQuery(
+                    "SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class).getSingleResult(),
+                    "JPA and JDBC must use the same PostgreSQL connection and snapshot");
+            snapshots.add(physical);
+        }
+        private com.codemastery.modules.admin.application.reporting.PlatformMetricsService.CourseMetricsView row(boolean detail) {
+            return detail ? metrics.readCourseMetrics(course).course() : metrics.listCourseMetrics(0, 100).content().stream()
+                    .filter(r -> r.courseId().equals(course)).findFirst().orElseThrow();
+        }
+        private void expectedInitial(com.codemastery.modules.admin.application.reporting.PlatformMetricsService.CourseMetricsView row) {
+            assertEquals("hidden", row.publicationStatus());
+            assertEquals(5, row.activeEnrollments()); assertEquals(1, row.completedEnrollments());
+            assertEquals(1, row.leftEnrollments()); assertEquals(6, row.joinedLearners());
+            assertEquals(2, row.completedLearners()); assertEquals(33, row.completionRatePercent());
+            assertEquals(4, row.scoredLearnerQuizPairs());
+            assertEquals(new java.math.BigDecimal("16.67"), row.averageQuizScore());
+        }
+
+        @Test void bothEntrypointsUseRealOwnerAggregatesExactPopulationsAndOrderedPages() {
+            var page = metrics.listCourseMetrics(0, 2);
+            assertEquals(3, page.totalElements()); assertEquals(2, page.totalPages());
+            assertEquals(List.of(empty, course), page.content().stream().map(r -> r.courseId()).toList());
+            expectedInitial(page.content().get(1));
+            var detail = metrics.readCourseMetrics(course);
+            assertEquals(page.content().get(1), detail.course());
+            assertEquals(List.of("Alpha", "beta"), detail.masteryDistribution().stream().map(r -> r.skillName()).toList());
+            var first = detail.masteryDistribution().getFirst();
+            assertEquals(3, first.unknown()); assertEquals(1, first.learning());
+            assertEquals(1, first.mastered()); assertEquals(1, first.weak());
+            assertEquals(6, detail.masteryDistribution().get(1).unknown());
+            var zero = metrics.readCourseMetrics(empty);
+            assertEquals(0, zero.course().joinedLearners()); assertEquals(0, zero.course().completedLearners());
+            assertEquals(null, zero.course().completionRatePercent()); assertEquals(null, zero.course().averageQuizScore());
+            assertTrue(zero.masteryDistribution().isEmpty());
+            var noLesson = metrics.readCourseMetrics(noLessons);
+            assertEquals(1, noLesson.course().joinedLearners()); assertEquals(0, noLesson.course().completedLearners());
+            assertEquals(0, noLesson.course().completionRatePercent());
+            assertEquals(List.of(noLessons), metrics.listCourseMetrics(1, 2).content().stream().map(r -> r.courseId()).toList());
+            assertTrue(metrics.listCourseMetrics(Integer.MAX_VALUE, 100).content().isEmpty());
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void onePhysicalSnapshotSurvivesAConcurrentCommittedChange(boolean detail) throws Exception {
+            var read = new CountDownLatch(1); var committed = new CountDownLatch(1);
+            var once = new AtomicBoolean();
+            var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor());
+            try (pool) {
+                var writer = pool.submit(() -> {
+                    assertTrue(read.await(10, TimeUnit.SECONDS));
+                    writable().executeWithoutResult(tx -> {
+                        jdbc.update("UPDATE enrollments SET status='left' WHERE course_id=? AND user_id=?", course, learners.get(3));
+                        jdbc.update("UPDATE attempts SET score_percentage=66.66 WHERE quiz_id=? AND user_id=? AND attempt_number=1", practice, learners.getFirst());
+                        jdbc.update("UPDATE learner_skill_masteries SET state='mastered' WHERE skill_id=? AND user_id=?", skills.getFirst(), learners.getFirst());
+                    });
+                    committed.countDown(); return null;
+                });
+                org.mockito.stubbing.Answer<Object> boundary = invocation -> {
+                    snapshotWitness(); Object result = invocation.callRealMethod();
+                    if (once.compareAndSet(false, true)) {
+                        read.countDown(); assertTrue(committed.await(10, TimeUnit.SECONDS));
+                    }
+                    return result;
+                };
+                if (detail) doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(course);
+                else doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(0, 100);
+                doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                        .when(target(outcomeReads)).readQuizOutcome(any(), any());
+                doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                        .when(target(masteryReads)).readMasteryDistribution(any(), any());
+                if (detail) {
+                    var old = metrics.readCourseMetrics(course); expectedInitial(old.course());
+                    assertEquals(1, old.masteryDistribution().getFirst().mastered());
+                } else expectedInitial(row(false));
+                writer.get(10, TimeUnit.SECONDS);
+                assertTrue(snapshots.size() >= 2);
+                assertEquals(1, Set.copyOf(snapshots).size(), "all owner reads must share the physical JDBC/JPA snapshot");
+                org.mockito.Mockito.reset(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+                var next = metrics.readCourseMetrics(course);
+                assertEquals(5, next.course().joinedLearners()); assertEquals(2, next.course().leftEnrollments());
+                assertEquals(3, next.course().scoredLearnerQuizPairs());
+                assertEquals(new java.math.BigDecimal("33.33"), next.course().averageQuizScore());
+                assertEquals(2, next.masteryDistribution().getFirst().mastered());
+            } finally { read.countDown(); committed.countDown(); }
+        }
+
+        @Test void programmaticSnapshotAlsoProtectsDirectEntrypointsAndRejectsIncompatibleOuterTransactions() {
+            // The service owns transaction setup after admission, including without an Admin AOP proxy.
+            var direct = target(metrics);
+            expectedInitial(direct.readCourseMetrics(course).course());
+            expectedInitial(direct.listCourseMetrics(0, 100).content().stream()
+                    .filter(row -> row.courseId().equals(course)).findFirst().orElseThrow());
+            org.mockito.Mockito.clearInvocations(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+            for (int isolation : List.of(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED,
+                    org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                    org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE)) {
+                for (boolean readOnly : List.of(false, true)) {
+                    if (readOnly && isolation == org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ) continue;
+                    var outer = new TransactionTemplate(transactionManager);
+                    outer.setReadOnly(readOnly); outer.setIsolationLevel(isolation);
+                    for (Runnable operation : List.<Runnable>of(() -> direct.readCourseMetrics(course),
+                            () -> direct.listCourseMetrics(0, 100),
+                            () -> direct.listCourseMetrics(Integer.MAX_VALUE, 100),
+                            () -> direct.readCourseMetrics(UUID.randomUUID()))) {
+                        outer.executeWithoutResult(tx -> {
+                            var resources = TransactionSynchronizationManager.getResourceMap();
+                            var failure = assertThrows(IllegalStateException.class, operation::run);
+                            assertEquals("Reporting requires a read-only REPEATABLE READ snapshot", failure.getMessage());
+                            assertFalse(tx.isRollbackOnly()); assertFalse(tx.isCompleted());
+                            assertEquals(resources, TransactionSynchronizationManager.getResourceMap());
+                        });
+                        assertReportingResourcesReleased();
+                    }
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+        }
+
+        private void assertReportingResourcesReleased() {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertFalse(TransactionSynchronizationManager.isSynchronizationActive());
+            assertTrue(TransactionSynchronizationManager.getResourceMap().isEmpty());
+            assertEquals(0, ((com.zaxxer.hikari.HikariDataSource) dataSource).getHikariPoolMXBean().getActiveConnections());
+        }
+
+        @Test void compatibleOuterTransactionRetainsItsPhysicalSnapshotAndCompletionOwnership() throws Exception {
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            var completions = new ArrayList<Integer>();
+            try (var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                read.executeWithoutResult(tx -> {
+                    snapshotWitness();
+                    var resources = TransactionSynchronizationManager.getResourceMap();
+                    TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCompletion(int status) { completions.add(status); }
+                    });
+                    var writer = pool.submit(() -> writable().executeWithoutResult(write ->
+                            jdbc.update("UPDATE attempts SET score_percentage=66.66 WHERE quiz_id=? AND user_id=? AND attempt_number=1",
+                                    practice, learners.getFirst())));
+                    try { writer.get(10, TimeUnit.SECONDS); }
+                    catch (Exception failure) { throw new AssertionError("Concurrent writer did not commit", failure); }
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(enrollmentReads)).readEnrollmentMetrics(any(UUID.class));
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(enrollmentReads)).readEnrollmentMetrics(0, 100);
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(outcomeReads)).readQuizOutcome(any(), any());
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(masteryReads)).readMasteryDistribution(any(), any());
+                    expectedInitial(row(false)); expectedInitial(row(true));
+                    assertTrue(metrics.listCourseMetrics(Integer.MAX_VALUE, 100).content().isEmpty());
+                    snapshotWitness();
+                    assertEquals(1, Set.copyOf(snapshots).size(), "caller and every owner retain the pre-commit physical snapshot");
+                    assertEquals(resources.keySet(), TransactionSynchronizationManager.getResourceMap().keySet());
+                    resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+                    assertTrue(completions.isEmpty()); assertFalse(tx.isCompleted()); assertFalse(tx.isRollbackOnly());
+                });
+            }
+            assertEquals(List.of(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED), completions);
+            assertReportingResourcesReleased();
+            assertEquals(new java.math.BigDecimal("25.00"), metrics.readCourseMetrics(course).course().averageQuizScore());
+            assertReportingResourcesReleased();
+        }
+
+        @Test void missingCourseMarksTheCompatibleCallerForRollbackWithoutCompletingIt() {
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            assertThrows(org.springframework.transaction.UnexpectedRollbackException.class, () -> read.executeWithoutResult(tx -> {
+                var resources = TransactionSynchronizationManager.getResourceMap();
+                assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                        () -> metrics.readCourseMetrics(UUID.randomUUID()));
+                assertTrue(tx.isRollbackOnly()); assertFalse(tx.isCompleted());
+                resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+            }));
+            assertReportingResourcesReleased();
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"list", "detail", "empty", "missing", "owner-failure", "completion-failure", "outer-owner-failure"})
+        void reportingCompletionAndFailuresReleaseOnlyOwnedResources(String operation) {
+            var completions = new ArrayList<Integer>();
+            var failure = new IllegalStateException("Synthetic reporting lifecycle failure");
+            var once = new AtomicBoolean();
+            org.mockito.stubbing.Answer<Object> boundary = invocation -> {
+                snapshotWitness();
+                if (once.compareAndSet(false, true)) {
+                    TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) {
+                            if (operation.equals("completion-failure")) throw failure;
+                        }
+                        @Override public void afterCompletion(int status) { completions.add(status); }
+                    });
+                }
+                if (operation.endsWith("owner-failure")) throw failure;
+                return invocation.callRealMethod();
+            };
+            doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(any(UUID.class));
+            doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+            if (operation.equals("outer-owner-failure")) {
+                var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+                read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+                assertThrows(org.springframework.transaction.UnexpectedRollbackException.class, () -> read.executeWithoutResult(tx -> {
+                    var resources = TransactionSynchronizationManager.getResourceMap();
+                    assertSame(failure, assertThrows(IllegalStateException.class, () -> metrics.readCourseMetrics(course)));
+                    assertTrue(tx.isRollbackOnly()); assertFalse(tx.isCompleted()); assertTrue(completions.isEmpty());
+                    resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+                }));
+            } else if (operation.endsWith("failure")) {
+                assertSame(failure, assertThrows(IllegalStateException.class, () -> metrics.readCourseMetrics(course)));
+            } else if (operation.equals("missing")) {
+                assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                        () -> metrics.readCourseMetrics(UUID.randomUUID()));
+            } else if (operation.equals("empty")) {
+                assertTrue(metrics.listCourseMetrics(Integer.MAX_VALUE, 100).content().isEmpty());
+            } else expectedInitial(row(operation.equals("detail")));
+            boolean rolledBack = operation.equals("missing") || operation.endsWith("failure");
+            assertEquals(List.of(rolledBack ? org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK
+                    : org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED), completions);
+            assertReportingResourcesReleased();
+        }
+
+        private Set<UUID> largePopulation() {
+            // A valid Course cohort above pgjdbc's 65,535 extended-query parameter capacity.
+            jdbc.update("INSERT INTO users(id,email,password_hash,display_name,role,account_status) "
+                    + "SELECT md5(? || n)::uuid, ? || '-' || n || '@example.test','fixture','Large learner','learner','active' "
+                    + "FROM generate_series(1,65536) n", tag, tag);
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) "
+                    + "SELECT md5(? || '-enrollment-' || n)::uuid, md5(? || n)::uuid, ?, 'active' FROM generate_series(1,65536) n", tag, tag, course);
+            UUID tailA = jdbc.queryForObject("SELECT md5(?)::uuid", UUID.class, tag + "65535");
+            UUID tailB = jdbc.queryForObject("SELECT md5(?)::uuid", UUID.class, tag + "65536");
+            attempt(tailA, practice, 1, 0, 20, "33.33");
+            attempt(tailB, test, 1, 0, 20, "0.00");
+            jdbc.update("INSERT INTO learner_skill_masteries(id,user_id,skill_id,state) VALUES (?,?,?,'mastered'),(?,?,?,'weak')",
+                    UUID.randomUUID(), tailA, skills.getFirst(), UUID.randomUUID(), tailB, skills.getFirst());
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return read.execute(tx -> enrollmentReads.readEnrollmentMetrics(course).orElseThrow().joinedLearnerIds());
+        }
+        @Test void largeJoinedCohortRetainsEveryScoredPairAndExactRounding() {
+            Set<UUID> population = largePopulation();
+            Set<UUID> expected = new java.util.HashSet<>(jdbc.queryForList(
+                    "SELECT md5(? || n)::uuid FROM generate_series(1,65536) n", UUID.class, tag));
+            expected.addAll(learners.subList(0, 6));
+            assertEquals(expected, population, "every joined learner, with no left learner or foreign ID");
+            var detail = metrics.readCourseMetrics(course);
+            assertEquals(65542, detail.course().joinedLearners());
+            assertEquals(6, detail.course().scoredLearnerQuizPairs());
+            assertEquals(new java.math.BigDecimal("16.67"), detail.course().averageQuizScore());
+            assertLargeDistribution(detail.masteryDistribution());
+        }
+        @Test void adaptiveBulkReadAlsoSupportsALargeValidPopulation() {
+            Set<UUID> population = largePopulation();
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            var distribution = read.execute(tx -> masteryReads.readMasteryDistribution(course, population));
+            assertLargeDistribution(distribution.stream().map(count ->
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            count.skillId(), count.skillName(), count.unknown(), count.learning(), count.mastered(), count.weak()))
+                    .toList());
+        }
+
+        private void assertLargeDistribution(
+                List<com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView> distribution) {
+            assertEquals(List.of(
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            skills.getFirst(), "Alpha", 65537, 1, 2, 2),
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            skills.get(1), "beta", 65542, 0, 0, 0)), distribution);
+        }
+
+        @Test void executableRuntimeMatrixPermitsBothMetricsReadsWithoutAnyNewGrant() throws Exception {
+            String role = "in12_" + UUID.randomUUID().toString().replace("-", "");
+            boolean created = false;
+            try {
+                jdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");
+                created = true;
+                jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+                String deployment = java.nio.file.Files.readString(java.nio.file.Path.of("..", "infrastructure", "vm", "deploy.sh"));
+                String matrix = deployment.split("RUNTIME_PRIVILEGE_MATRIX='\\n", 2)[1].split("\\n'", 2)[0];
+                for (String line : matrix.split("\\n")) {
+                    String[] fields = line.trim().split("\\s+");
+                    if (!fields[1].equals("-")) jdbc.execute("GRANT " + fields[1] + " ON public." + fields[0] + " TO " + role);
+                    if (!fields[2].equals("-")) for (String columns : fields[2].split("\\+"))
+                        jdbc.execute("GRANT " + columns + " ON public." + fields[0] + " TO " + role);
+                }
+                var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+                read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+                read.executeWithoutResult(tx -> {
+                    jdbc.execute("SET LOCAL ROLE " + role);
+                    assertEquals(role, jdbc.queryForObject("SELECT current_user", String.class));
+                    expectedInitial(row(false)); expectedInitial(row(true));
+                    assertEquals(2, metrics.readCourseMetrics(course).masteryDistribution().size());
+                });
+            } finally {
+                if (created) cleanupSharedPostgresql(() -> jdbc.execute("DROP OWNED BY " + role),
+                        () -> jdbc.execute("DROP ROLE " + role));
+            }
+        }
+    }
 }

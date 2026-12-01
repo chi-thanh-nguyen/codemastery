@@ -188,6 +188,8 @@ public class SecurityConfig {
                         .requestMatchers(ADMIN_USER_OPERATIONS).authenticated()
                         .requestMatchers(ADMIN_COURSE_OPERATIONS).authenticated()
                         .requestMatchers(MODERATION_OPERATIONS).authenticated()
+                        // CT13.rest (ADR012 sections 12, 13.3): Administrator only; the chain decides authentication, PlatformMetricsService the role (403).
+                        .requestMatchers(HttpMethod.GET, "/api/admin/metrics/courses", "/api/admin/metrics/courses/{courseId}").authenticated()
                         // CT21.authoring (ADR006 §5): self Instructor; the Learner Lesson read is self Learner.
                         // Material, file and learner-monitoring routes under the same prefix stay denied.
                         .requestMatchers(HttpMethod.GET, "/api/instructor/courses", "/api/instructor/courses/{courseId}",
