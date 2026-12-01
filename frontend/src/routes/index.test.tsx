@@ -235,8 +235,14 @@ it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/cou
     expect(location.pathname).toBe(start);
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe(start);
 });
-it('shows a Learner home of active courses from the membership API only', async () => {
-    fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses' ? membershipPage() : page)));
+it('keeps active memberships visible while independently rendering approved FE33 empty states', async () => {
+    fetcher.mockImplementation((url: string) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/me/resume') return Promise.resolve(json({ position: null }));
+        if (path === '/api/me/recommendations') return Promise.resolve(json({ ...page, content: [], totalElements: 0, totalPages: 0 }));
+        if (path === '/api/me/course-progress') return Promise.resolve(json({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }));
+        return Promise.resolve(json(path === '/api/me/courses' ? membershipPage() : page));
+    });
     await mount('/courses'); await login();
     expect([...host.querySelectorAll('header nav a')].map((link) => link.textContent)).toEqual(['Home', 'Catalogue', 'My courses']);
     await go('/home');
@@ -247,15 +253,17 @@ it('shows a Learner home of active courses from the membership API only', async 
     const list = host.querySelector('ul[aria-label="Your active courses"]')!;
     expect(list.textContent).toContain('Active course'); expect(list.textContent).toContain('Instructor · Instructor Demo');
     expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
-    // Resume, progress and recommendations have no contract yet, so their sections are absent.
-    expect(host.textContent).not.toMatch(/Continue learning|Up next|lessons ·|Resume/);
-    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
+    // Null resume is omitted, a successful null recommendation page has the specified empty slot.
+    expect(host.textContent).not.toMatch(/Continue learning|lessons ·|Resume/);
+    expect(host.textContent).toContain('Nothing needs your attention right now.');
+    expect(host.textContent).toContain('Your courses changed');
+    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/course-progress', '/api/me/resume', '/api/me/recommendations', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
 });
 it('links "See all N active courses" to My courses filtered by Active, which reads ?status= and keeps Joined as the default', async () => {
     // 25 active memberships: Home lists the first 20 and links to the rest.
     const statusOf = (url: string) => new URL(url).searchParams.get('status');
     fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses'
-        ? { ...membershipPage(), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
+        ? { ...membershipPage(), content: Array.from({ length: 20 }, (_, i) => ({ ...membershipPage().content[0], id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}` })), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
     await mount('/courses'); await login(); await go('/home');
     const more = [...host.querySelectorAll<HTMLAnchorElement>('main a')].find((link) => link.textContent === 'See all 25 active courses in My courses')!;
     expect(more.getAttribute('href')).toBe('/my-courses?status=active');
@@ -301,7 +309,8 @@ it('shows Learner home empty and retryable error states', async () => {
     });
     await mount('/courses'); await login(); await go('/home');
     expect(host.textContent).toContain("Couldn't load your courses");
-    fail = false; await click('Try again');
+    fail = false; const courses = host.querySelector('[aria-labelledby="home-courses"]')!;
+    await act(async () => [...courses.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Try again')!.click());
     expect(host.textContent).toContain("You haven't joined a course yet"); expect(host.querySelector('a[href="/courses"]')?.textContent).toBeTruthy();
 });
 describe('FE34 theme preference across routes and the session', () => {

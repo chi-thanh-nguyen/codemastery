@@ -261,3 +261,38 @@ it('FE09 guidance accepts case-equivalent Course identities and valid offset/fra
     const body={...guidance(),courseId:courseId.toUpperCase(),adaptiveEnabled:true,lessons:[{lessonId,unmasteredPrerequisiteSkillIds:[]}],currentRecommendation:{type:'continue',targetLessonId:lessonId.toUpperCase(),reason:' Server reason ',recommendedAt:'2024-02-29T23:59:59.123456+07:00',targetCompleted:false}};
     reply(body);expect(await b6ReadAdaptiveGuidance(courseId)).toEqual(body);
 });
+
+// FE33: use the real mastery transport and strict decoder, not a mocked hook.
+import { b6ListMyRecommendations } from './masteryApi';
+const homeRec = { type: 'remedial', targetLessonId: l, reason: '  Review <script>Basics</script> verbatim.  ', recommendedAt: '2026-11-29T00:00:00.123456Z', targetCompleted: true };
+const homeRow = { courseId: 'aabbccdd-0000-4000-8000-000000000001', courseTitle: 'Course', recommendation: homeRec, targetLessonTitle: 'Basics' };
+const homePage = (patch: Record<string, unknown> = {}) => ({ content: [homeRow], page: 0, size: 20, totalElements: 1, totalPages: 1, ...patch });
+it('FE33 reads exactly one learner-scoped page, retains completed Remedial and reason bytes', async () => {
+    reply(homePage()); expect(await b6ListMyRecommendations()).toEqual(homePage());
+    const url = new URL(fetcher.mock.calls[0][0]); expect(url.pathname).toBe('/api/me/recommendations'); expect(url.search).toBe('?page=0&size=20'); expect(fetcher).toHaveBeenCalledOnce();
+});
+it('FE33 supports authoritative null rows and empty out-of-range pages', async () => {
+    reply(homePage({ content: [{ ...homeRow, recommendation: null, targetLessonTitle: null }] }));
+    expect((await b6ListMyRecommendations()).content[0].recommendation).toBeNull();
+    reply(homePage({ page: 3, content: [] })); expect((await b6ListMyRecommendations(3)).content).toEqual([]);
+});
+it.each([
+    { page: 1 }, { size: 100 }, { totalPages: 2 }, { totalElements: -1 }, { totalElements: 1.5 }, { totalElements: Number.MAX_SAFE_INTEGER + 1 },
+    { content: [] }, { extra: true }, { content: [homeRow, homeRow], totalElements: 2 },
+    { content: [homeRow, { ...homeRow, courseId: homeRow.courseId.toUpperCase() }], totalElements: 2 },
+    { content: [{ ...homeRow, courseId: 'invalid' }] }, { content: [{ ...homeRow, courseTitle: '' }] },
+    { content: [{ ...homeRow, targetLessonTitle: null }] }, { content: [{ ...homeRow, targetLessonTitle: '' }] },
+    { content: [{ ...homeRow, recommendation: null }] }, { content: [{ ...homeRow, recommendation: [] }] },
+    ...[{ type: 'skip' }, { targetLessonId: 'bad' }, { reason: ' ' }, { targetCompleted: 'true' }, { type: 'continue', targetCompleted: true },
+        { recommendedAt: 'yesterday' }, { recommendedAt: '2026-11-29' }, { recommendedAt: '2026-02-30T00:00:00Z' },
+        { recommendedAt: '2026-11-29T24:00:00Z' }, { recommendedAt: '2026-11-29T00:00:00+24:00' }, { recommendedAt: '2026-11-29T00:00:00' }, { extra: true }]
+        .map(patch => ({ content: [{ ...homeRow, recommendation: { ...homeRec, ...patch } }] })),
+])('FE33 rejects malformed identity, pagination, nullable relationship or recommendation %#', async patch => {
+    reply(homePage(patch)); await expect(b6ListMyRecommendations()).rejects.toMatchObject({ kind: 'protocol' });
+});
+it.each([[-1,20],[0,0],[0,101],[.5,20],[Number.MAX_SAFE_INTEGER+1,20]])('FE33 rejects invalid requested page %s/%s before transport', async (p,n) => {
+    await expect(b6ListMyRecommendations(p,n)).rejects.toMatchObject({kind:'validation'}); expect(fetcher).not.toHaveBeenCalled();
+});
+it('FE33 rejects duplicate target identity across different courses', async () => {
+    reply(homePage({ content: [homeRow, { ...homeRow, courseId: s }], totalElements: 2 })); await expect(b6ListMyRecommendations()).rejects.toMatchObject({kind:'protocol'});
+});

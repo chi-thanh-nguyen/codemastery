@@ -580,8 +580,9 @@ adaptive practice-capture amendment is not adopted.
 
 ### Implementation status (re-verified 19 November 2026, `main` `298b1de`)
 
-This is the state on `main` at `298b1de`. Statuses per screen are in the
-[page inventory](#page-inventory). A backend operation being implemented does not
+This historical snapshot is the state on `main` at `298b1de`; later delivery notes
+in the page inventory and owning setup sections take precedence for implementation
+status. Statuses per screen are in the [page inventory](#page-inventory). A backend operation being implemented does not
 make the screen that consumes it delivered.
 
 | Delivery | What it covers |
@@ -1508,6 +1509,8 @@ panel with the body text (body); an optional full-width action pill
 (`bg.surface` pill with `text.primary` label in light, `bg.raised` in dark).
 Entries are a `ul` with an `h2` for the panel. The list ends with a dashed empty
 slot when it has fewer than three entries ("Nothing else needs your attention").
+S6 is the exception: its slot appears only when the successful recommendation
+page has no entries, with "Nothing needs your attention right now."
 
 | Entry type | Family | Content | Source | Final scope |
 | --- | --- | --- | --- | --- |
@@ -1785,7 +1788,7 @@ unless noted.
 | Forgot / reset password | Account holder | Recover access | `auth/pages/ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx` | Approved (CT02 delivery/workflow/token/REST r1, CT38-PASSWORD-RESET; backend AU07 implemented) | Preview only; exposure gates retained | S |
 | Profile | Signed in | Read session identity | `auth/pages/ProfilePage.tsx` | Approved (CT16-PROFILE) | Live | A |
 | My courses | Learner | Find joined courses / open one | `learning/pages/MyCoursesPage.tsx` | Approved (FE07; progress line CT22.progress) | Live (progress line Not built) | H |
-| Learner home | Learner | Continue the right next step across courses | `learning/pages/LearnerHomePage.tsx` | Approved (FE07, CT16.learner-home, CT22.progress/resume, CT33.rest); G1: Continue tile resolved by design, row lesson titles residual | Live (active courses only); Final additions Not built; full design Preview only | H |
+| Learner home | Learner | Continue the right next step across courses | `learning/pages/LearnerHomePage.tsx` | Approved (FE07, CT16.learner-home, CT22.progress/resume, CT33.rest); G1: Continue tile resolved by design, row lesson titles residual | Live (active courses); FE33 Final additions implemented in PR #330, pending protected integration and independent acceptance | H |
 | Course workspace (Path) | Learner | See the course path and the next step / Resume | `learning/pages/CourseLearningPage.tsx`, `learning/components/CourseOutline.tsx` | Approved (CT22, ADR011 §§11, 15, ADR013 §19) | Preview only | H |
 | Lesson | Learner | Study and mark complete / Mark as complete | `learning/pages/LessonPage.tsx`, `learning/components/LessonContent.tsx` | Approved (CT21 learner read, CT22, CT37, CT09, CT30, ADR011 §15, ADR013 §19) | Preview only | A |
 | Placement diagnostic | Learner | Establish initial mastery or skip / Start diagnostic | `mastery/components/PlacementPrompt.tsx` + quiz attempt | Approved (CT25, CT04) | Preview only | S |
@@ -2324,7 +2327,7 @@ My courses
 
 ### S6 Learner home
 
-**Contract:** Approved (FE07; CT16.learner-home; CT22.progress, CT22.resume with CT22-RESUME-SCHEMA; CT33.rest `me/recommendations`). The CT22 reads return lesson IDs without titles (G1): the Continue tile takes its titles from one public course read (D9-2); "Your courses" rows show no lesson title. **Delivery:** Live with active memberships only; Final additions Not built; full design Preview only. **Fidelity:** H. **Data:** `getMyCourses` (`status=active`), `listMyCourseProgress`, `getMyResume`, `getPublishedCourse` (one call, for the resumed course only), `b6ListMyRecommendations`.
+**Contract:** Approved (FE07; CT16.learner-home; CT22.progress, CT22.resume with CT22-RESUME-SCHEMA; CT33.rest `me/recommendations`). The CT22 reads return lesson IDs without titles (G1): the Continue tile takes its titles from one public course read (D9-2); "Your courses" rows show no lesson title. **Delivery:** Active memberships Live; FE33 Final additions implemented in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330), pending protected integration and independent acceptance. **Fidelity:** H. **Data:** `getMyCourses` (`status=active`), `listMyCourseProgress`, `getMyResume`, `getPublishedCourse` (one call, for the resumed course only), `b6ListMyRecommendations`.
 
 ```text
 Welcome back, Minh

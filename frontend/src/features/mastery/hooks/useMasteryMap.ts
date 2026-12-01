@@ -2,9 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useAuth } from '../../auth/hooks/useAuth';
 import { ApiError } from '../../../shared/types/apiTypes';
 import type { MasteryState } from '../../../shared/components/StatusPill';
-import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../api/masteryApi';
+import { b6ListMyRecommendations, b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../api/masteryApi';
 import type {
     AdaptiveGuidanceResponse,
+    Ct33Page,
+    MyRecommendationResponse,
     LessonProgressLabel,
     MasteryCourseLessons,
     MasteryCourseProgress,
@@ -156,4 +158,41 @@ export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
             ? 'The course changed while your map was loading. Try again.' : "Couldn't load your Mastery Map. Try again.",
         refresh,
     };
+}
+
+/** Learner-level CT33 read, owned by Mastery and composed into /home by the route. */
+export function useMyRecommendations() {
+    const auth = useAuth(), generation = auth.generation, learnerId = auth.user?.id ?? '';
+    const [page, setPage] = useState(0), [revision, setRevision] = useState(0);
+    const owner = `${generation}|${learnerId.toLowerCase()}|${page}|${revision}`;
+    const activeOwner = useRef(owner), work = useRef<AbortController | null>(null);
+    const [state, setState] = useState<{ owner: string; data: Ct33Page<MyRecommendationResponse> | null; error: unknown }>({ owner: '', data: null, error: null });
+    useLayoutEffect(() => { activeOwner.current = owner; }, [owner]);
+    useEffect(() => {
+        if (!learnerId || !auth.isAuthenticated || auth.user?.role !== 'Learner') return;
+        const controller = new AbortController(); work.current = controller;
+        const current = () => !controller.signal.aborted && activeOwner.current === owner && work.current === controller && auth.isCurrent(generation);
+        const abort = () => controller.abort();
+        auth.sessionSignal?.addEventListener('abort', abort, { once: true });
+        if (auth.sessionSignal?.aborted) abort();
+        setState({ owner, data: null, error: null });
+        if (current()) void b6ListMyRecommendations(page, 20, { signal: controller.signal, isCurrent: current }).then(data => {
+            if (!current()) return;
+            // Recover a page removed by a concurrent leave/completion without inventing a row.
+            if (page > 0 && page >= data.totalPages) { setPage(Math.max(0, data.totalPages - 1)); return; }
+            setState({ owner, data, error: null });
+        }).catch((error: unknown) => { if (current()) setState({ owner, data: null, error }); });
+        return () => { controller.abort(); auth.sessionSignal?.removeEventListener('abort', abort); };
+    }, [owner]);
+    const current = state.owner === owner && auth.isCurrent(generation) && auth.isAuthenticated && auth.user?.role === 'Learner';
+    const data = current ? state.data : null, error = current ? state.error : null;
+    const replace = (nextPage?: number) => {
+        if (!auth.isCurrent(generation)) return;
+        work.current?.abort();
+        if (nextPage !== undefined) setPage(nextPage);
+        setRevision(n => n + 1);
+    };
+    return { data, error, loading: !data && !error, retry: () => replace(),
+        previous: page > 0 ? () => replace(page - 1) : undefined,
+        next: data && page + 1 < data.totalPages ? () => replace(page + 1) : undefined };
 }
