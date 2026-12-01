@@ -137,6 +137,7 @@ it.each([
     ...['quizId','skillId'].map(field=>({recommendation:{...recommendedPractice,[field]:'invalid'}})),
     {recommendation:{...recommendedPractice,difficulty:'mixed'}},{recommendation:{...recommendedPractice,targetDifficulty:'extreme'}},
     {recommendation:{...recommendedPractice,skillState:'skippable'}},{recommendation:{...recommendedPractice,fallback:false}},
+    {recommendation:{...recommendedPractice,skillState:'weak'}},
     {recommendation:{...recommendedPractice,targetDifficulty:'easy',fallback:true}},
 ])('E02 rejects wrong identity, open objects and contradictory or malformed responses %#',async patch=>{
     fetcher.mockResolvedValue(json({...practiceBody(),...patch}));await expect(b8ReadPracticeRecommendation(id,practiceLesson)).rejects.toMatchObject({kind:'protocol'});

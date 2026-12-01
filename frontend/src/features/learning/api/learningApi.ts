@@ -332,7 +332,9 @@ export function b8ReadPracticeRecommendation(courseId: string, lessonId: string,
                     || !['easy', 'medium', 'hard'].includes(r.difficulty as string) || !['easy', 'medium', 'hard'].includes(r.targetDifficulty as string)
                     || typeof r.fallback !== 'boolean' || r.fallback !== (r.difficulty !== r.targetDifficulty)
                     || typeof r.skillId !== 'string' || !uuid.test(r.skillId) || !text(r.skillName)
-                    || !['unknown', 'learning', 'mastered', 'weak'].includes(r.skillState as string) || !text(r.reason)) throw protocolError();
+                    || !['unknown', 'learning', 'mastered', 'weak'].includes(r.skillState as string)
+                    || r.targetDifficulty !== (r.skillState === 'learning' ? 'medium' : r.skillState === 'mastered' ? 'hard' : 'easy')
+                    || !text(r.reason)) throw protocolError();
                 recommendation = r as unknown as RecommendedPractice;
             }
             return { courseId: row.courseId, lessonId: row.lessonId, adaptiveEnabled: row.adaptiveEnabled, recommendation };
