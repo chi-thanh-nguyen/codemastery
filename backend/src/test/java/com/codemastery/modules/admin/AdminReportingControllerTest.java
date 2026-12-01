@@ -111,7 +111,7 @@ class AdminReportingControllerTest {
         when(metrics.readCourseMetrics(COURSE)).thenReturn(new CourseMetricsDetailView(
                 view(null, null), List.of(new SkillMasteryView(SKILL, "Loops", 1, 2, 3, 4))));
 
-        ResponseEntity<CourseMetricsDetail> response = controller.readCourseMetrics(COURSE);
+        ResponseEntity<CourseMetricsDetail> response = controller.readCourseMetrics(COURSE.toString(), query());
 
         CourseMetricsDetail body = response.getBody();
         assertEquals(COURSE, body.courseId());
@@ -122,4 +122,11 @@ class AdminReportingControllerTest {
         assertEquals(4L, body.masteryDistribution().get(0).weak());
         assertEquals("no-store", response.getHeaders().getCacheControl());
     }
+    @Test
+    void detailRejectsShortUuidsAndUndeclaredQueryBeforeTheService() {
+        assertThrows(BusinessRuleException.class, () -> controller.readCourseMetrics("0-0-0-0-1", query()));
+        assertThrows(BusinessRuleException.class, () -> controller.readCourseMetrics(COURSE.toString(), query("page", "0")));
+        verifyNoInteractions(metrics);
+    }
+
 }

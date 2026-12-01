@@ -1,6 +1,7 @@
 package com.codemastery.modules.admin.api.controller;
 
 import com.codemastery.common.api.PageResponse;
+import com.codemastery.modules.admin.api.dto.AdminRequests;
 import com.codemastery.modules.admin.api.dto.AdminRequests.AuditLogSearch;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.admin.api.dto.ReportingResponses.AuditLogEntry;
@@ -86,9 +87,14 @@ public class AdminReportingController {
 
     /** CT13.rest one Course (hidden or published): 404 when it does not exist, after the role decision (403). */
     @GetMapping(METRICS_PATH + "/{courseId}")
-    public ResponseEntity<CourseMetricsDetail> readCourseMetrics(@PathVariable("courseId") UUID courseId) {
+    public ResponseEntity<CourseMetricsDetail> readCourseMetrics(@PathVariable("courseId") String courseId,
+            @RequestParam MultiValueMap<String, String> params) {
+        if (!params.isEmpty()) {
+            throw invalidQuery();
+        }
+        UUID id = AdminRequests.courseId(courseId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(CourseMetricsDetail.from(metrics.readCourseMetrics(courseId)));
+                .body(CourseMetricsDetail.from(metrics.readCourseMetrics(id)));
     }
 
     private static Integer integer(String value) {
