@@ -1,3 +1,5 @@
+import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
+import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
 import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
 import { LiveAttemptHistoryPage } from '../features/assessment/pages/AttemptHistoryPage';
@@ -300,6 +302,12 @@ function CourseAssignmentEditor() {
     return <Page width="reading"><CourseRefreshAlert course={course} /><AssignmentEditor key={`${courseId}:${assignmentId}`} courseId={courseId} assignmentId={assignmentId!} courseContext={course} /></Page>;
 }
 
+function CourseLearnerDetail() {
+    const { learnerId } = useParams();
+    const { courseId, course } = useCourseEditorContext()!;
+    return <LiveLearnerDetailPage key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId!} course={course} />;
+}
+
 /** The isolated design preview's route (CT14, CT16). */
 export const PREVIEW_PATH = '/preview';
 /**
@@ -359,6 +367,9 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         teaching: <TeachingHomePage key={auth.generation} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
         'grade-submission': <ProductionGradeSubmissionPage key={auth.generation} />,
+        'insight-entry': <LiveLearnerInsightsPage key={auth.generation} />,
+        'course-learners': <CourseLearnersPage />,
+        'course-learner': <CourseLearnerDetail />,
         'create-course': <CreateCoursePage key={auth.generation} />,
         'course-editor': <CourseEditorShell key={auth.generation} />,
         'course-frame': <CourseEditorFrame />,

@@ -121,7 +121,16 @@ for(const viewport of [{width:360,height:740},{width:390,height:844}]){
         expect((await actions.boundingBox())!.height).toBeLessThan(geometry.bar.height);
         // Both navigation controls remain usable after recovery and carry real destinations.
         await previous.focus();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/lessons/${lessons[0].id}$`));
-        await page.goto(`/courses/${course.id}/lessons/${lessons[1].id}`);await actions.getByRole('button',{name:'Next lesson',exact:true}).focus();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/lessons/${lessons[2].id}$`));
+        // A pushed SPA URL precedes the canonical Lesson read and React commit.
+        // Verify the destination is usable before starting another document load.
+        await expect(page.getByRole('heading',{level:1,name:'Previous reading',exact:true})).toBeVisible();
+        await expect(actions.getByRole('status')).toHaveText('Lesson completed');
+        await page.goto(`/courses/${course.id}/lessons/${lessons[1].id}`);
+        await expect(page.getByRole('heading',{level:1,name:'Current reading',exact:true})).toBeVisible();
+        await expect(actions.getByRole('status')).toHaveText('Lesson completed');
+        await actions.getByRole('button',{name:'Next lesson',exact:true}).focus();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/lessons/${lessons[2].id}$`));
+        await expect(page.getByRole('heading',{level:1,name:'Next reading',exact:true})).toBeVisible();
+        await expect(actions.getByRole('button',{name:'Mark as complete',exact:true})).toBeVisible();
         await info.attach('mobile-recovery-evidence',{body:JSON.stringify({viewport,geometry,finalRect,barRect,recovery,completionPuts:1},null,2),contentType:'application/json'});
     });
 }
