@@ -223,7 +223,8 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public int revokeRefreshSessionsOfUser(UUID userId, Instant revokedAt) {
-        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = ? "
+        // A backward clock adjustment must not violate the row's revocation-time lower bound.
+        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = GREATEST(?, created_at) "
                 + "WHERE user_id = ? AND revoked_at IS NULL", Timestamp.from(revokedAt), userId);
     }
 

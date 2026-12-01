@@ -509,10 +509,14 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @Test void revokedRefreshCannotReturnAfterUnlockAndLaterFailureRollsBackEverything() {
             var verified=repository.findById(fixtureTarget).orElseThrow();
             var issued=sessions.start(verified,java.util.Optional.empty());
-            assertThrows(IllegalStateException.class,()->writable().executeWithoutResult(tx->{
-                management.changeAccountStatus(fixtureTarget,"locked");
-                throw new IllegalStateException("after audit");
-            }));
+            var afterAudit = new IllegalStateException("after audit");
+            assertSame(afterAudit, assertThrows(IllegalStateException.class,()->writable().executeWithoutResult(tx->{
+                assertTrue(management.changeAccountStatus(fixtureTarget,"locked").changed());
+                assertEquals("locked",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,fixtureTarget));
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NOT NULL",Integer.class,issued.sessionId()));
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+                throw afterAudit;
+            })));
             assertEquals("active",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,fixtureTarget));
             assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NULL",Integer.class,issued.sessionId()));
             assertEquals(0,committedAuditRows(admin));
@@ -521,6 +525,31 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             management.changeAccountStatus(fixtureTarget,"active");
             assertThrows(org.springframework.security.authentication.BadCredentialsException.class,()->sessions.rotate(issued.refreshToken()));
             assertEquals(2,committedAuditRows(admin));
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void bulkSessionRevocationToleratesBackwardClockWithoutChangingOtherRows(boolean throughAdmin) {
+            Instant requested = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            Instant future = requested.plusSeconds(3600), past = requested.minusSeconds(3600);
+            UUID older = UUID.randomUUID(), newer = UUID.randomUUID(), revoked = UUID.randomUUID(), unrelated = UUID.randomUUID();
+            jdbc.update("INSERT INTO refresh_sessions VALUES(?,?,?,?,NULL),(?,?,?,?,NULL),(?,?,?,?,?),(?,?,?,?,NULL)",
+                    older, fixtureTarget, java.sql.Timestamp.from(past), java.sql.Timestamp.from(future.plusSeconds(3600)),
+                    newer, fixtureTarget, java.sql.Timestamp.from(future), java.sql.Timestamp.from(future.plusSeconds(3600)),
+                    revoked, fixtureTarget, java.sql.Timestamp.from(past), java.sql.Timestamp.from(future.plusSeconds(3600)), java.sql.Timestamp.from(past),
+                    unrelated, admin, java.sql.Timestamp.from(past), java.sql.Timestamp.from(future.plusSeconds(3600)));
+            if (throughAdmin) assertTrue(management.changeAccountStatus(fixtureTarget, "locked").changed());
+            else assertEquals(2, writable().<Integer>execute(tx -> repository.revokeRefreshSessionsOfUser(fixtureTarget, requested)));
+            Instant olderRevocation = jdbc.queryForObject("SELECT revoked_at FROM refresh_sessions WHERE id=?", java.sql.Timestamp.class, older).toInstant();
+            if (throughAdmin) {
+                assertFalse(olderRevocation.isBefore(requested));
+                assertFalse(olderRevocation.isAfter(Instant.now()));
+                assertEquals("learner/locked", committedAccount());
+            } else assertEquals(requested, olderRevocation);
+            assertEquals(future, jdbc.queryForObject("SELECT revoked_at FROM refresh_sessions WHERE id=?", java.sql.Timestamp.class, newer).toInstant());
+            assertEquals(past, jdbc.queryForObject("SELECT revoked_at FROM refresh_sessions WHERE id=?", java.sql.Timestamp.class, revoked).toInstant());
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NULL",Integer.class,unrelated));
+            assertEquals(throughAdmin ? 1 : 0, committedAuditRows(admin));
+            assertEquals(0, writable().<Integer>execute(tx -> repository.revokeRefreshSessionsOfUser(fixtureTarget, requested)));
         }
 
         @ParameterizedTest @ValueSource(booleans={false,true})
@@ -989,10 +1018,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         void foreignKeyKeyShareDoesNotCycleWithAdministratorLocks(boolean strongerCounterexample) throws Exception {
             UUID promoted=user("admin","Promoted question author");
             UUID course=UUID.randomUUID(),chapter=UUID.randomUUID(),lesson=UUID.randomUUID(),question=UUID.randomUUID(),reply=UUID.randomUUID();
-            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES(?,?,'IN11','fixture','published',false)",course,promoted);
-            jdbc.update("INSERT INTO chapters VALUES(?,?, 'Chapter',1)",chapter,course);
-            jdbc.update("INSERT INTO lessons VALUES(?,?,'Lesson','Text',1,'published')",lesson,chapter);
-            jdbc.update("INSERT INTO discussion_posts VALUES(?,?,?,NULL,'Question',now(),false)",question,lesson,promoted);
+            createForeignKeyRaceFixture(promoted, course, chapter, lesson, question);
             CountDownLatch replyInserted=new CountDownLatch(1),adminsLocked=new CountDownLatch(1),updated=new CountDownLatch(1);
             doAnswer(call->{
                 if(strongerCounterexample) jdbc.queryForList("SELECT id FROM users WHERE role='admin' ORDER BY id FOR UPDATE",UUID.class);
@@ -1036,6 +1062,25 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 cleanupSharedPostgresql(()->jdbc.update("DELETE FROM discussion_posts WHERE lesson_id=?",lesson),
                         ()->jdbc.update("DELETE FROM lessons WHERE id=?",lesson),()->jdbc.update("DELETE FROM chapters WHERE id=?",chapter),()->jdbc.update("DELETE FROM courses WHERE id=?",course));
             }
+        }
+
+        private void createForeignKeyRaceFixture(UUID promoted, UUID course, UUID chapter, UUID lesson, UUID question) {
+            writable().executeWithoutResult(tx -> {
+                jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES(?,?,'IN11','fixture','published',false)",course,promoted);
+                jdbc.update("INSERT INTO chapters VALUES(?,?, 'Chapter',1)",chapter,course);
+                jdbc.update("INSERT INTO lessons VALUES(?,?,'Lesson','Text',1,'published')",lesson,chapter);
+                jdbc.update("INSERT INTO discussion_posts VALUES(?,?,?,NULL,'Question',now(),false)",question,lesson,promoted);
+            });
+        }
+
+        @Test void failedForeignKeyRaceSetupLeavesNoCommittedParents() {
+            UUID course = UUID.randomUUID(), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+            RuntimeException failure = assertThrows(RuntimeException.class,
+                    () -> createForeignKeyRaceFixture(admin, course, chapter, lesson, null));
+            assertEquals("23502", sqlState(failure), "the final parent-post INSERT fails after all three parents were inserted");
+            assertEquals(List.of("0"), independentRead("SELECT count(*) FROM courses WHERE id=?", course));
+            assertEquals(List.of("0"), independentRead("SELECT count(*) FROM chapters WHERE id=?", chapter));
+            assertEquals(List.of("0"), independentRead("SELECT count(*) FROM lessons WHERE id=?", lesson));
         }
 
     }
