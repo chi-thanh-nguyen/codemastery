@@ -62,8 +62,9 @@ export function useAdaptiveSettings(courseId: string | null, owner?: AuthoringOp
         } catch (error) {
             if (!current()) return;
             const status = failureStatus(error);
-            update({ ...previous, snapshot: null, phase: status === 401 ? 'session-ended' : status === 403 || status === 404 ? 'no-access' : previous.acknowledged ? 'saved-refresh-failed' : 'load-failed',
-                draft: status === 401 ? null : previous.draft });
+            // A current-bearer 401 fails current(); an owned 401 is a refused
+            // old-bearer request. Invalidate the pair, retain the draft for recovery.
+            update({ ...previous, snapshot: null, phase: status === 403 || status === 404 ? 'no-access' : previous.acknowledged ? 'saved-refresh-failed' : 'load-failed' });
         } finally { if (flight.current === controller) flight.current = null; }
     }, [identity, courseId, enabled, auth.generation, auth.isCurrent, update]);
     useEffect(() => {
@@ -112,7 +113,8 @@ export function useAdaptiveSettings(courseId: string | null, owner?: AuthoringOp
             const status = failureStatus(error);
             const message = error instanceof ApiError ? error.message : 'The request could not be completed.';
             if (status === 400 || status === 409) update({ ...previous, phase: status === 400 ? 'validation' : 'refusal', message });
-            else if (status === 401 || status === 403 || status === 404) update({ ...previous, snapshot: null, phase: status === 401 ? 'session-ended' : 'no-access', draft: status === 401 ? null : previous.draft });
+            else if (status === 401) update({ ...previous, snapshot: null, phase: 'load-failed', message });
+            else if (status === 403 || status === 404) update({ ...previous, snapshot: null, phase: 'no-access' });
             else {
                 const review = status === 412 ? 'conflict' : status === 428 ? 'out-of-date' : 'unknown';
                 followup = { ...previous, snapshot: null, phase: review, review, acknowledged: false, message: null };

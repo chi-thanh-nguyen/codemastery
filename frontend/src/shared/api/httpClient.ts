@@ -5,7 +5,8 @@ export interface HttpSession { generation: number; accessToken: string; expiresA
 export interface AuthSessionAccess {
     capture(): HttpSession | null;
     isCurrent(generation: number): boolean;
-    invalidate(generation: number): void;
+    /** Atomically clear only the session and bearer that received the refusal. */
+    invalidate(generation: number, accessToken: string): void;
 }
 export interface RequestOptions<T> {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -44,13 +45,16 @@ export type BinaryDownloadOptions = Omit<RequestOptions<never>, 'responseMode' |
     method: 'GET'; auth: 'authenticated'; expectedStatus: 200; responseMode: 'binary'; decode?: never; body?: never;
 };
 export interface BinaryDownload { blob: Blob; filename: string }
+export type StatusRequestOptions<T> = Omit<RequestOptions<T>, 'responseMode'> & { responseMode: 'json-with-status' };
+export interface ResponseWithStatus<T> { body: T; status: number }
 export interface HttpSend {
+    <T>(path: string, options: StatusRequestOptions<T>): Promise<ResponseWithStatus<T>>;
     (path: string, options: BinaryDownloadOptions): Promise<BinaryDownload>;
     (path: string, options: NoContentRequestOptions): Promise<void>;
     <T>(path: string, options: MetadataRequestOptions<T>): Promise<ResponseWithMetadata<T>>;
     <T>(path: string, options: RequestOptions<T>): Promise<T>;
 }
-type AnyRequestOptions = RequestOptions<unknown> | NoContentRequestOptions | MetadataRequestOptions<unknown> | BinaryDownloadOptions;
+type AnyRequestOptions = StatusRequestOptions<unknown> | RequestOptions<unknown> | NoContentRequestOptions | MetadataRequestOptions<unknown> | BinaryDownloadOptions;
 let authAccess: AuthSessionAccess | undefined;
 /**
  * The only operations that may carry the HttpOnly refresh cookie (ADR014 §5). Every other
@@ -178,7 +182,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         const modeValid = mode === 'binary' ? options.method === 'GET' && options.auth === 'authenticated' && options.expectedStatus === 200
             : mode === 'no-content'
             ? options.decode === undefined && options.expectedStatus === 204
-            : (mode === 'json' || mode === 'json-with-metadata' && options.method === 'GET') && typeof options.decode === 'function';
+            : (mode === 'json' || mode === 'json-with-status' || mode === 'json-with-metadata' && options.method === 'GET') && typeof options.decode === 'function';
         if (!statusValid || !modeValid || !['public', 'authenticated'].includes(options.auth) ||
             !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method) ||
             options.method === 'GET' && options.body !== undefined ||
@@ -186,11 +190,20 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             throw new ApiError('configuration', 'The API operation is not configured correctly.');
         }
         const session = options.auth === 'authenticated' ? access?.capture() : undefined;
+        // The captured bearer must be valid when dispatched; renewal never replays this request.
+        if (session && Date.now() >= session.expiresAt) throw cancelled();
         const cookieOperation = options.auth === 'public' && options.method === 'POST' && cookieOperations.has(path);
         const signals = [options.signal, session?.signal].filter((signal): signal is AbortSignal => !!signal);
         const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-        const current = () => !signal?.aborted && options.isCurrent?.() !== false &&
-            (!session || !!access?.isCurrent(session.generation) && Date.now() < session.expiresAt);
+        const current = () => {
+            if (signal?.aborted || options.isCurrent?.() === false) return false;
+            if (!session) return true;
+            // Same-session renewal retains ownership after the captured bearer's expiry.
+            // Consult the live expiry while still rejecting logout, replacement and session end.
+            const live = access?.capture();
+            return !!live && live.generation === session.generation && !live.signal?.aborted
+                && Date.now() < live.expiresAt && !!access?.isCurrent(session.generation);
+        };
         const requireCurrent = () => { if (!current()) throw cancelled(); };
         requireCurrent();
         if (options.auth === 'authenticated' && !session) throw new ApiError('http', 'Please sign in to continue.', 401);
@@ -218,7 +231,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         requireCurrent();
         // Do not await an untrusted error stream before invalidating current 401.
         if (response.status === 401 && session) {
-            access!.invalidate(session.generation);
+            access!.invalidate(session.generation, session.accessToken);
             throw httpFailure(401, undefined, '', url.pathname, options);
         }
         if (multipart && response.status >= 500) throw unknownUpload(response.status);
@@ -264,6 +277,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         }
         requireCurrent();
         // The validator is read only now, after status, media, decoding and current checks (A14).
+        if (mode === 'json-with-status') return { body: decoded, status: response.status };
         return mode === 'json-with-metadata' ? { body: decoded, etag: response.headers.get('ETag') } : decoded;
     }
     return send as HttpSend;
@@ -280,6 +294,7 @@ function downloadFilename(header: string | null): string {
     if (!name.trim() || /[\\/\u0000-\u001f\u007f]/.test(name)) throw protocolError();
     return name;
 }
+export function request<T>(path: string, options: StatusRequestOptions<T>): Promise<ResponseWithStatus<T>>;
 export function request(path: string, options: BinaryDownloadOptions): Promise<BinaryDownload>;
 export function request(path: string, options: NoContentRequestOptions): Promise<void>;
 export function request<T>(path: string, options: MetadataRequestOptions<T>): Promise<ResponseWithMetadata<T>>;

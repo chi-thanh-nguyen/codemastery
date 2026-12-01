@@ -33,7 +33,7 @@ it('rejects malformed My Courses data', async () => {
 });
 it('invalidates only current authenticated 401 and preserves a session after 403', async () => {
     fetcher.mockResolvedValueOnce(json(null, 403)); await expect(enrollInCourse(id)).rejects.toMatchObject({ status: 403 }); expect(invalidate).not.toHaveBeenCalled();
-    fetcher.mockResolvedValueOnce(json(null, 401)); await expect(enrollInCourse(id)).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1);
+    fetcher.mockResolvedValueOnce(json(null, 401)); await expect(enrollInCourse(id)).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1, 'synthetic-test-credential');
 });
 it('does not send after expiry or publish a cancelled response', async () => {
     unbind(); unbind = bindAuthSession({ capture: () => ({ generation: 1, accessToken: 'synthetic', expiresAt: Date.now() - 1 }), isCurrent: () => true, invalidate });

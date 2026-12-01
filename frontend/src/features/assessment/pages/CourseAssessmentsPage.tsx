@@ -1,3 +1,4 @@
+import { CURRENT_DOC_INSTANCE, rememberQuizSummaries } from '../hooks/useQuizSummary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../../auth/hooks/useAuth';
@@ -84,6 +85,7 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
             if (!current()) return;
             if (data.totalPages > 0 && data.page >= data.totalPages) { setPages(p => ({ ...p, [tab]: data.totalPages - 1 })); return; }
             if (data.totalElements === 0 && pages[tab] !== 0) { setPages(p => ({ ...p, [tab]: 0 })); return; }
+            if (tab === 'quizzes') rememberQuizSummaries(generation, courseId, (data as B3QuizSummaryPage).content, auth.sessionSignal);
             setRead({ key, data, error: null });
         }).catch(error => { if (current()) setRead({ key, data: null, error: error instanceof ApiError ? error : new ApiError('network', "Couldn't load assessments. Try again.") }); });
         return () => { active = false; controller.abort(); };
@@ -106,13 +108,13 @@ function AssessmentsSession({ courseId, courseTitle }: { courseId?: string; cour
                                     { key: 'deadline', header: 'Deadline', render: r => { const d = assignmentDeadline(r.deadlineAt, r.open, now); return <Box><Typography component="time" dateTime={r.deadlineAt}>{d.label}</Typography><Typography variant="body2" sx={{ color: 'text.secondary' }}>{d.relative}</Typography></Box>; } },
                                     { key: 'status', header: 'Status', render: r => <StatusPill tone={r.submissionStatus === 'graded' ? 'mint' : r.submissionStatus === 'submitted' ? 'sky' : !r.open ? 'neutral' : 'dashed'}>{r.submissionStatus === 'graded' ? 'Graded' : r.submissionStatus === 'submitted' ? 'Submitted' : !r.open ? 'Closed' : 'Not submitted'}</StatusPill> },
                                 ]} actions={r => <Button component={Link} to={`${coursePath}/assignments/${encodeURIComponent(r.id)}`} aria-label={`Open assignment ${r.title}`}>Open</Button>} />
-                                : <><Typography variant="body2" sx={{ mb: 2 }}>Quiz attempts become available when their screens are delivered.</Typography><DataTable label="Quizzes" rows={(data as B3QuizSummaryPage).content} getRowId={r => r.id} footer={footer}
+                                : <><DataTable label="Quizzes" rows={(data as B3QuizSummaryPage).content} getRowId={r => r.id} footer={footer}
                                     empty={<EmptyView icon="quiz" title="No quizzes published yet" message="Published quizzes for this course will appear here." />} columns={[
                                         { key: 'name', header: 'Name', primary: true, render: r => r.title },
                                         { key: 'kind', header: 'Kind', render: r => quizKindLabel[r.kind] },
                                         { key: 'questions', header: 'Questions', render: r => r.questionCount },
                                         { key: 'limit', header: 'Time limit', render: r => formatClock(r.timeLimitSeconds) },
                                     ]} actions={r => { const path = r.kind === 'diagnostic' ? `${coursePath}/diagnostic` : `${coursePath}/quizzes/${encodeURIComponent(r.id)}`;
-                                        return isDestinationLive(path, 'Learner') ? <Button component={Link} to={path}>Open</Button> : <Typography variant="body2">Not available yet</Typography>; }} /></>}
+                                        return isDestinationLive(path, 'Learner') ? <Button component={Link} to={path} state={{ docInstance: CURRENT_DOC_INSTANCE, sessionGeneration: generation, userId: auth.user?.id, quizSummary: r }}>Open</Button> : <Typography variant="body2">Not available yet</Typography>; }} /></>}
     </Page>;
 }
