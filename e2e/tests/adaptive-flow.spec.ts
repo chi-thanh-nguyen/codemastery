@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { admitDisposableTarget } from '../fixtures/stack-recovery.mjs';
 import type { MasteryMapResponse, MasteryStateCode, AdaptiveGuidanceResponse } from '../../frontend/src/features/mastery/types/masteryTypes';
 import type { CourseProgress, PracticeRecommendationResponse } from '../../frontend/src/features/learning/types/learningTypes';
-import type { APIRequestContext, Page, TestInfo, Locator, Frame, Response } from '@playwright/test';
+import type { APIRequestContext, Page, TestInfo, Locator, Frame, Response, Request } from '@playwright/test';
 import { request as playwrightRequest } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { test, expect, target, registerThroughApi, newAccount, signIn, signOut, journeyTitle, expectNoPageOverflow, type Account } from '../fixtures/auth-fixture';
@@ -46,6 +46,55 @@ async function lessonTextLayout(article: Locator) {
             && Math.abs(bar!.left - bounds.left) <= 1 && Math.abs(bar!.width - bounds.width) <= 1;
         return { aligned, spills };
     });
+}
+
+/** Observe before the action: headers alone do not settle a body, and Playwright 1.63's
+ * response.finished() can remain pending after requestfailed. Keep exact Request identities
+ * until every expected read/write finishes, including events before the caller awaits. */
+function observeCompletedResponses(page: Page, matches: ((request: Request) => boolean)[], timeoutMs = 20_000) {
+    const slots: { request?: Request; response?: Response; finished?: boolean }[] = matches.map(() => ({}));
+    let settled = false;
+    let resolve: (responses: Response[]) => void, reject: (error: Error) => void;
+    const completed = new Promise<Response[]>((done, fail) => { resolve = done; reject = fail; });
+    // An action can fail before the caller awaits completion; disposal still settles this promise.
+    void completed.catch(() => {});
+    const cleanup = () => {
+        clearTimeout(timer);
+        page.off('request', onRequest); page.off('response', onResponse);
+        page.off('requestfinished', onFinished); page.off('requestfailed', onFailed); page.off('close', onClose);
+    };
+    const fail = (message: string) => {
+        if (settled) return;
+        settled = true; cleanup(); reject(new Error(message));
+    };
+    const check = () => {
+        if (!settled && slots.every(slot => slot.response && slot.finished)) {
+            settled = true; cleanup(); resolve(slots.map(slot => slot.response!));
+        }
+    };
+    const onRequest = (request: Request) => {
+        try {
+            matches.forEach((match, i) => { if (!slots[i].request && match(request)) slots[i].request = request; });
+        } catch { fail('Invalid request evidence while observing response settlement'); }
+    };
+    const onResponse = (response: Response) => {
+        for (const slot of slots) if (slot.request === response.request()) slot.response = response;
+        check();
+    };
+    const onFinished = (request: Request) => {
+        for (const slot of slots) if (slot.request === request) slot.finished = true;
+        check();
+    };
+    const onFailed = (request: Request) => {
+        if (slots.some(slot => slot.request === request)) {
+            fail(`Request failed before body completion: ${request.method()} ${new URL(request.url()).pathname}`);
+        }
+    };
+    const onClose = () => fail('Page closed before response settlement');
+    const timer = setTimeout(() => fail(`Response settlement timed out after ${timeoutMs}ms (completed ${slots.filter(slot => slot.response && slot.finished).length}/${slots.length})`), timeoutMs);
+    page.on('request', onRequest); page.on('response', onResponse);
+    page.on('requestfinished', onFinished); page.on('requestfailed', onFailed); page.on('close', onClose);
+    return { completed, dispose: () => fail('Response settlement observation disposed') };
 }
 
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
@@ -113,12 +162,16 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await expect(courseSkip).toHaveAttribute('href',`${course}/lessons/${initialProgress.nextLessonId}`);
     // Finish the real Lesson visit before the next cold navigation. URL settlement
     // alone can cancel these reads and produce WebKit access-control page errors.
-    const skipReads=[
-        ['GET',`${course}/mastery-map`],['GET',`${course}/adaptive-guidance`],
-        ['GET',`/lessons/${initialProgress.nextLessonId}/discussion`],['PUT',`${course}/resume`],
-    ].map(([method,path])=>page.waitForResponse(r=>r.request().method()===method&&new URL(r.url()).pathname===`/api${path}`));
-    await courseSkip.click();await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
-    for(const response of await Promise.all(skipReads))expect(response.status()).toBe(200);
+    const skipReads = observeCompletedResponses(page, [
+        ['GET', `${course}/mastery-map`], ['GET', `${course}/adaptive-guidance`],
+        ['GET', `/lessons/${initialProgress.nextLessonId}/discussion`], ['PUT', `${course}/resume`],
+    ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+        && new URL(r.url()).pathname === `/api${path}`
+        && (method !== 'PUT' || r.postDataJSON()?.lessonId === initialProgress.nextLessonId)));
+    try {
+        await courseSkip.click(); await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
+        for (const response of await skipReads.completed) expect(response.status()).toBe(200);
+    } finally { skipReads.dispose(); }
     // Verify the Skip destination has consumed its canonical advice before replacing
     // its document. A URL alone can precede the Lesson's passive read effects.
     await expect(page.getByRole('heading', { name: 'What a Program Is', exact: true })).toBeVisible();
@@ -1147,50 +1200,63 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         expect(before.guidance).toMatchObject({ placementOffered: true, placementQuizId: fx.placementQuizId, currentRecommendation: null });
         const empty = { masteries: 0, attempts: 0, progress: 0, recommendations: 0 };
         expect(await adaptivePersistenceCounts(fx.courseId, c.learnerId)).toEqual(empty);
-        const writes: { method: string; path: string }[] = [];
+        const practiceQuiz = fx.practiceQuizzes.find(quiz => quiz.skillIndex === 0 && quiz.difficulty === 'easy')!;
+        // The offer can render before this dependent read. Consume it before replacing
+        // a Course view, so cold navigation cannot cancel its practice response in WebKit.
+        const settleCoursePractice = () => expect(page.getByRole('link', { name: 'Start practice', exact: true }))
+            .toHaveAttribute('href', `/courses/${fx.courseId}/quizzes/${practiceQuiz.id}`);
+        await settleCoursePractice();
+        const writes: { method: string; path: string; intendedResume: boolean }[] = [];
         page.on('request', r => {
             const path = new URL(r.url()).pathname;
-            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method()) && /^\/api\/(courses|lessons)\//.test(path)) writes.push({ method: r.method(), path });
+            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method()) && /^\/api\/(courses|lessons)\//.test(path)) {
+                let intendedResume = false;
+                try {
+                    intendedResume = r.method() === 'PUT' && path === `/api/courses/${fx.courseId}/resume`
+                        && r.postDataJSON()?.lessonId === fx.lessons[0].id;
+                } catch { /* Malformed resume evidence is a forbidden write; retain no body. */ }
+                writes.push({ method: r.method(), path, intendedResume });
+            }
         });
         const skip = page.getByRole('link', { name: 'Skip and start from the beginning', exact: true });
         await expect(skip).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
-        const visitRequests = new Set<import('@playwright/test').Request>();
-        const observeVisit = (r: import('@playwright/test').Request) => { visitRequests.add(r); };
-        page.on('request', observeVisit);
-        const visit = [
+        const visit = observeCompletedResponses(page, [
             ['GET', `/courses/${fx.courseId}/mastery-map`],
             ['GET', `/courses/${fx.courseId}/adaptive-guidance`],
             ['GET', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}/practice-recommendation`],
             ['GET', `/lessons/${fx.lessons[0].id}/discussion`],
             ['PUT', `/courses/${fx.courseId}/resume`],
-        ].map(([method, path]) => page.waitForResponse(r => visitRequests.has(r.request()) && r.request().method() === method && new URL(r.url()).origin === target.api && new URL(r.url()).pathname === `/api${path}`
-            && (method !== 'PUT' || r.request().postDataJSON()?.lessonId === fx.lessons[0].id)));
+        ].map(([method, path]) => r => r.method() === method && new URL(r.url()).origin === target.api
+            && new URL(r.url()).pathname === `/api${path}`
+            && (method !== 'PUT' || r.postDataJSON()?.lessonId === fx.lessons[0].id)));
         try {
             await skip.click();
-            for (const response of await Promise.all(visit)) {
-                expect(response.status()).toBe(200);
-                expect(await response.finished()).toBeNull();
-            }
-        } finally {
-            page.off('request', observeVisit);
-        }
+            for (const response of await visit.completed) expect(response.status()).toBe(200);
+        } finally { visit.dispose(); }
         await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
         await expect(page.getByRole('article').getByText('Content for E1 Conditionals.', { exact: true })).toBeVisible();
         await page.goto(`/courses/${fx.courseId}/learn`);
         await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+        await settleCoursePractice();
         await page.reload();
         await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+        await settleCoursePractice();
         await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Start diagnostic', exact: true })).toBeEnabled();
         await page.getByRole('link', { name: 'Skip and start from the beginning', exact: true }).click();
         await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/learn`);
+        // Intro Skip may dismiss this view, but CT25.skip forbids persistent dismissal.
+        await settleCoursePractice();
+        await page.reload();
+        await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
+        await settleCoursePractice();
         await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), []);
         const after = await adaptiveState(request, fx, c.headers);
         expect(after).toEqual(before);
         const persisted = await adaptivePersistenceCounts(fx.courseId, c.learnerId);
         expect(persisted).toEqual(empty);
-        expect(writes).toContainEqual({ method: 'PUT', path: `/api/courses/${fx.courseId}/resume` });
-        expect(writes.every(write => write.method === 'PUT' && write.path === `/api/courses/${fx.courseId}/resume`)).toBe(true);
+        expect(writes).toContainEqual({ method: 'PUT', path: `/api/courses/${fx.courseId}/resume`, intendedResume: true });
+        expect(writes.every(write => write.method === 'PUT' && write.path === `/api/courses/${fx.courseId}/resume` && write.intendedResume)).toBe(true);
         const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `/courses/${fx.courseId}/quizzes/${fx.placementQuizId}/attempts?page=0&size=100`, c.headers);
         expect(history).toMatchObject({ totalElements: 0, content: [] });
         await attachAdaptiveEvidence(info, 'ct35-a3-skip', { apiProjection: after, directPersistenceCounts: persisted, writes, history });
@@ -1238,11 +1304,13 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
                     await expectNoPageOverflow(page);
                     const practice = page.getByRole('link', { name: 'Start practice', exact: true });
                     await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
-                    const introHistory = page.waitForResponse(r => r.request().method() === 'GET' && r.url().split('?')[0] === `${target.api}/api${course}/quizzes/${quiz.id}/attempts`);
-                    await practice.click();
-                    const introResponse = await introHistory;
-                    expect(introResponse.status()).toBe(200);
-                    expect(await introResponse.finished()).toBeNull();
+                    const introHistory = observeCompletedResponses(page, [r => r.method() === 'GET'
+                        && new URL(r.url()).origin === target.api && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`]);
+                    try {
+                        await practice.click();
+                        const [introResponse] = await introHistory.completed;
+                        expect(introResponse.status()).toBe(200);
+                    } finally { introHistory.dispose(); }
                     await expect(page).toHaveURL(`${target.base}${course}/quizzes/${quiz.id}`);
                     await expect(page.getByRole('heading', { name: quiz.title, exact: true })).toBeVisible();
                     await expect(page.getByRole('button', { name: 'Start quiz', exact: true })).toBeEnabled();
