@@ -85,6 +85,15 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
         await check('System follows operating-system changes without refetching FE33 reads',async()=>{
             const {context,page,state}=await open(1024,'system');try{await ready(page);const count=state.requests.length;await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='light');assert.equal(state.requests.length,count);await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='dark');assert.equal(state.requests.length,count);}finally{await context.close();}
         });
+        await check('forced colours keeps the production Home account menu boundary visible',async()=>{
+            const {context,page}=await open(1280);try{
+                await ready(page);await page.emulateMedia({forcedColors:'active'});
+                await page.getByRole('button',{name:/^Account menu/}).click();const menu=page.getByRole('menu');await menu.waitFor();
+                const edge=await menu.evaluate(n=>{const s=getComputedStyle(n.closest('.MuiPaper-root'));return {style:s.outlineStyle,width:parseFloat(s.outlineWidth)};});
+                assert(edge.style!=='none'&&edge.width>=1,JSON.stringify(edge));
+                await page.screenshot({path:path.join(dir,'fe33-forced-colors-account.png')});
+            }finally{await context.close();}
+        });
         for(const width of [1199,1200])await check(`paging retains keyboard focus through loading, failure and shrink at ${width}px`,async()=>{
             const {context,page,state}=await open(width);try{
                 await ready(page);state.paging=true;await page.reload();

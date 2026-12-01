@@ -539,7 +539,7 @@ export const appTheme = createTheme({
                 '.MuiAlert-root, .MuiChip-root, .MuiTooltip-tooltip, [data-tone]': { border: '1px solid CanvasText' },
                 // Floating surfaces (menus, popovers, dialogs, the Theme menu) draw their edge with a shadow, which
                 // forced colours removes; an outline gives them a real edge without changing their layout.
-                '.MuiPopover-paper, .MuiDialog-paper, .MuiDrawer-paper, .MuiPopper-root > .MuiPaper-root': { outline: '1px solid CanvasText' },
+                '.MuiPopover-paper.MuiPaper-root, .MuiDialog-paper.MuiPaper-root, .MuiDrawer-paper.MuiPaper-root, .MuiPopper-root > .MuiPaper-root': { outline: '1px solid CanvasText' },
                 '[role="radio"][aria-checked="true"]::before': { border: '2px solid Highlight' },
                 svg: { color: 'currentColor' },
             },

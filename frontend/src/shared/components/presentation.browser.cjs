@@ -844,6 +844,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await contrastContext.close();
         });
         if (engine === 'chromium') await check('forced colours: tinted states get a real border and keyboard focus keeps a visible outline (Chromium emulation)', async () => {
+            // S6 has no status pills or KPI tiles. Exercise a screen that actually owns tinted states.
+            await page.goto(url('/preview?screen=mastery')); await ready(page);
             await page.emulateMedia({ forcedColors: 'active' });
             const borders = await page.evaluate(() => [...document.querySelectorAll('[data-tone]')].slice(0, 5).map((node) => getComputedStyle(node).borderStyle));
             assert(borders.length > 0 && borders.every((style) => style !== 'none'), JSON.stringify(borders));
@@ -1131,8 +1133,11 @@ async function runEngine(playwright, engine, baseUrl) {
                 for (let i = 0; i < 14; i++) {
                     await page.keyboard.press('Tab');
                     const info = await page.evaluate(() => { const el = document.activeElement; if (!el || el === document.body) return null; const s = getComputedStyle(el); const tile = el.closest('article'); const ts = tile ? getComputedStyle(tile) : null;
-                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', input: el.tagName === 'INPUT' }; });
-                    if (info && !(info.outline || info.shadow || info.tileShadow || info.input)) missing.push(info.name);
+                        const field = el.closest('.MuiOutlinedInput-root'), edge = field?.querySelector('fieldset'), fs = edge ? getComputedStyle(edge) : null;
+                        const fieldOutline = !!field?.classList.contains('Mui-focused') && !!fs && fs.borderTopStyle !== 'none' && parseFloat(fs.borderTopWidth) >= 2 && fs.borderTopColor !== 'transparent' && fs.borderTopColor !== 'rgba(0, 0, 0, 0)';
+                        const before = getComputedStyle(el, '::before'), insetOutline = before.content !== 'none' && before.outlineStyle !== 'none' && parseFloat(before.outlineWidth) >= 2;
+                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', fieldOutline, insetOutline }; });
+                    if (info && !(info.outline || info.shadow || info.tileShadow || info.fieldOutline || info.insetOutline)) missing.push(info.name);
                 }
                 assert.deepEqual(missing, []);
             });
