@@ -270,8 +270,11 @@ Quizzes. Oracles bind mastery, Test-out completion, guidance and practice to the
 authored identities and fixed contract reasons, including the absent-Medium fallback.
 Skip checks distinguish API projections from direct counts in a read-only PostgreSQL
 transaction after canonical checkout/registry, live coordinator/runner/worker, fence,
-pinned local daemon and immutable container checks. These checks establish resource
-ownership. The Leader-authorized exception in [PR #298](https://github.com/chi-thanh-nguyen/codemastery/pull/298)
+pinned local daemon and immutable container checks. Browser and REST targets must
+match the live preview control channel and owned backend port, with the backend and
+PostgreSQL on the recorded network; PostgreSQL mounts must match owned volumes.
+Browser requests outside the admitted origins are refused.
+The Leader-authorized exception in [PR #298](https://github.com/chi-thanh-nguyen/codemastery/pull/298)
 to CT19's direct-SQL restriction is
 limited to CT35 A-3's read-only counts on this disposable PostgreSQL; it permits no
 learner-state provisioning or writes. Profiles use

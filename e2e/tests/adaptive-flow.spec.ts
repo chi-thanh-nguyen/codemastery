@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { admittedWorkerRecord } from '../fixtures/host-identity.mjs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeDocker } from '../fixtures/stack-recovery.mjs';
+import { admitDisposableTarget } from '../fixtures/stack-recovery.mjs';
 import type { MasteryMapResponse, MasteryStateCode, AdaptiveGuidanceResponse } from '../../frontend/src/features/mastery/types/masteryTypes';
 import type { CourseProgress, PracticeRecommendationResponse } from '../../frontend/src/features/learning/types/learningTypes';
 import type { APIRequestContext, Page, TestInfo, Locator } from '@playwright/test';
@@ -928,28 +928,18 @@ async function expectAdaptiveGuidance(page: Page, fx: AdaptiveCourseFixture, sta
 
 /** Read-only persistence witness, using CT34's existing trusted inventory and exact resource IDs.
  * Credentials stay inside the run's PostgreSQL container; no state is provisioned through SQL. */
-function adaptivePersistenceAccess() {
+async function adaptivePersistenceAccess() {
     expect(target.fixture).toBe(true);
     const checkout = dirname(dirname(fileURLToPath(import.meta.url)));
     const record = admittedWorkerRecord(checkout);
-    const postgres = record.intents.filter((intent: { kind: string; role?: string }) => intent.kind === 'container' && intent.role === 'postgres');
-    expect(postgres).toHaveLength(1);
-    expect(postgres[0]).toMatchObject({ state: 'created', name: `${record.runId}-postgres`, volumes: 'recorded' });
-    expect(postgres[0].dockerId).toMatch(/^[0-9a-f]{64}$/);
-    expect(record.docker.endpoint).toMatch(/^(unix|npipe):\/\//);
-    const docker = makeDocker(record.docker.endpoint, 10_000);
-    const daemon = docker(['info', '--format', '{{.ID}}']);
-    expect(daemon.ok).toBe(true); expect(daemon.stdout.trim()).toBe(record.docker.daemonId);
-    const inspected = docker(['inspect', '--type', 'container', postgres[0].dockerId, '--format', '{"Id":{{json .Id}},"Name":{{json .Name}},"State":{"Running":{{json .State.Running}}},"Config":{"Labels":{{json .Config.Labels}}}}']);
-    expect(inspected.ok).toBe(true);
-    expect(JSON.parse(inspected.stdout)).toMatchObject({ Id: postgres[0].dockerId, Name: `/${record.runId}-postgres`, State: { Running: true },
-        Config: { Labels: { 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': record.runId, 'codemastery.e2e.owner': String(record.ownerUid) } } });
-    return { record, docker, containerId: postgres[0].dockerId, checkout };
+    const access = await admitDisposableTarget(record, target);
+    expect(admittedWorkerRecord(checkout).fence).toBe(record.fence);
+    return { record, ...access, checkout };
 }
 
-function adaptivePersistenceCounts(courseId: string, learnerId: string) {
+async function adaptivePersistenceCounts(courseId: string, learnerId: string) {
     for (const id of [courseId, learnerId]) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    const { record, docker, containerId, checkout } = adaptivePersistenceAccess();
+    const { record, docker, containerId, checkout } = await adaptivePersistenceAccess();
     const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: record.docker.endpoint }; delete env.DOCKER_CONTEXT;
     const query = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
         SET LOCAL statement_timeout = '5s';
@@ -978,11 +968,20 @@ async function attachAdaptiveEvidence(info: TestInfo, name: string, body: unknow
 const adaptivePageErrors = new WeakMap<Page, string[]>();
 
 test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
-    test.beforeEach(({ page }) => {
+    test.beforeEach(async ({ page }) => {
         test.skip(!target.fixture, 'CT35 requires this lifecycle-owned disposable stack; external targets receive no fixture mutations.');
-        adaptivePersistenceAccess();
-        expect(target.instructor).not.toBeNull();
         test.setTimeout(300_000);
+        await adaptivePersistenceAccess();
+        // Block a misbuilt browser API origin or redirect before any request reaches it.
+        await page.context().route('**/*', async route => {
+            const url = new URL(route.request().url());
+            const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.api : target.base);
+            if (!allowed) {
+                adaptivePageErrors.get(page)?.push('Browser request refused: outside the admitted disposable target');
+                await route.abort();
+            } else await route.continue();
+        });
+        expect(target.instructor).not.toBeNull();
         const errors: string[] = [];
         adaptivePageErrors.set(page, errors);
         page.on('pageerror', error => errors.push(error.message));
@@ -1050,25 +1049,33 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         expectAdaptiveProfile(fx, before, c.learnerId, Array<MasteryStateCode>(5).fill('unknown'), [], 0);
         expect(before.guidance).toMatchObject({ placementOffered: true, placementQuizId: fx.placementQuizId, currentRecommendation: null });
         const empty = { masteries: 0, attempts: 0, progress: 0, recommendations: 0 };
-        expect(adaptivePersistenceCounts(fx.courseId, c.learnerId)).toEqual(empty);
+        expect(await adaptivePersistenceCounts(fx.courseId, c.learnerId)).toEqual(empty);
         const writes: { method: string; path: string }[] = [];
         page.on('request', r => {
             const path = new URL(r.url()).pathname;
-            if (r.method() !== 'GET' && path.startsWith(`/api/courses/${fx.courseId}/`)) writes.push({ method: r.method(), path });
+            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method()) && /^\/api\/(courses|lessons)\//.test(path)) writes.push({ method: r.method(), path });
         });
         const skip = page.getByRole('link', { name: 'Skip and start from the beginning', exact: true });
         await expect(skip).toHaveAttribute('href', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
+        const visitRequests = new Set<import('@playwright/test').Request>();
+        const observeVisit = (r: import('@playwright/test').Request) => { visitRequests.add(r); };
+        page.on('request', observeVisit);
         const visit = [
             ['GET', `/courses/${fx.courseId}/mastery-map`],
             ['GET', `/courses/${fx.courseId}/adaptive-guidance`],
             ['GET', `/courses/${fx.courseId}/lessons/${fx.lessons[0].id}/practice-recommendation`],
             ['GET', `/lessons/${fx.lessons[0].id}/discussion`],
             ['PUT', `/courses/${fx.courseId}/resume`],
-        ].map(([method, path]) => page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === `/api${path}`));
-        await skip.click();
-        for (const response of await Promise.all(visit)) {
-            expect(response.status()).toBe(200);
-            expect(await response.finished()).toBeNull();
+        ].map(([method, path]) => page.waitForResponse(r => visitRequests.has(r.request()) && r.request().method() === method && new URL(r.url()).origin === target.api && new URL(r.url()).pathname === `/api${path}`
+            && (method !== 'PUT' || r.request().postDataJSON()?.lessonId === fx.lessons[0].id)));
+        try {
+            await skip.click();
+            for (const response of await Promise.all(visit)) {
+                expect(response.status()).toBe(200);
+                expect(await response.finished()).toBeNull();
+            }
+        } finally {
+            page.off('request', observeVisit);
         }
         await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/lessons/${fx.lessons[0].id}`);
         await expect(page.getByRole('article').getByText('Content for E1 Conditionals.', { exact: true })).toBeVisible();
@@ -1083,7 +1090,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         await expectAdaptiveMap(page, fx, Array<MasteryStateCode>(5).fill('unknown'), []);
         const after = await adaptiveState(request, fx, c.headers);
         expect(after).toEqual(before);
-        const persisted = adaptivePersistenceCounts(fx.courseId, c.learnerId);
+        const persisted = await adaptivePersistenceCounts(fx.courseId, c.learnerId);
         expect(persisted).toEqual(empty);
         expect(writes).toContainEqual({ method: 'PUT', path: `/api/courses/${fx.courseId}/resume` });
         expect(writes.every(write => write.method === 'PUT' && write.path === `/api/courses/${fx.courseId}/resume`)).toBe(true);
@@ -1110,45 +1117,49 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
             await completeAdaptivePlacement(page, request, fx, learner.headers, profile.correct);
             const state = await adaptiveState(request, fx, learner.headers);
             expectAdaptiveProfile(fx, state, learner.learnerId, profile.states, profile.skipped, profile.next);
-            for (const expected of profile.practices) {
-                const course = `/courses/${fx.courseId}`, lesson = fx.lessons[expected.skill], skill = fx.skills[expected.skill];
-                const quiz = fx.practiceQuizzes.find(q => q.skillIndex === expected.skill && q.difficulty === expected.difficulty)!;
-                const recommendation = await adaptiveRead<PracticeRecommendationResponse>(request, `${course}/lessons/${lesson.id}/practice-recommendation`, learner.headers);
-                expect(recommendation).toEqual({ courseId: fx.courseId, lessonId: lesson.id, adaptiveEnabled: true, recommendation: {
-                    quizId: quiz.id, quizTitle: quiz.title, skillId: skill.id, skillName: skill.name, skillState: expected.state,
-                    difficulty: expected.difficulty, targetDifficulty: expected.target, fallback: expected.difficulty !== expected.target, reason: expected.reason,
-                } });
-                await page.goto(`${course}/lessons/${lesson.id}`);
-                await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
-                await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
-                await expect(page.getByText(expected.difficulty[0].toUpperCase() + expected.difficulty.slice(1), { exact: true })).toBeVisible();
-                await expect(page.getByText(expected.reason, { exact: true })).toBeVisible();
-                await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
-                await expectNoPageOverflow(page);
-                const practice = page.getByRole('link', { name: 'Start practice', exact: true });
-                await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
-                const attemptPosts: string[] = [];
-                const observeAttempt = (r: import('@playwright/test').Request) => {
-                    if (r.method() === 'POST' && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`) attemptPosts.push(r.method());
-                };
-                page.on('request', observeAttempt);
-                const introHistory = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api${course}/quizzes/${quiz.id}/attempts`);
-                await practice.click();
-                const introResponse = await introHistory;
-                expect(introResponse.status()).toBe(200);
-                expect(await introResponse.finished()).toBeNull();
-                await expect(page).toHaveURL(`${target.base}${course}/quizzes/${quiz.id}`);
-                await expect(page.getByRole('heading', { name: quiz.title, exact: true })).toBeVisible();
-                await expect(page.getByRole('button', { name: 'Start quiz', exact: true })).toBeEnabled();
-                // Choosing practice navigates to the real intro; it never starts a timed attempt.
-                const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `${course}/quizzes/${quiz.id}/attempts?page=0&size=100`, learner.headers);
-                expect(history).toMatchObject({ totalElements: 0, content: [] });
-                await expectNoPageOverflow(page);
-                expect(attemptPosts, 'Opening the practice intro must send no Attempt POST').toEqual([]);
+            const attemptPosts: string[] = [];
+            const observeAttempt = (r: import('@playwright/test').Request) => {
+                // Any quiz/course identity is forbidden here, including a stale or wrongly targeted Quiz.
+                if (r.method() === 'POST' && /^\/api\/courses\/[^/]+\/quizzes\/[^/]+\/attempts\/?$/.test(new URL(r.url()).pathname)) attemptPosts.push('POST');
+            };
+            page.on('request', observeAttempt);
+            try {
+                for (const expected of profile.practices) {
+                    const course = `/courses/${fx.courseId}`, lesson = fx.lessons[expected.skill], skill = fx.skills[expected.skill];
+                    const quiz = fx.practiceQuizzes.find(q => q.skillIndex === expected.skill && q.difficulty === expected.difficulty)!;
+                    const recommendation = await adaptiveRead<PracticeRecommendationResponse>(request, `${course}/lessons/${lesson.id}/practice-recommendation`, learner.headers);
+                    expect(recommendation).toEqual({ courseId: fx.courseId, lessonId: lesson.id, adaptiveEnabled: true, recommendation: {
+                        quizId: quiz.id, quizTitle: quiz.title, skillId: skill.id, skillName: skill.name, skillState: expected.state,
+                        difficulty: expected.difficulty, targetDifficulty: expected.target, fallback: expected.difficulty !== expected.target, reason: expected.reason,
+                    } });
+                    await page.goto(`${course}/lessons/${lesson.id}`);
+                    await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
+                    await expect(page.getByText(quiz.title, { exact: true })).toBeVisible();
+                    await expect(page.getByText(expected.difficulty[0].toUpperCase() + expected.difficulty.slice(1), { exact: true })).toBeVisible();
+                    await expect(page.getByText(expected.reason, { exact: true })).toBeVisible();
+                    await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true }).first()).toBeVisible();
+                    await expectNoPageOverflow(page);
+                    const practice = page.getByRole('link', { name: 'Start practice', exact: true });
+                    await expect(practice).toHaveAttribute('href', `${course}/quizzes/${quiz.id}`);
+                    const introHistory = page.waitForResponse(r => r.request().method() === 'GET' && r.url().split('?')[0] === `${target.api}/api${course}/quizzes/${quiz.id}/attempts`);
+                    await practice.click();
+                    const introResponse = await introHistory;
+                    expect(introResponse.status()).toBe(200);
+                    expect(await introResponse.finished()).toBeNull();
+                    await expect(page).toHaveURL(`${target.base}${course}/quizzes/${quiz.id}`);
+                    await expect(page.getByRole('heading', { name: quiz.title, exact: true })).toBeVisible();
+                    await expect(page.getByRole('button', { name: 'Start quiz', exact: true })).toBeEnabled();
+                    // Choosing practice navigates to the real intro; it never starts a timed attempt.
+                    const history = await adaptiveRead<{ totalElements: number; content: unknown[] }>(request, `${course}/quizzes/${quiz.id}/attempts?page=0&size=100`, learner.headers);
+                    expect(history).toMatchObject({ totalElements: 0, content: [] });
+                    await expectNoPageOverflow(page);
+                    evidence.push({ learnerId: learner.learnerId, profile: profile.label, recommendation, history });
+                }
+                await signOut(page, learner.account);
+                expect(attemptPosts, 'Practice navigation through sign-out must send no Attempt POST').toEqual([]);
+            } finally {
                 page.off('request', observeAttempt);
-                evidence.push({ learnerId: learner.learnerId, profile: profile.label, recommendation, history });
             }
-            await signOut(page, learner.account);
         }
         await attachAdaptiveEvidence(info, 'ct35-a4-practice-oracles', evidence);
     });
