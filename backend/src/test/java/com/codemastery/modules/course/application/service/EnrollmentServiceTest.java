@@ -202,72 +202,140 @@ class EnrollmentServiceTest {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
                 "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
-                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded");
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded(com.codemastery.modules.assessment.application.event.AssignmentGradedEvent)");
         assertJoinedLearnerCallers(root, allowed);
     }
 
-    @Test void joinedLearnerCallerGuardRejectsOtherMethodsFilesAndReferences(
+    @Test void joinedLearnerCallerGuardDistinguishesResolvedProducersAndAccessors(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
-        var caller = root.resolve(java.nio.file.Path.of("approved", "Caller.java"));
+        var caller = root.resolve("approved/Caller.java");
         java.nio.file.Files.createDirectories(caller.getParent());
-        var allowed = java.util.Set.of("approved/Caller.java#graded");
-        for (String use : java.util.List.of("service.joinedLearnerIds(id);", "Object ref = service::joinedLearnerIds;")) {
-            String source = "class Caller { void graded() { " + use + " } }\r\n";
+        var allowed = java.util.Set.of("approved/Caller.java#graded()");
+        String template = """
+                import java.util.*;
+                import java.util.function.*;
+                import com.codemastery.modules.course.application.service.EnrollmentService;
+                import com.codemastery.modules.course.application.service.EnrollmentService.CourseEnrollmentMetrics;
+                import com.codemastery.modules.course.domain.repository.EnrollmentRepository;
+                class Caller {
+                    abstract static class Child extends EnrollmentService {
+                        Child() { super(null, null, null); }
+                    }
+                    EnrollmentService service;
+                    CourseEnrollmentMetrics metrics;
+                    EnrollmentRepository repository;
+                    UUID id;
+                    EnrollmentService producer() { return service; }
+                    CourseEnrollmentMetrics projection() { return metrics; }
+                    void %s() { %s }
+                }
+                """;
+        // Record accessors, including inferred aliases and method references, are not CT22 producers.
+        for (String use : java.util.List.of("metrics.joinedLearnerIds();",
+                "var alias = projection(); alias.joinedLearnerIds();",
+                "Supplier<Set<UUID>> ref = metrics::joinedLearnerIds;",
+                "Function<CourseEnrollmentMetrics, Set<UUID>> ref = CourseEnrollmentMetrics::joinedLearnerIds;",
+                "repository.joinedLearnerIds(List.of(id));")) {
+            java.nio.file.Files.writeString(caller, template.formatted("published", use));
+            assertJoinedLearnerCallers(root, allowed);
+        }
+        for (String use : java.util.List.of("service.joinedLearnerIds(id);",
+                "this.service.joinedLearnerIds(id);", "producer().joinedLearnerIds(id);",
+                "var alias = service; alias.joinedLearnerIds(id);",
+                "((EnrollmentService) service).joinedLearnerIds(id);",
+                "Function<UUID, Set<UUID>> ref = service::joinedLearnerIds;",
+                "BiFunction<EnrollmentService, UUID, Set<UUID>> ref = EnrollmentService::joinedLearnerIds;",
+                "Child child = null; child.joinedLearnerIds(id);",
+                "BiFunction<Child, UUID, Set<UUID>> ref = Child::joinedLearnerIds;",
+                "Supplier<Set<UUID>> ref = () -> service.joinedLearnerIds(id);")) {
+            String source = template.formatted("graded", use);
             java.nio.file.Files.writeString(caller, source);
             assertJoinedLearnerCallers(root, allowed);
-            java.nio.file.Files.writeString(caller, source.replace("void graded()", "void published()"));
-            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            java.nio.file.Files.writeString(caller, template.formatted("published", use));
+            assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                    .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
             java.nio.file.Files.writeString(caller, source);
-            var other = root.resolve(java.nio.file.Path.of("other", "Caller.java"));
-            java.nio.file.Files.createDirectories(other.getParent()); java.nio.file.Files.writeString(other, source);
-            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            var other = root.resolve("other/OtherCaller.java");
+            java.nio.file.Files.createDirectories(other.getParent());
+            java.nio.file.Files.writeString(other, source.replace("class Caller", "class OtherCaller"));
+            assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                    .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
             java.nio.file.Files.delete(other);
         }
+        // An unresolved receiver must fail closed rather than bypass the guard.
+        java.nio.file.Files.writeString(caller, template.formatted("graded", "missing.joinedLearnerIds(id);"));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Cannot resolve CT22 callers:"));
+        java.nio.file.Files.writeString(caller, template.formatted("graded", "service.joinedLearnerIds(id);")
+                .replace("void graded()", "void graded(int ignored)"));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Inherited extends Child { void graded() { joinedLearnerIds(id); } }
+                """));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Inherited extends Child { void graded() { super.joinedLearnerIds(id); } }
+                """));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Nested { void graded() { service.joinedLearnerIds(id); } }
+                """));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
     }
 
     private static void assertJoinedLearnerCallers(java.nio.file.Path root, java.util.Set<String> allowed) throws Exception {
+        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        var diagnostics = new javax.tools.DiagnosticCollector<javax.tools.JavaFileObject>();
         try (var files = java.nio.file.Files.walk(root);
-             var manager = javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, null)) {
+             var manager = compiler.getStandardFileManager(diagnostics, null, null)) {
             var paths = files.filter(p -> p.toString().endsWith(".java")).toList();
-            var task = (com.sun.source.util.JavacTask) javax.tools.ToolProvider.getSystemJavaCompiler().getTask(
-                    null, manager, null, java.util.List.of("-proc:none"), null, manager.getJavaFileObjectsFromPaths(paths));
-            for (var unit : task.parse()) {
+            var task = (com.sun.source.util.JavacTask) compiler.getTask(null, manager, diagnostics,
+                    java.util.List.of("-proc:none", "-classpath",
+                            System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))),
+                    null, manager.getJavaFileObjectsFromPaths(paths));
+            var units = new java.util.ArrayList<com.sun.source.tree.CompilationUnitTree>();
+            task.parse().forEach(units::add);
+            task.analyze();
+            assertFalse(diagnostics.getDiagnostics().stream().anyMatch(d -> d.getKind() == javax.tools.Diagnostic.Kind.ERROR),
+                    () -> "Cannot resolve CT22 callers: " + diagnostics.getDiagnostics());
+            var trees = com.sun.source.util.Trees.instance(task);
+            var producerType = task.getElements().getTypeElement(EnrollmentService.class.getName()).asType();
+            for (var unit : units) {
                 String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath())
                         .toString().replace('\\', '/');
-                // The Course-private repository has a Collection overload with the same name.
-                // Identify its typed receiver so its pre-existing CT13/CT26 callers are not confused
-                // with the public EnrollmentService(UUID) producer governed by this allowlist.
-                var repositoryReceivers = new java.util.HashSet<String>();
-                new com.sun.source.util.TreeScanner<Void, Void>() {
-                    @Override public Void visitVariable(com.sun.source.tree.VariableTree node, Void unused) {
-                        if (node.getType() != null && node.getType().toString().equals("EnrollmentRepository"))
-                            repositoryReceivers.add(node.getName().toString());
-                        return super.visitVariable(node, unused);
-                    }
-                }.scan(unit, null);
-                new com.sun.source.util.TreeScanner<Void, Void>() {
-                    private String enclosingMethod;
+                new com.sun.source.util.TreePathScanner<Void, Void>() {
+                    private javax.lang.model.element.ExecutableElement enclosingMethod;
                     @Override public Void visitMethod(com.sun.source.tree.MethodTree node, Void unused) {
-                        String previous = enclosingMethod; enclosingMethod = node.getName().toString();
+                        var previous = enclosingMethod;
+                        enclosingMethod = (javax.lang.model.element.ExecutableElement) trees.getElement(getCurrentPath());
                         try { return super.visitMethod(node, unused); } finally { enclosingMethod = previous; }
                     }
-                    private void check(String name) {
-                        if (name.equals("joinedLearnerIds")) assertTrue(allowed.contains(path) || allowed.contains(path + "#" + enclosingMethod),
-                                () -> "Unapproved CT22 joined-learner caller: " + path + "#" + enclosingMethod);
+                    private void check() {
+                        var element = trees.getElement(getCurrentPath());
+                        if (element instanceof javax.lang.model.element.ExecutableElement method
+                                && method.getSimpleName().contentEquals("joinedLearnerIds")
+                                && task.getTypes().isSubtype(method.getEnclosingElement().asType(), producerType)
+                                && method.getParameters().size() == 1
+                                && method.getParameters().getFirst().asType().toString().equals("java.util.UUID")) {
+                            boolean permittedMethod = enclosingMethod != null
+                                    && enclosingMethod.getEnclosingElement() instanceof javax.lang.model.element.TypeElement owner
+                                    && owner.getNestingKind() == javax.lang.model.element.NestingKind.TOP_LEVEL
+                                    && owner.getSimpleName().contentEquals(java.nio.file.Path.of(path).getFileName()
+                                            .toString().replaceFirst("\\.java$", ""))
+                                    && allowed.contains(path + "#" + enclosingMethod);
+                            assertTrue(allowed.contains(path) || permittedMethod,
+                                    () -> "Unapproved CT22 joined-learner caller: " + path + "#" + enclosingMethod);
+                        }
                     }
                     @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree node, Void unused) {
-                        var select = node.getMethodSelect();
-                        if (!(select instanceof com.sun.source.tree.MemberSelectTree member
-                                && path.startsWith("modules/course/")
-                                && repositoryReceivers.contains(member.getExpression().toString()))) {
-                            check(select instanceof com.sun.source.tree.MemberSelectTree member ? member.getIdentifier().toString() : select.toString());
-                        }
-                        return super.visitMethodInvocation(node, unused);
+                        check(); return super.visitMethodInvocation(node, unused);
                     }
                     @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree node, Void unused) {
-                        if (!(path.startsWith("modules/course/") && repositoryReceivers.contains(node.getQualifierExpression().toString())))
-                            check(node.getName().toString());
-                        return super.visitMemberReference(node, unused);
+                        check(); return super.visitMemberReference(node, unused);
                     }
                 }.scan(unit, null);
             }

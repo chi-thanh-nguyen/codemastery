@@ -712,6 +712,19 @@ materializing the JSON tree still has memory cost and adds no arbitrary body cap
 Audit writes join/flush the caller unit, propagate failure and remain append-only;
 read metrics, actor projections and no-op action cardinality are distinct tests.
 
+IN12 metrics use the Spring-managed `PlatformMetricsService` in
+`InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one
+read-only REPEATABLE READ physical snapshot, opened after syntax and Administrator
+admission, across a barrier-controlled concurrent commit. Reject incompatible outer
+transactions even for an empty page. Keep hand-computed CT22 completion, tuple-latest
+quiz pairs, midpoint half-up rounding, missing mastery/left-learner exclusions, empty populations and
+page totals, plus large-cohort array binding and the executable runtime privilege
+matrix. `AuthorizationIntegrationTest` owns authentication-before-syntax,
+syntax-before-role, role-before-lookup, current-session refusal, exact nullable
+wire fields, safe provider failures and no-store; retain IN10 regression coverage.
+Reporting transaction-setup failure must not preempt malformed-query or role refusal.
+Mocks alone do not establish this integration or whole-QA06 acceptance.
+
 Admin Course list tests use literal case-insensitive substring matching (including
 `%`/`_`), title/UUID order, count/page and page-only distinct instructor-name reads
 in one read-only REPEATABLE READ snapshot. Hiding admits Course existence before

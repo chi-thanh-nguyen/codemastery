@@ -47,7 +47,7 @@ The status and evidence below distinguish implementation from acceptance.
 
 ## Current project status
 
-Implementation snapshot: 1 December 2026, including the PR #324 candidate.
+Implementation snapshot: 2 December 2026, including the PR #333 candidate.
 The table describes repository source, not protected integration or runtime exposure;
 [Testing](docs/testing.md) identifies execution revisions and remaining obligations.
 Contract approval, implementation, passing tests, independent acceptance, release
@@ -59,7 +59,7 @@ publication and deployment are separate states.
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; remaining FE09 guidance/practice composition. |
 | Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Adaptive Home; comparative evaluation and operational-risk acceptance. |
-| Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, Course hiding, moderation and transactional audit | User administration and platform metrics composition; timely notification delivery and pool-capacity qualification. |
+| Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, Course hiding, moderation, transactional audit and platform metrics reporting | User administration; timely notification delivery and pool-capacity qualification. |
 | Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home currently lists active courses. |
 | Data and storage | Flyway V001–V009, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
@@ -232,7 +232,11 @@ decoding, request ownership, shared-graph integration, regressions and author au
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor
-disclosed Claude assistance for the original listener/unit-test work.
+disclosed Claude assistance for the original listener/unit-test work. For reporting,
+Codex assisted IN12 remediation, bounded owner-query binding, PostgreSQL/security
+regressions and the author audit
+([PR #333](https://github.com/chi-thanh-nguyen/codemastery/pull/333)); the original
+metrics implementation disclosed Claude assistance.
 
 **Anthropic Claude Code** assisted with DP01 HTTPS ingress, MinIO initialization,
 qualification and artifact review; the [UI/UX specification](DESIGN.md) (r1–r6,
