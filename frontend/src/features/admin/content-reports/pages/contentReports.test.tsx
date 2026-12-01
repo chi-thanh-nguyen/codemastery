@@ -366,10 +366,10 @@ describe('CodeRabbit lifecycle regressions through the actual CT16 transport', (
         unbind();
         const signal = new AbortController().signal, expiresAt = Date.now() + 1000;
         let token = { generation, accessToken: 'token-A', expiresAt, signal };
-        unbind = bindAuthSession({ capture: () => token, isCurrent: value => value === generation, invalidate: () => { generation++; } });
+        unbind = bindAuthSession({ capture: () => token, isCurrent: value => value === generation, invalidate: (value, bearer) => { if (value === generation && token.accessToken === bearer) generation++; } });
         return () => { token = { ...token, accessToken: 'token-B', expiresAt: expiresAt + 900000 }; };
     }
-    it.each(['read', 'write'])('token A expiry after same-session renewal gives recoverable owned %s cancellation', async kind => {
+    it.each(['read', 'write'])('token A expiry after same-session renewal admits an acknowledged owned %s response', async kind => {
         vi.useFakeTimers(); const renew = rotatingSession();
         const response = deferred<Response>();
         let work: Promise<void> | undefined;
@@ -382,18 +382,47 @@ describe('CodeRabbit lifecycle regressions through the actual CT16 transport', (
         expect(request.headers.get('Authorization')).toBe('Bearer token-A');
         renew(); await act(async () => vi.advanceTimersByTimeAsync(1001));
         expect(generation).toBe(1); expect(auth.isCurrent(1)).toBe(true); expect(request.signal.aborted).toBe(false);
-        fetcher.mockResolvedValueOnce(json(page([])));
-        await act(async () => { response.resolve(json(kind === 'read' ? page() : outcome())); await work; });
+        const acknowledged = page([{ ...row, reason: 'Acknowledged renewed-session snapshot' }]);
+        const reconciled = page([{ ...row, reportId: other, reason: 'Authoritative post-decision snapshot' }]);
+        fetcher.mockResolvedValueOnce(json(reconciled));
+        await act(async () => { response.resolve(json(kind === 'read' ? acknowledged : outcome())); await work; });
         expect(queue.loading).toBe(false); expect(queue.pending).toBeNull();
         if (kind === 'read') {
-            expect(queue.error).toContain('interrupted'); expect(queue.data).toBeUndefined();
+            expect(queue.error).toBeUndefined(); expect(queue.data).toEqual(acknowledged);
+            expect(fetcher).toHaveBeenCalledOnce();
             await act(async () => queue.refresh()); expect(queue.error).toBeUndefined();
+            expect(queue.data).toEqual(reconciled); expect(fetcher).toHaveBeenCalledTimes(2);
         } else {
-            expect(queue.feedback?.severity).toBe('warning'); expect(queue.feedback?.message).toContain('outcome is unknown');
-            expect(writes()).toHaveLength(1); expect(queue.data?.content).toEqual([]);
+            expect(queue.feedback?.severity).toBe('success'); expect(queue.feedback?.message).toContain('Content hidden.');
+            expect(queue.feedback?.message).not.toContain('outcome is unknown');
+            expect(writes()).toHaveLength(1); expect(queue.data).toEqual(reconciled); expect(fetcher).toHaveBeenCalledTimes(3);
         }
         expect(fetcher.mock.calls.at(-1)![1].headers.get('Authorization')).toBe('Bearer token-B');
         expect(vi.getTimerCount()).toBe(0);
+    });
+    it.each(['read', 'write'])('true captured-bearer expiry without renewal still rejects owned %s completion', async kind => {
+        vi.useFakeTimers(); rotatingSession();
+        const response = deferred<Response>(); let work: Promise<void> | undefined;
+        if (kind === 'read') { fetcher.mockReturnValueOnce(response.promise); await mount(); }
+        else { await mount(); await act(async () => queue.open(id)); fetcher.mockReturnValueOnce(response.promise); await act(async () => { work = queue.decide(id, 'hide'); }); }
+        await act(async () => vi.advanceTimersByTimeAsync(1001));
+        await act(async () => { response.resolve(json(kind === 'read' ? page() : outcome())); await work; });
+        expect(queue.loading).toBe(false); expect(queue.pending).toBeNull(); expect(queue.data).toBeUndefined();
+        if (kind === 'read') expect(queue.error).toContain('interrupted');
+        else { expect(queue.feedback?.severity).toBe('warning'); expect(queue.feedback?.message).toContain('outcome is unknown'); expect(writes()).toHaveLength(1); }
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('a superseded-bearer decision 401 is a refusal, preserves renewal and reconciles with B without replay', async () => {
+        vi.useFakeTimers(); const renew = rotatingSession(); await mount(); await act(async () => queue.open(id));
+        const response = deferred<Response>(); fetcher.mockReturnValueOnce(response.promise); let work!: Promise<void>;
+        await act(async () => { work = queue.decide(id, 'hide'); });
+        renew(); await act(async () => vi.advanceTimersByTimeAsync(1001));
+        await act(async () => { response.resolve(json(null, 401)); await work; });
+        expect(generation).toBe(1); expect(queue.feedback?.severity).toBe('error');
+        expect(queue.feedback?.message).not.toContain('outcome is unknown'); expect(queue.data).toEqual(page());
+        expect(writes()).toHaveLength(1); expect(fetcher).toHaveBeenCalledTimes(3);
+        expect(fetcher.mock.calls.at(-1)![1].headers.get('Authorization')).toBe('Bearer token-B');
+        expect(queue.loading).toBe(false); expect(queue.pending).toBeNull(); expect(vi.getTimerCount()).toBe(0);
     });
     it('a superseded read cancellation cannot replace the new snapshot or retry state', async () => {
         vi.useFakeTimers(); const renew = rotatingSession(), old = deferred<Response>(); fetcher.mockReturnValueOnce(old.promise);
@@ -536,7 +565,7 @@ it('route cleanup before dispatch creates no PUT and no unknown-outcome departur
 });
 
 
-it('CR-03 real AuthProvider renewal exposes rendered Retry and Refresh with token B after captured A expires', async () => {
+it('CR-03 real AuthProvider admits the delayed response after A expires and explicit Refresh uses B', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-29T09:00:00Z'));
     unbind();
     let live!: AuthContextValue, reads = 0, renewals = 0;
@@ -576,20 +605,22 @@ it('CR-03 real AuthProvider renewal exposes rendered Retry and Refresh with toke
     expect(live.generation).toBe(owner); expect(live.isCurrent(owner)).toBe(true);
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(getA.signal.aborted).toBe(false); expect(live.isCurrent(owner)).toBe(true);
-    await act(async () => staleRead.resolve(json(page())));
-    expect(host.textContent).toContain('The request was interrupted. Please try again.');
+    const delayed = page([{ ...row, postContent: 'Delayed same-session report snapshot' }]);
+    const timers = vi.getTimerCount();
+    await act(async () => staleRead.resolve(json(delayed)));
+    expect(host.textContent).toContain('Delayed same-session report snapshot');
+    expect(host.textContent).not.toContain('The request was interrupted. Please try again.');
     expect(host.textContent).not.toContain('Loading content reports');
     const refresh = [...host.querySelectorAll<HTMLButtonElement>('button')].find(n => n.textContent === 'Refresh')!;
     expect(refresh.disabled).toBe(false);
-    expect([...host.querySelectorAll<HTMLButtonElement>('button')].find(n => n.textContent === 'Try again')?.disabled).toBe(false);
-    await click('Try again');
-    const getB = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/content-reports').at(-1)![1];
-    expect(getB.headers.get('Authorization')).toBe(`Bearer ${tokenB.accessToken}`);
-    expect(document.querySelector('button[aria-label^="Review report"]')).not.toBeNull();
-    expect(host.textContent).not.toContain('The request was interrupted.');
-    expect(live.generation).toBe(owner); expect(reads).toBe(3);
+    expect([...host.querySelectorAll<HTMLButtonElement>('button')].find(n => n.textContent === 'Try again')).toBeUndefined();
+    expect(live.generation).toBe(owner); expect(reads).toBe(2); expect(renewals).toBe(6);
+    // The queue deadline settles; only the provider's expiry/renewal timers remain.
+    expect(vi.getTimerCount()).toBe(timers - 1);
     await click('Refresh');
     const refreshed = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/content-reports').at(-1)![1];
     expect(refreshed.headers.get('Authorization')).toBe(`Bearer ${tokenB.accessToken}`);
-    expect(reads).toBe(4); expect(writes()).toHaveLength(0);
+    expect(reads).toBe(3); expect(writes()).toHaveLength(0);
+    expect(document.querySelector('button[aria-label^="Review report"]')).not.toBeNull();
+    expect(live.generation).toBe(owner); expect(live.isCurrent(owner)).toBe(true); expect(renewals).toBe(6);
 });

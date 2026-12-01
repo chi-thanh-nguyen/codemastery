@@ -1,4 +1,4 @@
-import { LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
+import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
 import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
 import { LiveAttemptHistoryPage } from '../features/assessment/pages/AttemptHistoryPage';
 import { ProductionContentReportQueuePage } from '../features/admin/content-reports/pages/ContentReportQueuePage';
@@ -11,6 +11,10 @@ import { LiveLessonPage } from '../features/learning/pages/LessonPage';
 import type { LearningReaders } from '../features/learning/hooks/useCourseLearning';
 import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/api/masteryApi';
 import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
+import { getCourseProgress } from '../features/learning/api/learningApi';
+import { LiveMasteryMapPage } from '../features/mastery/pages/MasteryMapPage';
+import { observeMasteryAssessmentResult } from '../features/mastery/hooks/useMasteryMap';
+import type { MasteryMapReaders } from '../features/mastery/types/masteryTypes';
 import { protocolError } from '../shared/types/apiTypes';
 import { LiveAssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { LiveCourseAssessmentsPage } from '../features/assessment/pages/CourseAssessmentsPage';
@@ -234,6 +238,18 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
         discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
         reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
 }
+/** CT16 F1: the S14 route composes the catalogue (lesson titles) and learning (lesson status) clients. */
+const masteryReaders: MasteryMapReaders = { readCourse: getPublishedCourseById, readProgress: getCourseProgress };
+/** Same-page query/history changes preserve Updated markers; leaving the map or changing owner clears them. */
+function MasteryRoute() {
+    const { courseId = '' } = useParams(), auth = useAuth();
+    return <LiveMasteryMapPage key={`${auth.generation}|${auth.user?.id}|${courseId}`} courseId={courseId} readers={masteryReaders} />;
+}
+/** S9 (FE09 bounded slice): server-chosen placement Quiz from CT33 guidance; attempts reuse the FE10 lifecycle. */
+function DiagnosticRoute() {
+    const { courseId = '' } = useParams(), auth = useAuth(), location = useLocation();
+    return <LiveDiagnosticPage key={`${auth.generation}|${courseId}|${location.key}`} courseId={courseId} readGuidance={b6ReadAdaptiveGuidance} />;
+}
 /** Consume only after commit, so a render (including StrictMode) cannot discard the one-use return. */
 function StartPage() {
     const auth = useAuth(), navigate = useNavigate();
@@ -306,7 +322,8 @@ function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'resu
     if (screen === 'intro') return <LiveQuizIntroPage key={key} courseId={courseId} quizId={quizId} courseTitle="Course" />;
     if (screen === 'attempt') return <LiveQuizAttemptPage key={key} courseId={courseId} quizId={quizId} />;
     if (screen === 'history') return <LiveAttemptHistoryPage key={key} courseId={courseId} quizId={quizId} />;
-    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance} />;
+    return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance}
+        onResultRead={() => { if (auth.user && auth.isCurrent(auth.generation)) observeMasteryAssessmentResult(auth.generation, auth.user.id, courseId); }} />;
 }
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {
@@ -320,6 +337,8 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'my-courses': <MyCoursesPage key={auth.generation} />,
         'learner-course': <LearningRoute />,
         'learner-lesson': <LearningRoute lesson />,
+        'learner-diagnostic': <DiagnosticRoute />,
+        'learner-mastery': <MasteryRoute />,
         'learner-assessments': <LiveCourseAssessmentsPage key={auth.generation} />,
         'learner-quiz': <QuizRoute screen="intro" />,
         'learner-quiz-attempt': <QuizRoute screen="attempt" />,

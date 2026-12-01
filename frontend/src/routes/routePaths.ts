@@ -61,6 +61,8 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
         { id: 'my-courses', path: ROUTE_PATHS.MY_COURSES },
         { id: 'learner-course', path: ROUTE_PATHS.COURSE_LEARN },
         { id: 'learner-lesson', path: ROUTE_PATHS.COURSE_LESSON },
+        { id: 'learner-diagnostic', path: ROUTE_PATHS.COURSE_DIAGNOSTIC },
+        { id: 'learner-mastery', path: ROUTE_PATHS.COURSE_MASTERY },
         { id: 'learner-assessments', path: ROUTE_PATHS.COURSE_ASSESSMENTS },
         { id: 'learner-quiz', path: ROUTE_PATHS.COURSE_QUIZ },
         { id: 'learner-quiz-attempt', path: ROUTE_PATHS.COURSE_QUIZ_ATTEMPT },

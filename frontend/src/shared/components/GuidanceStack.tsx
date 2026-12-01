@@ -49,7 +49,13 @@ export function GuidanceEntry({ entry, component = 'li' }: { entry: GuidanceEntr
         </Box>
         <Box sx={{ bgcolor: tone.soft, borderRadius: `${radius.md}px`, px: 2, py: 1.75, overflowWrap: 'anywhere', '& p': { m: 0 } }}>{entry.body}</Box>
         {entry.action && <ButtonBase component="a" href={entry.action.href ?? '#'}
-            onClick={(event: MouseEvent) => { if (entry.action?.onClick) { event.preventDefault(); entry.action.onClick(); } }}
+            onClick={(event: MouseEvent) => {
+                const action = entry.action;
+                if (!action?.onClick || event.defaultPrevented) return;
+                // A real destination keeps native modified clicks (for example a new tab).
+                if (action.href && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+                event.preventDefault(); action.onClick();
+            }}
             sx={{ mt: 1.5, width: '100%', minHeight: 44, borderRadius: `${radius.pill}px`, bgcolor: roles.bg.surface, color: roles.text.primary, fontWeight: 600, fontSize: '0.9375rem',
                 gap: 1, transition: `background-color ${motion.fast}ms`, '&:hover': { bgcolor: tone.soft }, '&:focus-visible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: 2 } }}>
             {entry.action.label}<PresentationIcon name="arrow-right" sx={{ fontSize: 18 }} />

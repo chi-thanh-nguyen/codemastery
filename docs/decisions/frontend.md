@@ -509,6 +509,19 @@ checks is required because abort can race with already-resolved promises.
 
 AuthProvider owns the memory-only access token and validated user snapshot; useAuth exposes it to features. Each authenticated request captures a monotonic generation and may publish data or invalidate authentication only while that generation remains current. Features also reject superseded same-session request identities. Login attempts use increasing identifiers: only the latest live attempt may install a validated response; a failed replacement login preserves an unrelated valid session. Logout invalidates pending work immediately. No token/user snapshot enters persistent storage, URL, history or logs. Conservative UI expiry is the earlier of receipt time plus expiresIn and decoded exp, checked before sends and on resume; only the backend authorizes. AUTH-SESSION/CT16-SESSION below provide the later cookie bootstrap/renewal/logout mechanism and F04/F05/N02/A01 precedence; all other generation, cancellation and privacy obligations remain.
 
+The bearer must be valid at dispatch. Response/body completion checks the live
+expiry of the same session generation: in-place renewal can preserve pending
+responses after the dispatched bearer expires. Logout, replacement, live session
+expiry, cancellation and feature-level guards still reject stale completion.
+A 401 may clear authentication only when both its captured generation and bearer
+still match the installed session; the provider checks them atomically. A refused
+superseded-bearer request remains an HTTP 401, preserves the renewed session and
+allows explicit read recovery without treating a refused mutation as successful
+or replaying it. Consumers must not infer session termination from that status
+alone. This implements the existing generation contract
+in [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), without a
+new authentication or backend admission policy.
+
 <a id="ct16shell--router-providers-and-navigation"></a>
 
 ## Router composition and initial routing rationale
@@ -729,7 +742,7 @@ of caller-supplied targets and logout behavior are unchanged.
 
 *Amendment, 8 November 2026 (`CT16-ROUTES-2026-11-08-r1`, delegated technical approval; see [the CT16 route map](#ct16routes--ct16-routes-2026-11-08-r1--delegated_approved)):* Instructors start at `/teach` and Administrators at `/admin` once those screens are routed in production; until then both keep `/courses`. The Learner fallback, return capture and one-time consumption are unchanged.
 
-Expiry, logout or current-generation authenticated 401 invalidates the session
+Expiry, logout or an [eligible authenticated 401](#ct16auth--memory-session-and-concurrency) invalidates the session
 before personal content can be published and replaces the active protected route
 with /login. Navigating back cannot reveal the discarded session. Evaluate
 current eligibility before rendering, not only in a post-render redirect effect;
@@ -2020,6 +2033,11 @@ final save and submission (ADR011 §5's conditional guarantee is unchanged).
 
 ### Upstream assessment and bounded contribution register
 
+This register describes PR #294's original contribution boundary. Its FE09/FE12
+availability statements are historical; [PR #308's handoffs](#mastery-map-and-diagnostic-handoffs)
+describe the current implementation. The original effort estimates are not current
+completion percentages or an expansion of FE10's authorization.
+
 | Owning Issue / module | Missing capability needed by FE10 | Cumulative scope estimate and basis | Files, verification and remaining scope |
 | --- | --- | --- | --- |
 | FE03 #56 / shared transport and Auth composition | Validated status metadata for start 200/201, and immediate session-lifetime cleanup of document-private state | Approximately 2–5% of FE03's effective behavior: two narrow seams within an already delivered HTTP/Auth/router foundation. Registration, forms, token handling, restore, renewal, Web Lock, BroadcastChannel, cookie scoping and guards are already implemented and are not reimplemented | `httpClient.ts`, `AuthProvider.tsx`; transport/Auth/route regression suites and real browser session restoration/sign-out. No remaining FE10 transport dependency; independent review remains |
@@ -2046,6 +2064,43 @@ batch size 2 only for the local test. Production still requires explicit
 No production defaults, credentials, resources or residual-risk acceptance were
 selected here. See the FE10 evidence section in [testing](../testing.md).
 
+## Mastery Map and diagnostic handoffs
+
+PR [#308](https://github.com/chi-thanh-nguyen/codemastery/pull/308), FE12 #197 and
+the bounded FE09 #194 diagnostic entry implement existing CT33, CT25, CT04 and
+DESIGN S9/S12/S14 under the Leader's explicit implementation/remediation instruction.
+They amend no public contract and grant no integration or exposure authority.
+
+- The Map reconciles decoded map/guidance with Course syllabus/progress. A
+  contradictory snapshot gets one fresh read, then a recoverable error; the client
+  invents no mastery or recommendation. `?skill=` selects only a returned skill.
+  D8-14 Updated markers require a successful assessment-result return and an
+  earlier same-session learner/Course snapshot; markers survive refresh/query
+  changes on that Map visit and clear on departure or owner/session change.
+- S9 uses only CT25's offered Quiz. History decides Start, read-only Resume,
+  overdue Check again or submitted-result navigation. An initial failed history
+  read retains explicit Start. A known 404/409 Start refusal keeps the unchanged
+  offer read-only; Check again reloads guidance/history, and a different offered
+  Quiz can restore Start. Unknown outcomes require read reconciliation. No
+  polling, automatic POST replay or timer reset is introduced. Skip opens the
+  canonical Course path without a write.
+- S12 starts no Quiz-summary list lookup. A held complete summary takes precedence;
+  otherwise placement identity is display evidence only, confirmed by guidance
+  after an attempt exists and freezes the Quiz definition. Confirmation runs in
+  the background without delaying Start/Resume; late evidence can update the result
+  handoff. Memory is document/session/Course scoped with case-insensitive UUIDs,
+  purged at session end and never persisted. Cold/reloaded results keep the generic
+  secondary Map action. Result access always requires its authoritative read.
+- Destination actions retain real hrefs, SPA ordinary activation and native
+  modified/middle-click behavior; cancelled events invoke no navigation callback.
+  Callback-only preview actions retain their existing behavior.
+
+Other FE09 guidance/remedial/recommended-practice composition remains separately
+owned. [ADR011 §5](adaptive-learning.md#adr011-ct08failure) remains
+`PENDING_LEADER_RISK_ACCEPTANCE`; route registration, tests and source review do
+not accept that risk or authorize operational exposure. The original FE10 scope
+register above does not supersede this implementation boundary.
+
 <a id="authority-revision-and-finding-inventory"></a>
 
 ## Moderation remediation authority
@@ -2064,13 +2119,12 @@ The instruction authorizes bounded investigation, correction, regressions, commi
 | --- | --- |
 | [Moderation operation lifecycle and remaining bound](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#L18644-L18683) | Explicit PR #319 technical authorization, 29 November 2026; 30,000 ms feature-local client budget, no server SLA or rollback claim. |
 
-CT16 (`docs/setup.md`, cancellation/error contract), ADR014 session lifecycle and
-ADR012 CT30/CT32 remain unchanged. AuthProvider installs the same user/sid renewal
-without replacing generation/signal; its existing real-provider renewal test is
-included. The new queue tests bind synthetic A/B captures to the actual shared HTTP
-client: expiry rejects A's completion even while B keeps the owning session current.
-No shared HTTP/authentication source, backend authorization or moderation transaction
-was changed.
+CT16, ADR014 and ADR012 CT30/CT32 remain unchanged. The original PR #319 tests
+observed captured-bearer expiry rejecting completion despite same-session renewal;
+that transport observation is historical. Current completion follows
+[session-generation ownership](#ct16auth--memory-session-and-concurrency), including
+live session expiry and feature cancellation guards. This implementation correction
+changes neither backend admission nor the moderation budget below.
 
 Each GET and admitted PUT has a **30,000ms total client liveness budget** from start
 through fetch, response body and asynchronous decode completion. It is a feature

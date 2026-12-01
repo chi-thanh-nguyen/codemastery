@@ -86,11 +86,11 @@ describe('FE18 conditional Adaptive Settings lifecycle', () => {
         expect(api.replaceCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
         await act(async () => sent.resolve(body(3))); await flush();
     });
-    it.each([401, 403, 404])('invalidates on access refusal %s without refresh or another write', async status => {
+    it.each([403, 404])('invalidates on access refusal %s without refresh or another write', async status => {
         vi.mocked(api.replaceCourseAdaptiveSettings).mockRejectedValue(new ApiError('http', 'No access', status));
         await mount(); await type('3'); await click('Save settings'); expect(button('Save settings').disabled).toBe(true);
         expect(api.getCourseAdaptiveSettings).toHaveBeenCalledTimes(1); expect(button('Reload settings').disabled).toBe(true);
-        if (status === 401) expect(document.querySelector('input')).toBeNull(); else expect(field().value).toBe('3');
+        expect(field().value).toBe('3');
     });
     it('confirms reload before discarding a draft; cancel preserves it and use-current is deliberate', async () => {
         await mount(); await type('3'); await click('Reload settings'); expect(api.getCourseAdaptiveSettings).toHaveBeenCalledTimes(1);
@@ -119,4 +119,18 @@ describe('FE18 conditional Adaptive Settings lifecycle', () => {
         const draft = { adaptiveEnabled: true, weakNumerator: '2147483645', weakDenominator: '2147483646', masteredNumerator: '2147483646', masteredDenominator: '2147483647', minimumQuestionsPerSkill: '1' };
         expect(settingsPayload(draft)).not.toBeNull(); expect(settingsPayload({ ...draft, weakNumerator: draft.masteredNumerator, weakDenominator: draft.masteredDenominator, masteredNumerator: draft.weakNumerator, masteredDenominator: draft.weakDenominator })).toBeNull();
     });
+});
+
+it('an owned old-bearer 401 retains the settings draft and offers deliberate read recovery without replay', async () => {
+    vi.mocked(api.replaceCourseAdaptiveSettings).mockRejectedValueOnce(new ApiError('http', 'Authentication failed.', 401));
+    await mount(); await type('3'); await click('Save settings');
+    expect(auth.isCurrent(auth.generation)).toBe(true); expect(field().value).toBe('3');
+    expect(text()).not.toContain('Your session has ended'); expect(text()).not.toContain('outcome is unknown');
+    expect(button('Save settings').disabled).toBe(true); expect(button('Reload settings').disabled).toBe(false);
+    expect(api.getCourseAdaptiveSettings).toHaveBeenCalledOnce(); expect(api.replaceCourseAdaptiveSettings).toHaveBeenCalledOnce();
+    await click('Reload settings'); expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await act(async () => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Reload settings')!.click()); await flush();
+    expect(field().value).toBe('2'); expect(button('Reload settings').disabled).toBe(false);
+    expect(api.getCourseAdaptiveSettings).toHaveBeenCalledTimes(2); expect(api.replaceCourseAdaptiveSettings).toHaveBeenCalledOnce();
 });

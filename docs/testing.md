@@ -249,7 +249,9 @@ are a per-run disposable backend/PostgreSQL/MinIO, exact built image IDs, a priv
 network, generated synthetic accounts/secrets and a production frontend build.
 Tests implement CT19 L-A1–L-A5 and L-N1–L-N4 in `learner-flow.spec.ts`, alongside
 Instructor authoring, submission/grading, Admin Courses/Reports and FE10 quiz
-journeys in their owning specs. `adaptive-flow.spec.ts` remains empty.
+journeys in their owning specs. [`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts)
+covers the FE12/S9 diagnostic-to-mastery journey, committed mastery/progress/guidance
+transitions, native graph interaction, responsive/theme behavior and lookup-free cold results.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 
 `npm test` and `test:chromium` enter [lifecycle.py](../e2e/fixtures/lifecycle.py)
@@ -394,14 +396,14 @@ current GitHub verdict.
   names, Surefire/Failsafe reports and skipped/failed setup. Compilation is not
   test execution; overlapping filtered runs must not be added as distinct cases.
 
-At the reviewed baseline, `MasteryProgressTransactionIntegrationTest`,
-`AdaptiveProfileScenarioTest`, `ScenarioLoader`, `TestClockConfig` and
-`e2e/tests/adaptive-flow.spec.ts` remain empty. AD08 Settings and AD13 submitted-quiz
-orchestration now have executable owning tests; the empty transaction filename
-must not hide the implemented nested Flow cases. CT36 integrated profile
-reproducibility, formal QA and the empty adaptive browser journey still need their
-own evidence. Human AT, physical-device, deployed HTTPS/external access, exact
-production-image admission and operational recovery remain separate.
+`MasteryProgressTransactionIntegrationTest`, `AdaptiveProfileScenarioTest`,
+`ScenarioLoader` and `TestClockConfig` remain empty. AD08 Settings and AD13
+submitted-quiz orchestration have executable owning tests, and
+[`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts) covers the FE12/S9
+journey; neither completes the separately owned CT35/CT36 profile scenarios.
+Integrated profile reproducibility, formal QA, human AT, physical-device,
+deployed HTTPS/external access, exact production-image admission and operational
+recovery still require their own evidence.
 
 CT19's bucket and explicit upload-limit inputs are reconciled in the shared
 fixture; [setup](setup.md#disposable-e2e-storage) owns their current values.
@@ -608,8 +610,10 @@ a sent decision remains immutable and settles into a latest-criteria GET. Obsole
 session/same-row callbacks cannot release a newer gate or close a reopened dialog.
 A current cancelled read exposes Retry/Refresh; a current uncertain write warns
 and reads once without replay. Access-token renewal within a session retains
-ownership only while that captured token remains valid; an expired old token
-cannot admit its late result.
+ownership while the same session generation remains live, including response/body
+completion after the dispatched bearer expires. Test cancellation on logout,
+replacement, live session expiry and superseded feature requests independently;
+do not replay a request on renewal. See [session ownership](decisions/frontend.md#ct16auth--memory-session-and-concurrency).
 
 Moderation GET/PUT has one 30,000ms deadline covering fetch, body and decode. Its scoped
 departure receipt retains only generation/predicate/deadline, blocks writes until
@@ -655,6 +659,20 @@ URL, answers or deadline. Maintain one nonnested main region through every state
 Native E2E imports the pinned five-project Playwright Test registry; test-side API
 waiting for expiry is separate from a browser that does not poll. Explicitly
 disabling the disposable scheduler must fail the expiry case, not skip its oracle.
+
+FE12/S9 regressions belong in `masteryApi.test.ts` and `quiz.test.tsx`; shared
+navigation behavior belongs in `presentation.test.tsx`. Preserve coherent
+cross-read identities, D8-14 marker lifetime, graph/list parity and combined
+Updated/selection rings. Distinguish initial failed history, known Start refusal,
+unknown outcome, active, overdue and submitted recovery; unchanged refused offers
+must not replay Start. Pending optional confirmation must block neither questions
+nor Resume, and late evidence must respect session/Course/Quiz and result admission.
+S12 retry/history/cold-entry tests forbid summary lookups. Use alphabetic UUIDs in
+both case directions so normalization oracles discriminate. Browser Graph checks
+select Graph below 900 px, use actual touch on touch projects and pointer input
+on desktop, and retain List defaults on fresh visits. These obligations implement
+[the handoff rules](decisions/frontend.md#mastery-map-and-diagnostic-handoffs);
+execution and review receipts remain in [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308).
 
 ### Interaction, audit and moderation
 

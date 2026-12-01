@@ -14,6 +14,8 @@ export interface SkillView {
     prerequisiteIds: string[];
     /** Latest quiz score for this skill (0–100), when the owning contract provides one. */
     latestScore?: number | null;
+    /** Caller-formatted `latestAssessedAt`; present exactly when a latest score is. */
+    latestAssessedAtLabel?: string;
     relatedLessons: SkillLessonView[];
 }
 
@@ -26,7 +28,8 @@ export interface RecommendationView {
     reason: string;
     /** Display label of the recommendation time (caller-formatted). */
     createdAtLabel: string;
-    skillId?: string;
+    /** A remedial target the learner already completed; the recommendation still holds. */
+    targetCompleted?: boolean;
 }
 
 /** CT33 wire contracts (ADR011 §§13–15); presentation models above remain separate. */
@@ -74,4 +77,24 @@ export interface Ct33Page<T> {
     size: number;
     totalElements: number;
     totalPages: number;
+}
+
+/**
+ * Route-composed reads owned by other features (CT16 F1): the published course (lesson titles,
+ * `getPublishedCourse`) and the learner's progress (lesson status, `getCourseProgress`). Only the
+ * fields the map consumes are named; the owning clients decode and validate the full responses.
+ */
+export interface MasteryReadOptions { signal?: AbortSignal; isCurrent?: () => boolean }
+export interface MasteryCourseLessons {
+    id: string;
+    title: string;
+    syllabus: { lessons: { id: string; title: string }[] }[];
+}
+export interface MasteryCourseProgress {
+    courseId: string;
+    lessons: { lessonId: string; completed: boolean; masterySkipped: boolean }[];
+}
+export interface MasteryMapReaders {
+    readCourse: (courseId: string, options: MasteryReadOptions) => Promise<MasteryCourseLessons>;
+    readProgress: (courseId: string, options: MasteryReadOptions) => Promise<MasteryCourseProgress>;
 }
