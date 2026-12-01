@@ -1,3 +1,5 @@
+import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
+import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
 import { LiveQuizResultPage } from '../features/assessment/pages/QuizResultPage';
 import { LiveAttemptHistoryPage } from '../features/assessment/pages/AttemptHistoryPage';
@@ -12,6 +14,7 @@ import type { LearningReaders } from '../features/learning/hooks/useCourseLearni
 import { b6ReadAdaptiveGuidance, b6ReadMasteryMap } from '../features/mastery/api/masteryApi';
 import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
 import { getCourseProgress } from '../features/learning/api/learningApi';
+import { PlacementPrompt } from '../features/mastery/components/PlacementPrompt';
 import { LiveMasteryMapPage } from '../features/mastery/pages/MasteryMapPage';
 import { observeMasteryAssessmentResult } from '../features/mastery/hooks/useMasteryMap';
 import type { MasteryMapReaders } from '../features/mastery/types/masteryTypes';
@@ -24,7 +27,7 @@ import { ProductionLessonEditorPage } from '../features/instructor/course-manage
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
+import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
 import type { WorkspaceHandle } from './routePaths';
 import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
 import { Alert, Box, Button, ListItemIcon, MenuItem } from '@mui/material';
@@ -222,21 +225,27 @@ function CourseDetail() {
 }
 /** CT16 F1: route owner composes the existing catalogue and mastery clients. */
 function LearningRoute({lesson=false}:{lesson?:boolean}) {
-    const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation();
+    const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation(), navigate=useNavigate();
     const learnerId=auth.user!.id;
     const readers=useMemo<LearningReaders>(()=>({
         readCourse:getPublishedCourseById,
         readProjection:async (id,options)=>{
             const [map,guidance]=await Promise.all([b6ReadMasteryMap(id,learnerId,options),b6ReadAdaptiveGuidance(id,options)]);
             const known=new Set(map.skills.map(s=>s.id.toLowerCase()));
-            if(map.adaptiveEnabled!==guidance.adaptiveEnabled || guidance.lessons.some(l=>l.unmasteredPrerequisiteSkillIds.some(s=>!known.has(s.toLowerCase()))))throw protocolError();
-            return {adaptiveEnabled:guidance.adaptiveEnabled,skills:map.skills,lessons:guidance.lessons};
+            if(map.adaptiveEnabled!==guidance.adaptiveEnabled || guidance.lessons.some(l=>l.unmasteredPrerequisiteSkillIds.some(s=>!known.has(s.toLowerCase()) || map.skills.find(skill=>skill.id.toLowerCase()===s.toLowerCase())?.state==='mastered'))
+                || guidance.placementOffered && map.skills.some(s=>s.latestAssessedAt!==null))throw protocolError();
+            const r=guidance.currentRecommendation;
+            return {adaptiveEnabled:guidance.adaptiveEnabled,placementOffered:guidance.placementOffered,
+                recommendation:r?{kind:r.type,lessonId:r.targetLessonId,reason:r.reason,recommendedAt:r.recommendedAt,targetCompleted:r.targetCompleted}:null,
+                skills:map.skills,lessons:guidance.lessons};
         },
     }),[learnerId]);
     const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
     return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}
         discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
-        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}/>;
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}
+        renderPlacement={(skipHref,onSkip)=>{const href=`/courses/${encodeURIComponent(courseId!)}/diagnostic`;
+            return isDestinationLive(href,'Learner')?<PlacementPrompt startHref={href} skipHref={skipHref} onStart={()=>void navigate(href)} onSkip={onSkip}/>:null;}}/>;
 }
 /** CT16 F1: the S14 route composes the catalogue (lesson titles) and learning (lesson status) clients. */
 const masteryReaders: MasteryMapReaders = { readCourse: getPublishedCourseById, readProgress: getCourseProgress };
@@ -291,6 +300,12 @@ function CourseAssignmentEditor() {
     const { assignmentId } = useParams();
     const { courseId, course } = useCourseEditorContext()!;
     return <Page width="reading"><CourseRefreshAlert course={course} /><AssignmentEditor key={`${courseId}:${assignmentId}`} courseId={courseId} assignmentId={assignmentId!} courseContext={course} /></Page>;
+}
+
+function CourseLearnerDetail() {
+    const { learnerId } = useParams();
+    const { courseId, course } = useCourseEditorContext()!;
+    return <LiveLearnerDetailPage key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId!} course={course} />;
 }
 
 /** The isolated design preview's route (CT14, CT16). */
@@ -352,6 +367,9 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         teaching: <TeachingHomePage key={auth.generation} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
         'grade-submission': <ProductionGradeSubmissionPage key={auth.generation} />,
+        'insight-entry': <LiveLearnerInsightsPage key={auth.generation} />,
+        'course-learners': <CourseLearnersPage />,
+        'course-learner': <CourseLearnerDetail />,
         'create-course': <CreateCoursePage key={auth.generation} />,
         'course-editor': <CourseEditorShell key={auth.generation} />,
         'course-frame': <CourseEditorFrame />,

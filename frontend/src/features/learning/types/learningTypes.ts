@@ -17,7 +17,7 @@ export interface MembershipPage { content: MembershipCourse[]; page: number; siz
 export type LessonProgressState = 'not-started' | 'completed' | 'mastered-skip';
 /** Adaptive guidance shown on a lesson; never reorders or locks the canonical path. */
 export type LessonAdaptiveMarker = 'recommended' | 'skippable' | 'remedial' | 'prerequisite-gap';
-export interface SkillTagView { id: string; name: string; state: 'unknown' | 'learning' | 'mastered' | 'weak' }
+export interface SkillTagView { id: string; href?: string; name: string; state: 'unknown' | 'learning' | 'mastered' | 'weak' }
 export interface OutlineLessonView {
     id: string;
     title: string;
@@ -145,6 +145,28 @@ export interface LearningCourseStructure {
 /** Route-composed, decoded read projection; no adaptive decision is calculated here. */
 export interface LearningProjection {
     adaptiveEnabled: boolean;
+    placementOffered: boolean;
+    /** Projection of the canonical CT33 response, composed at the route boundary. */
+    recommendation: { kind: 'continue' | 'remedial'; lessonId: string; reason: string; recommendedAt: string; targetCompleted: boolean } | null;
     skills: (SkillTagView & { relatedLessonIds: string[] })[];
     lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
+}
+
+export interface RecommendedPractice {
+    quizId: string;
+    quizTitle: string;
+    difficulty: 'easy' | 'medium' | 'hard';
+    targetDifficulty: 'easy' | 'medium' | 'hard';
+    fallback: boolean;
+    skillId: string;
+    skillName: string;
+    skillState: 'unknown' | 'learning' | 'mastered' | 'weak';
+    reason: string;
+}
+
+export interface PracticeRecommendationResponse {
+    courseId: string;
+    lessonId: string;
+    adaptiveEnabled: boolean;
+    recommendation: RecommendedPractice | null;
 }

@@ -595,7 +595,7 @@ test.describe('membership', () => {
         await joinedLink.click();
         await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}/learn$`));
         await expect(page.getByRole('heading', { level: 1, name: fixture.primaryTitle })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Start course', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Start course', exact: true })).toBeVisible();
         await expect(page.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
         await page.getByRole('link', { name: 'My courses' }).last().click();
         await menu.click();
@@ -940,7 +940,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
 
         // Start opens the first Lesson; opening it is a genuine visit.
         const firstVisit = page.waitForResponse(visitOf(course.id));
-        await page.getByRole('button', { name: 'Start course', exact: true }).click();
+        await page.getByRole('link', { name: 'Start course', exact: true }).click();
         const firstVisitResponse = await firstVisit;
         expect(firstVisitResponse.status()).toBe(200);
         expect(firstVisitResponse.request().postDataJSON()).toEqual({ lessonId: first.id });
@@ -976,7 +976,7 @@ test.describe('selected learner journeys (CT19 L-N1–L-N4)', () => {
         await page.goto(`/courses/${course.id}/learn`);
         await expect(page.getByText('1 of 4 lessons · 25%', { exact: true })).toBeVisible();
         await expect(page.getByText('Lesson 3 · Where you left off', { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Resume', exact: true }).click();
+        await page.getByRole('link', { name: 'Resume', exact: true }).click();
         await expect(page).toHaveURL(lessonPath(third));
         await expect(page.getByRole('heading', { level: 1, name: third.title })).toBeVisible();
         await expectNoPageOverflow(page);

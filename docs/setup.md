@@ -361,7 +361,7 @@ The actual [route registry](../frontend/src/routes/routePaths.ts) and
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments, course Mastery Map, placement diagnostic and protected Profile;
 Instructor authoring, Q&A, Skills/mapping/
-adaptive settings and grading; and one Administrator group with Courses and
+adaptive settings, grading and learner insights; and one Administrator group with Courses and
 Reports. The default Administrator start remains `/courses` while the `/admin`
 Overview is unregistered; `/admin/courses` and `/admin/reports` are available
 through their delivered navigation entries. Users and Audit are unregistered.
@@ -377,6 +377,13 @@ See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-
 for lifecycle rules and the unchanged exposure gate. No additional environment
 variable is required. The [release ingress limitation](deployment.md#limitations-and-related-references)
 is separate from direct local-backend behavior.
+
+FE19 starts at `/teach/learners` with a paged owned-Course selector. Course lists
+and details use `/teach/courses/:courseId/learners` and `…/learners/:learnerId`,
+inside the existing FE14 Course context. Results and unfiltered recommendation
+history are server-paginated; submitted results open in a side sheet without a
+new route or answer keys. The read-only map uses the shared MasteryGraph and a
+List equivalent. Course/Learner/session changes discard private request state.
 
 ### Local authentication behavior
 
