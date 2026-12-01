@@ -972,7 +972,7 @@ test.describe('CT35 r2 adaptive learning end-to-end journey (FE26)', () => {
         test.skip(!target.fixture, 'CT35 requires this lifecycle-owned disposable stack; external targets receive no fixture mutations.');
         test.setTimeout(300_000);
         await adaptivePersistenceAccess();
-        // Block a misbuilt browser API origin or redirect before any request reaches it.
+        // Check initial browser request URLs against the admitted frontend and API origins.
         await page.context().route('**/*', async route => {
             const url = new URL(route.request().url());
             const allowed = url.origin === (url.pathname.startsWith('/api/') ? target.api : target.base);

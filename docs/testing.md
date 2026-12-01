@@ -273,7 +273,7 @@ transaction after canonical checkout/registry, live coordinator/runner/worker, f
 pinned local daemon and immutable container checks. Browser and REST targets must
 match the live preview control channel and owned backend port, with the backend and
 PostgreSQL on the recorded network; PostgreSQL mounts must match owned volumes.
-Browser requests outside the admitted origins are refused.
+Initial browser request URLs outside the admitted origins are refused.
 The Leader-authorized exception in [PR #298](https://github.com/chi-thanh-nguyen/codemastery/pull/298)
 to CT19's direct-SQL restriction is
 limited to CT35 A-3's read-only counts on this disposable PostgreSQL; it permits no
