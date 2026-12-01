@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Frame, Locator, Response } from '@playwright/test';
 import { request as playwrightRequest } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { test, expect, target, registerThroughApi, newAccount, signIn } from '../fixtures/auth-fixture';
@@ -10,6 +10,35 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 async function expectLearningTarget(link:Locator, checkWidth=false) {
     await expect.poll(()=>link.evaluate(el=>parseFloat(getComputedStyle(el).minHeight)),{message:'Learning target CSS minimum is at least 44px'}).toBeGreaterThanOrEqual(44);
     await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
+}
+
+/** Require rendered bounds/text and read alignment in one snapshot. scrollWidth alone
+ * cannot detect the fixed bar painting beneath the shell's clipped aside. */
+async function lessonTextLayout(article: Locator) {
+    return article.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const actions = element.querySelector<HTMLElement>('[role="region"][aria-label="Lesson actions"]');
+        const bar = actions?.getBoundingClientRect();
+        const visible = (node: Element) => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+        const rendered = visible(element) && !!actions && visible(actions)
+            && bounds.width > 0 && bounds.height > 0 && !!bar && bar.width > 0 && bar.height > 0;
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), spills: string[] = [];
+        let node: Node | null, textLines = 0, actionLines = 0;
+        while ((node = walker.nextNode())) {
+            if (!node.textContent?.trim() || !node.parentElement || !visible(node.parentElement)) continue;
+            const range = document.createRange(); range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+                if (!rect.width || !rect.height) continue;
+                textLines++; if (actions?.contains(node)) actionLines++;
+                if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
+                    spills.push(node.textContent.slice(0, 60)); break;
+                }
+            }
+        }
+        const aligned = rendered && textLines > 0 && actionLines > 0
+            && Math.abs(bar!.left - bounds.left) <= 1 && Math.abs(bar!.width - bounds.width) <= 1;
+        return { aligned, spills };
+    });
 }
 
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
@@ -76,21 +105,60 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const courseSkip=page.getByRole('link',{name:'Skip and start from the beginning',exact:true});
     await expect(courseSkip).toHaveAttribute('href',`${course}/lessons/${initialProgress.nextLessonId}`);
     await courseSkip.click();await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
+    // Verify the Skip destination has consumed its canonical advice before replacing
+    // its document. A URL alone can precede the Lesson's passive read effects.
+    await expect(page.getByRole('heading', { name: 'What a Program Is', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start practice', exact: true })).toHaveAttribute('href', `${course}/quizzes/${lessonPractices[0].id}`);
+
     await page.goto(new URL(`${course}/learn`,target.base).href);
     await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
     await page.getByRole('link', { name: 'Mastery Map', exact: true }).click();
     await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
     await expect(page.getByRole('button',{name:'Start diagnostic',exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath('fe09-s9-eligible.png'),fullPage:true});
-    await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
-    await page.waitForURL('**/attempt?attemptId=*');
-    const attemptUrl = page.url();
-    await page.goBack();
-    await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
-    await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
-    await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
-    await expect(page).toHaveURL(attemptUrl);
-    expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
+    const diagnosticUrl = page.url();
+    const navigation: object[] = [], reads: object[] = [];
+    const transition = (frame: Frame) => {
+        if (frame !== page.mainFrame()) return;
+        const location = new URL(frame.url());
+        navigation.push({ path: location.pathname, attemptId: location.searchParams.get('attemptId') });
+    };
+    const canonicalRead = (response: Response) => {
+        const path = new URL(response.url()).pathname;
+        if (response.request().method() === 'GET' && path.startsWith(`/api${course}/`)
+            && (path.endsWith('/adaptive-guidance') || path.includes(`/quizzes/${diagnostic.id}/attempts`))) {
+            reads.push({ path, status: response.status() });
+        }
+    };
+    page.on('framenavigated', transition); page.on('response', canonicalRead);
+    try {
+        await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
+        await page.waitForURL('**/attempt?attemptId=*');
+        const attemptUrl = page.url();
+        // BrowserRouter pushes the URL before its concurrent React commit. Traverse
+        // from the rendered, canonically loaded attempt, not only its new address.
+        await expect(page.getByRole('radio', { name: 'A', exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(diagnosticUrl);
+        await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+        await page.goForward();
+        await expect(page).toHaveURL(attemptUrl);
+        await expect(page.getByRole('radio', { name: 'A', exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(diagnosticUrl);
+        await expect(page.getByRole('link', {name:'Resume diagnostic',exact:true})).toBeVisible();
+        await page.screenshot({path:info.outputPath('fe09-s9-resume.png'),fullPage:true});
+        await page.getByRole('link', { name: 'Resume diagnostic', exact: true }).click();
+        await expect(page).toHaveURL(attemptUrl);
+        expect(mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`))).toHaveLength(1);
+    } finally {
+        page.off('framenavigated', transition); page.off('response', canonicalRead);
+        await info.attach('diagnostic-native-navigation', {
+            body: JSON.stringify({ navigation, reads,
+                attemptPosts: mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`)).length }),
+            contentType: 'application/json',
+        }).catch(() => { /* Diagnostic-only evidence must not replace a navigation assertion failure. */ });
+    }
     const answerAndSubmit = async (answer: string) => {
         for (let i = 0; i < 2; i++) {
             await page.getByRole('radio', { name: answer, exact: true }).check();
@@ -362,19 +430,50 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                         for(const width of [360,768,1024,1280,1440]){
                             await race.setViewportSize({width,height:900});await expect.poll(()=>race.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
                             if(screen==='lesson'){
-                                // The shell clips overflow: page scrollWidth alone misses text
-                                // painted beneath the aside. Inspect actual text line rectangles.
-                                const spills=await race.locator('article').evaluate(article=>{
-                                    const bounds=article.getBoundingClientRect(),walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT),spills:string[]=[];
-                                    let node:Node|null;while((node=walker.nextNode())){if(!node.textContent?.trim())continue;const range=document.createRange();range.selectNodeContents(node);
-                                        for(const rect of range.getClientRects())if(rect.width&& (rect.left<bounds.left-1||rect.right>bounds.right+1)){spills.push(node.textContent.slice(0,60));break;}}
-                                    return spills;
-                                });expect(spills).toEqual([]);
+                                // ResizeObserver and the responsive React commit may follow
+                                // setViewportSize. Wait for aligned bounds and inspect text
+                                // lines: scrollWidth misses content beneath the clipped aside.
+                                await expect.poll(() => lessonTextLayout(race.locator('article')),
+                                    { message: 'Lesson actions align with the reader and no text spills' })
+                                    .toEqual({ aligned: true, spills: [] });
                             }
                             await race.screenshot({path:info.outputPath(`fixture-long-${screen}-${theme}-${width}.png`),fullPage:true});
                         }
                     }
                 }
+                // Missing rendered bounds/text must never satisfy the aligned oracle.
+                const article = race.locator('article'), actions = article.locator('[role="region"][aria-label="Lesson actions"]');
+                for (const [element, property, value] of [
+                    [article, 'display', 'none'], [article, 'visibility', 'hidden'],
+                    [article, 'display', 'contents'], [actions, 'display', 'none'],
+                    [actions, 'visibility', 'hidden'], [actions, 'transform', 'translateX(4px)'],
+                ] as const) {
+                    const style = await element.getAttribute('style');
+                    try {
+                        await element.evaluate((node, change) => node.style.setProperty(...change), [property, value] as [string, string]);
+                        expect((await lessonTextLayout(article)).aligned).toBe(false);
+                    } finally {
+                        await element.evaluate((node, original) => {
+                            if (original === null) node.removeAttribute('style'); else node.setAttribute('style', original);
+                        }, style);
+                    }
+                    await expect.poll(() => lessonTextLayout(article)).toEqual({ aligned: true, spills: [] });
+                }
+                // A clipped glyph must still fail even when the action bar is aligned.
+                const completed = race.getByRole('region', { name: 'Lesson actions' }).getByRole('status');
+                const originalStyle = await completed.getAttribute('style');
+                try {
+                    await completed.evaluate(element => { element.style.transform = 'translateX(100vw)'; });
+                    const broken = await lessonTextLayout(race.locator('article'));
+                    expect(broken.aligned).toBe(true);
+                    expect(broken.spills).toContain('Lesson completed');
+                } finally {
+                    await completed.evaluate((element, style) => {
+                        if (style === null) element.removeAttribute('style'); else element.setAttribute('style', style);
+                    }, originalStyle);
+                }
+                await expect.poll(() => lessonTextLayout(race.locator('article')))
+                    .toEqual({ aligned: true, spills: [] });
                 for(const match of [courseUrl,lessonUrl,mapUrl,guidanceUrl,`**/api${course}/lessons/*/practice-recommendation`])await race.unroute(match);
 
                 // A held stale offer can legitimately meet newer history. All following S9
@@ -483,4 +582,285 @@ test('FE09 closure canonical recovery admission and responsive targets',{tag:'@c
     await expect(page.getByRole('heading',{name:'Lesson not available',exact:true})).toBeVisible();await expect(content).toHaveCount(0);expect(writes.length).toBe(restored);
     expect(writes.filter(w=>w.endsWith('/completion'))).toEqual([]);
     await info.attach('closure-admission',{body:JSON.stringify({realCanonicalStatuses:[403,404],controlledFixtures:['contradictory advice','503'],writes}),contentType:'application/json'});
+});
+
+/** FE19 consumes real owner reads and shared FE14 Course context; a separate transport-failure probe checks retry. */
+test('FE19 owner learner insights, shared map and submitted result sheet', { tag: '@catalogue-writer' }, async ({ page, request, catalogue, browser }, info) => {
+    test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
+    test.setTimeout(180_000);
+    const url = (path: string) => new URL(`/api${path}`, target.api).href;
+    const login = async (account: { email: string; password: string }) => {
+        const context = await playwrightRequest.newContext();
+        try { const response = await context.post(url('/auth/login'), { data: { email: account.email, password: account.password } }); expect(response.status()).toBe(200); return { Authorization: `Bearer ${(await response.json()).accessToken}` }; }
+        finally { await context.dispose(); }
+    };
+    const owner = await login(target.instructor!), learner = newAccount('FE19');
+    learner.displayName = `FE19 ${'LongLearnerName'.repeat(6)}`;
+    const lessonTitles = [`First lesson ${'LongLessonTitle'.repeat(6)}`, `Second lesson ${'LongLessonTitle'.repeat(6)}`];
+    await registerThroughApi(request, learner); const own = await login(learner);
+    // The existing login response is the authoritative identity, not a name/list heuristic.
+    const loginContext = await playwrightRequest.newContext();
+    const signed = await loginContext.post(url('/auth/login'), { data: { email: learner.email, password: learner.password } });
+    expect(signed.status()).toBe(200); const learnerId = (await signed.json()).user.id; await loginContext.dispose();
+    const courseTitle = `FE19 ${'LongCourseTitle'.repeat(8)} ${randomUUID()}`;
+    const created = await request.post(url('/instructor/courses'), { headers: owner, data: { title: courseTitle, description: 'Disposable Instructor insight journey.', prerequisiteDescription: null } });
+    expect(created.status()).toBe(201); const courseId = (await created.json()).id; catalogue.track(courseId, owner);
+    const course = `/courses/${courseId}`, editor = `/instructor/courses/${courseId}`, scoped = `/teach/courses/${courseId}/learners`, detail = `${scoped}/${learnerId}`;
+    const ch = await request.post(url(`${editor}/chapters`), { headers: owner, data: { title: 'Chapter' } }); expect(ch.status()).toBe(201); const chapterId = (await ch.json()).id;
+    const lessons: string[] = [];
+    for (const title of lessonTitles) {
+        const r = await request.post(url(`${editor}/chapters/${chapterId}/lessons`), { headers: owner, data: { title, contentMarkdown: '# Study' } });
+        expect(r.status()).toBe(201); const id = (await r.json()).id; lessons.push(id);
+        expect((await request.put(url(`${editor}/lessons/${id}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    }
+    const sr = await request.post(url(`${course}/skills`), { headers: owner, data: { name: 'FE19 Loops', description: 'Instructor evidence' } }); expect(sr.status()).toBe(201); const skillId = (await sr.json()).id;
+    for (const id of lessons) expect((await request.put(url(`${course}/lessons/${id}/skills/${skillId}`), { headers: owner })).status()).toBe(204);
+    const questions: string[] = [];
+    for (const prompt of [`FE19 selected wrong ${'LongQuestionPrompt'.repeat(12)}`, `FE19 unanswered ${'LongQuestionPrompt'.repeat(12)}`]) {
+        const r = await request.post(url(`${course}/questions`), { headers: owner, data: { skillId, prompt, kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] } });
+        expect(r.status()).toBe(201); questions.push((await r.json()).id);
+    }
+    let quizId = '';
+    for (const kind of ['diagnostic', 'practice']) {
+        const r = await request.post(url(`${course}/quizzes`), { headers: owner, data: { title: `FE19 ${kind}`, kind, timeLimitSeconds: 600, questionIds: questions } });
+        expect(r.status()).toBe(201); const id = (await r.json()).id; if (kind === 'practice') quizId = id;
+        expect((await request.put(url(`${course}/quizzes/${id}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    }
+    const settings = await request.get(url(`${course}/adaptive-settings`), { headers: owner }); expect(settings.status()).toBe(200);
+    expect((await request.put(url(`${course}/adaptive-settings`), { headers: { ...owner, 'If-Match': settings.headers().etag }, data: { adaptiveEnabled: true,
+        policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 1 } } })).status()).toBe(200);
+    expect((await request.put(url(`${editor}/publication`), { headers: owner, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    await catalogue.recordPopulation();
+    expect((await request.put(url(`${course}/membership`), { headers: own })).status()).toBe(200);
+    const start = await request.post(url(`${course}/quizzes/${quizId}/attempts`), { headers: own }); expect(start.status()).toBe(201); const attemptId = (await start.json()).attemptId;
+    const submit = await request.post(url(`${course}/quizzes/${quizId}/attempts/${attemptId}/submission`), { headers: own, data: { answers: questions.map((questionId, i) => ({ questionId, selectedOptions: i === 0 ? [false, true] : [false, false] })) } });
+    expect(submit.status()).toBe(200); const authoritative = await submit.json(); expect(authoritative.scorePercentage).toBe(0);
+    const errors: string[] = [], reads: string[] = [], accessibility: unknown[] = [];
+    const capture = async (name: string) => {
+        // Full-page captures should place the fixed header at the viewport origin.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: info.outputPath(name), fullPage: true });
+    };
+    const auditText = async (where: string) => {
+        const samples = await page.evaluate(() => {
+            const rgb = (v: string) => (v.match(/[\d.]+/g) ?? []).map(Number);
+            const lum = (v: number[]) => v.slice(0, 3).map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const walker = document.createTreeWalker(document.querySelector('main')!, NodeFilter.SHOW_TEXT), rows = [];
+            for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                const el = text.parentElement, value = text.textContent?.trim();
+                if (!el || !value || el.closest('svg,[aria-hidden="true"],.Mui-disabled')) continue;
+                const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
+                if (!rect.width || !rect.height || style.visibility === 'hidden') continue;
+                let bg: number[] = [];
+                for (let parent: Element | null = el; parent; parent = parent.parentElement) {
+                    const color = rgb(getComputedStyle(parent).backgroundColor);
+                    if (color.length === 3 || color[3] >= .99) { bg = color; break; }
+                }
+                if (!bg.length) continue;
+                const fg = rgb(style.color), alpha = fg[3] ?? 1, blended = fg.slice(0, 3).map((v, i) => v * alpha + bg[i] * (1 - alpha));
+                const [lo, hi] = [lum(bg), lum(blended)].sort((a, b) => a - b);
+                const large = parseFloat(style.fontSize) >= 24 || parseFloat(style.fontSize) >= 18.66 && Number(style.fontWeight) >= 700;
+                rows.push({ text: value.slice(0, 50), contrast: (hi + .05) / (lo + .05), required: large ? 3 : 4.5 });
+            }
+            return rows;
+        });
+        expect(samples.length, where).toBeGreaterThan(0);
+        expect(samples.filter(row => row.contrast + .03 < row.required), where).toEqual([]);
+        await expect(page.getByRole('main')).toHaveCount(1); await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        accessibility.push({ where, samples });
+    };
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (r.method() === 'GET') reads.push(new URL(r.url()).pathname); });
+    await signIn(page, target.instructor!, 'teach');
+    await page.goto(new URL('/teach/learners', target.base).href);
+    await expect(page.getByRole('heading', { name: 'Learners', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toBeVisible();
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await capture(`fe19-course-selector-${width}.png`);
+    }
+    await page.getByRole('combobox', { name: 'Course', exact: true }).click();
+    await page.getByRole('option', { name: courseTitle, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+    await expect(page.getByRole('heading', { name: 'Learners', exact: true })).toBeVisible();
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await expect(page.getByRole('link', { name: `Open ${learner.displayName}`, exact: true })).toBeVisible();
+        const progress = page.getByRole('progressbar', { name: `${learner.displayName} progress`, exact: true });
+        expect.soft(await progress.evaluate(node => {
+            const parent = node.closest('dd,td')!, bounds = parent.getBoundingClientRect();
+            const label = node.parentElement!.querySelector('.cm-tabular')!.getBoundingClientRect();
+            return label.left >= bounds.left && label.right <= bounds.right;
+        }), `Progress text remains inside its cell at ${width}px`).toBe(true);
+        if (width < 600) {
+            const masteryCell = page.locator('main dd').filter({ has: page.getByText('Unknown', { exact: true }) });
+            await expect(masteryCell.locator('.cm-tabular')).toHaveCount(4);
+            await expect(masteryCell.locator('[data-tone]')).toHaveText(['Unknown', 'Learning', 'Mastered', 'Weak']);
+            expect(await masteryCell.locator('.cm-tabular, [data-tone]').evaluateAll(nodes => nodes.every(node => {
+                const cell = node.closest('dd')!.getBoundingClientRect(), bounds = node.getBoundingClientRect();
+                // A tag's box may fit even when its non-wrapping label is ellipsized.
+                const contentFits = [node, ...node.querySelectorAll('span, svg')].every(content => {
+                    const rect = content.getBoundingClientRect();
+                    return rect.left >= bounds.left && rect.right <= bounds.right
+                        && rect.top >= bounds.top && rect.bottom <= bounds.bottom
+                        && content.scrollWidth <= content.clientWidth;
+                });
+                return contentFits && bounds.left >= cell.left && bounds.right <= cell.right
+                    && bounds.top >= cell.top && bounds.bottom <= cell.bottom;
+            })), `Mastery states and counts remain inside their cell at ${width}px`).toBe(true);
+        }
+        const activeTab = page.getByRole('button', { name: 'Learners', exact: true });
+        await expect.poll(() => activeTab.evaluate(node => {
+            const target = node.getBoundingClientRect(), track = node.parentElement!.getBoundingClientRect();
+            return target.left >= track.left && target.right <= track.right;
+        })).toBe(true);
+        await capture(`fe19-learners-${width}.png`);
+    }
+    await expect(page.getByText('History marker (unfiltered)', { exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Latest score', exact: true })).toHaveCount(0);
+    const courseReads = () => reads.filter(p => p === `/api${editor}`).length;
+    const before = courseReads();
+    const learnerLink = page.getByRole('link', { name: `Open ${learner.displayName}`, exact: true });
+    await expect(learnerLink).toHaveAttribute('href', detail);
+    if (!info.project.use.isMobile) {
+        const opened = page.context().waitForEvent('page'); await learnerLink.click({ modifiers: ['ControlOrMeta'] });
+        const tab = await opened;
+        try { await expect(tab.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible(); await expect(tab).toHaveURL(new RegExp(`${detail}$`)); }
+        finally { await tab.close(); }
+        await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+    }
+    await page.getByRole('link', { name: `Open ${learner.displayName}`, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${detail}$`)); await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+    expect(courseReads()).toBe(before);
+    await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+    await page.goForward(); await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+    expect(courseReads()).toBe(before);
+    await page.getByRole('button', { name: 'Results', exact: true }).click();
+    // Hold a real request so the loading state is observable; release it unchanged.
+    let releaseResult!: () => void;
+    const resultGate = new Promise<void>(resolve => { releaseResult = resolve; });
+    const resultPattern = '**/owned-attempts/*/result';
+    await page.route(resultPattern, async route => { await resultGate; await route.continue(); });
+    await page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Attempt result', exact: true }); await expect(dialog).toBeVisible(); await expect(dialog).toHaveCSS('transform', 'none');
+    try {
+        await expect(dialog.getByText('Loading attempt result…', { exact: true })).toBeVisible();
+        await capture('fe19-sheet-loading.png');
+    } finally { releaseResult(); }
+    await expect(dialog.getByText('Learner selected: B', { exact: true })).toBeVisible(); await page.unroute(resultPattern); await expect(dialog.getByText('Learner selected: Not answered', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Incorrect', { exact: true })).toHaveCount(2); await expect(page).toHaveURL(new RegExp(`${detail}$`));
+    await expect(dialog.getByRole('button', { name: 'Close result', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab'); expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Shift+Tab'); expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(dialog.getByRole('button', { name: 'Close result', exact: true })).toBeVisible();
+        await capture(`fe19-sheet-${width}.png`);
+    }
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true })).toBeFocused();
+    // A controlled transport failure is separate from the real-backend result evidence.
+    await page.route('**/owned-attempts/*/result', route => route.abort('failed'));
+    await page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true }).click();
+    await expect(dialog.getByText("Couldn't load attempt result", { exact: true })).toBeVisible();
+    await expect(dialog).toHaveCSS('transform', 'none');
+    await capture('fe19-sheet-network-error.png');
+    await page.unroute('**/owned-attempts/*/result');
+    await dialog.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Close result', exact: true })).toBeFocused();
+    await expect(dialog.getByText('Learner selected: B', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mastery Map', exact: true }).click(); await expect(page.locator('.react-flow')).toBeVisible();
+    const node = page.locator('.react-flow__node button').filter({ hasText: 'FE19 Loops' });
+    await node.focus(); await expect(node).toBeFocused(); await page.keyboard.press('Enter'); await expect(node).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'Selected skill', exact: true })).toContainText(lessonTitles[0]);
+    const viewport = page.locator('.react-flow__viewport'), beforeZoom = await viewport.getAttribute('style');
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect(viewport).not.toHaveAttribute('style', beforeZoom!);
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await page.getByRole('button', { name: 'Fit map', exact: true }).click();
+    await capture('fe19-graph-selected-1440.png');
+    await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'List', exact: true }).click(); await expect(page.getByText('FE19 Loops', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(lessonTitles.join(', '), { exact: true })).toBeVisible();
+    await capture('fe19-mastery-list-1440.png');
+    await page.getByRole('button', { name: 'Recommendation history', exact: true }).click();
+    const historyRead = await request.get(url(`${editor}/learners/${learnerId}/recommendations`), { headers: owner }); expect(historyRead.status()).toBe(200); const history = await historyRead.json(); expect(history.totalElements).toBeGreaterThan(0);
+    await expect(page.getByText(history.content[0].reason, { exact: true })).toBeVisible();
+    for (const scheme of ['light', 'dark', 'system']) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.evaluate(value => localStorage.setItem('codemastery.theme', value), scheme); await page.reload();
+        await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible(); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', scheme === 'system' ? 'dark' : scheme);
+        if (scheme === 'system') {
+            await page.emulateMedia({ colorScheme: 'light' }); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+            await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+        }
+        for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            for (const section of ['Progress', 'Results', 'Mastery Map', 'Recommendation history']) {
+                await page.getByRole('button', { name: section, exact: true }).click();
+                expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${scheme}/${width}/${section}`).toBe(true);
+                if (width === 360 || width === 1280) await auditText(`${scheme}/${width}/${section}`);
+                if (scheme !== 'system' || width === 360) await capture(`fe19-${scheme}-${width}-${section.replaceAll(' ', '-')}.png`);
+            }
+            if (width === 360 || width === 1280) {
+                await page.getByRole('button', { name: 'Results', exact: true }).click();
+                await page.getByRole('button', { name: 'View result for FE19 practice, attempt 1', exact: true }).click();
+                await expect(dialog.getByText('Learner selected: B', { exact: true })).toBeVisible();
+                await expect(dialog).toHaveCSS('transform', 'none');
+                await capture(`fe19-${scheme}-sheet-${width}.png`);
+                await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+                await page.getByRole('button', { name: 'Recommendation history', exact: true }).click();
+            }
+            const back = await page.getByRole('main').getByRole('link', { name: 'Learners', exact: true }).boundingBox(); expect(back!.height).toBeGreaterThanOrEqual(44);
+            if (width === 360) await capture(`fe19-${scheme}-360.png`);
+        }
+    }
+    await capture('fe19-recommendations-dark.png');
+    // The established browser harness models 200% of a 1280px window as 640 CSS px at 2x pixels.
+    const zoomContext = await browser.newContext({ viewport: { width: 640, height: 450 }, deviceScaleFactor: 2 });
+    try {
+        const zoom = await zoomContext.newPage(); await signIn(zoom, target.instructor!, 'teach'); await zoom.goto(new URL(detail, target.base).href);
+        await expect(zoom.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+        for (const section of ['Progress', 'Results', 'Mastery Map', 'Recommendation history']) {
+            await zoom.getByRole('button', { name: section, exact: true }).click();
+            expect(await zoom.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        }
+        expect((await zoom.getByRole('table', { name: 'Recommendation log', exact: true }).getByText(lessonTitles[0], { exact: true }).boundingBox())!.width).toBeGreaterThanOrEqual(160);
+        expect((await zoom.getByRole('table', { name: 'Recommendation log', exact: true }).locator('tbody th').first().boundingBox())!.width).toBeGreaterThanOrEqual(160);
+        await zoom.evaluate(() => window.scrollTo(0, 0));
+        await zoom.screenshot({ path: info.outputPath('fe19-200-percent-equivalent.png'), fullPage: true });
+    } finally { await zoomContext.close(); }
+    await page.reload(); await expect(page.getByRole('heading', { name: learner.displayName, exact: true })).toBeVisible();
+    // Real admission, absent/LEFT membership and empty-state witnesses. CT04 owner
+    // results intentionally remain readable after leave; CT33 insights do not.
+    const absent = randomUUID();
+    expect((await request.get(url(`${editor}/learners/${absent}`), { headers: owner })).status()).toBe(404);
+    expect((await request.get(url(`${editor}/learners/${learnerId}`), { headers: own })).status()).toBe(403);
+    await page.goto(new URL(`${scoped}/${absent}`, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Learner not available', exact: true })).toBeVisible();
+    await capture('fe19-absent-learner.png');
+    expect((await request.delete(url(`${course}/membership`), { headers: own })).status()).toBe(200);
+    for (const suffix of ['', '/mastery-map', '/recommendations', '/attempts']) {
+        expect((await request.get(url(`${editor}/learners/${learnerId}${suffix}`), { headers: owner })).status()).toBe(404);
+    }
+    await page.goto(new URL(detail, target.base).href);
+    await expect(page.getByRole('heading', { name: 'Learner not available', exact: true })).toBeVisible();
+    await page.goto(new URL(scoped, target.base).href);
+    await expect(page.getByRole('heading', { name: 'No enrolled learners yet', exact: true })).toBeVisible();
+    await capture('fe19-empty-learners.png');
+    const restricted = await browser.newContext();
+    try {
+        const denied = await restricted.newPage(); await signIn(denied, learner);
+        await denied.goto(new URL(detail, target.base).href);
+        await expect(denied.getByRole('heading', { name: "You don't have access to this page", exact: true })).toBeVisible();
+        await denied.screenshot({ path: info.outputPath('fe19-learner-role-denied.png'), fullPage: true });
+    } finally { await restricted.close(); }
+    expect(errors).toEqual([]);
+    const resultRead = await request.get(url(`${course}/quizzes/${quizId}/owned-attempts/${attemptId}/result`), { headers: owner }); expect(resultRead.status()).toBe(200);
+    expect(await resultRead.json()).toEqual(authoritative); expect(JSON.stringify(authoritative)).not.toMatch(/correctOptions|answerKey/);
+    await info.attach('fe19-text-contrast-and-semantics', { body: JSON.stringify(accessibility), contentType: 'application/json' });
+    await info.attach('fe19-real-owner-evidence', { body: JSON.stringify({ courseId, learnerId, authoritative, history, reads }), contentType: 'application/json' });
 });
