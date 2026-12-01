@@ -252,6 +252,9 @@ Instructor authoring, submission/grading, Admin Courses/Reports and FE10 quiz
 journeys in their owning specs. [`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts)
 covers the FE12/S9 diagnostic-to-mastery journey, committed mastery/progress/guidance
 transitions, native graph interaction, responsive/theme behavior and lookup-free cold results.
+It also covers FE09 canonical placement Skip, Course/Lesson guidance and
+server-selected Recommended practice, keyboard entry without automatic Attempt
+start, adaptive-off suppression and retained Test-out completion.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 
 `npm test` and `test:chromium` enter [lifecycle.py](../e2e/fixtures/lifecycle.py)

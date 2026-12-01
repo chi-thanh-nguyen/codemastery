@@ -17,7 +17,7 @@ export interface MembershipPage { content: MembershipCourse[]; page: number; siz
 export type LessonProgressState = 'not-started' | 'completed' | 'mastered-skip';
 /** Adaptive guidance shown on a lesson; never reorders or locks the canonical path. */
 export type LessonAdaptiveMarker = 'recommended' | 'skippable' | 'remedial' | 'prerequisite-gap';
-export interface SkillTagView { id: string; name: string; state: 'unknown' | 'learning' | 'mastered' | 'weak' }
+export interface SkillTagView { id: string; href?: string; name: string; state: 'unknown' | 'learning' | 'mastered' | 'weak' }
 export interface OutlineLessonView {
     id: string;
     title: string;
@@ -145,26 +145,10 @@ export interface LearningCourseStructure {
 /** Route-composed, decoded read projection; no adaptive decision is calculated here. */
 export interface LearningProjection {
     adaptiveEnabled: boolean;
-    skills: (SkillTagView & { relatedLessonIds: string[] })[];
-    lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
-}
-
-// --- Approved CT25 / CT07 / CT33 Guidance & Practice Contracts (FE09) ---
-
-export interface CurrentRecommendation {
-    type: 'continue' | 'remedial';
-    targetLessonId: string;
-    reason: string;
-    recommendedAt: string;
-    targetCompleted: boolean;
-}
-
-export interface AdaptiveGuidance {
-    courseId: string;
-    adaptiveEnabled: boolean;
     placementOffered: boolean;
-    placementQuizId: string | null;
-    currentRecommendation: CurrentRecommendation | null;
+    /** Projection of the canonical CT33 response, composed at the route boundary. */
+    recommendation: { kind: 'continue' | 'remedial'; lessonId: string; reason: string; recommendedAt: string; targetCompleted: boolean } | null;
+    skills: (SkillTagView & { relatedLessonIds: string[] })[];
     lessons: { lessonId: string; unmasteredPrerequisiteSkillIds: string[] }[];
 }
 

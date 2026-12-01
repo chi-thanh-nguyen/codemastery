@@ -7,7 +7,7 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 20_000 });
 /** Real CT33/CT25/Assessment transaction witness, entirely inside the lifecycle-owned disposable stack. */
 test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }, info) => {
     test.skip(!target.fixture, 'Requires this run’s disposable backend and synthetic data.');
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     const url = (path: string) => new URL(`/api${path}`, target.api).href;
     const login = async (account: { email: string; password: string }) => {
         const context = await playwrightRequest.newContext();
@@ -39,12 +39,13 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
         expect(q.status()).toBe(201); questionIds.push((await q.json()).id);
     }
     expect((await request.put(url(`${course}/skills/${skillIds[1]}/prerequisites/${skillIds[0]}`), { headers: teacher })).status()).toBe(204);
-    const createQuiz = async (kind: string) => {
-        const r = await request.post(url(`${course}/quizzes`), { headers: teacher, data: { title: `FE12 ${kind} ${randomUUID()}`, kind, timeLimitSeconds: 600, questionIds } });
+    const createQuiz = async (kind: string, selectedQuestions=questionIds) => {
+        const r = await request.post(url(`${course}/quizzes`), { headers: teacher, data: { title: `FE12 ${kind} ${randomUUID()}`, kind, timeLimitSeconds: 600, questionIds:selectedQuestions } });
         expect(r.status()).toBe(201); const quiz = await r.json();
         expect((await request.put(url(`${course}/quizzes/${quiz.id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200); return quiz;
     };
     const diagnostic = await createQuiz('diagnostic'), practice = await createQuiz('practice');
+    const lessonPractices=[];for(const questionId of questionIds)lessonPractices.push(await createQuiz('practice',[questionId]));
     const settings = await request.get(url(`${course}/adaptive-settings`), { headers: teacher }); expect(settings.status()).toBe(200);
     // Explicit synthetic test policy, never a product default or production configuration.
     const enabled = await request.put(url(`${course}/adaptive-settings`), { headers: { ...teacher, 'If-Match': settings.headers().etag }, data: { adaptiveEnabled: true, policy: { weak: { numerator: 1, denominator: 2 }, mastered: { numerator: 4, denominator: 5 }, minimumQuestionsPerSkill: 1 } } });
@@ -60,6 +61,14 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const beforeSkip = mutations.length;
     await page.getByRole('link', { name: 'Skip and start from the beginning', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${course}/learn$`)); expect(mutations.length).toBe(beforeSkip);
+    // FE09 S7 offer follows canonical progress, while ordinary Resume remains the stored visit.
+    await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
+    const initialProgress=await (await request.get(url(`${course}/progress`),{headers:own})).json();
+    const courseSkip=page.getByRole('link',{name:'Skip and start from the beginning',exact:true});
+    await expect(courseSkip).toHaveAttribute('href',`${course}/lessons/${initialProgress.nextLessonId}`);
+    await courseSkip.click();await expect(page).toHaveURL(new RegExp(`/lessons/${initialProgress.nextLessonId}$`));
+    await page.goto(new URL(`${course}/learn`,target.base).href);
+    await expect(page.getByRole('heading',{name:'Take a short placement diagnostic',exact:true})).toBeVisible();
     await page.getByRole('link', { name: 'Mastery Map', exact: true }).click();
     await page.getByRole('link', { name: 'Start diagnostic', exact: true }).click();
     await page.getByRole('button', { name: 'Start diagnostic', exact: true }).click();
@@ -84,6 +93,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     const diagnosticResultUrl = page.url();
     console.log('FE12: diagnostic submitted');
     expect((await mapRead()).skills.every((s: { state: string }) => s.state === 'weak')).toBe(true);
+    expect((await request.post(url(`${course}/quizzes/${diagnostic.id}/attempts`),{headers:own})).status()).toBe(409);
     await page.getByRole('link', { name: 'See your Mastery Map', exact: true }).click();
     // DESIGN S14: List view is the default below 900 px (mobile projects); the Graph stays available.
     const touch = !!info.project.use.hasTouch, narrow = page.viewportSize()!.width < 900;
@@ -128,6 +138,36 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     await expect(page).toHaveURL(new RegExp(`mastery\\?skill=${skillIds[0]}`));
     await expect(page.locator('aside')).toContainText('FE12 Values');
     console.log('FE12: prerequisite deep link verified');
+    // FE09: use real guidance/progress/practice reads in both production learning screens.
+    const canonical=await (await request.get(url(`${course}/progress`),{headers:own})).json();
+    const targetLesson=weakGuidance.currentRecommendation.targetLessonId??canonical.nextLessonId;
+    const practiceRead=await request.get(url(`${course}/lessons/${targetLesson}/practice-recommendation`),{headers:own});expect(practiceRead.status()).toBe(200);
+    const chosen=(await practiceRead.json()).recommendation;expect(chosen).not.toBeNull();expect(chosen.quizId).toBe(lessonPractices[lessonIds.indexOf(targetLesson)].id);
+    const checkGuidance=async()=>{
+        await expect(page.getByText(weakGuidance.currentRecommendation.reason,{exact:true}).first()).toBeVisible();
+        const start=page.getByRole('link',{name:'Start practice',exact:true});await expect(start).toHaveAttribute('href',`${course}/quizzes/${chosen.quizId}`);
+        await expect(page.getByText(chosen.reason,{exact:true})).toBeVisible();
+        await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
+    };
+    for(const [name,path] of [['course',`${course}/learn`],['lesson',`${course}/lessons/${targetLesson}`]]){
+        await page.goto(new URL(path,target.base).href);await checkGuidance();
+        if(name==='lesson')await expect(page.getByText('Recommended review.',{exact:true})).toBeVisible();
+        for(const theme of ['Light','Dark','System']){
+            await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:/^Theme:/}).click();await page.getByRole('menuitemradio',{name:new RegExp(`^${theme}`)}).click();
+            await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-color-scheme',theme==='Light'?'light':'dark');
+            for(const width of [360,768,1024,1280,1440]){
+                await page.setViewportSize({width,height:900});
+                await expect.poll(async()=>page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:document.documentElement.clientWidth})),{message:`FE09 ${name}/${theme}/${width} reflow`}).toEqual({scroll:width,width});
+                await checkGuidance();if([360,1280].includes(width))await page.screenshot({path:info.outputPath(`fe09-${name}-${theme}-${width}.png`),fullPage:true});
+            }
+        }
+    }
+    const attemptsBeforePractice=mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`)).length;
+    const practiceLink=page.getByRole('link',{name:'Start practice',exact:true});await practiceLink.focus();await page.keyboard.press('Enter');
+    await expect(page.getByRole('button',{name:'Start quiz',exact:true})).toBeVisible();
+    expect(mutations.filter(m=>m.endsWith(`/quizzes/${chosen.quizId}/attempts`))).toHaveLength(attemptsBeforePractice);
+    await page.goto(new URL(mapPath,target.base).href);
+
     await page.getByRole('button', { name: 'Assessments', exact: true }).click();
     await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
     // Table row from 600 px, card list item below it (as in the FE10 journey).
@@ -180,6 +220,15 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     }
     await page.reload(); await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
     await expect(page.getByText('Updated', { exact: true })).toHaveCount(0);
+    const currentSettings=await request.get(url(`${course}/adaptive-settings`),{headers:teacher});expect(currentSettings.status()).toBe(200);
+    expect((await request.put(url(`${course}/adaptive-settings`),{headers:{...teacher,'If-Match':currentSettings.headers().etag},data:{adaptiveEnabled:false,policy:(await currentSettings.json()).policy}})).status()).toBe(200);
+    for(const path of [`${course}/learn`,`${course}/lessons/${lessonIds[0]}`]){
+        await page.goto(new URL(path,target.base).href);
+        await expect(page.getByText('Adaptive guidance is off for this course. Follow the lessons in order.',{exact:true})).toBeVisible();
+        await expect(page.getByRole('link',{name:'Start practice',exact:true})).toHaveCount(0);
+        await expect(page.getByText('Mastered · Counted as complete',{exact:true}).first()).toBeVisible();
+    }
+
     // DESIGN S12 starts no list lookup: a cold (new document) diagnostic result keeps the generic Map handoff.
     const lookups: string[] = [];
     page.on('request', r => { if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/courses/${courseId}/quizzes`) lookups.push(r.url()); });

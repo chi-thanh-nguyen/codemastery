@@ -6,7 +6,7 @@ import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { MasteryTag } from '../../../shared/components/StatusPill';
-import { GuidanceEntry } from '../../../shared/components/GuidanceStack';
+import { GuidanceStack, GuidanceEntry } from '../../../shared/components/GuidanceStack';
 import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack';
 import { CourseOutline, LessonProgressPill, MarkerTag } from '../components/CourseOutline';
 import { LiveLessonContent, LessonContent, MaterialList } from '../components/LessonContent';
@@ -19,6 +19,7 @@ import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { Link, useNavigate } from 'react-router';
 import { isDestinationLive } from '../../../routes/routePaths';
+import { createLearningGuidance, LearningAdviceFeedback } from './CourseLearningPage';
 import { ApiError } from '../../../shared/types/apiTypes';
 export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; onReview?: () => void }
 export interface LessonPageProps {
@@ -46,6 +47,8 @@ export interface LessonPageProps {
     /** Shown when this lesson is the target of a remedial recommendation. */
     remedialReason?: string;
     recommendation?: GuidanceEntryData;
+    guidance?: GuidanceEntryData[];
+    remedialCompleted?: boolean;
     onDownload?: (materialId: string) => void;
     /** Lesson Q&A (Interaction-owned), composed by the caller. */
     discussion?: ReactNode;
@@ -54,7 +57,7 @@ export interface LessonPageProps {
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, remedialCompleted, recommendation, guidance, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
@@ -78,16 +81,18 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
     },[done]);
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
     const aside = <Box sx={{ display: 'grid', gap: 3 }}>
-        {(lesson.skills.length>0 || skillFeedback) && <Box component="section" aria-labelledby="lesson-skills">
+        {skillFeedback}
+        {(lesson.skills.length>0) && <Box component="section" aria-labelledby="lesson-skills">
             <Typography id="lesson-skills" component="h2" variant="h4" sx={{ mb: 1.5 }}>Skills in this lesson</Typography>
-            {skillFeedback}
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
                 {lesson.skills.map((skill) => <Box component="li" key={skill.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Typography sx={{ fontWeight: 600 }}>{skill.name}</Typography><MasteryTag state={skill.state} />
+                    <Typography sx={{ fontWeight: 600 }}>{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Typography><MasteryTag state={skill.state} />
                 </Box>)}
             </Box>
             <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>Completing a lesson doesn't change skill mastery. Quizzes do.</Typography>
+            <Typography variant="caption" sx={{display:'block',mt:1,color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
         </Box>}
+        {guidance && guidance.length>0 && <GuidanceStack title="Up next" entries={guidance} />}
         {recommendation && <Box><Typography component="h2" variant="h4" sx={{ mb: 1.5 }}>Recommended next</Typography><GuidanceEntry component="div" entry={recommendation} /></Box>}
         {!liveContent && <Box component="section" aria-labelledby="lesson-materials">
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
@@ -104,13 +109,14 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
                     actions={!wide && <Button variant="outlined" onClick={() => setOutlineOpen(true)} startIcon={<PresentationIcon name="list" />}>Course outline</Button>} />
                 {remedialReason && <Alert severity="info" icon={<PresentationIcon name="route" />} sx={{ mb: 3, bgcolor: roles.tone.lilac.tint, '& .MuiAlert-icon': { color: roles.tone.lilac.strong } }}>
-                    <strong>Recommended review.</strong> {remedialReason}
+                    <strong>Recommended review.</strong> <Box sx={{whiteSpace:'pre-wrap'}}>{remedialReason}</Box>
+                    {remedialCompleted && <Box>You've completed this lesson. Reviewing it again is still recommended.</Box>}
                 </Alert>}
                 {prerequisiteWarning && <Alert severity="warning" sx={{ mb: 3 }} action={prerequisiteWarning.onReview && prerequisiteWarning.reviewLessonTitle
                     ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
-                {prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Link to={skill.href}>{skill.name}</Link>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                {prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Box component={Link} to={skill.href} sx={{display:'inline-flex',minHeight:44,alignItems:'center',overflowWrap:'anywhere'}}>{skill.name}</Box>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
                 {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
@@ -160,21 +166,23 @@ function RenderedVisit({record,lessonId,attempted}:{record:(id:string)=>Promise<
 }
 export function LiveLessonPage({courseId,lessonId,readers,discussion,reportAction}:{courseId:string;lessonId:string;readers:LearningReaders;discussion?:ReactNode|((lesson:LearnerLesson)=>ReactNode);reportAction?:ReactNode}) {
     const auth=useAuth(),generation=auth.generation,navigate=useNavigate();
-    const learning=useCourseLearning(courseId,readers);
-    const [state,setState]=useState<{data:LearnerLesson|null;loading:boolean;error:unknown}>({data:null,loading:true,error:null});
+    const learning=useCourseLearning(courseId,readers,lessonId);
+    const identity=`${courseId.toLowerCase()}:${lessonId.toLowerCase()}:${generation}`;
+    const [state,setState]=useState<{identity:string;data:LearnerLesson|null;loading:boolean;error:unknown}>({identity,data:null,loading:true,error:null});
     const [revision,retry]=useState(0);
     const visited=useRef(false);
+    useLayoutEffect(()=>{visited.current=false;},[identity]);
     const owner=useRef({courseId,lessonId,generation}); owner.current={courseId,lessonId,generation};
     useEffect(()=>{
         const c=new AbortController();
         const current=()=>!c.signal.aborted && auth.isCurrent(generation) && owner.current.courseId===courseId && owner.current.lessonId===lessonId && owner.current.generation===generation;
-        setState({data:null,loading:true,error:null});
-        void getLearnerLesson(courseId,lessonId,{signal:c.signal,isCurrent:current}).then(data=>{if(current())setState({data,loading:false,error:null});})
-            .catch(error=>{if(current())setState({data:null,loading:false,error});});
+        setState({identity,data:null,loading:true,error:null});
+        void getLearnerLesson(courseId,lessonId,{signal:c.signal,isCurrent:current}).then(data=>{if(current())setState({identity,data,loading:false,error:null});})
+            .catch(error=>{if(current())setState({identity,data:null,loading:false,error});});
         return ()=>c.abort();
     },[courseId,lessonId,generation,revision]);
-    const {course,progress}=learning,lesson=state.data;
-    if(learning.loading||state.loading) return <Page><LoadingView message="Loading lesson…"/></Page>;
+    const {course,progress}=learning,lesson=state.identity===identity?state.data:null;
+    if(learning.loading||state.loading||state.identity!==identity) return <Page><LoadingView message="Loading lesson…"/></Page>;
     const status=state.error instanceof ApiError?state.error.status:learning.errorStatus;
     if(status===403)return <Page><SystemStateView icon="lock" title="Rejoin the course to continue." message="Your membership is required to access this lesson." actions={<Button component={Link} to={`/courses/${courseId}`} variant="contained">View course details</Button>}/></Page>;
     if(status===404)return <Page><SystemStateView icon="search" title="Lesson not available" message="It may have been hidden by the instructor." actions={<Button component={Link} to={`/courses/${courseId}/learn`} variant="contained">Back to course</Button>}/></Page>;
@@ -194,13 +202,17 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const mapHref=`/courses/${encodeURIComponent(courseId)}/mastery`,mapLive=isDestinationLive(mapHref,'Learner');
     const prerequisiteSkills=warningIds.map(id=>projection?.skills.find(s=>s.id.toLowerCase()===id.toLowerCase())).filter((skill):skill is NonNullable<typeof skill>=>!!skill)
         .map(skill=>({id:skill.id,name:skill.name,href:mapLive?`${mapHref}?skill=${encodeURIComponent(skill.id)}`:undefined}));
-    const skills=projection?.skills.filter(s=>s.relatedLessonIds.some(id=>id.toLowerCase()===lesson.id.toLowerCase()))??[];
+    const skills=projection?.skills.filter(s=>s.relatedLessonIds.some(id=>id.toLowerCase()===lesson.id.toLowerCase())).map(s=>({...s,href:mapLive?`${mapHref}?skill=${encodeURIComponent(s.id)}`:undefined}))??[];
     // Next follows the server's canonical first incomplete Lesson, never the next array index.
     const next=progress.nextLessonId && progress.nextLessonId.toLowerCase()!==lesson.id.toLowerCase()?progress.nextLessonId:null;
-    return <><LessonPage discussion={typeof discussion === 'function' ? discussion(lesson) : discussion} reportAction={reportAction} courseTitle={course.title} chapterTitle={meta.chapterTitle}
+    return <><LessonPage key={identity} discussion={typeof discussion === 'function' ? discussion(lesson) : discussion} reportAction={reportAction} courseTitle={course.title} chapterTitle={meta.chapterTitle}
         lesson={{id:lesson.id,title:lesson.title,position:meta.position,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started',skills}}
         liveContent={<LiveLessonContent isCurrent={learning.isCurrent} markdown={lesson.contentMarkdown} materials={lesson.materials} download={(id,signal)=>b5DownloadMaterialFile(courseId,lessonId,id,{signal,isCurrent:learning.isCurrent})}/>}
-        skillFeedback={learning.projectionError?<Alert severity="warning" action={<Button onClick={learning.refreshProjection}>Try again</Button>}>Couldn't load lesson skills and prerequisite advice.</Alert>:undefined}
+        skillFeedback={<LearningAdviceFeedback loading={learning.projectionLoading} error={learning.projectionError} retry={learning.refreshProjection}
+            practiceLoading={learning.practiceLoading} practiceError={learning.practiceError} retryPractice={learning.refreshPractice}/>}
+        guidance={createLearningGuidance(courseId,course,projection,learning.practice,path=>void navigate(path))}
+        remedialReason={projection?.recommendation?.kind==='remedial' && projection.recommendation.lessonId.toLowerCase()===lesson.id.toLowerCase()?projection.recommendation.reason:undefined}
+        remedialCompleted={projection?.recommendation?.targetCompleted}
         prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}
         onPrevious={index>0?()=>open(flat[index-1].id):undefined} onNext={next?()=>open(next):undefined}
         completionError={learning.completionError} onRefreshProgress={learning.refresh} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}

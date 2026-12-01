@@ -393,6 +393,12 @@ All UI changes stay in `features/learning`, so there is no cross-feature import
 - **Client rules.** The client never selects a Quiz itself and never shows
   thresholds. Text is plain and in English, and the layout is responsive.
 
+FE09 composes the existing CT33 clients at the route boundary. Course/Lesson
+advice is reconciled against canonical progress; inconsistent reads expose
+read-only recovery without blocking lesson content. Practice belongs to the current
+Course, Lesson target, session and advice read; replacement reads discard old
+results. Guidance and practice failures have separate explicit read retries.
+
 <a id="ct16http--addressing-and-request-boundary"></a>
 
 ## HTTP addressing, decoding and cancellation
