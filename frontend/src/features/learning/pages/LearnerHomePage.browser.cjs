@@ -17,7 +17,7 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
         const context = await browser.newContext({viewport:{width,height:1000},colorScheme:'dark',reducedMotion:'reduce'});
         await context.addInitScript(p=>localStorage.setItem('codemastery.theme',p),preference);
         const page = await context.newPage();page.setDefaultTimeout(6000);page.on('pageerror',e=>result.pageErrors.push(String(e)));
-        const state={requests:[],fail:new Set(),nullResume:false,nullRecommendations:false,syllabusMissing:false,hold:null};
+        const state={requests:[],fail:new Set(),nullResume:false,nullRecommendations:false,syllabusMissing:false,hold:null,holdResume:null,paging:false,shrink:false,holdRecommendations:null};
         const members=[1,2].map(n=>({id:id(n),title:long?`Course ${n} ${'LongUnbrokenTitle'.repeat(12)}`:`Course ${n}`,description:'Foundations',instructorId:id(99),instructorDisplayName:'Instructor',status:'active'}));
         await page.route('**/api/**',async route=>{
             const req=route.request(),url=new URL(req.url()),p=url.pathname;state.requests.push(req.method()+' '+p+url.search);
@@ -27,8 +27,15 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
             if(p==='/api/me/notifications/unread-count')return ok({unreadCount:0});
             if(p==='/api/me/courses')return ok(pageBody(members));
             if(p==='/api/me/course-progress')return ok(pageBody(members.map(m=>({courseId:m.id,title:m.title,membershipStatus:'active',completedLessons:1,totalLessons:2,progressPercentage:50,isComplete:false,nextLessonId:id(m.id===id(1)?11:12)})),100));
-            if(p==='/api/me/resume')return ok({position:state.nullResume?null:{courseId:id(1),lessonId:id(11),lastVisitedAt:at}});
-            if(p==='/api/me/recommendations')return ok(pageBody(members.map((m,i)=>({courseId:m.id,courseTitle:m.title,recommendation:state.nullRecommendations?null:{type:i?'continue':'remedial',targetLessonId:id(11+i),reason:long?'Verbatim '+ 'LongReason'.repeat(50):'Review the prerequisite. <script>literal</script>',recommendedAt:at,targetCompleted:!i},targetLessonTitle:state.nullRecommendations?null:long?'Lesson '+ 'LongTitle'.repeat(30):`Recommended lesson ${i+1}`}))));
+            if(p==='/api/me/resume'){if(state.holdResume)await state.holdResume;return ok({position:state.nullResume?null:{courseId:id(1),lessonId:id(11),lastVisitedAt:at}});}
+            if(p==='/api/me/recommendations'){
+                const rows=members.map((m,i)=>({courseId:m.id,courseTitle:m.title,recommendation:state.nullRecommendations?null:{type:i?'continue':'remedial',targetLessonId:id(11+i),reason:long?'Verbatim '+ 'LongReason'.repeat(50):'Review the prerequisite. <script>literal</script>',recommendedAt:at,targetCompleted:!i},targetLessonTitle:state.nullRecommendations?null:long?'Lesson '+ 'LongTitle'.repeat(30):`Recommended lesson ${i+1}`}));
+                if(!state.paging)return ok(pageBody(rows));
+                const index=Number(url.searchParams.get('page'));if(index>0&&state.holdRecommendations)await state.holdRecommendations;
+                const total=state.shrink?1:21;
+                const content=index===0?Array.from({length:state.shrink?1:20},(_,i)=>({courseId:id(100+i),courseTitle:`Course ${i}`,recommendation:null,targetLessonTitle:null})):state.shrink?[]:[rows[0]];
+                return ok({content,page:index,size:20,totalElements:total,totalPages:Math.ceil(total/20)});
+            }
             if(p===`/api/courses/${id(1)}`){if(state.hold)await state.hold;return ok({id:id(1),title:members[0].title,description:'',instructorId:id(99),instructorDisplayName:null,prerequisiteDescription:null,syllabus:state.syllabusMissing?[]:[{id:id(10),title:'Chapter',position:4,lessons:[{id:id(11),title:'Actual resumed lesson',position:8}]}]});}
             if(p==='/api/courses')return ok(pageBody(members.map(({status,...m})=>m)));
             // Destinations are exercised through the real router; their independent owning reads may fail.
@@ -68,11 +75,37 @@ module.exports = async ({ playwright, engine, baseUrl, out, caseFilter }) => {
                 await ready(page);state.fail.add('/api/me/recommendations');state.fail.add(`/api/courses/${id(1)}`);await page.reload();
                 await page.getByText("Couldn't load recommendations",{exact:true}).waitFor();await page.getByRole('link',{name:'Pick up where you left off',exact:true}).waitFor();assert(await page.getByRole('link',{name:'Next lesson in Course 1',exact:true}).isVisible());
                 const count=state.requests.filter(p=>p==='GET /api/me/resume').length;state.fail.clear();await page.locator('section[aria-label="Up next"]').getByRole('button',{name:'Try again'}).click();await page.getByRole('link',{name:'Open lesson',exact:true}).nth(1).waitFor();await page.locator('[aria-labelledby="home-continue"]').getByRole('button',{name:'Try again'}).click();await page.getByRole('link',{name:'Actual resumed lesson',exact:true}).waitFor();assert.equal(state.requests.filter(p=>p==='GET /api/me/resume').length,count);
-                state.nullResume=true;state.nullRecommendations=true;await page.reload();await page.getByText('Nothing needs your attention right now.',{exact:true}).waitFor();assert.equal(await page.locator('[aria-labelledby="home-continue"]').count(),0);assert.equal(await page.getByRole('link',{name:'Open lesson',exact:true}).count(),0);
+                state.nullResume=true;state.nullRecommendations=true;let release;state.holdResume=new Promise(resolve=>{release=resolve;});
+                await page.reload();await page.getByText('Nothing needs your attention right now.',{exact:true}).waitFor();
+                assert.equal(await page.locator('[aria-labelledby="home-continue"]').count(),1,'Resume remains independently loading');
+                release();await page.locator('[aria-labelledby="home-continue"]').waitFor({state:'detached'});
+                assert.equal(await page.locator('[aria-labelledby="home-continue"]').count(),0);assert.equal(await page.getByRole('link',{name:'Open lesson',exact:true}).count(),0);
             }finally{await context.close();}
         });
         await check('System follows operating-system changes without refetching FE33 reads',async()=>{
             const {context,page,state}=await open(1024,'system');try{await ready(page);const count=state.requests.length;await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='light');assert.equal(state.requests.length,count);await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.documentElement.dataset.colorScheme==='dark');assert.equal(state.requests.length,count);}finally{await context.close();}
+        });
+        for(const width of [1199,1200])await check(`paging retains keyboard focus through loading, failure and shrink at ${width}px`,async()=>{
+            const {context,page,state}=await open(width);try{
+                await ready(page);state.paging=true;await page.reload();
+                await page.getByText('No recommendations on this page.',{exact:true}).waitFor();
+                const pager=page.getByRole('navigation',{name:'Recommendation pages'}),next=pager.getByRole('button',{name:'Next recommendation page'}),previous=pager.getByRole('button',{name:'Previous recommendation page'});
+                let release;state.holdRecommendations=new Promise(resolve=>{release=resolve;});
+                await page.keyboard.press('Tab');await next.focus();assert(await next.evaluate(n=>n.matches(':focus-visible')));
+                await page.keyboard.press('Enter');await pager.getByText('Loading page 2…',{exact:true}).waitFor();
+                assert(await next.evaluate(n=>n===document.activeElement&&n.matches(':focus-visible')));assert.equal(await previous.getAttribute('aria-disabled'),'false');
+                release();await page.getByRole('link',{name:'Open lesson',exact:true}).waitFor();
+                assert(await next.evaluate(n=>n===document.activeElement));assert.equal(await next.getAttribute('aria-disabled'),'true');
+                await page.keyboard.press('Enter');assert.equal(await pager.getByText('Page 2 of 2',{exact:true}).count(),1);
+                await previous.click();await pager.getByText('Page 1 of 2',{exact:true}).waitFor();
+                state.fail.add('/api/me/recommendations');await next.focus();await page.keyboard.press('Enter');await pager.getByText('Page 2 could not be loaded.',{exact:true}).waitFor();
+                assert(await next.evaluate(n=>n===document.activeElement));assert.equal(await previous.getAttribute('aria-disabled'),'false');
+                state.fail.clear();await previous.click();await pager.getByText('Page 1 of 2',{exact:true}).waitFor();
+                state.shrink=true;await next.focus();await page.keyboard.press('Enter');await pager.getByText('Page 1 of 1',{exact:true}).waitFor();
+                assert(await next.evaluate(n=>n===document.activeElement));await page.getByText('Nothing needs your attention right now.',{exact:true}).waitFor();
+                assert.equal(await page.getByRole('link',{name:'Open lesson',exact:true}).count(),0);
+                await page.screenshot({path:path.join(dir,`fe33-paging-${width}.png`),fullPage:true});
+            }finally{await context.close();}
         });
     } finally { await browser.close(); }
     return result;

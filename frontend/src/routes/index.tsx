@@ -347,7 +347,7 @@ export function LearnerHomeRoute() {
     });
     return <LearnerHome guidance={guidance} guidanceState={{ loading: recommendations.loading,
         error: recommendations.error ? 'Recommendations could not be loaded. Please try again.' : null, onRetry: recommendations.retry }}
-        guidancePaging={recommendations.data ? { page: recommendations.data.page, pages: recommendations.data.totalPages, previous: recommendations.previous, next: recommendations.next } : undefined} />;
+        guidancePaging={recommendations.paging} />;
 }
 
 /** Public catalogue routes share the current Auth/Profile workspace. */

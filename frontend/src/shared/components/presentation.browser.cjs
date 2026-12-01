@@ -155,6 +155,16 @@ function createApi() {
                 .filter((c) => filter === 'all' || (filter === 'joined' ? c.status !== 'left' : c.status === filter));
             return route.fulfill(ok({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: rows.length ? 1 : 0 }));
         }
+        if (p === '/me/resume') return route.fulfill(ok({ position: null }));
+        if (p === '/me/course-progress' || p === '/me/recommendations') {
+            const visible = courses.filter(c => state.memberships.get(c.id) === 'active');
+            const rows = p === '/me/recommendations'
+                ? visible.map(c => ({ courseId: c.id, courseTitle: c.title, recommendation: null, targetLessonTitle: null }))
+                : visible.filter(c => !url.searchParams.has('courseId') || url.searchParams.getAll('courseId').includes(c.id))
+                    .map(c => ({ courseId: c.id, title: c.title, membershipStatus: 'active', completedLessons: 0, totalLessons: 3, progressPercentage: 0, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000001' }));
+            const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20);
+            return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
+        }
         return route.fulfill(problem(404, 'Not found.', url.pathname));
     }
     return { state, handle };
@@ -1276,13 +1286,16 @@ async function runEngine(playwright, engine, baseUrl) {
             await page.locator('#login-email').fill('learner@example.test'); await page.locator('#login-password').fill('correct-password-123');
             // A Learner signs in to Learner home (Leader instruction, 7 November 2026; other roles keep /courses).
             await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.waitForURL(/\/home$/);
-            await check(`sign-in lands a Learner on Learner home, which lists active memberships only, without pending sections (${width} px)`, async () => {
+            await check(`sign-in lands a Learner on Learner home with active memberships and authoritative FE33 empty states (${width} px)`, async () => {
                 await page.getByRole('heading', { level: 1, name: 'Welcome back, Harness Learner' }).waitFor();
                 if (width >= 900) assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
                 const list = page.getByRole('list', { name: 'Your active courses' }); await list.waitFor();
                 assert.equal(await list.getByRole('listitem').count(), 1);
                 assert(api.state.requests.some((r) => r.startsWith('GET /api/me/courses') && r.includes('status=active')));
-                assert.equal(await page.getByText(/Continue learning|Up next/).count(), 0);
+                await page.getByText('Nothing needs your attention right now.', { exact: true }).waitFor();
+                await page.locator('[aria-labelledby="home-continue"]').waitFor({ state: 'detached' });
+                assert.equal(await page.getByRole('heading', { name: 'Up next', exact: true }).count(), 1);
+                await page.getByRole('link', { name: 'Next lesson in Introduction to Programming', exact: true }).waitFor();
                 const size = await overflow(page); assert(size.scroll <= size.client);
                 await page.screenshot({ path: path.join(dir, `home-${width}.png`), fullPage: true });
             });

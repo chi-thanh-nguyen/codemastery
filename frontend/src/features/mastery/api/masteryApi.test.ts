@@ -279,7 +279,7 @@ it('FE33 supports authoritative null rows and empty out-of-range pages', async (
 it.each([
     { page: 1 }, { size: 100 }, { totalPages: 2 }, { totalElements: -1 }, { totalElements: 1.5 }, { totalElements: Number.MAX_SAFE_INTEGER + 1 },
     { content: [] }, { extra: true }, { content: [homeRow, homeRow], totalElements: 2 },
-    { content: [homeRow, { ...homeRow, courseId: homeRow.courseId.toUpperCase() }], totalElements: 2 },
+    { content: [homeRow, { ...homeRow, courseId: homeRow.courseId.toUpperCase(), recommendation: null, targetLessonTitle: null }], totalElements: 2 },
     { content: [{ ...homeRow, courseId: 'invalid' }] }, { content: [{ ...homeRow, courseTitle: '' }] },
     { content: [{ ...homeRow, targetLessonTitle: null }] }, { content: [{ ...homeRow, targetLessonTitle: '' }] },
     { content: [{ ...homeRow, recommendation: null }] }, { content: [{ ...homeRow, recommendation: [] }] },

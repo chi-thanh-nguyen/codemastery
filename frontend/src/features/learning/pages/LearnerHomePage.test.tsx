@@ -142,6 +142,64 @@ it('recommendation paging requests one page at a time and recovers a removed pag
     shrink=true;fail=false;await click('Try again',section('Up next'));expect(section('Up next').textContent).toContain('Nothing needs');
     expect(calls('/me/recommendations').slice(-2).map(([url])=>new URL(url).searchParams.get('page'))).toEqual(['1','0']);expect(calls('/me/courses')).toHaveLength(1);
 });
+it('scopes an all-null recommendation page to that page when a later page has guidance',async()=>{
+    handlers.set('/api/me/recommendations',url=>json(Number(url.searchParams.get('page'))===0
+        ? page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)
+        : page([row],20,21,1)));
+    await mount(true);expect(section('Up next').textContent).toContain('No recommendations on this page.');
+    expect(section('Up next').textContent).not.toContain('Nothing needs your attention');
+    await click('Next',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
+});
+it('keeps the same focused pager mounted while loading, on failure and after population shrink',async()=>{
+    const slow=deferred<Response>();let shrink=false;
+    handlers.set('/api/me/recommendations',url=>Number(url.searchParams.get('page'))===0
+        ? json(page(Array.from({length:shrink?1:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,shrink?1:21)) : slow.promise);
+    await mount(true);
+    const pager=section('Up next').querySelector('nav')!,next=pager.querySelector<HTMLButtonElement>('[aria-label="Next recommendation page"]')!;
+    next.focus();await act(async()=>next.click());
+    expect(section('Up next').querySelector('nav')).toBe(pager);expect(document.activeElement).toBe(next);
+    expect(pager.textContent).toContain('Loading page 2');expect(pager.textContent).not.toContain('Page 1 of');
+    await act(async()=>slow.resolve(json({},503)));
+    expect(section('Up next').querySelector('nav')).toBe(pager);expect(document.activeElement).toBe(next);
+    expect(pager.textContent).toContain('Page 2 could not be loaded');
+    shrink=true;await click('Previous',section('Up next'));
+    expect(section('Up next').querySelector('nav')).toBe(pager);expect(pager.textContent).toContain('Page 1 of 1');
+    expect(pager.querySelector('[aria-label="Next recommendation page"]')?.getAttribute('aria-disabled')).toBe('true');
+});
+it('Previous cancels an in-flight recommendation page and its late result cannot replace the current page',async()=>{
+    const slow=deferred<Response>();
+    handlers.set('/api/me/recommendations',url=>Number(url.searchParams.get('page'))===0
+        ? json(page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)) : slow.promise);
+    await mount(true);await click('Next',section('Up next'));
+    const signal=calls('/me/recommendations')[1][1].signal as AbortSignal;
+    await click('Previous',section('Up next'));expect(signal.aborted).toBe(true);
+    await act(async()=>slow.resolve(json(page([row],20,21,1))));
+    expect(section('Up next').textContent).toContain('Page 1 of 2');expect(section('Up next').textContent).not.toContain('Actual target');
+    expect(calls('/me/recommendations')).toHaveLength(3);expect(calls('/me/courses')).toHaveLength(1);
+});
+it('recovers to an empty population without inventing a page or dropping the focused pager',async()=>{
+    let empty=false;
+    handlers.set('/api/me/recommendations',url=>json(empty?page([],20,0,Number(url.searchParams.get('page')))
+        : page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)));
+    await mount(true);const next=section('Up next').querySelector<HTMLButtonElement>('[aria-label="Next recommendation page"]')!;
+    next.focus();empty=true;await act(async()=>next.click());
+    expect(section('Up next').textContent).toContain('No recommendation pages.');expect(section('Up next').textContent).not.toContain('Page 1 of 1');
+    expect(document.activeElement).toBe(next);expect(section('Up next').textContent).toContain('Nothing needs your attention');
+});
+it('same-generation token renewal preserves settled Home reads and pending public title ownership',async()=>{
+    const slow=deferred<Response>();handlers.set(`/api/courses/${c}`,()=>slow.promise);await mount(true);
+    const signal=calls(`/courses/${c}`)[0][1].signal as AbortSignal;
+    const before=fetcher.mock.calls.length;auth={...auth};await mount(true);
+    expect(fetcher.mock.calls).toHaveLength(before);expect(signal.aborted).toBe(false);
+    await act(async()=>slow.resolve(json(course)));expect(section('Continue learning').textContent).toContain('Actual resumed lesson');
+});
+it('a role replacement removes Home and aborts pending reads before their responses complete',async()=>{
+    const slow=deferred<Response>();handlers.set('/api/me/recommendations',()=>slow.promise);handlers.set(`/api/courses/${c}`,()=>slow.promise);await mount(true);
+    const signals=['/me/recommendations',`/courses/${c}`].map(p=>calls(p)[0][1].signal as AbortSignal);
+    await act(async()=>{lifetime.abort();newSession();auth={...auth,user:{...auth.user!,role:'Instructor'}};});await mount(true);
+    await act(async()=>slow.resolve(json(page([row]))));
+    expect(signals.every(s=>s.aborted)).toBe(true);expect(body()).not.toContain('Actual target');expect(body()).not.toContain('Welcome back');
+});
 it('pending syllabus is aborted on session termination and its late result cannot enrich another session or null response',async()=>{
     const slow=deferred<Response>();handlers.set(`/api/courses/${c}`,()=>slow.promise);await mount();const signal=calls(`/courses/${c}`)[0][1].signal as AbortSignal;
     await act(async()=>{lifetime.abort();newSession(d);});handlers.set('/api/me/resume',()=>json({position:null}));await mount();expect(signal.aborted).toBe(true);

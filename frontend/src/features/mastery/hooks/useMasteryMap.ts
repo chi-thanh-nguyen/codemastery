@@ -163,10 +163,13 @@ export function useMasteryMap(courseId: string, readers: MasteryMapReaders) {
 /** Learner-level CT33 read, owned by Mastery and composed into /home by the route. */
 export function useMyRecommendations() {
     const auth = useAuth(), generation = auth.generation, learnerId = auth.user?.id ?? '';
+    const sessionOwner = `${generation}|${learnerId.toLowerCase()}`;
     const [page, setPage] = useState(0), [revision, setRevision] = useState(0);
-    const owner = `${generation}|${learnerId.toLowerCase()}|${page}|${revision}`;
+    const owner = `${sessionOwner}|${page}|${revision}`;
     const activeOwner = useRef(owner), work = useRef<AbortController | null>(null);
     const [state, setState] = useState<{ owner: string; data: Ct33Page<MyRecommendationResponse> | null; error: unknown }>({ owner: '', data: null, error: null });
+    // Navigation survives replacement reads; these are last-known bounds, never fresh page data.
+    const [paging, setPaging] = useState<{ sessionOwner: string; pages: number; shown: boolean } | null>(null);
     useLayoutEffect(() => { activeOwner.current = owner; }, [owner]);
     useEffect(() => {
         if (!learnerId || !auth.isAuthenticated || auth.user?.role !== 'Learner') return;
@@ -178,6 +181,8 @@ export function useMyRecommendations() {
         setState({ owner, data: null, error: null });
         if (current()) void b6ListMyRecommendations(page, 20, { signal: controller.signal, isCurrent: current }).then(data => {
             if (!current()) return;
+            setPaging(previous => ({ sessionOwner, pages: data.totalPages,
+                shown: data.totalPages > 1 || previous?.sessionOwner === sessionOwner && previous.shown }));
             // Recover a page removed by a concurrent leave/completion without inventing a row.
             if (page > 0 && page >= data.totalPages) { setPage(Math.max(0, data.totalPages - 1)); return; }
             setState({ owner, data, error: null });
@@ -193,6 +198,8 @@ export function useMyRecommendations() {
         setRevision(n => n + 1);
     };
     return { data, error, loading: !data && !error, retry: () => replace(),
-        previous: page > 0 ? () => replace(page - 1) : undefined,
-        next: data && page + 1 < data.totalPages ? () => replace(page + 1) : undefined };
+        paging: paging?.sessionOwner === sessionOwner && paging.shown && auth.isCurrent(generation)
+            && auth.isAuthenticated && auth.user?.role === 'Learner' ? { page, pages: paging.pages,
+                previous: page > 0 ? () => replace(page - 1) : undefined,
+                next: data && page + 1 < data.totalPages ? () => replace(page + 1) : undefined } : undefined };
 }

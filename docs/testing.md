@@ -678,6 +678,10 @@ ID-based progress joins, snapshot mismatch recovery, completed Remedial guidance
 strict identities/paging/instants, null responses, isolated retries and aborted or
 late reads across navigation and session changes. Enrichment failure must retain
 the real resume link and the approved fallback without invented titles or ordinals.
+Recommendation pagination must retain keyboard focus, expose Previous on read
+failure, reject late replaced pages and recover after population shrinkage. An
+all-null page must not claim later pages contain no recommendations. Browser
+empty-state checks must await each independently owned read's settled state.
 `npm run test:browser -- --fe33` uses controlled REST responses against an owned
 production build for S6 widths (including 1199/1200), Light/Dark/System, long
 content, keyboard links/focus and failure recovery. It needs local loopback and
