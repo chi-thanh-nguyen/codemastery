@@ -311,9 +311,18 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
         if (width < 600) {
             const masteryCell = page.locator('main dd').filter({ has: page.getByText('Unknown', { exact: true }) });
             await expect(masteryCell.locator('.cm-tabular')).toHaveCount(4);
+            await expect(masteryCell.locator('[data-tone]')).toHaveText(['Unknown', 'Learning', 'Mastered', 'Weak']);
             expect(await masteryCell.locator('.cm-tabular, [data-tone]').evaluateAll(nodes => nodes.every(node => {
                 const cell = node.closest('dd')!.getBoundingClientRect(), bounds = node.getBoundingClientRect();
-                return bounds.left >= cell.left && bounds.right <= cell.right;
+                // A tag's box may fit even when its non-wrapping label is ellipsized.
+                const contentFits = [node, ...node.querySelectorAll('span, svg')].every(content => {
+                    const rect = content.getBoundingClientRect();
+                    return rect.left >= bounds.left && rect.right <= bounds.right
+                        && rect.top >= bounds.top && rect.bottom <= bounds.bottom
+                        && content.scrollWidth <= content.clientWidth;
+                });
+                return contentFits && bounds.left >= cell.left && bounds.right <= cell.right
+                    && bounds.top >= cell.top && bounds.bottom <= cell.bottom;
             })), `Mastery states and counts remain inside their cell at ${width}px`).toBe(true);
         }
         const activeTab = page.getByRole('button', { name: 'Learners', exact: true });
