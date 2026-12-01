@@ -257,6 +257,7 @@ it.each([
     reply({...guidance(),adaptiveEnabled:true,...patch});await expect(b6ReadAdaptiveGuidance(c)).rejects.toMatchObject({kind:'protocol'});
 });
 it('FE09 guidance accepts case-equivalent Course identities and valid offset/fraction times',async()=>{
-    const body={...guidance(),courseId:c.toUpperCase(),adaptiveEnabled:true,currentRecommendation:{type:'continue',targetLessonId:l.toUpperCase(),reason:' Server reason ',recommendedAt:'2024-02-29T23:59:59.123456+07:00',targetCompleted:false}};
-    reply(body);expect(await b6ReadAdaptiveGuidance(c)).toEqual(body);
+    const courseId='abcdefab-cdef-4abc-8def-abcdefabcdef',lessonId='bacdefab-cdef-4abc-8def-abcdefabcdef';
+    const body={...guidance(),courseId:courseId.toUpperCase(),adaptiveEnabled:true,lessons:[{lessonId,unmasteredPrerequisiteSkillIds:[]}],currentRecommendation:{type:'continue',targetLessonId:lessonId.toUpperCase(),reason:' Server reason ',recommendedAt:'2024-02-29T23:59:59.123456+07:00',targetCompleted:false}};
+    reply(body);expect(await b6ReadAdaptiveGuidance(courseId)).toEqual(body);
 });

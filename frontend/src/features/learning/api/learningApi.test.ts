@@ -126,8 +126,9 @@ const practiceLesson='abcdefab-cdef-4abc-8def-abcdefabcdef';
 const recommendedPractice={quizId:id,quizTitle:'Loops practice',difficulty:'easy',targetDifficulty:'medium',fallback:true,skillId:id,skillName:'Loops',skillState:'learning',reason:'  Server reason <keep as text>  '};
 const practiceBody=()=>({courseId:id,lessonId:practiceLesson,adaptiveEnabled:true,recommendation:recommendedPractice});
 it('E02 reads only the requested Course/Lesson, preserves verbatim reason, and never starts an Attempt',async()=>{
-    fetcher.mockResolvedValue(json(practiceBody()));expect(await b8ReadPracticeRecommendation(id,practiceLesson.toUpperCase())).toEqual(practiceBody());
-    const [url,init]=fetcher.mock.calls[0];expect(url).toBe(`http://localhost:8080/api/courses/${id}/lessons/${practiceLesson.toUpperCase()}/practice-recommendation`);expect(init.method).toBe('GET');expect(init.body).toBeUndefined();expect(init.credentials).toBe('omit');expect(fetcher).toHaveBeenCalledOnce();
+    const courseId='bacdefab-cdef-4abc-8def-abcdefabcdef',body={...practiceBody(),courseId};
+    fetcher.mockResolvedValue(json(body));expect(await b8ReadPracticeRecommendation(courseId.toUpperCase(),practiceLesson.toUpperCase())).toEqual(body);
+    const [url,init]=fetcher.mock.calls[0];expect(url).toBe(`http://localhost:8080/api/courses/${courseId.toUpperCase()}/lessons/${practiceLesson.toUpperCase()}/practice-recommendation`);expect(init.method).toBe('GET');expect(init.body).toBeUndefined();expect(init.credentials).toBe('omit');expect(fetcher).toHaveBeenCalledOnce();
 });
 it.each([
     {courseId:practiceLesson},{lessonId:id},{extra:true},{recommendation:undefined},
