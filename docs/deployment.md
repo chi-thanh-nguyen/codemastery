@@ -133,6 +133,12 @@ private backend readiness → Flyway/matrix verification → private HTTPS hands
 No on-VM build/download, data reset, automatic replay or automatic restore is
 supported. Image rollback never reverses a migration.
 
+Runtime ACL reconciliation commits before private readiness. Failure containment
+stops application services but retains those grants. Before restoring service,
+including an image rollback, reconcile and verify the complete runtime matrix of
+the selected release through its authorized deployment procedure. Replacing images
+alone does not restore previous privileges; automatic ACL rollback is not provided.
+
 ### Using a release package with `deploy.sh`
 
 1. Download every asset of the release draft into one directory (write access is

@@ -713,6 +713,9 @@ rows; issue the ordered row-lock SELECT as a **separate statement after mutex
 admission**, so READ COMMITTED observes promotions/demotions committed while waiting.
 The mutex remains held through account/session changes, audit insertion and commit
 or rollback. No session writer, read operation or other module acquires it.
+Administrator row locks can delay unrelated Administrator session issuance until
+the mutation finishes; CT12 defines no lock-wait deadline. Production availability
+qualification and any residual-risk acceptance remain separate operational gates.
 
 R2's row locks alone admit a membership cycle: a queued mutation's SELECT snapshots
 the old admin set; a lower-ID user is promoted before it resumes; a third mutation
@@ -1046,16 +1049,20 @@ this record — Interaction and Admin @tihh647-ui, Course @TamiaoNguyen, Assessm
 on `main`. Then the Leader's implementation-start confirmation (§1) applies within each
 Issue's scope.
 
-**Still required:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
+**Consumer gates at the 15 November 2026 baseline:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
 CO12, CO16, AS09 (event), AS12 (unchanged), AS17, AD14 (event), AD16 (reporting),
 FE13/FE20–FE23/FE28 implementation and tests; QA06 execution of [§15](verification-and-evaluation.md#adr012-acceptance-oracles--specified-not_run) (including B7-O14–O18, §21); runtime database
 grants within the §19.2 ceiling, added per consumer as dated CT17-P6 matrix
 revisions: the four deferred Interaction/Admin tables, `users` UPDATE (role,
-account_status) for CT12.user (r2 currently denies both), `courses`/`lessons`
+account_status) for CT12.user (r2 denied both at that baseline), `courses`/`lessons`
 UPDATE (publication_status) for Administrator hiding and the cross-module SELECTs
 the reminder and CT13 reads need; operator-recorded reminder inputs (§3.5); pool
 sizing for after-commit listeners (§8); the two integration suites of §19.3. LD-09 stays open; LD-02 is resolved (§19.4). No implementation,
 deployment, migration execution or risk acceptance is implied.
+
+IN11's implementation and runtime-column extension are recorded in PR #334 and
+CT17-P6 r20; independent acceptance and protected integration remain separate gates.
+All unaffected consumer and operational gates above are retained.
 
 <a id="adr012-ld-02--notification-scope"></a>
 
