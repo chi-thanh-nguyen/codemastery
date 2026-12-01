@@ -84,7 +84,9 @@ function decodeMap(value: unknown, courseId: string, learnerId: string): Learner
     for (const s of skills) for (const p of s.prerequisiteSkillIds) {
         const key = p.toLowerCase();
         if (!byId.has(key)) throw protocolError();
-        dependents.set(key, [...(dependents.get(key) ?? []), s.id.toLowerCase()]);
+        const list = dependents.get(key) ?? [];
+        if (!dependents.has(key)) dependents.set(key, list);
+        list.push(s.id.toLowerCase());
     }
     const ready = [...pending].filter(([, count]) => count === 0).map(([key]) => key);
     for (let i = 0; i < ready.length; i++) for (const next of dependents.get(ready[i]) ?? []) {

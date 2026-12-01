@@ -71,7 +71,8 @@ export function CourseLearnersPage() {
         {errorStatus === 403 || errorStatus === 404 ? <SystemStateView icon="lock" title="Learners not available"
             message="This course is unavailable, or you don't have access to its learners." actions={<Button onClick={refresh}>Try again</Button>} /> :
             loading ? <LoadingView message="Loading enrolled learners…" /> : errorMessage ? <ErrorView title="Couldn't load learners" message={errorMessage} onRetry={refresh} /> : <>
-                <LiveLearnerTable rows={rows} onOpen={learnerId => navigate(`/teach/courses/${encodeURIComponent(courseId)}/learners/${encodeURIComponent(learnerId)}`)} />
+                <LiveLearnerTable rows={rows} learnerHref={learnerId => `/teach/courses/${encodeURIComponent(courseId)}/learners/${encodeURIComponent(learnerId)}`}
+                    onOpen={learnerId => navigate(`/teach/courses/${encodeURIComponent(courseId)}/learners/${encodeURIComponent(learnerId)}`)} />
                 {(rows.length > 0 || page === 0) && <PaginationBar page={page} totalPages={totalPages} totalItems={totalElements} pageSize={20} itemsOnPage={rows.length}
                     onChange={loadPage} noun="learners" nounOne="learner" />}
                 {!rows.length && page > 0 && <Button onClick={() => loadPage(0)}>First page</Button>}

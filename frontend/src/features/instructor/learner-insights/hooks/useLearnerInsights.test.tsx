@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from 'react';
+import { act, StrictMode, Suspense, startTransition, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
 import * as api from '../api/learnerInsightsApi';
+import type { InsightsRequestOptions } from '../api/learnerInsightsApi';
 import type { OwnedAttemptResult } from '../types/learnerInsightsTypes';
-import { useCourseLearnersInsights, useLearnerDetailInsights, useInsightCourses } from './useLearnerInsights';
+import { useCourseLearnersInsights, useLearnerDetailInsights, useInsightCourses, useInsightRead } from './useLearnerInsights';
 vi.mock('../api/learnerInsightsApi', async original => ({ ...await original<typeof import('../api/learnerInsightsApi')>(),
     readCourseLearner: vi.fn(), readLearnerMasteryMap: vi.fn(), listCourseLearners: vi.fn(), listLearnerRecommendations: vi.fn(), listLearnerAttempts: vi.fn(), readOwnedAttemptResult: vi.fn(), listOwnedCoursesForInsights: vi.fn(),
 }));
@@ -18,8 +19,10 @@ const at = '2026-11-30T10:00:00Z';
 const learner = { learnerId: l, displayName: 'Learner A', membershipStatus: 'active' as const, completedLessons: 0, totalLessons: 1, progressPercentage: 0, masteryCounts: { unknown: 1, learning: 0, mastered: 0, weak: 0 }, currentRecommendation: null };
 const attempt = { attemptId: a, quizId: q, quizTitle: 'Quiz A', quizKind: 'test' as const, attemptNumber: 1, submittedAt: at, scorePercentage: 0 };
 const rec = { id: id(8), type: 'remedial' as const, targetLessonId: id(9), reason: 'Reason A', recommendedAt: at };
-const result: OwnedAttemptResult = { courseId: c, quizId: q, attemptId: a, attemptNumber: 1, status: 'submitted' as const, startedAt: at, expiresAt: at, submittedAt: at, scorePercentage: 0, answers: [] };
-const page = <T,>(content: T[], p = 0, total = content.length) => ({ content, page: p, size: 20, totalElements: total, totalPages: Math.ceil(total / 20) });
+const result: OwnedAttemptResult = { courseId: c, quizId: q, attemptId: a, attemptNumber: 1, status: 'submitted' as const,
+    startedAt: '2026-11-30T09:00:00Z', expiresAt: '2026-11-30T11:00:00Z', submittedAt: at, scorePercentage: 0,
+    answers: [{ questionId: id(10), position: 1, prompt: 'Question', kind: 'single_choice', options: ['A', 'B'], selectedOptions: [false, false], correct: false }] };
+const page = <T,>(content: T[], p = 0, total = content.length, size = 20) => ({ content, page: p, size, totalElements: total, totalPages: Math.ceil(total / size) });
 const deferred = <T,>() => { let resolve!: (v: T) => void, reject!: (e: unknown) => void; const promise = new Promise<T>((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; };
 let root: Root, host: HTMLDivElement, auth: AuthContextValue, detail: ReturnType<typeof useLearnerDetailInsights>, list: ReturnType<typeof useCourseLearnersInsights>;
 let courseId = c, learnerId = l, mode: 'detail' | 'list' | 'courses' = 'detail', coursePage = 0, courses: ReturnType<typeof useInsightCourses>;
@@ -40,7 +43,7 @@ beforeEach(() => {
     vi.mocked(api.listLearnerRecommendations).mockResolvedValue(page([rec]));
     vi.mocked(api.listLearnerAttempts).mockResolvedValue(page([attempt, { ...attempt, attemptId: other, attemptNumber: 2 }]));
     vi.mocked(api.readOwnedAttemptResult).mockImplementation(async (_, __, id) => ({ ...result, attemptId: id, attemptNumber: id === a ? 1 : 2 }));
-    vi.mocked(api.listOwnedCoursesForInsights).mockResolvedValue(page([{ id: c, title: 'Course A', description: 'Course', publicationStatus: 'published' }]));
+    vi.mocked(api.listOwnedCoursesForInsights).mockResolvedValue(page([{ id: c, title: 'Course A', description: 'Course', publicationStatus: 'published' }], 0, 1, 100));
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.resetAllMocks(); });
 it('loads under StrictMode and exposes backend totals', async () => { await render(); expect(detail.learner?.displayName).toBe('Learner A'); expect(detail.attemptTotalElements).toBe(2); expect(detail.recTotalElements).toBe(1); });
@@ -60,8 +63,8 @@ it('preserves partial final history totals and exposes explicit retry after a pa
     await act(async () => detail.retryRecommendations()); expect(detail.recTotalElements).toBe(21); expect(detail.recPage).toBe(1);
 });
 it('makes attempts beyond 50 reachable (CR-04)', async () => {
-    await render(); vi.mocked(api.listLearnerAttempts).mockResolvedValue(page([{ ...attempt, attemptNumber: 51 }], 2, 51));
-    await act(async () => detail.loadAttemptsPage(2)); expect(api.listLearnerAttempts).toHaveBeenLastCalledWith(c, l, 2, 20, expect.anything()); expect(detail.attempts[0].attemptNumber).toBe(51); expect(detail.attemptTotalElements).toBe(51);
+    await render(); vi.mocked(api.listLearnerAttempts).mockResolvedValue(page(Array.from({ length: 11 }, (_, i) => ({ ...attempt, attemptId: id(100 + i), attemptNumber: 41 + i })), 2, 51));
+    await act(async () => detail.loadAttemptsPage(2)); expect(api.listLearnerAttempts).toHaveBeenLastCalledWith(c, l, 2, 20, expect.anything()); expect(detail.attempts.at(-1)?.attemptNumber).toBe(51); expect(detail.attemptTotalElements).toBe(51);
 });
 it.each(['close', 'replace', 'learner', 'course', 'logout', 'session', 'unmount'] as const)('invalidates result on %s and suppresses late success/error/finally (CR-03)', async action => {
     await render(); const pending = deferred<typeof result>(); vi.mocked(api.readOwnedAttemptResult).mockReturnValueOnce(pending.promise);
@@ -117,6 +120,43 @@ it('a late learner page cannot replace another course or clear its loading', asy
 it('Course pages beyond 100 are reachable and old Course-page failures cannot overwrite a newer page (CR-06)', async () => {
     await render(); const pending = deferred<ReturnType<typeof page<{ id: string; title: string; description: string; publicationStatus: 'published' }>>>();
     vi.mocked(api.listOwnedCoursesForInsights).mockReturnValueOnce(pending.promise); coursePage = 1; await render();
-    vi.mocked(api.listOwnedCoursesForInsights).mockResolvedValue(page([{ id: other, title: 'Course 201', description: 'Course', publicationStatus: 'published' }], 2, 201)); coursePage = 2; await render();
+    vi.mocked(api.listOwnedCoursesForInsights).mockResolvedValue(page([{ id: other, title: 'Course 201', description: 'Course', publicationStatus: 'published' }], 2, 201, 100)); coursePage = 2; await render();
     await act(async () => pending.reject(new Error('OLD'))); expect(courses.error).toBeNull(); expect(courses.data?.content[0].title).toBe('Course 201');
+});
+
+it.each(['success', 'failure'] as const)('a suspended transition cannot retire the committed read on %s (CR-07)', async outcome => {
+    const pending = deferred<string>(), never = new Promise<void>(() => {});
+    const load = vi.fn((_options: InsightsRequestOptions) => pending.promise);
+    let navigate!: (key: string) => void;
+    let speculativeRenders = 0;
+    function Read({ scope }: { scope: string }) {
+        const read = useInsightRead(scope, load);
+        if (scope === 'B') { speculativeRenders++; throw never; }
+        return <output>{read.loading ? 'Loading A' : read.error ? 'Error A' : read.data}</output>;
+    }
+    function TransitionProbe() {
+        const [scope, setScope] = useState('A'); navigate = setScope;
+        return <Suspense fallback={<output>Fallback</output>}><Read scope={scope} /></Suspense>;
+    }
+    await act(async () => root.render(<StrictMode><AuthContext.Provider value={auth}><TransitionProbe /></AuthContext.Provider></StrictMode>));
+    expect(host.textContent).toBe('Loading A'); expect(load).toHaveBeenCalledTimes(1);
+    const options = load.mock.calls[0]?.[0];
+    await act(async () => startTransition(() => navigate('B')));
+    expect(speculativeRenders).toBeGreaterThan(0); expect(host.textContent).toBe('Loading A');
+    expect.soft(options?.isCurrent?.()).toBe(true);
+    await act(async () => outcome === 'success' ? pending.resolve('Committed A') : pending.reject(new Error('A failed')));
+    expect(host.textContent).toBe(outcome === 'success' ? 'Committed A' : 'Error A');
+    // Abandon B explicitly; it must not have dispatched a private read at all.
+    await act(async () => navigate('A')); expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('captures a generation rather than consulting the live AuthProvider getter for old work', async () => {
+    let liveGeneration = 1;
+    auth = { ...auth, get generation() { return liveGeneration; }, isCurrent: g => g === liveGeneration };
+    await render();
+    const options = vi.mocked(api.readCourseLearner).mock.calls.at(-1)![2]!;
+    expect(options.isCurrent?.()).toBe(true);
+    // AuthProvider advances this ref before consumers can commit a rerender.
+    liveGeneration = 2;
+    expect(options.isCurrent?.()).toBe(false);
 });

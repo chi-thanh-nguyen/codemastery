@@ -1,8 +1,10 @@
-import { Box, Typography } from '@mui/material';
+import { Box, Tooltip, Typography } from '@mui/material';
+import { Link } from 'react-router';
 import { DataTable } from '../../../../shared/components/DataTable';
 import type { TableSort } from '../../../../shared/components/DataTable';
 import { EmptyView } from '../../../../shared/components/StatusViews';
-import { ProgressLine, CircleAction } from '../../../../shared/components/Tile';
+import { ProgressLine, CircleAction, CircleAffordance } from '../../../../shared/components/Tile';
+import { focusRing } from '../../../../app/theme/theme';
 import { MasteryTag, RecommendationTag, StatusPill, masteryOrder } from '../../../../shared/components/StatusPill';
 import type { LearnerRow } from '../types/learnerInsightsTypes';
 
@@ -12,7 +14,7 @@ export function LearnerTable({ rows, onOpen, sort }: { rows: LearnerRow[]; onOpe
 }
 
 /** Live S22 Learner Table (DESIGN.md r12): Membership pill, Progress, Mastery counts, Latest recommendation (no Latest score column). */
-export function LiveLearnerTable({ rows, onOpen }: { rows: LearnerRow[]; onOpen: (id: string) => void }) {
+export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerRow[]; onOpen: (id: string) => void; learnerHref?: (id: string) => string }) {
     return (
         <DataTable
             label="Learners"
@@ -89,9 +91,12 @@ export function LiveLearnerTable({ rows, onOpen }: { rows: LearnerRow[]; onOpen:
                         ),
                 },
             ]}
-            actions={(row) => (
-                <CircleAction label={`Open ${row.name}`} icon="arrow-right" variant="ink" onClick={() => onOpen(row.id)} />
-            )}
+            actions={(row) => learnerHref ? <Tooltip title={`Open ${row.name}`}>
+                <Box component={Link} to={learnerHref(row.id)} aria-label={`Open ${row.name}`}
+                    sx={{ display: 'inline-flex', borderRadius: '50%', '&:focus-visible': focusRing }}>
+                    <CircleAffordance icon="arrow-right" emphasis="primary" />
+                </Box>
+            </Tooltip> : <CircleAction label={`Open ${row.name}`} icon="arrow-right" variant="ink" onClick={() => onOpen(row.id)} />}
         />
     );
 }

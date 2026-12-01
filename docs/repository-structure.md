@@ -1069,7 +1069,8 @@ The shared graph takes data through props only and defines its own node and edge
 **Implementation.** [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
 performs this move; the tree above records the shared paths. The Instructor
 preview reuses the graph through `LearnerDetailPage`'s `masteryMap` slot;
-production FE19 insights integration remains separate.
+production FE19 insights in [PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)
+compose the shared graph with decoded CT33 data, the List equivalent and legend.
 `masteryApi.test.ts` remains feature-owned, while
 `e2e/tests/adaptive-flow.spec.ts` owns the real-backend FE12/diagnostic journey.
 The `/frontend/src/shared/` CODEOWNERS rule covers the moved files. This inventory

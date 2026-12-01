@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError, protocolError } from '../../../../shared/types/apiTypes';
 import {
@@ -14,31 +14,36 @@ import type { LearnerAttemptResponse } from '../types/learnerInsightsTypes';
  */
 export function useInsightRead<T>(key: string | null, load: (options: InsightsRequestOptions) => Promise<T>) {
     const auth = useAuth();
-    const identity = auth.isAuthenticated && auth.user?.role === 'Instructor' && key !== null ? `${auth.generation}|${key}` : null;
-    const loader = useRef(load); loader.current = load;
+    const generation = auth.generation;
+    const identity = auth.isAuthenticated && auth.user?.role === 'Instructor' && key !== null ? `${generation}|${key}` : null;
     const [revision, setRevision] = useState(0);
-    const latest = useRef({ identity, revision });
-    if (latest.current.identity !== identity || latest.current.revision !== revision) latest.current = { identity, revision };
-    const owner = latest.current;
+    const owner = useMemo(() => ({ identity, revision }), [identity, revision]);
+    const latest = useRef<{ owner: typeof owner; load: typeof load } | null>(null);
+    // Only a committed render may change request ownership or the loader. A suspended
+    // transition still masks its own data without retiring the view left on screen.
+    useLayoutEffect(() => { latest.current = { owner, load }; });
+    useLayoutEffect(() => () => {
+        if (latest.current?.owner === owner) latest.current = null;
+    }, [owner]);
     const [state, setState] = useState<{ owner: typeof owner; data?: T; error?: unknown } | null>(null);
     useEffect(() => {
         if (identity === null) return;
         const controller = new AbortController();
         let live = true;
-        const current = () => live && !controller.signal.aborted && latest.current === owner && auth.isCurrent(auth.generation);
+        const current = () => live && !controller.signal.aborted && latest.current?.owner === owner && auth.isCurrent(generation);
         // Invoke in a promise so input-validation throws follow the same owned failure path.
         void Promise.resolve().then(() => {
             if (!current()) return;
-            return loader.current({ signal: controller.signal, isCurrent: current });
+            return latest.current!.load({ signal: controller.signal, isCurrent: current });
         }).then(data => {
             if (current() && data !== undefined) setState({ owner, data });
         }, error => {
             if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) setState({ owner, error });
         });
         return () => { live = false; controller.abort(); };
-    }, [identity, owner, auth.generation, auth.isCurrent]);
+    }, [identity, owner, generation, auth.isCurrent]);
     const matches = identity !== null && state?.owner === owner;
-    const reload = useCallback(() => setRevision(r => r + 1), []);
+    const reload = useCallback(() => { latest.current = null; setRevision(r => r + 1); }, []);
     return { data: matches ? state.data ?? null : null, error: matches ? state.error ?? null : null,
         loading: identity !== null && !matches, reload };
 }

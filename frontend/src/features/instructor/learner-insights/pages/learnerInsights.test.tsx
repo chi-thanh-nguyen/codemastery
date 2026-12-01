@@ -76,7 +76,16 @@ it('renders the exact five list columns, all zero counts, name fallback and hist
     expect(paths().filter(p => p.includes('/learners'))).toEqual([`/api/instructor/courses/${c}/learners`]);
 });
 it('shares one Course read across list, detail, browser back and forward', async () => {
-    await render(); await click('Open Name unavailable'); expect(location.pathname).toBe(`/teach/courses/${c}/learners/${l}`); expect(document.querySelector('h1')?.textContent).toBe('Name unavailable');
+    await render();
+    const link = document.querySelector<HTMLAnchorElement>(`a[href="/teach/courses/${c}/learners/${l}"]`)!;
+    expect(link, 'Learner navigation is a native link').not.toBeNull();
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, [modifier]: true });
+        await act(async () => { link.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(false); expect(location.pathname).toBe(`/teach/courses/${c}/learners`);
+    }
+    await act(async () => link.click()); await settle();
+    expect(location.pathname).toBe(`/teach/courses/${c}/learners/${l}`); expect(document.querySelector('h1')?.textContent).toBe('Name unavailable');
     await go(-1); expect(document.querySelector('main h1')?.textContent).toBe(owned.title); await go(1); expect(document.querySelector('main h1')?.textContent).toBe('Name unavailable');
     await act(async () => document.querySelector<HTMLAnchorElement>(`main a[href="/teach/courses/${c}/learners"]`)!.click()); await settle();
     expect(location.pathname).toBe(`/teach/courses/${c}/learners`);
@@ -93,7 +102,10 @@ it('shows the owner result in a labelled dialog without a route, preserves unans
     let fail = true; overrides = url => url.pathname.endsWith('/result') && fail ? json({ status: 500, title: 'Error' }, 500) : undefined;
     await click('View result for Production quiz, attempt 1'); const dialog = document.querySelector('[role="dialog"][aria-labelledby]')!;
     expect(dialog.getAttribute('aria-modal')).toBe('true'); expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Attempt result');
-    expect(text()).toContain("Couldn't load attempt result"); fail = false; await click('Try again', dialog);
+    expect(text()).toContain("Couldn't load attempt result"); fail = false;
+    await act(async () => button('Try again', dialog).focus());
+    await click('Try again', dialog);
+    expect(document.activeElement).toBe(dialog.querySelector('[aria-label="Close result"]'));
     expect(dialog.textContent).toContain('Question 3'); expect(dialog.textContent).toContain('Not answered'); expect(dialog.textContent).toContain('Incorrect'); expect(paths().filter(p => p.endsWith('/result'))).toHaveLength(2);
     expect(location.pathname).toBe(`/teach/courses/${c}/learners/${l}`); await click('Close result'); await act(async () => { await new Promise(r => setTimeout(r, 300)); }); expect(document.querySelector('[role="dialog"][aria-labelledby]')).toBeNull();
 });

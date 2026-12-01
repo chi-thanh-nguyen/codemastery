@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
@@ -65,6 +65,9 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     const navigate = useNavigate();
     const sheetTitle = useId(), sectionId = useId();
     const insights = useLearnerDetailInsights(courseId, learnerId);
+    const resultTrigger = useRef<string | null>(null), sheetOpen = useRef(false), closeResult = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => { sheetOpen.current = insights.selectedAttempt !== null; }, [insights.selectedAttempt]);
+    const triggerId = (attemptId: string) => `${sheetTitle}-open-${attemptId}`;
     const { learner, masteryMap } = insights;
     const back = `/teach/courses/${encodeURIComponent(courseId)}/learners`;
     // A refusal in any learner-scoped read hides the entire personal view, including an open sheet.
@@ -104,7 +107,9 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                             { key: 'attempt', header: 'Attempt', align: 'right', render: a => a.attemptNumber },
                             { key: 'submitted', header: 'Submitted', render: a => time(a.submittedAt) },
                             { key: 'score', header: 'Score', align: 'right', render: a => <span className="cm-tabular">{a.scorePercentage}%</span> },
-                        ]} actions={a => <Button variant="text" size="small" aria-label={`View result for ${a.quizTitle}, attempt ${a.attemptNumber}`} onClick={() => insights.openAttemptResult(a.quizId, a.attemptId)}>View result</Button>} />
+                        ]} actions={a => <Button id={triggerId(a.attemptId)} variant="text" size="small" aria-label={`View result for ${a.quizTitle}, attempt ${a.attemptNumber}`} onClick={() => {
+                            resultTrigger.current = triggerId(a.attemptId); insights.openAttemptResult(a.quizId, a.attemptId);
+                        }}>View result</Button>} />
                     {(insights.attempts.length > 0 || insights.attemptPage === 0) && <PaginationBar page={insights.attemptPage} totalPages={insights.attemptTotalPages} totalItems={insights.attemptTotalElements}
                         pageSize={20} itemsOnPage={insights.attempts.length} onChange={insights.loadAttemptsPage} noun="attempts" nounOne="attempt" />}
                     {!insights.attempts.length && insights.attemptPage > 0 && <Button onClick={() => insights.loadAttemptsPage(0)}>First page</Button>}
@@ -149,14 +154,23 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
         </Box>
         {missingLesson && (view === 'mastery' || view === 'recommendations') && <Alert severity="warning" sx={{ mt: 2 }} action={<Button onClick={course.reload}>Refresh course titles</Button>}>Some lesson titles are unavailable. The course may have changed.</Alert>}
         <Drawer anchor="right" open={insights.selectedAttempt !== null} onClose={insights.closeAttemptResult}
+            disableRestoreFocus onTransitionExited={() => {
+                // Responsive Results rows can remount while the sheet is open. Restore
+                // the current equivalent control rather than MUI's detached DOM node.
+                if (!sheetOpen.current && resultTrigger.current) document.getElementById(resultTrigger.current)?.focus();
+            }}
             slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': sheetTitle,
                 sx: { width: { xs: '100%', sm: 480 }, maxWidth: '100vw', p: 3, bgcolor: roles.bg.raised, color: roles.text.primary, overflowWrap: 'anywhere' } } }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 3 }}>
                 <Typography id={sheetTitle} variant="h3" component="h2">Attempt result</Typography>
-                <IconButton autoFocus aria-label="Close result" onClick={insights.closeAttemptResult}><PresentationIcon name="close" /></IconButton>
+                <IconButton ref={closeResult} autoFocus aria-label="Close result" onClick={insights.closeAttemptResult}><PresentationIcon name="close" /></IconButton>
             </Box>
             <Typography sx={{ mb: 2, fontWeight: 600 }}>{insights.selectedAttempt?.quizTitle}</Typography>
-            {insights.resultLoading ? <LoadingView message="Loading attempt result…" /> : insights.resultError ? <ErrorView title="Couldn't load attempt result" message={insights.resultError} onRetry={insights.retryResult} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gap: 2.5 }}>
+            {insights.resultLoading ? <LoadingView message="Loading attempt result…" /> : insights.resultError ? <ErrorView title="Couldn't load attempt result" message={insights.resultError} onRetry={() => {
+                // Retry removes its own button. Keep keyboard focus on a persistent
+                // dialog control so Escape and traversal continue to reach the sheet.
+                closeResult.current?.focus(); insights.retryResult();
+            }} /> : insights.selectedAttemptResult && <Box sx={{ display: 'grid', gap: 2.5 }}>
                 <Typography>Attempt {insights.selectedAttemptResult.attemptNumber} · Submitted {time(insights.selectedAttemptResult.submittedAt)}</Typography>
                 <StatusPill size="tag" tone="sky">Score: {insights.selectedAttemptResult.scorePercentage}%</StatusPill>
                 <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
