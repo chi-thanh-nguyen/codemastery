@@ -12,24 +12,31 @@ async function expectLearningTarget(link:Locator, checkWidth=false) {
     await expect.poll(async()=>{const box=await link.boundingBox();return !!box && Math.round(box.height*100)/100>=44 && (!checkWidth || Math.round(box.width*100)/100>=44);},{message:'Learning target is visible and at least 44px'}).toBe(true);
 }
 
-/** Read alignment and every text line in one layout snapshot. scrollWidth alone
+/** Require rendered bounds/text and read alignment in one snapshot. scrollWidth alone
  * cannot detect the fixed bar painting beneath the shell's clipped aside. */
 async function lessonTextLayout(article: Locator) {
     return article.evaluate(element => {
         const bounds = element.getBoundingClientRect();
-        const bar = element.querySelector('[aria-label="Lesson actions"]')?.getBoundingClientRect();
-        const aligned = !!bar && Math.abs(bar.left - bounds.left) <= 1 && Math.abs(bar.width - bounds.width) <= 1;
+        const actions = element.querySelector<HTMLElement>('[role="region"][aria-label="Lesson actions"]');
+        const bar = actions?.getBoundingClientRect();
+        const visible = (node: Element) => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+        const rendered = visible(element) && !!actions && visible(actions)
+            && bounds.width > 0 && bounds.height > 0 && !!bar && bar.width > 0 && bar.height > 0;
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), spills: string[] = [];
-        let node: Node | null;
+        let node: Node | null, textLines = 0, actionLines = 0;
         while ((node = walker.nextNode())) {
-            if (!node.textContent?.trim()) continue;
+            if (!node.textContent?.trim() || !node.parentElement || !visible(node.parentElement)) continue;
             const range = document.createRange(); range.selectNodeContents(node);
             for (const rect of range.getClientRects()) {
-                if (rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)) {
+                if (!rect.width || !rect.height) continue;
+                textLines++; if (actions?.contains(node)) actionLines++;
+                if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
                     spills.push(node.textContent.slice(0, 60)); break;
                 }
             }
         }
+        const aligned = rendered && textLines > 0 && actionLines > 0
+            && Math.abs(bar!.left - bounds.left) <= 1 && Math.abs(bar!.width - bounds.width) <= 1;
         return { aligned, spills };
     });
 }
@@ -145,7 +152,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
             body: JSON.stringify({ navigation, reads,
                 attemptPosts: mutations.filter(m => m.endsWith(`/quizzes/${diagnostic.id}/attempts`)).length }),
             contentType: 'application/json',
-        });
+        }).catch(() => { /* Diagnostic-only evidence must not replace a navigation assertion failure. */ });
     }
     const answerAndSubmit = async (answer: string) => {
         for (let i = 0; i < 2; i++) {
@@ -428,6 +435,24 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
                             await race.screenshot({path:info.outputPath(`fixture-long-${screen}-${theme}-${width}.png`),fullPage:true});
                         }
                     }
+                }
+                // Missing rendered bounds/text must never satisfy the aligned oracle.
+                const article = race.locator('article'), actions = article.locator('[role="region"][aria-label="Lesson actions"]');
+                for (const [element, property, value] of [
+                    [article, 'display', 'none'], [article, 'visibility', 'hidden'],
+                    [article, 'display', 'contents'], [actions, 'display', 'none'],
+                    [actions, 'visibility', 'hidden'], [actions, 'transform', 'translateX(4px)'],
+                ] as const) {
+                    const style = await element.getAttribute('style');
+                    try {
+                        await element.evaluate((node, change) => node.style.setProperty(...change), [property, value] as [string, string]);
+                        expect((await lessonTextLayout(article)).aligned).toBe(false);
+                    } finally {
+                        await element.evaluate((node, original) => {
+                            if (original === null) node.removeAttribute('style'); else node.setAttribute('style', original);
+                        }, style);
+                    }
+                    await expect.poll(() => lessonTextLayout(article)).toEqual({ aligned: true, spills: [] });
                 }
                 // A clipped glyph must still fail even when the action bar is aligned.
                 const completed = race.getByRole('region', { name: 'Lesson actions' }).getByRole('status');
