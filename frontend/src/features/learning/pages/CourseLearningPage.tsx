@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
@@ -12,7 +12,7 @@ import type { MasteryState } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { EmptyView } from '../../../shared/components/StatusViews';
 import { CourseOutline } from '../components/CourseOutline';
-import type { CourseProgressView, OutlineChapterView } from '../types/learningTypes';
+import type { CourseProgressView, OutlineChapterView, LearningProjection, RecommendedPractice, LearningCourseStructure } from '../types/learningTypes';
 import { Link, useNavigate } from 'react-router';
 import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
@@ -22,6 +22,7 @@ import { isDestinationLive } from '../../../routes/routePaths';
 export interface CourseLearningPageProps {
     courseTitle: string;
     primaryLabel?: string;
+    resumeHref?: string;
     projectionFeedback?: ReactNode;
     complete?: boolean;
     lessonHref?: (id:string)=>string;
@@ -43,10 +44,11 @@ export interface CourseLearningPageProps {
 }
 
 /** S7 Course workspace — canonical path with adaptive markers; recommendations never reorder it. */
-export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, complete, lessonHref, projectionFeedback }: CourseLearningPageProps) {
+export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, resumeHref, complete, lessonHref, projectionFeedback }: CourseLearningPageProps) {
+    const desktop=useMediaQuery(useTheme().breakpoints.up('lg'));
+    const advice=<Box sx={{display:'grid',gap:3,mb:{xs:3,lg:0}}}>{projectionFeedback}{guidance.length>0 && <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next"/>}</Box>;
     const aside = <Box sx={{ display: 'grid', gap: 4 }}>
-        {projectionFeedback}
-        {guidance.length > 0 && <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next" />}
+        {desktop && advice}
         {skillCounts && <Box component="section" aria-labelledby="course-skills-summary">
             <Typography id="course-skills-summary" component="h2" variant="h4" sx={{ mb: 1.5 }}>Your skills</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1, mb: 2 }}>
@@ -54,17 +56,19 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
                     <MasteryTag state={state} /><Typography className="cm-tabular" sx={{ fontWeight: 600 }}>{skillCounts[state]}</Typography>
                 </Box>)}
             </Box>
+            <Typography variant="caption" sx={{display:'block',mb:2,color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
             {mapHref ? <Button component={Link} to={mapHref} variant="outlined" fullWidth startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>
                 : onOpenMap && <Button variant="outlined" fullWidth onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
         </Box>}
     </Box>;
-    return <Page aside={guidance.length || skillCounts || projectionFeedback ? aside : undefined} asideLabel="Up next and skills">
+    return <Page aside={skillCounts || desktop && (guidance.length || projectionFeedback) ? aside : undefined} asideLabel="Up next and skills">
         <PageHeader title={courseTitle} back={back}
             meta={complete && <StatusPill tone="mint" icon="check-circle">Course completed</StatusPill>}
-            actions={onResume && <Button variant="contained" onClick={onResume} startIcon={<PresentationIcon name="play" />}>{primaryLabel ?? (hasResumePoint ? 'Resume course' : 'Start course')}</Button>} />
+            actions={resumeHref ? <Button component={Link} to={resumeHref} variant="contained" startIcon={<PresentationIcon name="play" />}>{primaryLabel}</Button> : onResume && <Button variant="contained" onClick={onResume} startIcon={<PresentationIcon name="play" />}>{primaryLabel ?? (hasResumePoint ? 'Resume course' : 'Start course')}</Button>} />
         {sectionNav && <Box sx={{ mb: 4 }}>{sectionNav}</Box>}
         {complete && <Alert severity="success" sx={{mb:3}}>You've completed every lesson in this course. <Box>Completing lessons doesn't change your skill mastery; quizzes do.</Box></Alert>}
         {diagnostic}
+        {!desktop && advice}
         {progress && <Box sx={{ mb: 5 }}>
             <Box sx={{ display: { xs: 'none', sm: 'block' }, mb: 2 }}>
                 <StatGroup label="Course progress">
@@ -87,10 +91,11 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
 }
 
 /** Live S7 Course Workspace (Path): connects CT22 progress, resume, and canonical syllabus. */
-export function LiveCourseLearningPage({ courseId, readers }: { courseId: string; readers: LearningReaders }) {
+export function LiveCourseLearningPage({ courseId, readers, renderPlacement }: { courseId: string; readers: LearningReaders; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
     const navigate = useNavigate();
+    const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
     const [view, setView] = useState<'path' | 'outline'>('path');
-    const { course, progress, resume, loading, errorStatus, errorMessage, refresh, projection, projectionError, refreshProjection } = useCourseLearning(courseId, readers);
+    const { course, progress, resume, loading, errorStatus, errorMessage, refresh, projection, projectionError, refreshProjection, projectionLoading, practice, practiceError, practiceLoading, refreshPractice } = useCourseLearning(courseId, readers);
 
     if (loading) {
         return <Page><LoadingView message="Loading course path…" variant="tiles" count={3} /></Page>;
@@ -115,7 +120,10 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
             const entry = progressByLesson.get(l.id.toLowerCase());
             const lessonState = entry?.masterySkipped ? 'mastered-skip' : entry?.completed ? 'completed' : 'not-started';
             return { id: l.id, title: l.title, position: l.position, progress: lessonState, isResume: resume.resumeLessonId?.toLowerCase() === l.id.toLowerCase(),
-                markers: projection?.adaptiveEnabled && projection.lessons.some(row=>row.lessonId.toLowerCase()===l.id.toLowerCase() && row.unmasteredPrerequisiteSkillIds.length) ? ['prerequisite-gap'] : undefined };
+                markers: projection?.adaptiveEnabled ? [
+                    ...(projection.recommendation?.lessonId.toLowerCase()===l.id.toLowerCase()?['recommended' as const]:[]),
+                    ...(projection.lessons.some(row=>row.lessonId.toLowerCase()===l.id.toLowerCase() && row.unmasteredPrerequisiteSkillIds.length)?['prerequisite-gap' as const]:[]),
+                ] : undefined };
         }),
     }));
 
@@ -123,7 +131,11 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
     const openLesson = (lessonId: string) => navigate(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`);
     const mapHref = `/courses/${encodeURIComponent(courseId)}/mastery`, mapLive = isDestinationLive(mapHref, 'Learner');
 
+    const href=(id:string)=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`;
     return <CourseLearningPage
+        resumeHref={targetLessonId && !progress.isComplete ? href(targetLessonId) : undefined}
+        diagnostic={projection?.adaptiveEnabled && projection.placementOffered && !diagnosticDismissed
+            ? renderPlacement?.(progress.nextLessonId?href(progress.nextLessonId):undefined,()=>setDiagnosticDismissed(true)) : undefined}
         courseTitle={course.title}
         chapters={chapters}
         progress={{ completed: progress.completedLessons, total: progress.totalLessons, percent: progress.progressPercentage }}
@@ -142,7 +154,44 @@ export function LiveCourseLearningPage({ courseId, readers }: { courseId: string
         mapHref={mapLive ? mapHref : undefined}
         back={{ label: 'My courses', href: '/my-courses' }}
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
-        projectionFeedback={projectionError?<Alert severity="warning" action={<Button onClick={refreshProjection}>Try again</Button>}>Couldn't load course skills and prerequisite advice.</Alert>:undefined}
-        guidance={[]}
+        projectionFeedback={projectionLoading || projectionError || practiceLoading || practiceError ? <LearningAdviceFeedback loading={projectionLoading} error={projectionError} retry={refreshProjection}
+            practiceLoading={practiceLoading} practiceError={practiceError} retryPractice={refreshPractice}/> : undefined}
+        guidance={createLearningGuidance(courseId, course, projection, practice, path=>void navigate(path))}
     />;
+}
+
+/** Learning-owned presentation of the route-composed advice; no client selects a target or Quiz. */
+export function createLearningGuidance(courseId:string, course:LearningCourseStructure, projection:LearningProjection|null, practice:RecommendedPractice|null, navigate:(href:string)=>void):GuidanceEntryData[] {
+    if(!projection) return [];
+    if(!projection.adaptiveEnabled) return [{id:'adaptive-off',tone:'sky',icon:'info',type:'Adaptive guidance',body:<Typography variant="body2">Adaptive guidance is off for this course. Follow the lessons in order.</Typography>}];
+    const entries:GuidanceEntryData[]=[];
+    const r=projection.recommendation;
+    const title=r?course.syllabus.flatMap(ch=>ch.lessons).find(l=>l.id.toLowerCase()===r.lessonId.toLowerCase())?.title:undefined;
+    const statement=<Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>;
+    if(r && title!==undefined){
+        const href=`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(r.lessonId)}`;
+        entries.push({id:'current-guidance',tone:'lilac',icon:'route',type:r.kind==='remedial'?'Remedial':'Continue',
+            meta:new Date(r.recommendedAt).toLocaleString('en-US'),
+            body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{title}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{r.reason}</Typography>
+                {r.targetCompleted && <Typography variant="body2">You've completed this lesson. Reviewing it again is still recommended.</Typography>}{statement}</Box>,
+            action:isDestinationLive(href,'Learner')?{label:'Open lesson',href,onClick:()=>navigate(href)}:undefined});
+    }
+    if(practice){
+        const href=`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(practice.quizId)}`;
+        entries.push({id:'recommended-practice',tone:'lilac',icon:'quiz',type:'Recommended practice',
+            body:<Box sx={{display:'grid',gap:1}}><Typography sx={{fontWeight:600}}>{practice.quizTitle}</Typography>
+                <Box><StatusPill tone="neutral" size="tag">{practice.difficulty[0].toUpperCase()+practice.difficulty.slice(1)}</StatusPill></Box>
+                <Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{practice.reason}</Typography>{statement}
+                {!isDestinationLive(href,'Learner') && <Typography variant="body2">Practice is not available yet.</Typography>}</Box>,
+            action:isDestinationLive(href,'Learner')?{label:'Start practice',href,onClick:()=>navigate(href)}:undefined});
+    }
+    return entries;
+}
+export function LearningAdviceFeedback({loading,error,retry,practiceLoading,practiceError,retryPractice}:{loading:boolean;error:boolean;retry:()=>void;practiceLoading:boolean;practiceError:boolean;retryPractice:()=>void}) {
+    return <Box sx={{display:'grid',gap:2}}>
+        {loading && <Typography role="status" variant="body2">Loading adaptive guidance…</Typography>}
+        {error && <Alert severity="warning" role="status" action={<Button onClick={retry}>Try again</Button>}>Couldn't load course skills, guidance and prerequisite advice.</Alert>}
+        {practiceLoading && <Typography role="status" variant="body2">Loading recommended practice…</Typography>}
+        {practiceError && <Alert severity="warning" role="status" action={<Button onClick={retryPractice}>Retry practice</Button>}>Couldn't load recommended practice.</Alert>}
+    </Box>;
 }

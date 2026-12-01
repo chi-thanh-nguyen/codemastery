@@ -243,3 +243,21 @@ describe('FE12 Mastery Map',()=>{
     });
     it('wide screens default to the Graph view and keep the List view available',async()=>{narrow=false;await mount();expect(host.querySelector('table')).toBeNull();expect(host.querySelector(`[aria-label="Skill map for Intro to Python"]`)).not.toBeNull();await act(async()=>button('List view')!.click());expect(host.querySelector('table')).not.toBeNull();});
 });
+
+it.each(['2026-02-30T12:00:00Z','2026-11-29T12:00:00','2026-11-29T24:00:00Z','2026-13-01T12:00:00Z','not-a-date'])('FE09 rejects invalid recommendation timestamp %s',async recommendedAt=>{
+    reply({...guidance(),adaptiveEnabled:true,currentRecommendation:{type:'continue',targetLessonId:l,reason:'Keep going',recommendedAt,targetCompleted:false}});
+    await expect(b6ReadAdaptiveGuidance(c)).rejects.toMatchObject({kind:'protocol'});
+});
+it.each([
+    {lessons:[{lessonId:l,unmasteredPrerequisiteSkillIds:[]},{lessonId:l.toUpperCase(),unmasteredPrerequisiteSkillIds:[]}]},
+    {lessons:[{lessonId:l,unmasteredPrerequisiteSkillIds:[s,s.toUpperCase()]}]},
+    {currentRecommendation:{type:'continue',targetLessonId:l,reason:'Continue',recommendedAt:'2026-11-29T00:00:00Z',targetCompleted:true}},
+    {currentRecommendation:{type:'remedial',targetLessonId:s,reason:'Review',recommendedAt:'2026-11-29T00:00:00Z',targetCompleted:false}},
+])('FE09 rejects duplicate identities and invalid current-target invariants %#',async patch=>{
+    reply({...guidance(),adaptiveEnabled:true,...patch});await expect(b6ReadAdaptiveGuidance(c)).rejects.toMatchObject({kind:'protocol'});
+});
+it('FE09 guidance accepts case-equivalent Course identities and valid offset/fraction times',async()=>{
+    const courseId='abcdefab-cdef-4abc-8def-abcdefabcdef',lessonId='bacdefab-cdef-4abc-8def-abcdefabcdef';
+    const body={...guidance(),courseId:courseId.toUpperCase(),adaptiveEnabled:true,lessons:[{lessonId,unmasteredPrerequisiteSkillIds:[]}],currentRecommendation:{type:'continue',targetLessonId:lessonId.toUpperCase(),reason:' Server reason ',recommendedAt:'2024-02-29T23:59:59.123456+07:00',targetCompleted:false}};
+    reply(body);expect(await b6ReadAdaptiveGuidance(courseId)).toEqual(body);
+});

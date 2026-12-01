@@ -119,3 +119,36 @@ it('material download uses authenticated binary PDF transport and server filenam
     const file=await b5DownloadMaterialFile(id,lessonId,other);expect(file.filename).toBe('lesson.pdf');expect(file.blob.type).toBe('application/pdf');expect(fetcher.mock.calls[0][0]).toContain(`/lessons/${lessonId}/materials/${other}/file`);
 });
 it('PDF operation rejects another allowed transport media type',async()=>{fetcher.mockResolvedValue(new Response('PKfake',{headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="x.zip"'}}));await expect(b5DownloadMaterialFile(id,lessonId,other)).rejects.toMatchObject({kind:'protocol'});});
+
+// FE09 E02: exercise the real shared transport and decoder, including negative controls.
+import { b8ReadPracticeRecommendation } from './learningApi';
+const practiceLesson='abcdefab-cdef-4abc-8def-abcdefabcdef';
+const recommendedPractice={quizId:id,quizTitle:'Loops practice',difficulty:'easy',targetDifficulty:'medium',fallback:true,skillId:id,skillName:'Loops',skillState:'learning',reason:'  Server reason <keep as text>  '};
+const practiceBody=()=>({courseId:id,lessonId:practiceLesson,adaptiveEnabled:true,recommendation:recommendedPractice});
+it('E02 reads only the requested Course/Lesson, preserves verbatim reason, and never starts an Attempt',async()=>{
+    const courseId='bacdefab-cdef-4abc-8def-abcdefabcdef',body={...practiceBody(),courseId};
+    fetcher.mockResolvedValue(json(body));expect(await b8ReadPracticeRecommendation(courseId.toUpperCase(),practiceLesson.toUpperCase())).toEqual(body);
+    const [url,init]=fetcher.mock.calls[0];expect(url).toBe(`http://localhost:8080/api/courses/${courseId.toUpperCase()}/lessons/${practiceLesson.toUpperCase()}/practice-recommendation`);expect(init.method).toBe('GET');expect(init.body).toBeUndefined();expect(init.credentials).toBe('omit');expect(fetcher).toHaveBeenCalledOnce();
+});
+it.each([
+    {courseId:practiceLesson},{lessonId:id},{extra:true},{recommendation:undefined},
+    {adaptiveEnabled:false}, {recommendation:{...recommendedPractice,extra:true}},
+    ...['quizTitle','skillName','reason'].map(field=>({recommendation:{...recommendedPractice,[field]:'   '}})),
+    ...['quizId','skillId'].map(field=>({recommendation:{...recommendedPractice,[field]:'invalid'}})),
+    {recommendation:{...recommendedPractice,difficulty:'mixed'}},{recommendation:{...recommendedPractice,targetDifficulty:'extreme'}},
+    {recommendation:{...recommendedPractice,skillState:'skippable'}},{recommendation:{...recommendedPractice,fallback:false}},
+    {recommendation:{...recommendedPractice,skillState:'weak'}},
+    {recommendation:{...recommendedPractice,targetDifficulty:'easy',fallback:true}},
+])('E02 rejects wrong identity, open objects and contradictory or malformed responses %#',async patch=>{
+    fetcher.mockResolvedValue(json({...practiceBody(),...patch}));await expect(b8ReadPracticeRecommendation(id,practiceLesson)).rejects.toMatchObject({kind:'protocol'});
+});
+it.each([true,false])('E02 preserves successful null with adaptiveEnabled=%s',async adaptiveEnabled=>{
+    const body={...practiceBody(),adaptiveEnabled,recommendation:null};fetcher.mockResolvedValue(json(body));expect(await b8ReadPracticeRecommendation(id,practiceLesson)).toEqual(body);
+});
+it.each([403,404,500])('E02 failure %s remains a failure, never null or a mutation retry',async status=>{
+    fetcher.mockResolvedValue(json({},status));await expect(b8ReadPracticeRecommendation(id,practiceLesson)).rejects.toMatchObject({status});expect(fetcher).toHaveBeenCalledOnce();
+});
+it('E02 rejects a superseded response after body settlement',async()=>{
+    let current=true,resolve!:(response:Response)=>void;fetcher.mockReturnValue(new Promise<Response>(yes=>{resolve=yes;}));
+    const result=b8ReadPracticeRecommendation(id,practiceLesson,{isCurrent:()=>current});current=false;resolve(json(practiceBody()));await expect(result).rejects.toMatchObject({kind:'cancelled'});
+});

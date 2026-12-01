@@ -11,7 +11,17 @@ function object(v: unknown, keys: string[]) {
     return v;
 }
 const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
-const time = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v));
+// RFC3339 date-time, with a real calendar date and explicit timezone. Date.parse alone
+// normalizes impossible dates (for example February 30) instead of rejecting them.
+const time = (v: unknown): v is string => {
+    if(typeof v!=='string') return false;
+    const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(v);
+    if(!m) return false;
+    const [year,month,day,hour,minute,second]=m.slice(1,7).map(Number);
+    const days=[31,year%4===0&&(year%100!==0||year%400===0)?29:28,31,30,31,30,31,31,30,31,30,31];
+    return month>=1 && month<=12 && day>=1 && day<=days[month-1] && hour<24 && minute<60 && second<60
+        && (m[7]==='Z' || Number(m[7].slice(1,3))<24 && Number(m[7].slice(4))<60) && Number.isFinite(Date.parse(v));
+};
 export function b6ReadMasteryMap(courseId: string, learnerId: string, options: ReadOptions = {}): Promise<MasteryMapResponse> {
     return request(`/courses/${encodeURIComponent(courseId)}/mastery-map`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: value => {
         const row = object(value, ['courseId', 'learnerId', 'adaptiveEnabled', 'skills']);
