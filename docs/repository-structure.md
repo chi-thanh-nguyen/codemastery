@@ -904,6 +904,14 @@ introduced. The two CI-consumed Deployment references retain their original path
 
 ## Frontend and presentation placement
 
+### FE19 focused verification placement — 1 December 2026
+
+The Leader's PR #324 full-scope completion instruction authorizes three colocated
+tests under `frontend/src/features/instructor/learner-insights/`:
+`api/learnerInsightsApi.test.ts`, `hooks/useLearnerInsights.test.tsx` and
+`pages/learnerInsights.test.tsx`. The real-backend journey extends the existing
+`e2e/tests/adaptive-flow.spec.ts`. No production directory or boundary changes.
+
 <a id="fe21-focused-verification-placement--29-november-2026"></a>
 
 ### FE21 focused verification placement — 29 November 2026
@@ -1061,7 +1069,8 @@ The shared graph takes data through props only and defines its own node and edge
 **Implementation.** [PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)
 performs this move; the tree above records the shared paths. The Instructor
 preview reuses the graph through `LearnerDetailPage`'s `masteryMap` slot;
-production FE19 insights integration remains separate.
+production FE19 insights in [PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)
+compose the shared graph with decoded CT33 data, the List equivalent and legend.
 `masteryApi.test.ts` remains feature-owned, while
 `e2e/tests/adaptive-flow.spec.ts` owns the real-backend FE12/diagnostic journey.
 The `/frontend/src/shared/` CODEOWNERS rule covers the moved files. This inventory

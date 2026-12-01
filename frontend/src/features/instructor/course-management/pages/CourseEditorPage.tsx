@@ -29,7 +29,7 @@ import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPa
  * editors, preventing duplicated reads and discarding stale state on course or session changes.
  */
 
-export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'qa' | 'settings';
+export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learners' | 'qa' | 'settings';
 
 /**
  * A re-read of the course tree failed with an unknown outcome while an earlier copy is on screen (U2). The copy and
@@ -55,6 +55,7 @@ export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | n
 }
 
 function activeTabFrom(pathname: string): DeliveredCourseTab {
+    if (/\/learners\/?$/i.test(pathname)) return 'learners';
     if (/\/qa\/?$/i.test(pathname)) return 'qa';
     if (pathname.endsWith('/skills')) return 'skills';
     if (pathname.endsWith('/assessments')) return 'assessments';
@@ -171,6 +172,7 @@ export function CourseEditorFrame() {
                     { value: 'content', label: 'Content' },
                     { value: 'skills', label: 'Skills' },
                     { value: 'assessments', label: 'Assessments' },
+                    { value: 'learners', label: 'Learners' },
                     { value: 'qa', label: 'Q&A' },
                     { value: 'settings', label: 'Settings' },
                 ]} />
