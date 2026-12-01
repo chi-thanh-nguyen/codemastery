@@ -3061,7 +3061,11 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
             assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
-            snapshots.add(jdbc.queryForObject("SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class));
+            String physical = jdbc.queryForObject("SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class);
+            assertEquals(physical, entityManager.createNativeQuery(
+                    "SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class).getSingleResult(),
+                    "JPA and JDBC must use the same PostgreSQL connection and snapshot");
+            snapshots.add(physical);
         }
         private com.codemastery.modules.admin.application.reporting.PlatformMetricsService.CourseMetricsView row(boolean detail) {
             return detail ? metrics.readCourseMetrics(course).course() : metrics.listCourseMetrics(0, 100).content().stream()
@@ -3145,18 +3149,136 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
 
         @Test void programmaticSnapshotAlsoProtectsDirectEntrypointsAndRejectsIncompatibleOuterTransactions() {
             // The service owns transaction setup after admission, including without an Admin AOP proxy.
-            expectedInitial(metrics.readCourseMetrics(course).course());
-            var wrong = new TransactionTemplate(transactionManager); wrong.setReadOnly(true);
-            wrong.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.readCourseMetrics(course)));
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.listCourseMetrics(0, 100)));
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.listCourseMetrics(Integer.MAX_VALUE, 100)));
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.readCourseMetrics(UUID.randomUUID())));
-            var writable = new TransactionTemplate(transactionManager);
-            writable.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.readCourseMetrics(course)));
-            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.listCourseMetrics(0, 100)));
-            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.listCourseMetrics(Integer.MAX_VALUE, 100)));
+            var direct = target(metrics);
+            expectedInitial(direct.readCourseMetrics(course).course());
+            expectedInitial(direct.listCourseMetrics(0, 100).content().stream()
+                    .filter(row -> row.courseId().equals(course)).findFirst().orElseThrow());
+            org.mockito.Mockito.clearInvocations(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+            for (int isolation : List.of(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED,
+                    org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                    org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE)) {
+                for (boolean readOnly : List.of(false, true)) {
+                    if (readOnly && isolation == org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ) continue;
+                    var outer = new TransactionTemplate(transactionManager);
+                    outer.setReadOnly(readOnly); outer.setIsolationLevel(isolation);
+                    for (Runnable operation : List.<Runnable>of(() -> direct.readCourseMetrics(course),
+                            () -> direct.listCourseMetrics(0, 100),
+                            () -> direct.listCourseMetrics(Integer.MAX_VALUE, 100),
+                            () -> direct.readCourseMetrics(UUID.randomUUID()))) {
+                        outer.executeWithoutResult(tx -> {
+                            var resources = TransactionSynchronizationManager.getResourceMap();
+                            var failure = assertThrows(IllegalStateException.class, operation::run);
+                            assertEquals("Reporting requires a read-only REPEATABLE READ snapshot", failure.getMessage());
+                            assertFalse(tx.isRollbackOnly()); assertFalse(tx.isCompleted());
+                            assertEquals(resources, TransactionSynchronizationManager.getResourceMap());
+                        });
+                        assertReportingResourcesReleased();
+                    }
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(target(enrollmentReads), target(outcomeReads), target(masteryReads));
+        }
+
+        private void assertReportingResourcesReleased() {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertFalse(TransactionSynchronizationManager.isSynchronizationActive());
+            assertTrue(TransactionSynchronizationManager.getResourceMap().isEmpty());
+            assertEquals(0, ((com.zaxxer.hikari.HikariDataSource) dataSource).getHikariPoolMXBean().getActiveConnections());
+        }
+
+        @Test void compatibleOuterTransactionRetainsItsPhysicalSnapshotAndCompletionOwnership() throws Exception {
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            var completions = new ArrayList<Integer>();
+            try (var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                read.executeWithoutResult(tx -> {
+                    snapshotWitness();
+                    var resources = TransactionSynchronizationManager.getResourceMap();
+                    TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCompletion(int status) { completions.add(status); }
+                    });
+                    var writer = pool.submit(() -> writable().executeWithoutResult(write ->
+                            jdbc.update("UPDATE attempts SET score_percentage=66.66 WHERE quiz_id=? AND user_id=? AND attempt_number=1",
+                                    practice, learners.getFirst())));
+                    try { writer.get(10, TimeUnit.SECONDS); }
+                    catch (Exception failure) { throw new AssertionError("Concurrent writer did not commit", failure); }
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(enrollmentReads)).readEnrollmentMetrics(any(UUID.class));
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(enrollmentReads)).readEnrollmentMetrics(0, 100);
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(outcomeReads)).readQuizOutcome(any(), any());
+                    doAnswer(invocation -> { snapshotWitness(); return invocation.callRealMethod(); })
+                            .when(target(masteryReads)).readMasteryDistribution(any(), any());
+                    expectedInitial(row(false)); expectedInitial(row(true));
+                    assertTrue(metrics.listCourseMetrics(Integer.MAX_VALUE, 100).content().isEmpty());
+                    snapshotWitness();
+                    assertEquals(1, Set.copyOf(snapshots).size(), "caller and every owner retain the pre-commit physical snapshot");
+                    assertEquals(resources.keySet(), TransactionSynchronizationManager.getResourceMap().keySet());
+                    resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+                    assertTrue(completions.isEmpty()); assertFalse(tx.isCompleted()); assertFalse(tx.isRollbackOnly());
+                });
+            }
+            assertEquals(List.of(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED), completions);
+            assertReportingResourcesReleased();
+            assertEquals(new java.math.BigDecimal("25.00"), metrics.readCourseMetrics(course).course().averageQuizScore());
+            assertReportingResourcesReleased();
+        }
+
+        @Test void missingCourseMarksTheCompatibleCallerForRollbackWithoutCompletingIt() {
+            var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+            read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            assertThrows(org.springframework.transaction.UnexpectedRollbackException.class, () -> read.executeWithoutResult(tx -> {
+                var resources = TransactionSynchronizationManager.getResourceMap();
+                assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                        () -> metrics.readCourseMetrics(UUID.randomUUID()));
+                assertTrue(tx.isRollbackOnly()); assertFalse(tx.isCompleted());
+                resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+            }));
+            assertReportingResourcesReleased();
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"list", "detail", "empty", "missing", "owner-failure", "completion-failure", "outer-owner-failure"})
+        void reportingCompletionAndFailuresReleaseOnlyOwnedResources(String operation) {
+            var completions = new ArrayList<Integer>();
+            var failure = new IllegalStateException("Synthetic reporting lifecycle failure");
+            var once = new AtomicBoolean();
+            org.mockito.stubbing.Answer<Object> boundary = invocation -> {
+                snapshotWitness();
+                if (once.compareAndSet(false, true)) {
+                    TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) {
+                            if (operation.equals("completion-failure")) throw failure;
+                        }
+                        @Override public void afterCompletion(int status) { completions.add(status); }
+                    });
+                }
+                if (operation.endsWith("owner-failure")) throw failure;
+                return invocation.callRealMethod();
+            };
+            doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(any(UUID.class));
+            doAnswer(boundary).when(target(enrollmentReads)).readEnrollmentMetrics(org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+            if (operation.equals("outer-owner-failure")) {
+                var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
+                read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+                assertThrows(org.springframework.transaction.UnexpectedRollbackException.class, () -> read.executeWithoutResult(tx -> {
+                    var resources = TransactionSynchronizationManager.getResourceMap();
+                    assertSame(failure, assertThrows(IllegalStateException.class, () -> metrics.readCourseMetrics(course)));
+                    assertTrue(tx.isRollbackOnly()); assertFalse(tx.isCompleted()); assertTrue(completions.isEmpty());
+                    resources.forEach((key, value) -> assertSame(value, TransactionSynchronizationManager.getResource(key)));
+                }));
+            } else if (operation.endsWith("failure")) {
+                assertSame(failure, assertThrows(IllegalStateException.class, () -> metrics.readCourseMetrics(course)));
+            } else if (operation.equals("missing")) {
+                assertThrows(com.codemastery.common.exception.ResourceNotFoundException.class,
+                        () -> metrics.readCourseMetrics(UUID.randomUUID()));
+            } else if (operation.equals("empty")) {
+                assertTrue(metrics.listCourseMetrics(Integer.MAX_VALUE, 100).content().isEmpty());
+            } else expectedInitial(row(operation.equals("detail")));
+            boolean rolledBack = operation.equals("missing") || operation.endsWith("failure");
+            assertEquals(List.of(rolledBack ? org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK
+                    : org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED), completions);
+            assertReportingResourcesReleased();
         }
 
         private Set<UUID> largePopulation() {

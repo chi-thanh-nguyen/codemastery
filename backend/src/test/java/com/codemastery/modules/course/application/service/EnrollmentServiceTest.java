@@ -252,32 +252,39 @@ class EnrollmentServiceTest {
             java.nio.file.Files.writeString(caller, source);
             assertJoinedLearnerCallers(root, allowed);
             java.nio.file.Files.writeString(caller, template.formatted("published", use));
-            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                    .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
             java.nio.file.Files.writeString(caller, source);
             var other = root.resolve("other/OtherCaller.java");
             java.nio.file.Files.createDirectories(other.getParent());
             java.nio.file.Files.writeString(other, source.replace("class Caller", "class OtherCaller"));
-            assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+            assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                    .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
             java.nio.file.Files.delete(other);
         }
         // An unresolved receiver must fail closed rather than bypass the guard.
         java.nio.file.Files.writeString(caller, template.formatted("graded", "missing.joinedLearnerIds(id);"));
-        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Cannot resolve CT22 callers:"));
         java.nio.file.Files.writeString(caller, template.formatted("graded", "service.joinedLearnerIds(id);")
                 .replace("void graded()", "void graded(int ignored)"));
-        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
         java.nio.file.Files.writeString(caller, template.formatted("published", """
                 class Inherited extends Child { void graded() { joinedLearnerIds(id); } }
                 """));
-        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
         java.nio.file.Files.writeString(caller, template.formatted("published", """
                 class Inherited extends Child { void graded() { super.joinedLearnerIds(id); } }
                 """));
-        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
         java.nio.file.Files.writeString(caller, template.formatted("published", """
                 class Nested { void graded() { service.joinedLearnerIds(id); } }
                 """));
-        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        assertTrue(assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed))
+                .getMessage().startsWith("Unapproved CT22 joined-learner caller:"));
     }
 
     private static void assertJoinedLearnerCallers(java.nio.file.Path root, java.util.Set<String> allowed) throws Exception {
