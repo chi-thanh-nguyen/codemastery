@@ -9,7 +9,7 @@ const json = (value: unknown, status = 200, media = 'application/json') => new R
 const operation = (extra: Partial<RequestOptions<typeof user>> = {}): RequestOptions<typeof user> => ({ method: 'GET', auth: 'public', expectedStatus: 200, decode: (value) => decodePublicUser(value), ...extra });
 let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => { fetcher = vi.fn().mockImplementation(async () => json(user)); vi.stubGlobal('fetch', fetcher); });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 function sessionAccess() {
     let session: HttpSession | null = { generation: 1, accessToken: 'synthetic-session', expiresAt: Date.now() + 10000 };
     const access: AuthSessionAccess = { capture: () => session, isCurrent: (id) => session?.generation === id, invalidate: vi.fn(() => { session = null; }) };
@@ -102,10 +102,50 @@ describe('CT16 HTTP boundary', () => {
         const { access, replace } = sessionAccess(); const promise = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated' })).catch((e) => e);
         replace(); resolve(json(user, status)); expect(await promise).toMatchObject({ kind: 'cancelled' }); expect(access.invalidate).not.toHaveBeenCalled();
     });
+    it.each(['response', 'body'] as const)('keeps a renewed session current across captured token expiry during %s', async stage => {
+        vi.useFakeTimers(); const now = Date.now(), lifetime = new AbortController();
+        let session: HttpSession = { generation: 1, accessToken: 'synthetic-old', expiresAt: now + 1000, signal: lifetime.signal };
+        const access: AuthSessionAccess = { capture: () => session, isCurrent: g => g === session.generation, invalidate: vi.fn() };
+        let finishResponse!: (value: Response) => void, finishBody!: (value: unknown) => void;
+        const response = json(user), decode = vi.fn(decodePublicUser);
+        if (stage === 'response') fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finishResponse = resolve; }));
+        else {
+            vi.spyOn(response, 'json').mockReturnValue(new Promise(resolve => { finishBody = resolve; }));
+            fetcher.mockResolvedValueOnce(response);
+        }
+        const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', decode }));
+        await Promise.resolve();
+        session = { ...session, accessToken: 'synthetic-renewed', expiresAt: now + 60000 };
+        vi.setSystemTime(now + 2000);
+        if (stage === 'response') finishResponse(response); else finishBody(user);
+        await expect(pending).resolves.toEqual(user);
+        expect(decode).toHaveBeenCalledOnce(); expect(access.invalidate).not.toHaveBeenCalled();
+        expect(fetcher).toHaveBeenCalledOnce(); expect(fetcher.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer synthetic-old');
+    });
+    it.each(['logout', 'replacement', 'expiry', 'session abort', 'feature abort', 'superseded'] as const)(
+        'rejects a renewed response after %s, including transports that ignore abort', async boundary => {
+            vi.useFakeTimers(); const now = Date.now(), lifetime = new AbortController(), feature = new AbortController();
+            let session: HttpSession | null = { generation: 1, accessToken: 'synthetic-old', expiresAt: now + 1000, signal: lifetime.signal }, featureCurrent = true;
+            const access: AuthSessionAccess = { capture: () => session, isCurrent: g => session?.generation === g, invalidate: vi.fn() };
+            let finish!: (value: Response) => void; fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+            const decode = vi.fn(decodePublicUser);
+            const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', decode, signal: feature.signal, isCurrent: () => featureCurrent }));
+            session = { ...session, accessToken: 'synthetic-renewed', expiresAt: now + 60000 };
+            vi.setSystemTime(now + 2000);
+            if (boundary === 'logout') session = null;
+            else if (boundary === 'replacement') session = { ...session, generation: 2 };
+            else if (boundary === 'expiry') vi.setSystemTime(session.expiresAt);
+            else if (boundary === 'session abort') lifetime.abort();
+            else if (boundary === 'feature abort') feature.abort();
+            else featureCurrent = false;
+            finish(json(user));
+            await expect(pending).rejects.toMatchObject({ kind: 'cancelled' });
+            expect(decode).not.toHaveBeenCalled(); expect(access.invalidate).not.toHaveBeenCalled(); expect(fetcher).toHaveBeenCalledOnce();
+        });
     it('suppresses stale feature operations and invalidates only current authenticated 401', async () => {
         const { access } = sessionAccess(); fetcher.mockResolvedValue(json(null, 401));
         await expect(createHttpClient('https://api.test', access)('/courses', operation())).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).not.toHaveBeenCalled();
-        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).toHaveBeenCalledExactlyOnceWith(1);
+        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 }); expect(access.invalidate).toHaveBeenCalledExactlyOnceWith(1, 'synthetic-session');
         await expect(createHttpClient('https://api.test')('/courses', operation({ isCurrent: () => false }))).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).toHaveBeenCalledTimes(2);
     });
 });
@@ -210,7 +250,7 @@ describe('explicit no-content mode', () => {
         const { access, logout } = sessionAccess(), send = createHttpClient('https://api.test', access);
         fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
         await expect(send('/courses/a', noContent({ auth: 'authenticated' }))).rejects.toMatchObject({ status: 401 });
-        expect(access.invalidate).toHaveBeenCalledWith(1);
+        expect(access.invalidate).toHaveBeenCalledWith(1, 'synthetic-session');
         const second = sessionAccess(); let finish!: (response: Response) => void;
         fetcher.mockReturnValueOnce(new Promise<Response>((done) => { finish = done; }));
         const pending = createHttpClient('https://api.test', second.access)('/courses/a', noContent({ auth: 'authenticated' }));
@@ -420,4 +460,12 @@ describe('FE18 independent N7 adversarial boundary', () => {
         const error = await createHttpClient('https://api.test', sessionAccess().access)(edge, operation({ method: 'DELETE', auth: 'authenticated' })).catch(error => error);
         expect(error.message).toBe('A skill cannot be its own prerequisite.');
     });
+});
+
+it.each([200,201])('explicit json-with-status returns validated actual status %s',async status=>{
+    const fetcher=vi.fn().mockResolvedValue(new Response('{"id":"received"}',{status,headers:{'Content-Type':'application/json'}}));
+    vi.stubGlobal('fetch',fetcher);
+    const client=createHttpClient('https://api.test');
+    expect(await client('/courses',{method:'POST',auth:'public',expectedStatus:[200,201],responseMode:'json-with-status',decode:value=>value})).toEqual({body:{id:'received'},status});
+    expect(fetcher).toHaveBeenCalledOnce();
 });

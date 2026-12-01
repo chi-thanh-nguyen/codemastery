@@ -219,3 +219,11 @@ it('FE13 discussion failure is isolated from valid FE08 content, visit, completi
     expect(button('Mark as complete').disabled).toBe(false); await click('Download Slides'); expect(api.b5DownloadMaterialFile).toHaveBeenCalledOnce();
     expect(api.recordCourseVisit).toHaveBeenCalledOnce();
 });
+it('FE12 handoffs: the path reaches the live Mastery Map and each prerequisite warning name opens it with that skill selected',async()=>{
+    await mount();const warning=host.querySelector<HTMLAnchorElement>(`a[href="/courses/${c}/mastery?skill=${b}"]`);
+    expect(warning?.textContent).toBe('Basics');expect(warning?.closest('[role="alert"]')?.textContent).toContain("You haven't mastered Basics yet.");
+    await act(async()=>root.unmount());root=createRoot(host);
+    await mount(<LiveCourseLearningPage courseId={c} readers={readers}/>);
+    expect(host.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Mastery Map');
+    const mapLink=[...host.querySelectorAll<HTMLAnchorElement>(`a[href="/courses/${c}/mastery"]`)].find(a=>a.textContent==='Open Mastery Map');expect(mapLink).toBeTruthy();await act(async()=>mapLink!.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0})));expect(host.querySelector('[data-testid="destination"]')?.textContent).toBe(`/courses/${c}/mastery`);
+});

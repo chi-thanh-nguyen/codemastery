@@ -30,6 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 
 import com.codemastery.modules.admin.application.service.AuditLogService;
+import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
 import com.codemastery.modules.admin.domain.model.AuditAction;
 import com.codemastery.modules.admin.domain.model.AuditLog;
 import com.codemastery.modules.auth.domain.model.Role;
@@ -1435,6 +1436,476 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             }
         }
     }
+
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.codemastery.modules.assessment.application.service.AssignmentService reminderAssignments;
+    @Autowired private com.codemastery.modules.course.application.service.EnrollmentService reminderEnrollments;
+    @Autowired private com.codemastery.modules.course.application.service.CourseCatalogueService reminderCatalogue;
+    @Autowired private com.codemastery.modules.interaction.application.service.NotificationService reminderNotifications;
+    @Autowired private com.codemastery.modules.interaction.domain.repository.NotificationRepository reminderRepository;
+
+    private static final java.time.Instant REMINDER_NOW = java.time.Instant.parse("2040-01-02T03:04:05.123456789Z");
+    private static final java.time.Instant REMINDER_START = REMINDER_NOW.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    private static final java.time.Instant REMINDER_END = REMINDER_START.plusSeconds(90 * 60);
+
+    private com.codemastery.modules.interaction.application.scheduler.DeadlineReminderScheduler reminderScheduler(
+            java.time.Clock clock, com.codemastery.modules.interaction.application.service.NotificationService notifications) {
+        return new com.codemastery.modules.interaction.application.scheduler.DeadlineReminderScheduler(
+                reminderAssignments, reminderEnrollments, reminderCatalogue, notifications, transactionManager, 90, 2, clock);
+    }
+
+    /** Committed, unique IN08 fixtures; cleanup runs only after bounded workers have terminated. */
+    private final class ReminderFixture implements AutoCloseable {
+        final UUID course = UUID.randomUUID(), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+        final UUID instructor;
+        final String courseTitle = "IN08 " + course;
+        final List<UUID> assignmentIds = new ArrayList<>();
+        ReminderFixture() { this((step, id) -> { }); }
+        ReminderFixture(java.util.function.BiConsumer<String, UUID> afterStep) {
+            instructor = user("instructor", "IN08 Instructor");
+            try {
+                jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES (?,?,?,'Fixture','published',false)", course,instructor,courseTitle);
+                afterStep.accept("course", course);
+                jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)",chapter,course);
+                afterStep.accept("chapter", course);
+                jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'published')",lesson,chapter);
+                afterStep.accept("lesson", course);
+                join(fixtureTarget,"active");
+                afterStep.accept("join", course);
+            } catch (RuntimeException | Error failure) {
+                try { close(); }
+                catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        }
+        UUID learner(String status) {
+            UUID learner = user("learner", "IN08 Learner");
+            if (status != null) join(learner,status);
+            return learner;
+        }
+        void join(UUID learner, String status) {
+            jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,?)",UUID.randomUUID(),learner,course,status);
+        }
+        UUID assignment(java.time.Instant deadline) { return assignment(UUID.randomUUID(),deadline,lesson); }
+        UUID assignment(UUID id, java.time.Instant deadline, UUID boundLesson) {
+            assignmentIds.add(id);
+            jdbc.update("INSERT INTO assignments(id,course_id,lesson_id,title,instructions,deadline_at,publication_status) VALUES (?,?,?,'Lab " + id + "','Do it',?,'published')",
+                    id,course,boundLesson,java.sql.Timestamp.from(deadline));
+            return id;
+        }
+        void submit(UUID assignment, UUID learner) {
+            jdbc.update("INSERT INTO submissions(id,assignment_id,user_id,object_key,original_filename,submitted_at) VALUES (?,?,?,'fixture/key','work.pdf',?)",
+                    UUID.randomUUID(),assignment,learner,java.sql.Timestamp.from(REMINDER_START));
+        }
+        UUID id(UUID assignment, UUID learner, java.time.Instant deadline) {
+            return com.codemastery.modules.interaction.application.service.NotificationService.derivedId("deadline-reminder",
+                    assignment.toString(),learner.toString(),deadline.truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString());
+        }
+        int count() {
+            // A direct connection is deliberately independent of any test/candidate transaction.
+            try (var connection=dataSource.getConnection(); var query=connection.prepareStatement("SELECT count(*) FROM notifications WHERE message LIKE ?")) {
+                query.setString(1,"%\""+courseTitle+"\"%");
+                try(var rows=query.executeQuery()) { assertTrue(rows.next()); return rows.getInt(1); }
+            } catch(SQLException failure) { throw new IllegalStateException(failure); }
+        }
+        int run() { return reminderScheduler(java.time.Clock.fixed(REMINDER_NOW,java.time.ZoneOffset.UTC),reminderNotifications).runPass(); }
+        @Override public void close() {
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM notifications WHERE message LIKE ?","%\""+courseTitle+"\"%");
+                jdbc.update("DELETE FROM submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE course_id=?)",course);
+                jdbc.update("DELETE FROM assignments WHERE course_id=?",course);
+                jdbc.update("DELETE FROM enrollments WHERE course_id=?",course);
+                jdbc.update("DELETE FROM lessons WHERE chapter_id=?",chapter);
+                jdbc.update("DELETE FROM chapters WHERE course_id=?",course);
+                jdbc.update("DELETE FROM courses WHERE id=?",course);
+            });
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"course,false","chapter,false","lesson,false","join,false",
+            "course,true","chapter,true","lesson,true","join,true"})
+    void deadlineReminderFailedSetupCleansCommittedRowsAndPreservesOriginalFailure(String step, boolean fatal) {
+        var id = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        Throwable original = fatal ? new AssertionError("Synthetic reminder setup failure")
+                : new IllegalStateException("Synthetic reminder setup failure");
+        assertSame(original, assertThrows(original.getClass(), () -> new ReminderFixture((created, course) -> {
+            id.set(course);
+            if (created.equals(step)) {
+                if (original instanceof Error error) throw error;
+                throw (RuntimeException) original;
+            }
+        })));
+        assertNotNull(id.get());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM courses WHERE id=?", Integer.class, id.get()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM chapters WHERE course_id=?", Integer.class, id.get()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM enrollments WHERE course_id=?", Integer.class, id.get()));
+        org.junit.jupiter.api.Assertions.assertNull(isolationLoss(), "successful partial-setup cleanup must preserve shared isolation");
+    }
+
+    @Test void deadlineReminderSetupKeepsOriginalErrorAndSuppressedCleanupFailureWithTheFenceIntact() {
+        var id = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        String fault = "in08_cleanup_" + UUID.randomUUID().toString().replace("-", "");
+        var original = new AssertionError("Synthetic setup error before join");
+        Throwable observedCleanup = null;
+        try {
+            assertSame(original, assertThrows(AssertionError.class, () -> new ReminderFixture((step, course) -> {
+                if (!step.equals("lesson")) return;
+                id.set(course);
+                jdbc.execute("CREATE FUNCTION " + fault + "() RETURNS trigger LANGUAGE plpgsql "
+                        + "AS 'BEGIN RAISE EXCEPTION ''Synthetic fixture cleanup failure''; END'");
+                jdbc.execute("CREATE TRIGGER " + fault + " BEFORE DELETE ON courses FOR EACH ROW "
+                        + "WHEN (OLD.id='" + course + "'::uuid) EXECUTE FUNCTION " + fault + "()");
+                throw original;
+            })));
+            assertEquals(1, original.getSuppressed().length);
+            observedCleanup = original.getSuppressed()[0];
+            assertSame(observedCleanup, isolationLoss(), "failed cleanup must retain the shared isolation fence");
+            assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> {
+                throw new AssertionError("the fence must refuse fixture mutations");
+            }));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS " + fault + " ON courses");
+            jdbc.execute("DROP FUNCTION IF EXISTS " + fault + "()");
+            if (observedCleanup != null) assertTrue(clearSimulatedIsolationLoss(observedCleanup),
+                    "retire only this fully observed cleanup-failure simulation");
+            if (id.get() != null) cleanupSharedPostgresql(() -> jdbc.update("DELETE FROM courses WHERE id=?", id.get()));
+        }
+    }
+
+    @Test void deadlineReminderDiscoveryUsesReadCommittedReadOnlyWithoutOwningCandidateWrites() {
+        try(var fixture=new ReminderFixture()) {
+            fixture.assignment(REMINDER_START.plusSeconds(60));
+            var observed=new java.util.concurrent.atomic.AtomicInteger();
+            org.mockito.Mockito.doAnswer(call->{
+                assertEquals("read committed",jdbc.queryForObject("SHOW transaction_isolation",String.class));
+                assertEquals("on",jdbc.queryForObject("SHOW transaction_read_only",String.class));
+                observed.incrementAndGet();return call.callRealMethod();
+            }).when(reminderAssignments).findReminderCandidates(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyInt());
+            assertEquals(1,fixture.run());assertEquals(1,observed.get());assertEquals(1,fixture.count());
+        }
+    }
+
+    @Test void deadlineReminderWindowPagesUseMicrosecondsAndUnsignedUuidCursorOrdering() {
+        try(var fixture=new ReminderFixture()) {
+            fixture.assignment(REMINDER_START); // exclusive lower boundary
+            fixture.assignment(REMINDER_END.plusNanos(1000)); // beyond inclusive upper boundary
+            var expected = new java.util.HashSet<UUID>();
+            expected.add(fixture.assignment(REMINDER_START.plusNanos(1000)));
+            java.time.Instant equal=REMINDER_START.plusSeconds(60);
+            expected.add(fixture.assignment(new UUID(0x7fffffffffffffffL,courseBits(fixture.course)),equal,null));
+            expected.add(fixture.assignment(new UUID(0x8000000000000000L,courseBits(fixture.course)),equal,fixture.lesson));
+            expected.add(fixture.assignment(new UUID(0xffffffffffffffffL,courseBits(fixture.course)),equal,fixture.lesson));
+            expected.add(fixture.assignment(REMINDER_END));
+            assertEquals(5,fixture.run()); assertEquals(5,fixture.count());
+            var actual=jdbc.queryForList("SELECT id FROM notifications WHERE message LIKE ?",UUID.class,"%\""+fixture.courseTitle+"\"%");
+            var expectedIds=expected.stream().map(assignment -> {
+                java.time.Instant deadline=jdbc.queryForObject("SELECT deadline_at FROM assignments WHERE id=?",java.sql.Timestamp.class,assignment).toInstant();
+                return fixture.id(assignment,fixtureTarget,deadline);
+            }).collect(java.util.stream.Collectors.toSet());
+            assertEquals(expectedIds,new java.util.HashSet<>(actual));
+            assertEquals(0,fixture.run()); assertEquals(5,fixture.count());
+        }
+    }
+    private static long courseBits(UUID course) { return course.getLeastSignificantBits(); }
+
+    @Test void deadlineReminderRecipientsAreJoinedMinusEverySubmissionAndMessagesAreExact() {
+        try(var fixture=new ReminderFixture()) {
+            UUID completed=fixture.learner("completed"), left=fixture.learner("left"), outsider=fixture.learner(null);
+            UUID submitted=fixture.learner("active"), graded=fixture.learner("completed"), locked=fixture.learner("active");
+            jdbc.update("UPDATE users SET account_status='locked' WHERE id=?",locked);
+            var deadline=REMINDER_START.plusSeconds(60);
+            UUID assignment=fixture.assignment(deadline);
+            fixture.submit(assignment,submitted); fixture.submit(assignment,graded);
+            jdbc.update("UPDATE submissions SET grade_percentage=80,feedback='Done',graded_at=submitted_at WHERE assignment_id=? AND user_id=?",assignment,graded);
+            assertEquals(3,fixture.run()); assertEquals(3,fixture.count());
+            var recipients=jdbc.queryForList("SELECT user_id FROM notifications WHERE message LIKE ?",UUID.class,"%\""+fixture.courseTitle+"\"%");
+            assertEquals(java.util.Set.of(fixtureTarget,completed,locked),new java.util.HashSet<>(recipients));
+            assertFalse(recipients.contains(left)); assertFalse(recipients.contains(outsider));
+            String message="Reminder: the assignment \"Lab "+assignment+"\" in \""+fixture.courseTitle+"\" is due soon. Open the assignment to see its deadline.";
+            for(UUID recipient:recipients) assertEquals(message,jdbc.queryForObject("SELECT message FROM notifications WHERE id=? AND NOT is_read",String.class,fixture.id(assignment,recipient,deadline)));
+        }
+    }
+
+    @Test void deadlineReminderRepeatsNewMembershipAndChangedDeadlinePersistExactlyOnce() {
+        try(var fixture=new ReminderFixture()) {
+            var deadline=REMINDER_START.plusSeconds(60);
+            UUID assignment=fixture.assignment(deadline);
+            assertEquals(1,fixture.run()); assertEquals(0,fixture.run());
+            UUID joined=fixture.learner("active");
+            assertEquals(1,fixture.run()); assertEquals(2,fixture.count());
+            var moved=deadline.plusSeconds(60);
+            jdbc.update("UPDATE assignments SET deadline_at=? WHERE id=?",java.sql.Timestamp.from(moved),assignment);
+            assertEquals(2,fixture.run()); assertEquals(4,fixture.count()); assertEquals(0,fixture.run());
+            for(UUID learner:List.of(fixtureTarget,joined)) for(var due:List.of(deadline,moved))
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE id=?",Integer.class,fixture.id(assignment,learner,due)));
+        }
+    }
+
+    @Test void deadlineReminderVisibilityAndCurrentBindingAreRecheckedOnEveryPass() {
+        try(var fixture=new ReminderFixture()) {
+            UUID assignment=fixture.assignment(REMINDER_START.plusSeconds(60));
+            jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?",fixture.lesson);
+            assertEquals(0,fixture.run());
+            jdbc.update("UPDATE assignments SET lesson_id=null WHERE id=?",assignment);
+            assertEquals(1,fixture.run());
+            jdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?",fixture.course);
+            jdbc.update("UPDATE assignments SET deadline_at=? WHERE id=?",java.sql.Timestamp.from(REMINDER_START.plusSeconds(120)),assignment);
+            assertEquals(0,fixture.run()); assertEquals(1,fixture.count());
+        }
+    }
+
+    @Test void deadlineReminderForeignCourseLessonBindingIsRejected() {
+        try(var foreign=new ReminderFixture();var source=new ReminderFixture()) {
+            source.assignment(UUID.randomUUID(),REMINDER_START.plusSeconds(60),foreign.lesson);
+            assertEquals(0,source.run());
+            assertEquals(0,source.count()); assertEquals(0,foreign.count());
+        }
+    }
+
+    @Test void deadlineReminderFailedCandidateRollsBackSuccessfulPartialWriteThenContinuesAndRetries() {
+        try(var fixture=new ReminderFixture()) {
+            fixture.learner("completed");
+            UUID failed=fixture.assignment(REMINDER_START.plusSeconds(60));
+            fixture.assignment(REMINDER_START.plusSeconds(120));
+            var partial=new java.util.concurrent.atomic.AtomicInteger();
+            var injected=new com.codemastery.modules.interaction.application.service.NotificationService(reminderRepository) {
+                @Override public int create(java.util.Collection<NewNotification> requests) {
+                    if(requests.stream().anyMatch(row -> row.message().contains(failed.toString()))) {
+                        var first=requests.iterator().next();
+                        assertEquals(1,reminderNotifications.create(List.of(first)));
+                        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE id=?",Integer.class,first.id()));
+                        partial.incrementAndGet(); // the successful write exists inside the real candidate transaction
+                        assertEquals(0,fixture.count(),"an independent committed reader cannot see the partial write");
+                        throw new IllegalStateException("IN08 deterministic failure after a successful partial write");
+                    }
+                    return reminderNotifications.create(requests);
+                }
+            };
+            assertEquals(2,reminderScheduler(java.time.Clock.fixed(REMINDER_NOW,java.time.ZoneOffset.UTC),injected).runPass());
+            assertEquals(1,partial.get()); assertEquals(2,fixture.count());
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE message LIKE ?",Integer.class,"%Lab "+failed+"%"));
+            assertEquals(2,fixture.run(),"next pass retries the failed Assignment"); assertEquals(4,fixture.count());
+        }
+    }
+
+    @Test void deadlineReminderConcurrentRunsCommitOneRowPerDerivedId() throws Exception {
+        try(var fixture=new ReminderFixture()) {
+            fixture.assignment(REMINDER_START.plusSeconds(60)); fixture.learner("completed");
+            var ready=new java.util.concurrent.CountDownLatch(2); var start=new java.util.concurrent.CountDownLatch(1);
+            var bothAdmitted=new java.util.concurrent.CountDownLatch(2);
+            var clock=new java.time.Clock() {
+                public java.time.ZoneId getZone(){return java.time.ZoneOffset.UTC;}
+                public java.time.Clock withZone(java.time.ZoneId zone){return this;}
+                public java.time.Instant instant(){
+                    if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {ready.countDown();reminderAwait(start);}
+                    else {bothAdmitted.countDown();reminderAwait(bothAdmitted);} // both hold the real shared admission lock
+                    return REMINDER_NOW;
+                }
+            };
+            try(var workers=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
+                var first=workers.submit(()->reminderScheduler(clock,reminderNotifications).runPass());
+                var second=workers.submit(()->reminderScheduler(clock,reminderNotifications).runPass());
+                try {
+                    reminderAwait(ready); start.countDown();
+                    assertEquals(2,first.get(10,java.util.concurrent.TimeUnit.SECONDS)+second.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                    assertEquals(2,fixture.count());
+                } finally {start.countDown();}
+            }
+        }
+    }
+
+    private static void reminderAwait(java.util.concurrent.CountDownLatch barrier) {
+        try {assertTrue(barrier.await(8,java.util.concurrent.TimeUnit.SECONDS),"IN08 barrier");}
+        catch(InterruptedException failure){Thread.currentThread().interrupt();throw new IllegalStateException(failure);}
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"course-hide","lesson-hide","leave"})
+    void deadlineReminderRetainsUnlockedPublicationAndMembershipSnapshotSemantics(String mutation) throws Exception {
+        try(var fixture=new ReminderFixture()) {
+            fixture.assignment(REMINDER_START.plusSeconds(60));
+            var snapshotsRead=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var paused=new com.codemastery.modules.interaction.application.service.NotificationService(reminderRepository) {
+                @Override public int create(java.util.Collection<NewNotification> requests) {
+                    snapshotsRead.countDown();reminderAwait(release);
+                    return reminderNotifications.create(requests);
+                }
+            };
+            try(var workers=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
+                var run=workers.submit(()->reminderScheduler(java.time.Clock.fixed(REMINDER_NOW,java.time.ZoneOffset.UTC),paused).runPass());
+                try {
+                    reminderAwait(snapshotsRead);
+                    var edit=workers.submit(()->writable().execute(status->{
+                        jdbc.execute("SET LOCAL statement_timeout='5s'");
+                        return switch(mutation) {
+                            case "course-hide" -> jdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?",fixture.course);
+                            case "lesson-hide" -> jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?",fixture.lesson);
+                            case "leave" -> jdbc.update("UPDATE enrollments SET status='left' WHERE course_id=? AND user_id=?",fixture.course,fixtureTarget);
+                            default -> throw new AssertionError(mutation);
+                        };
+                    }));
+                    assertEquals(1,edit.get(5,java.util.concurrent.TimeUnit.SECONDS),"Course/Lesson/membership must not wait on a reminder lock");
+                    assertEquals(0,fixture.count());release.countDown();
+                    assertEquals(1,run.get(10,java.util.concurrent.TimeUnit.SECONDS));assertEquals(1,fixture.count());
+                } finally {release.countDown();}
+            }
+        }
+    }
+
+    @Test void deadlineReminderOwnsReadCommittedUnitsAndSuspendsItsCallingTransaction() {
+        try(var fixture=new ReminderFixture()) {
+            fixture.assignment(REMINDER_START.plusSeconds(60));fixture.assignment(REMINDER_START.plusSeconds(120));
+            var txids=new java.util.HashSet<Long>();
+            var observed=new com.codemastery.modules.interaction.application.service.NotificationService(reminderRepository) {
+                @Override public int create(java.util.Collection<NewNotification> requests) {
+                    assertEquals("read committed",jdbc.queryForObject("SHOW transaction_isolation",String.class));
+                    assertEquals("off",jdbc.queryForObject("SHOW transaction_read_only",String.class));
+                    txids.add(jdbc.queryForObject("SELECT txid_current()",Long.class));
+                    return reminderNotifications.create(requests);
+                }
+            };
+            var caller=writable();caller.setReadOnly(true);caller.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            caller.executeWithoutResult(status->{
+                Long parent=jdbc.queryForObject("SELECT txid_current()",Long.class);
+                assertEquals(2,reminderScheduler(java.time.Clock.fixed(REMINDER_NOW,java.time.ZoneOffset.UTC),observed).runPass());
+                assertFalse(txids.contains(parent)); assertEquals(2,txids.size());
+                assertEquals(2,fixture.count()); // committed while the caller remains open
+                status.setRollbackOnly();
+            });
+            assertEquals(2,fixture.count());
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"hide","rename","rebind","deadline-out","deadline-in","submission","elapsed"})
+    void deadlineReminderAdmissionHonorsCommittedEditsAndSubmissionsAfterDiscovery(String mutation) throws Exception {
+        try(var fixture=new ReminderFixture()) {
+            var deadline=REMINDER_START.plusSeconds(60);
+            UUID assignment=fixture.assignment(UUID.randomUUID(),deadline,null);
+            jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?",fixture.lesson);
+            var currentTime=new java.util.concurrent.atomic.AtomicReference<>(REMINDER_NOW);
+            var clock=reminderClock(currentTime,()->{});
+            try(var holder=dataSource.getConnection();var workers=boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                holder.setAutoCommit(false);
+                var writer=new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(holder,true));
+                int holderPid=writer.queryForObject("SELECT pg_backend_pid()",Integer.class);
+                writer.queryForObject("SELECT id FROM assignments WHERE id=? FOR UPDATE",UUID.class,assignment);
+                var run=workers.submit(()->reminderScheduler(clock,reminderNotifications).runPass());
+                try {
+                    int waiter=reminderBlockedBy(holderPid,run);
+                    assertTrue(jdbc.queryForObject("SELECT query FROM pg_stat_activity WHERE pid=?",String.class,waiter).contains("FOR SHARE"));
+                    switch(mutation) {
+                        case "hide" -> writer.update("UPDATE assignments SET publication_status='hidden' WHERE id=?",assignment);
+                        case "rename" -> writer.update("UPDATE assignments SET title='Locked current title' WHERE id=?",assignment);
+                        case "rebind" -> writer.update("UPDATE assignments SET lesson_id=? WHERE id=?",fixture.lesson,assignment);
+                        case "deadline-out" -> writer.update("UPDATE assignments SET deadline_at=? WHERE id=?",java.sql.Timestamp.from(REMINDER_END.plusNanos(1000)),assignment);
+                        case "deadline-in" -> writer.update("UPDATE assignments SET deadline_at=? WHERE id=?",java.sql.Timestamp.from(deadline.plusSeconds(30)),assignment);
+                        case "submission" -> writer.update("INSERT INTO submissions(id,assignment_id,user_id,object_key,original_filename,submitted_at) VALUES (?,?,?,'fixture/key','work.pdf',?)",UUID.randomUUID(),assignment,fixtureTarget,java.sql.Timestamp.from(REMINDER_START));
+                        case "elapsed" -> currentTime.set(deadline);
+                        default -> throw new AssertionError(mutation);
+                    }
+                    holder.commit();
+                    boolean eligible=mutation.equals("rename")||mutation.equals("deadline-in");
+                    assertEquals(eligible?1:0,run.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                    assertEquals(eligible?1:0,fixture.count());
+                    if(mutation.equals("rename")) assertTrue(jdbc.queryForObject("SELECT message FROM notifications WHERE id=?",String.class,fixture.id(assignment,fixtureTarget,deadline)).contains("\"Locked current title\""));
+                    if(mutation.equals("deadline-in")) assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM notifications WHERE id=?",Integer.class,fixture.id(assignment,fixtureTarget,deadline.plusSeconds(30))));
+                } finally {holder.rollback();}
+            }
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"hide","deadline","rebind","submission"})
+    void deadlineReminderShareLockSurvivesUntilCommitAndSerializesAssignmentWriters(String mutation) throws Exception {
+        try(var fixture=new ReminderFixture()) {
+            var deadline=REMINDER_START.plusSeconds(60); UUID assignment=fixture.assignment(deadline);
+            var admitted=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+            var inserted = new java.util.concurrent.CountDownLatch(1);
+            var allowCommit = new java.util.concurrent.CountDownLatch(1);
+            var insertPid = new java.util.concurrent.atomic.AtomicInteger();
+            var actualInsert = new com.codemastery.modules.interaction.application.service.NotificationService(reminderRepository) {
+                @Override public int create(java.util.Collection<NewNotification> requests) {
+                    int count = reminderNotifications.create(requests);
+                    assertEquals(1, count);
+                    insertPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM notifications WHERE id=?", Integer.class,
+                            requests.iterator().next().id()));
+                    inserted.countDown(); reminderAwait(allowCommit);
+                    return count;
+                }
+            };
+            var holderPid=new java.util.concurrent.atomic.AtomicInteger();
+            var clock=reminderClock(new java.util.concurrent.atomic.AtomicReference<>(REMINDER_NOW),()->{
+                assertEquals("read committed",jdbc.queryForObject("SHOW transaction_isolation",String.class));
+                holderPid.set(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                admitted.countDown();reminderAwait(release);
+            });
+            try(var workers=boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
+                var run=workers.submit(()->reminderScheduler(clock,actualInsert).runPass());
+                try {
+                    reminderAwait(admitted);
+                    var edit=workers.submit(()->writable().execute(status->{
+                        jdbc.execute("SET LOCAL statement_timeout='8s'");
+                        signIn(fixture.instructor,Role.INSTRUCTOR);
+                        try {
+                            switch(mutation) {
+                                case "hide" -> reminderAssignments.setPublication(fixture.course,assignment,"hidden");
+                                case "deadline" -> reminderAssignments.replace(fixture.course,assignment,
+                                        new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                                                "Lab "+assignment,"Do it",deadline.plusSeconds(60),fixture.lesson));
+                                case "rebind" -> reminderAssignments.replace(fixture.course,assignment,
+                                        new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                                                "Lab "+assignment,"Do it",deadline,null));
+                                case "submission" -> {
+                                    jdbc.queryForObject("SELECT id FROM assignments WHERE id=? FOR UPDATE",UUID.class,assignment);
+                                    fixture.submit(assignment,fixtureTarget);
+                                }
+                                default -> throw new AssertionError(mutation);
+                            }
+                            return 1;
+                        } finally {SecurityContextHolder.clearContext();}
+                    }));
+                    reminderBlockedBy(holderPid.get(),edit);
+                    assertEquals(0,fixture.count());
+                    release.countDown(); reminderAwait(inserted);
+                    assertEquals(holderPid.get(), insertPid.get(), "admission and INSERT use the same physical connection");
+                    reminderBlockedBy(insertPid.get(), edit);
+                    assertFalse(edit.isDone(), "Assignment writer must remain blocked after INSERT until reminder commit");
+                    assertEquals(0, fixture.count(), "insert remains uncommitted at the post-insert barrier");
+                    allowCommit.countDown(); assertEquals(1,run.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                    assertEquals(1,edit.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                    assertEquals(1,fixture.count()); // reminder uses the pre-change locked snapshot
+                } finally {release.countDown();allowCommit.countDown();}
+            }
+        }
+    }
+
+    private java.time.Clock reminderClock(java.util.concurrent.atomic.AtomicReference<java.time.Instant> now,Runnable afterAdmission) {
+        return new java.time.Clock() {
+            public java.time.ZoneId getZone(){return java.time.ZoneOffset.UTC;}
+            public java.time.Clock withZone(java.time.ZoneId zone){return this;}
+            public java.time.Instant instant(){
+                if(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) afterAdmission.run();
+                return now.get();
+            }
+        };
+    }
+    private int reminderBlockedBy(int holderPid,java.util.concurrent.Future<?> worker) throws Exception {
+        long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while(System.nanoTime()<end&&!worker.isDone()) {
+            var waiting=jdbc.queryForList("SELECT pid FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))",Integer.class,holderPid);
+            if(!waiting.isEmpty())return waiting.getFirst();
+            Thread.onSpinWait();
+        }
+        if(worker.isDone()) worker.get(1,java.util.concurrent.TimeUnit.SECONDS);
+        throw new AssertionError("IN08 worker did not wait on the actual Assignment lock");
+    }
+
 
 
     static class UnexpectedNotificationSubscriber {

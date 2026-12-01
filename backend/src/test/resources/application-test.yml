@@ -14,6 +14,11 @@ codemastery:
 
 # Explicit test-case values; disabled in the shared suite, activated only by focused scheduler tests.
 app:
+  deadline-reminder:
+    enabled: false
+    delay-ms: 1000
+    lead-minutes: 90
+    batch-size: 2
   quiz:
     auto-submit:
       enabled: false

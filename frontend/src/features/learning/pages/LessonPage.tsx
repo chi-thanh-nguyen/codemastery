@@ -18,6 +18,7 @@ import type { LearningReaders } from '../hooks/useCourseLearning';
 import { useCourseLearning } from '../hooks/useCourseLearning';
 import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
 import { Link, useNavigate } from 'react-router';
+import { isDestinationLive } from '../../../routes/routePaths';
 import { ApiError } from '../../../shared/types/apiTypes';
 export interface PrerequisiteWarningView { skillName: string; reviewLessonTitle?: string; onReview?: () => void }
 export interface LessonPageProps {
@@ -25,7 +26,8 @@ export interface LessonPageProps {
     liveContent?: ReactNode;
     skillFeedback?: ReactNode;
     lessonHref?: (id:string)=>string;
-    prerequisiteNames?: string[];
+    /** Unmastered prerequisite skills in the API's order; `href` opens the Mastery Map with that skill selected (D8-11). */
+    prerequisiteSkills?: { id: string; name: string; href?: string }[];
     chapterTitle: string;
     lesson: { id: string; title: string; position: number; progress: LessonProgressState; markers?: LessonAdaptiveMarker[]; blocks?: LessonBlock[]; materials?: LessonMaterialView[]; skills: SkillTagView[]; video?: { title: string; url: string } };
     chapters: OutlineChapterView[];
@@ -52,7 +54,7 @@ export interface LessonPageProps {
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteNames, completionError, onRefreshProgress }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, recommendation, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
@@ -108,7 +110,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     ? <Button variant="text" size="small" color="inherit" onClick={prerequisiteWarning.onReview}>Review {prerequisiteWarning.reviewLessonTitle}</Button> : undefined}>
                     You haven't mastered {prerequisiteWarning.skillName} yet. This lesson builds on it. You can continue anyway.
                 </Alert>}
-                {prerequisiteNames && prerequisiteNames.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteNames.join(', ')} yet. This lesson builds on it. You can continue anyway.</Alert>}
+                {prerequisiteSkills && prerequisiteSkills.length > 0 && <Alert severity="warning" sx={{mb:3}} onClose={()=>setWarningsDismissed(true)} hidden={warningsDismissed}>You haven't mastered {prerequisiteSkills.map((skill,i)=><Box component="span" key={skill.id}>{i>0&&', '}{skill.href?<Link to={skill.href}>{skill.name}</Link>:skill.name}</Box>)} yet. This lesson builds on it. You can continue anyway.</Alert>}
                 {liveContent ?? <LessonContent blocks={lesson.blocks??[]} />}
                 {lesson.video && <Box component="figure" sx={{ m: 0, my: 4 }}>
                     <Box sx={{ aspectRatio: '16 / 9', bgcolor: roles.bg.frame, borderRadius: `${radius.md}px`, display: 'grid', placeItems: 'center', color: roles.text.onChrome, textAlign: 'center', p: 3 }}>
@@ -189,7 +191,9 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const p=byProgress.get(lesson.id.toLowerCase());
     const projection=learning.projection;
     const warningIds=projection?.adaptiveEnabled?projection.lessons.find(l=>l.lessonId.toLowerCase()===lesson.id.toLowerCase())?.unmasteredPrerequisiteSkillIds??[]:[];
-    const names=warningIds.map(id=>projection?.skills.find(s=>s.id.toLowerCase()===id.toLowerCase())?.name).filter((name):name is string=>!!name);
+    const mapHref=`/courses/${encodeURIComponent(courseId)}/mastery`,mapLive=isDestinationLive(mapHref,'Learner');
+    const prerequisiteSkills=warningIds.map(id=>projection?.skills.find(s=>s.id.toLowerCase()===id.toLowerCase())).filter((skill):skill is NonNullable<typeof skill>=>!!skill)
+        .map(skill=>({id:skill.id,name:skill.name,href:mapLive?`${mapHref}?skill=${encodeURIComponent(skill.id)}`:undefined}));
     const skills=projection?.skills.filter(s=>s.relatedLessonIds.some(id=>id.toLowerCase()===lesson.id.toLowerCase()))??[];
     // Next follows the server's canonical first incomplete Lesson, never the next array index.
     const next=progress.nextLessonId && progress.nextLessonId.toLowerCase()!==lesson.id.toLowerCase()?progress.nextLessonId:null;
@@ -197,7 +201,7 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         lesson={{id:lesson.id,title:lesson.title,position:meta.position,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started',skills}}
         liveContent={<LiveLessonContent isCurrent={learning.isCurrent} markdown={lesson.contentMarkdown} materials={lesson.materials} download={(id,signal)=>b5DownloadMaterialFile(courseId,lessonId,id,{signal,isCurrent:learning.isCurrent})}/>}
         skillFeedback={learning.projectionError?<Alert severity="warning" action={<Button onClick={learning.refreshProjection}>Try again</Button>}>Couldn't load lesson skills and prerequisite advice.</Alert>:undefined}
-        prerequisiteNames={names} chapters={chapters} lessonHref={href} onOpenLesson={open}
+        prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}
         onPrevious={index>0?()=>open(flat[index-1].id):undefined} onNext={next?()=>open(next):undefined}
         completionError={learning.completionError} onRefreshProgress={learning.refresh} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}
         back={{label:course.title,href:`/courses/${courseId}/learn`}}/>

@@ -6,7 +6,7 @@
     "description": "Scoped REST contracts. Selected Auth, public Course catalogue/detail and CT22.membership operations are implemented in PR #101, the two AU07 password-recovery operations in PR #239, the six CO08 CT22.progress/resume operations (#174), and the fourteen CO06 CT21.authoring Course/Chapter/Lesson and Learner Lesson operations (#172, materials excluded), the eight AD07 CT05 skill-graph operations (#165), the five AS05 CT23.questions operations (#156) and the seven AS06 CT23.composition/publication operations (#157), the five AS09 CT10.rest owner Assignment authoring/read operations (#160, learner assignment/submission and grading operations excluded), and the CT31.read audit-log operation (IN10 #184), and the AD11 CT07-PRACTICE-RECOMMENDATION practice-recommendation read (#168); see docs/testing.md for executed evidence. FE07-2026-10-27-r1 is newly technically approved under explicit Leader delegation, pending protected integration. Existing effective approvals and remaining deferred slices are preserved in ADR001/ADR002; implementation does not establish protected merge or independent QA acceptance. ADR014 (16 November 2026, DELEGATED_APPROVED, implemented in the hybrid-authentication PR): login also starts a PostgreSQL refresh session and sets the HttpOnly refresh cookie; POST /api/auth/refresh rotates it and POST /api/auth/logout revokes it; every access JWT carries the session's sid claim."
   },
   "x-implementation-status": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_101",
-  "x-approval-reference": "../decisions/002-interim-delegated-contracts.md",
+  "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#status-and-authority",
   "paths": {
     "/api/auth/register": {
       "post": {
@@ -403,7 +403,7 @@
             }
           }
         },
-        "x-ct03-reconciliation-reference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation"
+        "x-ct03-reconciliation-reference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation"
       }
     },
     "/api/courses/{courseId}": {
@@ -464,7 +464,7 @@
             }
           }
         },
-        "x-ct03-reconciliation-reference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation"
+        "x-ct03-reconciliation-reference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation"
       }
     },
     "/api/courses/{courseId}/membership": {
@@ -1061,7 +1061,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#41-representation"
       }
     },
     "/api/courses/{courseId}/skills": {
@@ -1114,7 +1114,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "requestBody": {
           "required": true,
           "content": {
@@ -1186,7 +1186,7 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "requestBody": {
           "required": true,
           "content": {
@@ -1252,10 +1252,10 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
@@ -1327,10 +1327,10 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
@@ -1397,10 +1397,10 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#42-commands-and-deletion",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
@@ -1469,10 +1469,10 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#43-lesson-mappings",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
@@ -1539,10 +1539,10 @@
             "$ref": "#/components/responses/ProtectedForbidden"
           }
         },
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#43-lesson-mappings",
         "x-frontend-transport": {
           "contractRevision": "CT16-B1-NO-CONTENT-2026-11-09-r1",
-          "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+          "decisionReference": "../decisions/frontend.md#adr005-162-r2-bounded-ct16-no-content-transport-extension",
           "responseMode": "no-content",
           "expectedStatus": 204,
           "returnType": "Promise<void>",
@@ -1617,7 +1617,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#7-ct06-enablement-and-u08"
       },
       "put": {
         "operationId": "replaceCourseAdaptiveSettings",
@@ -1752,7 +1752,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/005-batch-01-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#7-ct06-enablement-and-u08",
         "requestBody": {
           "required": true,
           "content": {
@@ -1809,7 +1809,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
           {
             "in": "path",
@@ -1870,7 +1870,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
           {
             "in": "path",
@@ -1947,7 +1947,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#3-ct22progress",
         "parameters": [
           {"name": "courseId", "in": "query", "required": false, "description": "Optional unique Course UUIDs (1–100). Intersect self ACTIVE/published population before count/order/paging; omitted preserves the full population. CT22-PROGRESS-FILTER-2026-11-29-r1.", "style": "form", "explode": true, "schema": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}},
           {
@@ -2016,7 +2016,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#4-ct22resume--per-course-visit-and-resume",
         "parameters": [
           {
             "in": "path",
@@ -2075,7 +2075,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#4-ct22resume--per-course-visit-and-resume",
         "parameters": [
           {
             "in": "path",
@@ -2143,7 +2143,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#72-bounded-visit-time-schema-and-learner-level-resume-read"
       }
     },
     "/api/instructor/courses": {
@@ -2190,7 +2190,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "query",
@@ -2259,7 +2259,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "requestBody": {
           "required": true,
           "content": {
@@ -2316,7 +2316,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2375,7 +2375,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2446,7 +2446,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2520,7 +2520,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2591,7 +2591,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2671,7 +2671,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2745,7 +2745,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2822,7 +2822,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2890,7 +2890,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -2970,7 +2970,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3050,7 +3050,7 @@
             "$ref": "#/components/responses/Batch2UnsupportedMedia"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3128,7 +3128,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3206,7 +3206,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3293,7 +3293,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3379,7 +3379,7 @@
             "$ref": "#/components/responses/Batch2Unavailable"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#5-ct21authoring",
         "parameters": [
           {
             "in": "path",
@@ -3436,7 +3436,7 @@
             "$ref": "#/components/responses/Batch2Failure"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#93-exact-rest-and-frontend-handoff",
         "requestBody": {
           "required": true,
           "content": {
@@ -3483,7 +3483,7 @@
             "$ref": "#/components/responses/Batch2Failure"
           }
         },
-        "x-approval-reference": "../decisions/006-batch-02-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#93-exact-rest-and-frontend-handoff",
         "requestBody": {
           "required": true,
           "content": {
@@ -3551,7 +3551,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions",
         "requestBody": {
           "required": true,
           "content": {
@@ -3636,7 +3636,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       }
     },
     "/api/courses/{courseId}/questions/{questionId}": {
@@ -3703,7 +3703,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       },
       "put": {
         "operationId": "b3ReplaceUnusedQuestion",
@@ -3771,7 +3771,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions",
         "requestBody": {
           "required": true,
           "content": {
@@ -3849,7 +3849,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#4-ct23questions"
       }
     },
     "/api/courses/{courseId}/quizzes": {
@@ -3907,7 +3907,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition",
         "requestBody": {
           "required": true,
           "content": {
@@ -3992,7 +3992,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       }
     },
     "/api/courses/{courseId}/owned-quizzes": {
@@ -4069,7 +4069,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}": {
@@ -4136,7 +4136,7 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#7-ct23bindings-and-authoring-api"
       },
       "put": {
         "operationId": "b3ReplaceUnusedHiddenQuiz",
@@ -4204,7 +4204,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition",
         "requestBody": {
           "required": true,
           "content": {
@@ -4282,7 +4282,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#5-ct23composition"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/publication": {
@@ -4352,7 +4352,7 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#6-ct23publication",
         "requestBody": {
           "required": true,
           "content": {
@@ -4371,7 +4371,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner; no request body; fixed full membership. Practice/test retakes follow ADR007; diagnostics follow ADR011 §11: no attempt on another Course diagnostic and no submitted attempt on this diagnostic, with active same-quiz resume. Return existing active attempt 200 without timer reset; create next committed number 201. Overdue unsubmitted or diagnostic exposure gate 409. Server UTC microsecond time, captured full membership/order/all-false masks. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4399,7 +4399,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4432,7 +4432,7 @@
             "$ref": "#/components/responses/B3Conflict"
           },
           "200": {
-            "description": "Existing active Attempt; no new timer/number; specification only, NOT IMPLEMENTED.",
+            "description": "Existing active Attempt; no new timer/number; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4447,15 +4447,15 @@
             }
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#8-ct04start"
       },
       "get": {
         "operationId": "b3AttemptHistory",
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner, current Course/Quiz visibility; all own attempts, descending attemptNumber. No key; submittedAt/score null together until submitted. GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4502,7 +4502,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4532,8 +4532,8 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}": {
@@ -4542,7 +4542,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; own captured active/overdue view or immutable result. No key, GET never finalizes. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4579,7 +4579,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4609,8 +4609,8 @@
             "$ref": "#/components/responses/B3Failure"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/attempts/{attemptId}/answers": {
@@ -4619,7 +4619,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full answer replacement; root/Quiz/Attempt locks then server time strictly before expiry. No grade/event. Terminal/overdue 409. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4656,7 +4656,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4689,8 +4689,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#9-ct04submission-and-saved-answers",
         "requestBody": {
           "required": true,
           "content": {
@@ -4709,7 +4709,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 approves synchronous in-transaction event execution, but AS12 and AD13 code are not delivered in this PR. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner full validated answers; strictly before expiry grade/persist atomically. Already submitted returns immutable result, ignores new selections. Overdue unsubmitted 409 accepts no late masks. No automatic mutation retry. ADR011 synchronous in-transaction event execution is implemented through QuizSubmittedEventListener and MasteryUpdateService; exceptions roll back the enclosing Assessment unit. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4746,7 +4746,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Committed JSON outcome; specification only, NOT IMPLEMENTED.",
+            "description": "Committed JSON outcome; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4779,8 +4779,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#9-ct04submission-and-saved-answers",
         "requestBody": {
           "required": true,
           "content": {
@@ -4799,7 +4799,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Self Learner current access; submitted only, active/overdue 409. Per-question correctness, no answer key. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4836,7 +4836,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4869,8 +4869,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/courses/{courseId}/quizzes/{quizId}/owned-attempts/{attemptId}/result": {
@@ -4879,7 +4879,7 @@
         "tags": [
           "Batch 3 contracts"
         ],
-        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented in PR #296 as an Assessment-local capability. AS12 publication and AD13 atomic Adaptive execution remain blocked; this is not integrated US-06, independent acceptance or protected integration.",
+        "description": "Instructor owner of admitted Course; submitted scoped Attempt including hidden Quiz. No learner impersonation/aggregate reporting; result omits keys. ADR007 is normative. Implemented by AS08 (#296), with synchronous AS12 event publication (#302) and AD13 atomic execution (#321) now present on main. Current producer evidence supersedes the historical integration-blocked implementation metadata; independent acceptance, scheduler runtime qualification and protected integration remain separate.",
         "security": [
           {
             "bearerAuth": []
@@ -4916,7 +4916,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only snapshot; specification only, NOT IMPLEMENTED.",
+            "description": "Read-only snapshot; implemented by AS08; independent acceptance and operational qualification remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"
@@ -4949,8 +4949,8 @@
             "$ref": "#/components/responses/B3Conflict"
           }
         },
-        "x-implementation-status": "IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
-        "x-approval-reference": "../decisions/007-batch-03-contract-approvals.md"
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#11-ct04results"
       }
     },
     "/api/instructor/courses/{courseId}/lessons/{lessonId}/file-materials": {
@@ -5024,7 +5024,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5119,7 +5119,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5212,7 +5212,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5307,7 +5307,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5399,7 +5399,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_291",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#11-ct09rest"
       }
     },
     "/api/courses/{courseId}/assignments": {
@@ -5460,7 +5460,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -5546,7 +5546,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/assignments/{assignmentId}": {
@@ -5614,7 +5614,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/assignments/{assignmentId}/submission": {
@@ -5706,7 +5706,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#10-ct10replacement",
         "requestBody": {
           "required": true,
           "content": {
@@ -5795,7 +5795,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments": {
@@ -5872,7 +5872,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}": {
@@ -5939,7 +5939,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       },
       "put": {
         "operationId": "b5ReplaceAssignment",
@@ -6007,7 +6007,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -6087,7 +6087,7 @@
             "$ref": "#/components/responses/B5Failure"
           }
         },
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -6184,7 +6184,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}/submissions/{submissionId}/file": {
@@ -6267,7 +6267,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#12-ct10rest"
       }
     },
     "/api/courses/{courseId}/owned-assignments/{assignmentId}/submissions/{submissionId}/grade": {
@@ -6350,7 +6350,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/010-batch-05-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/010-batch-05-contract-approvals.md#9-ct10grading",
         "requestBody": {
           "required": true,
           "content": {
@@ -6419,7 +6419,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/courses/{courseId}/adaptive-guidance": {
@@ -6478,7 +6478,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/courses/{courseId}/lessons/{lessonId}/practice-recommendation": {
@@ -6545,7 +6545,7 @@
             "$ref": "#/components/responses/B6Failure"
           }
         },
-        "x-approval-reference": "../decisions/013-batch-08-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/013-batch-08-contract-approvals.md#194-ct07-practice-recommendation-2026-11-15-r1--rule-and-rest"
       }
     },
     "/api/me/recommendations": {
@@ -6614,7 +6614,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners": {
@@ -6692,7 +6692,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}": {
@@ -6760,7 +6760,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/mastery-map": {
@@ -6828,7 +6828,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/recommendations": {
@@ -6915,7 +6915,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/instructor/courses/{courseId}/learners/{learnerId}/attempts": {
@@ -7002,7 +7002,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/011-batch-06-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/011-batch-06-contract-approvals.md#15-ct33rest"
       }
     },
     "/api/me/notifications": {
@@ -7073,7 +7073,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/unread-count": {
@@ -7113,7 +7113,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/{notificationId}/read": {
@@ -7169,7 +7169,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/me/notifications/read-all": {
@@ -7209,7 +7209,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#42-ct11read"
       }
     },
     "/api/lessons/{lessonId}/discussion": {
@@ -7287,7 +7287,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest"
       },
       "post": {
         "operationId": "b7CreateLessonDiscussionPost",
@@ -7347,7 +7347,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7418,7 +7418,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7498,7 +7498,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#65-ct30rest",
         "requestBody": {
           "required": true,
           "content": {
@@ -7635,7 +7635,7 @@
             "$ref": "#/components/responses/B7Failure"
           }
         },
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#73-ct31read"
       }
     },
     "/api/admin/users": {
@@ -7731,7 +7731,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#103-ct12rest"
       }
     },
     "/api/admin/users/{userId}/role": {
@@ -7796,7 +7796,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
           "content": {
@@ -7871,7 +7871,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#101-ct12user",
         "requestBody": {
           "required": true,
           "content": {
@@ -7965,7 +7965,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_312",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#102-ct12course"
       }
     },
     "/api/admin/courses/{courseId}/publication": {
@@ -8027,7 +8027,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED_IN_PR_312",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#102-ct12course",
         "requestBody": {
           "required": true,
           "content": {
@@ -8116,7 +8116,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#111-ct32queue"
       }
     },
     "/api/admin/content-reports/{reportId}/decision": {
@@ -8181,7 +8181,7 @@
           }
         },
         "x-implementation-status": "IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md",
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#112-ct32hide",
         "requestBody": {
           "required": true,
           "content": {
@@ -8257,7 +8257,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
     },
     "/api/admin/metrics/courses/{courseId}": {
@@ -8316,7 +8316,7 @@
           }
         },
         "x-implementation-status": "APPROVED_NOT_IMPLEMENTED",
-        "x-approval-reference": "../decisions/012-batch-07-contract-approvals.md"
+        "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
     }
   },
@@ -13414,7 +13414,7 @@
   ],
   "x-ct01-completion-proposal": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/001-modular-monolith-module-boundaries.md#11-ct01-completion-proposal--pending-authoritative-integration",
+    "decisionReference": "../decisions/authentication.md#adr001-11-ct01-approved-technical-contract--protected-integration-pending",
     "selectionAuthority": "Project Leader @chi-thanh-nguyen instruction CodeMastery — Complete CT01/CT03 Technical Approval Under Explicit Leader Delegation, 2026-10-21; Codex independently approves CT01-owned decisions. No manual GitHub review or implementation authority.",
     "unchangedBaseline": "ADR002 CT01.core, CT16.minimum, CT18.minimum and CT38.core",
     "approvalGates": [
@@ -13486,17 +13486,17 @@
     "approvalDate": "2026-10-21",
     "timezone": "Asia/Ho_Chi_Minh",
     "effectiveOnMain": true,
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md); effectiveOnMain was false until 2026-11-08"
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered); effectiveOnMain was false until 2026-11-08"
   },
   "x-ct03-access-proposal": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/001-modular-monolith-module-boundaries.md#12-ct03-access-and-consumer-contract-reconciliation",
+    "decisionReference": "../decisions/course.md#adr001-12-ct03-access-and-consumer-contract-reconciliation",
     "approvalDisposition": "LEADER_APPROVED",
     "contractRevision": "CT03-2026-10-21-r1",
     "approvalDate": "2026-10-21",
     "timezone": "Asia/Ho_Chi_Minh",
     "effectiveOnMain": true,
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md); effectiveOnMain was false until 2026-11-08",
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered); effectiveOnMain was false until 2026-11-08",
     "authority": "Project Leader @chi-thanh-nguyen instruction CodeMastery — Complete CT01/CT03 Technical Approval Under Explicit Leader Delegation; Codex approves CT03-owned scope only.",
     "scope": "ADR001 section 12: learning/ownership/visibility/ancestry predicates, seven assertions, U03/U04 Course-side bindings and U07 authorization. Public catalogue and REST DTOs unchanged.",
     "u04Resolution": "Existing CourseAccessService.requireLessonReadAccess(UUID lessonId), void; Course privately derives ancestry. No new structural lookup or schema field. Exact concealment/error behavior in ADR001 section 12.4.",
@@ -13507,19 +13507,19 @@
     ],
     "batch1Amendment": {
       "contractRevision": "CT03-B1-2026-11-08-r2",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-amendments-prerequisites-and-compatibility",
       "approvalDisposition": "DELEGATED_APPROVED",
       "effectiveOnMain": false,
       "scope": "U07 structural/no-extra-read prerequisite technically resolved; bounded Course structure/guard/settings boundaries added. Original seven assertions, U03/U04 and access/error policy unchanged. New PR integration pending.",
-      "focusedCorrectionReference": "../decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026",
+      "focusedCorrectionReference": "../decisions/adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026",
       "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #228 merged ADR005 into main as 81806fc on 9 November 2026 with no approving review recorded; the effectiveOnMain/integrationStatus values in this object are the historical preparation state. Independent review remains outstanding."
     }
   },
   "x-fe07-delegated-approval": {
     "revision": "FE07-2026-10-27-r1",
     "status": "LEADER_APPROVED",
-    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (docs/decisions/004-leader-approval-of-delegated-records.md)",
-    "reference": "../decisions/002-interim-delegated-contracts.md#fe07-full-implementation--delegated-approval-27-october-2026",
+    "effectivenessRecord": "LEADER-APPROVED-2026-11-08-r1 (https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/004-leader-approval-of-delegated-records.md#records-covered)",
+    "reference": "../decisions/course.md#adr002-fe07-full-implementation--delegated-approval-27-october-2026",
     "scope": [
       "CT22.membership",
       "CT21.FE07 catalogue extension",
@@ -13535,7 +13535,7 @@
   },
   "x-batch-01-contract-approval": {
     "status": "DELEGATED_APPROVED",
-    "decisionReference": "../decisions/005-batch-01-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/005-batch-01-contract-approvals.md#2-checkpoint-dispositions-and-dependency-order",
     "approvalDate": "2026-11-08",
     "timezone": "Asia/Ho_Chi_Minh",
     "authority": "Codex independently selected and technically approved under explicit Project Leader Batch 1 delegation; no personal Leader/module review implied.",
@@ -13568,7 +13568,7 @@
     "focusedCorrection": {
       "status": "DELEGATED_APPROVED",
       "authority": "Project Leader explicit PR #228 Focused Technical Corrections & Revalidation; independently selected by Codex.",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md#13-focused-f1f4-amendments--8-november-2026",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-focused-f1f4-amendments--8-november-2026",
       "approvalDate": "2026-11-08",
       "effectiveOnMain": false,
       "currentRevisions": [
@@ -13587,7 +13587,7 @@
       "implementationStatus": "APPROVED_NOT_IMPLEMENTED",
       "httpValidatorCorrection": {
         "revision": "CT06-ENABLEMENT-N1-2026-11-08-r1",
-        "decisionReference": "../decisions/005-batch-01-contract-approvals.md#15-n1-http-validator-correction",
+        "decisionReference": "../decisions/adaptive-learning.md#adr005-settings-put-validator-correction",
         "scope": "Preserves CT06.enablement r2 approval provenance. Only GET emits a strong ETag; successful canonicalizing PUT emits no validator and clients GET again before another update. If-Match, wire fields, failure mappings and other approvals are unchanged.",
         "effectiveOnMain": false
       }
@@ -13596,7 +13596,7 @@
       "status": "DELEGATED_APPROVED",
       "approvalDate": "2026-11-09",
       "authority": "Codex independently selected under Project Leader explicit Resolve Independent Review Findings in PR #228 instruction; no personal Leader/module review implied.",
-      "decisionReference": "../decisions/005-batch-01-contract-approvals.md#16-r1r3-independent-review-corrections--9-november-2026",
+      "decisionReference": "../decisions/adaptive-learning.md#adr005-r1r3-independent-review-corrections--9-november-2026",
       "revisions": [
         "CT06-ENABLEMENT-R1-2026-11-09-r1",
         "CT18-B1-ERRORS-2026-11-09-r3",
@@ -13610,7 +13610,7 @@
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #228 merged ADR005 into main as 81806fc on 9 November 2026 with no approving review recorded; the effectiveOnMain/integrationStatus values in this object are the historical preparation state. Independent review remains outstanding."
   },
   "x-batch-02-contracts": {
-    "decisionReference": "../decisions/006-batch-02-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/006-batch-02-contract-approvals.md#2-checkpoint-dispositions-and-approval-order",
     "status": "DELEGATED_APPROVED",
     "implementation": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_239",
     "checkpoints": [
@@ -13634,9 +13634,9 @@
     ]
   },
   "x-batch-03-contracts": {
-    "decisionReference": "../decisions/007-batch-03-contract-approvals.md",
+    "decisionReference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/007-batch-03-contract-approvals.md#2-inventory-dependency-order-and-dispositions",
     "status": "DELEGATED_APPROVED",
-    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED_IN_PR_296_INTEGRATION_BLOCKED",
+    "implementation": "SELECTED_CT04_OPERATIONS_IMPLEMENTED",
     "checkpoints": [
       "CT23.questions",
       "CT23.composition",
@@ -13656,8 +13656,8 @@
     "retainedGates": [
       "Independent review, required CI and protected integration",
       "AS08 implementation authorized in PR #296; independent acceptance and downstream consumers remain separate",
-      "CT08.execution and CT22.atomic approved by ADR011; AS12 publication and AD13 runtime integration remain absent",
-      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10/AD13 initialization and guidance remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
+      "CT08.execution and CT22.atomic approved by ADR011; AS12 synchronous publication (#302), AD13 atomic execution (#321) and AD10 initialization (#321) have implementations. Independent configured-Adaptive qualification and Leader risk acceptance remain separate",
+      "CT25 approved in ADR011: Assessment start and quiz projection implemented in PR #296; AD10 initialization (#321), AD13 execution (#321) and AD16 guidance have implementations; independent acceptance and downstream diagnostic UI remain separate. CT28 approved in ADR012; no quiz-result Interaction consumer is implemented here",
       "Configuration values and scheduler/deadline/privilege qualification"
     ],
     "currentStateCorrection": "Current-state correction, 15 November 2026 (ADR012 §20 F7-15): PR #230 merged ADR007 as 3eeacc8 on 9 November 2026. The retained gate naming CT08.execution/failure/verification-plan and CT22.atomic as pending is historical: ADR011 approved them (PR #236, c80fda9). CT25 is approved in ADR011 and CT28 in ADR012 (PR #244, open). No approving review is recorded for these merges."

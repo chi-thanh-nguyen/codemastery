@@ -116,7 +116,9 @@ export function useAdminCourses() {
             if (!isCurrent()) return;
             const problem = failure(error);
             if (problem.status === 403) { setDenied(); setNotice(null); }
-            else if (problem.status === 401) setNotice({ severity: 'error', message: 'Your session ended. Sign in again to continue.' });
+            // A current-bearer 401 already ended the provider session. If still
+            // current, only this old-bearer request failed; keep the live session.
+            else if (problem.status === 401) setNotice({ severity: 'error', message: problem.message });
             else if (problem.kind === 'network' || problem.kind === 'protocol' || problem.kind === 'unknown-outcome' || problem.kind === 'cancelled' || (problem.status ?? 0) >= 500) {
                 setNotice({ severity: 'warning', message: 'The hide outcome could not be confirmed. Review the refreshed courses before deciding whether to hide again. A missing row does not confirm that the course was hidden.' });
             } else setNotice({ severity: 'error', message: problem.status === 404 ? 'This course is no longer available. Review the refreshed courses.' : 'The course could not be hidden. Review the refreshed courses before trying again.' });
