@@ -23,16 +23,24 @@ refused() {  # label substring command...
 }
 
 echo "== disposable SSH host"
-docker build -q -t "${image}" - >/dev/null <<'DOCKERFILE'
+build_status=0
+# Keep package-fetch diagnostics on failure without flooding successful CI logs.
+docker build --progress=plain -t "${image}" - >"${work}/build.log" 2>&1 <<'DOCKERFILE' || build_status=$?
 FROM ubuntu:24.04
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      openssh-server sudo python3 git ca-certificates openssl >/dev/null && rm -rf /var/lib/apt/lists/* \
+RUN apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+      openssh-server sudo python3 git ca-certificates openssl && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/cmdeploy --shell /bin/sh cmdeploy && passwd -l cmdeploy \
  && useradd --create-home --shell /bin/bash opsuser && passwd -l opsuser \
  && printf 'opsuser ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/opsuser && chmod 0440 /etc/sudoers.d/opsuser \
  && mkdir -p /run/sshd && printf 'Port 2222\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/test.conf
 CMD ["/usr/sbin/sshd", "-D", "-e"]
 DOCKERFILE
+if [[ "${build_status}" -ne 0 ]]; then
+  echo "SSH fixture image build failed (exit ${build_status}):" >&2
+  cat "${work}/build.log" >&2
+  exit "${build_status}"
+fi
 docker run -d --name "${name}" -p 127.0.0.1::2222 "${image}" sh -c 'ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e' >/dev/null
 port="$(docker port "${name}" 2222/tcp | head -1 | sed 's/.*://')"
 docker cp infrastructure/vm/host/codemastery-ops "${name}:/usr/local/sbin/codemastery-ops"

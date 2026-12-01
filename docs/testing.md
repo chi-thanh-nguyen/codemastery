@@ -879,8 +879,11 @@ and equal-tree CodeQL fallback only within its approved scope. Malformed newer
 candidates cannot admit stale success. Admission verifies trusted tooling separately
 from product source before executing repository code. SSH/recovery tests preserve
 writer exclusion, interrupted evidence, full PostgreSQL plus same-image MinIO
-restore receipts and qualified publication/readback. Synthetic signed OIDC fixtures,
-cloud doubles and image scans do not establish actual GitHub identity, VM/Blob/NSG/
+restore receipts and qualified publication/readback. The SSH host fixture retries
+APT fetches a bounded number of times, rejects incomplete index updates and emits
+the captured image-build log on failure while preserving the build exit status.
+Synthetic signed OIDC fixtures, cloud doubles and image scans do not establish
+actual GitHub identity, VM/Blob/NSG/
 ACME/Keychain/reboot behavior, runtime advisory reachability or measured RPO/RTO.
 
 <a id="authorized-interim-verification-contracts"></a>

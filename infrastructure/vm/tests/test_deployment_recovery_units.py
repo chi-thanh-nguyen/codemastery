@@ -88,6 +88,47 @@ class FixtureResourceNames(unittest.TestCase):
                     self.assertEqual(result, prefix + checksum)
 
 
+class SshFixtureBuildDiagnostics(unittest.TestCase):
+    def run_fixture(self, build_status):
+        with tempfile.TemporaryDirectory() as temp:
+            docker = os.path.join(temp, "docker")
+            calls = os.path.join(temp, "calls")
+            with open(docker, "w") as stub:
+                stub.write("#!/usr/bin/env bash\n"
+                           'printf "%s\\n" "$1" >> "$FIXTURE_CALLS"\n'
+                           'if [[ "$1" == build ]]; then\n'
+                           '  cat >/dev/null\n'
+                           '  echo "APT diagnostic witness" >&2\n'
+                           '  exit "$FIXTURE_BUILD_STATUS"\n'
+                           'fi\n'
+                           'if [[ "$1" == run ]]; then exit 23; fi\n')
+            os.chmod(docker, 0o700)
+            result = subprocess.run(
+                ["bash", "infrastructure/vm/tests/test-ssh-deployment-gates.sh"],
+                cwd=ROOT, capture_output=True, text=True,
+                env={**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"],
+                     "FIXTURE_CALLS": calls,
+                     "FIXTURE_BUILD_STATUS": str(build_status)},
+            )
+            with open(calls) as log:
+                commands = log.read().splitlines()
+            return result, commands
+
+    def test_failed_build_keeps_diagnostics_and_status_and_never_starts_ssh(self):
+        result, commands = self.run_fixture(100)
+        self.assertEqual(result.returncode, 100)
+        self.assertIn("SSH fixture image build failed (exit 100)", result.stderr)
+        self.assertIn("APT diagnostic witness", result.stderr)
+        self.assertNotIn("run", commands)
+        self.assertIn("rm", commands)  # EXIT cleanup still runs after printing the log.
+
+    def test_successful_build_stays_quiet_and_continues_to_container_start(self):
+        result, commands = self.run_fixture(0)
+        self.assertEqual(result.returncode, 23)  # Deliberate stop at the next Docker operation.
+        self.assertIn("run", commands)
+        self.assertNotIn("APT diagnostic witness", result.stdout + result.stderr)
+
+
 class FlywayAndCompatibility(unittest.TestCase):
     def setUp(self):
         self.migrations = ops.release_migrations(release_inventory(), ROOT)
