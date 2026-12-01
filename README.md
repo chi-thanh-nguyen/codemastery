@@ -228,7 +228,11 @@ regressions, runtime privileges and the author audit ([PR #297](https://github.c
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor
-disclosed Claude assistance for the original listener/unit-test work.
+disclosed Claude assistance for the original listener/unit-test work. For reporting,
+Codex assisted IN12 remediation, bounded owner-query binding, PostgreSQL/security
+regressions and the author audit
+([PR #333](https://github.com/chi-thanh-nguyen/codemastery/pull/333)); the original
+metrics implementation disclosed Claude assistance.
 
 **Anthropic Claude Code** assisted with DP01 HTTPS ingress, MinIO initialization,
 qualification and artifact review; the [UI/UX specification](DESIGN.md) (r1–r6,
