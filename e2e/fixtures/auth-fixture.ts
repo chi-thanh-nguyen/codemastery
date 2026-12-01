@@ -6,7 +6,7 @@
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Response } from '@playwright/test';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { acquireCatalogueLock, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
+import { acquireCatalogueLock, fixtureRelativePopulation, JOURNEY_TITLE_PREFIX, learningRequestAccess, OwnedCourses, runWithCleanup } from './catalogue-isolation.mjs';
 
 export interface Account { email: string; password: string; displayName: string }
 
@@ -31,7 +31,20 @@ export const fixture = {
     longTitle: 'W'.repeat(100),
     longDescription: 'D'.repeat(500),
     publishedCount: 21,
+    /** Catalogue page 1 in title order (`COLLATE "C"`): Course 02–20, then the primary Course; page 2 starts with longTitle. */
+    firstPageTitles: [...Array.from({ length: 19 }, (_, n) => `Course ${String(n + 2).padStart(2, '0')}`), 'E2E Programming Foundations'],
 };
+
+/**
+ * ADR013 §7.2 (CT19-FIXTURES r2) journey Course title: the `~E2E Journey ` prefix and the case ID, plus a unique
+ * suffix so every test and browser project owns its own Course. Journey Courses sort after every catalogue-fixture
+ * title, must not contain `foundations` in any letter case and have no prerequisite description.
+ */
+export function journeyTitle(caseId: string) {
+    const title = `${JOURNEY_TITLE_PREFIX}${caseId} ${randomUUID()}`;
+    if (/foundations/i.test(title)) throw new Error('Journey Course titles must not match the catalogue fixture search');
+    return title;
+}
 
 export function newAccount(label = 'Learner'): Account {
     return { email: `e2e-${label.toLowerCase()}-${randomUUID()}@example.test`, password: `Learn-${randomBytes(9).toString('hex')}!`, displayName: `E2E ${label} ${randomBytes(2).toString('hex')}` };
@@ -168,13 +181,12 @@ export const test = base.extend<{ learner: Account; catalogue: CatalogueFixture 
         const mode = info.tags.includes('@catalogue-writer') ? 'write'
             : info.tags.includes('@catalogue-reader') ? 'read' : null;
         const owned = new OwnedCourses();
-        const populations: { phase: string; totalElements: number }[] = [];
+        const populations: { phase: string; fixtureRelative: number }[] = [];
+        // Exact population invariants exclude CT19/CT35 journey Courses, which are published without this lock (ADR013 §7.2).
         const measure = async (phase: string) => {
-            const response = await request.get(new URL('/api/courses?size=100', target.api).href);
-            expect(response.status()).toBe(200);
-            const { totalElements } = await response.json();
-            populations.push({ phase, totalElements });
-            return totalElements;
+            const fixtureRelative: number = await fixtureRelativePopulation(request, target.api);
+            populations.push({ phase, fixtureRelative });
+            return fixtureRelative;
         };
         const release = mode && target.fixture ? await acquireCatalogueLock(process.env.E2E_CATALOGUE_LOCK, mode) : async () => {};
         await runWithCleanup(

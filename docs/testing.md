@@ -247,11 +247,11 @@ The [configuration](../e2e/playwright.config.ts) defines desktop Chromium, Firef
 and WebKit plus Pixel 7 Chromium and iPhone 14 WebKit, with no retries. Defaults
 are a per-run disposable backend/PostgreSQL/MinIO, exact built image IDs, a private
 network, generated synthetic accounts/secrets and a production frontend build.
-Tests cover implemented learner reading/progress/Q&A, Instructor authoring,
-submission/grading, Admin Courses/Reports and FE10 quiz journeys in their specs.
-[`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts) covers the FE12/S9
-diagnostic-to-mastery journey, committed mastery/progress/guidance transitions,
-native graph interaction, responsive/theme behavior and lookup-free cold results.
+Tests implement CT19 L-A1–L-A5 and L-N1–L-N4 in `learner-flow.spec.ts`, alongside
+Instructor authoring, submission/grading, Admin Courses/Reports and FE10 quiz
+journeys in their owning specs. [`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts)
+covers the FE12/S9 diagnostic-to-mastery journey, committed mastery/progress/guidance
+transitions, native graph interaction, responsive/theme behavior and lookup-free cold results.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 
 `npm test` and `test:chromium` enter [lifecycle.py](../e2e/fixtures/lifecycle.py)
@@ -274,13 +274,54 @@ or delete temporary builds while a writer may live. Exit 2 means another owner;
 record and use `stack:down`; explicit manual reconciliation is needed for states
 its recovery cannot resolve.
 
-Shared catalogue readers take the run-owned shared file lock; temporary publishers
-hold its exclusive lock through cleanup. Track each owned Course immediately after
-creation, hide every owned Course and prove both concealed detail and absence from
-all validated catalogue pages before releasing the lock. Cleanup attempts all owned
-resources and retains original plus cleanup failures. Worker-pipe death releases the
-kernel lock; there is no age-based takeover. See
-[catalogue isolation](../e2e/fixtures/catalogue-isolation.mjs).
+**Shared catalogue isolation.** `@catalogue-reader` cases take the run-owned
+shared kernel lock; non-journey `@catalogue-writer` publishers retain exclusivity
+through cleanup. Register each Course immediately with
+`catalogue.track(id, ownerHeaders)` and call `catalogue.recordPopulation()` after
+publication. Owned titles must sort before `~E2E Journey ` under `COLLATE "C"`.
+CT19/CT35 Journey Courses instead follow
+[ADR013 §7.2](decisions/verification-and-evaluation.md#adr013-72-ct19fixtures):
+publish without that lock or per-Course cleanup, use the required prefix, exclude
+`foundations` from title/description and leave prerequisite text null.
+
+Exact population checks apply to the stable non-journey prefix. Journey Courses
+may interleave within the growing suffix; they need not append in publication
+order. The `catalogue-population` attachment records `fixtureRelative`. Scans
+validate pagination, identities and title/UUID order, reject observed decreases,
+and permit repeated Journey identities only with intervening growth and the same
+title. They inspect the initial page bound (at most 1000 pages), with a 30-second
+scan budget and reads capped at 10 seconds. Additional suffix pages cannot conceal
+a prefix-owned Course; this is not an atomic or global snapshot of that suffix.
+
+Cleanup hides each registered Course through its owner API, verifies public 404,
+and excludes all IDs hidden so far from every scanned row regardless of title.
+Rows shifted beyond the initial page range are outside that scan. Non-journey
+identities and titles are preserved except those hidden. Cleanup attempts all
+resources and retains baseline, original, cleanup, reporting and lock-release
+failures. Worker-pipe death releases the kernel lock; there is no age-based
+takeover. External targets acquire no lock and run no cleanup. See
+[catalogue isolation](../e2e/fixtures/catalogue-isolation.mjs) and its
+[regressions](../e2e/fixtures/catalogue-isolation.test.mjs).
+
+**CT19 oracle maintenance.** Preserve the
+[selected scope](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20)
+and later session/authoring regressions. Resume targets a visited Lesson distinct
+from the first/completed and canonical-next Lessons. Quiz persistence and results
+cover every expected question identity and option vector, partial multiple-choice
+is incorrect, and the timer follows the actual attempt deadline. Assignment checks
+a generated PDF, a protected byte-identical storage round trip, the opaque grading
+precondition and event-derived notification. Q&A checks the exact parent/reply and
+report target, receipt and reply-derived notification. Case inputs belong to
+[setup](setup.md#disposable-e2e-storage); execution/review evidence stays in
+[PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266).
+
+**Unresolved catalogue contract wording.** ADR013 §7.2 still requires page 2 to
+use the same `N` as page 1; PR #266 D-02 instead checks each render's own total,
+with page 2's total no smaller, because Journey publication may occur between
+reads. That PR-specific decision is not a formal supersession; explicit scoped
+contract disposition remains required. Exact fixture order, search/filter and
+hidden-resource oracles are retained. Documentation and author evidence do not
+establish independent acceptance or CT20.F evidence on the exact release commit.
 
 The optional harness rejects empty, unmatched and metadata-only selections with
 exit 1 and zero substantive passes. Attach `pageerror` observation before every
@@ -364,11 +405,9 @@ Integrated profile reproducibility, formal QA, human AT, physical-device,
 deployed HTTPS/external access, exact production-image admission and operational
 recovery still require their own evidence.
 
-The CT19 fixture discrepancy also remains: the disposable stack configures
-`STORAGE_BUCKET=codemastery` and inherits the backend's 20MB upload limit, while
-[ADR013 §7.3](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20) specifies `codemastery-e2e` and 1MB. Successful existing browser cases
-do not establish conformance to those two fixture inputs. This documentation
-reconciliation changes no runtime/test configuration.
+CT19's bucket and explicit upload-limit inputs are reconciled in the shared
+fixture; [setup](setup.md#disposable-e2e-storage) owns their current values.
+That configuration change alone does not establish full CT19/QA08 acceptance.
 
 ## Maintaining verification documentation
 
