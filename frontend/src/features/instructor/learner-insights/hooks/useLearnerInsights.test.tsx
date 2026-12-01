@@ -160,3 +160,34 @@ it('captures a generation rather than consulting the live AuthProvider getter fo
     liveGeneration = 2;
     expect(options.isCurrent?.()).toBe(false);
 });
+
+it.each(['success', 'failure', 'settled'] as const)('a suspended retry cannot revive its retired owner on an unrelated commit (%s)', async outcome => {
+    const old = deferred<string>(), next = deferred<string>(), never = new Promise<void>(() => {});
+    const load = vi.fn((_options: InsightsRequestOptions) => old.promise).mockReturnValueOnce(old.promise).mockReturnValue(next.promise);
+    if (outcome === 'settled') old.resolve('Previously loaded');
+    let retry!: () => void, tick!: () => void, unblock!: () => void;
+    let speculative = 0;
+    function Read({ blocked }: { blocked: boolean }) {
+        const read = useInsightRead('same-scope', load); retry = read.reload;
+        if (blocked) { speculative++; throw never; }
+        return <output>{read.loading ? 'Loading' : read.error ? 'Error' : read.data}</output>;
+    }
+    function App() {
+        const [blocked, setBlocked] = useState(false), [count, setCount] = useState(0);
+        tick = () => setCount(c => c + 1); unblock = () => setBlocked(false);
+        return <><span>{count}</span><button onClick={() => startTransition(() => { retry(); setBlocked(true); })}>Retry</button><Suspense fallback="Fallback"><Read blocked={blocked} /></Suspense></>;
+    }
+    await act(async () => root.render(<StrictMode><AuthContext.Provider value={auth}><App /></AuthContext.Provider></StrictMode>));
+    expect(load).toHaveBeenCalledTimes(1); const options = load.mock.calls[0][0];
+    if (outcome === 'settled') expect(host.querySelector('output')?.textContent).toBe('Previously loaded');
+    await act(async () => host.querySelector('button')!.click());
+    expect(speculative).toBeGreaterThan(0); expect(options.isCurrent?.()).toBe(false);
+    await act(async () => tick());
+    expect.soft(options.isCurrent?.(), 'retry revocation survives a commit of the old view').toBe(false);
+    await act(async () => outcome === 'failure' ? old.reject(new Error('OBSOLETE')) : old.resolve('OBSOLETE'));
+    expect.soft(host.querySelector('output')?.textContent).toBe('Loading');
+    await act(async () => unblock());
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve('Fresh'));
+    expect(host.querySelector('output')?.textContent).toBe('Fresh');
+});

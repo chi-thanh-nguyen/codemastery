@@ -308,6 +308,14 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
             const label = node.parentElement!.querySelector('.cm-tabular')!.getBoundingClientRect();
             return label.left >= bounds.left && label.right <= bounds.right;
         }), `Progress text remains inside its cell at ${width}px`).toBe(true);
+        if (width < 600) {
+            const masteryCell = page.locator('main dd').filter({ has: page.getByText('Unknown', { exact: true }) });
+            await expect(masteryCell.locator('.cm-tabular')).toHaveCount(4);
+            expect(await masteryCell.locator('.cm-tabular, [data-tone]').evaluateAll(nodes => nodes.every(node => {
+                const cell = node.closest('dd')!.getBoundingClientRect(), bounds = node.getBoundingClientRect();
+                return bounds.left >= cell.left && bounds.right <= cell.right;
+            })), `Mastery states and counts remain inside their cell at ${width}px`).toBe(true);
+        }
         const activeTab = page.getByRole('button', { name: 'Learners', exact: true });
         await expect.poll(() => activeTab.evaluate(node => {
             const target = node.getBoundingClientRect(), track = node.parentElement!.getBoundingClientRect();

@@ -17,11 +17,11 @@ export function useInsightRead<T>(key: string | null, load: (options: InsightsRe
     const generation = auth.generation;
     const identity = auth.isAuthenticated && auth.user?.role === 'Instructor' && key !== null ? `${generation}|${key}` : null;
     const [revision, setRevision] = useState(0);
-    const owner = useMemo(() => ({ identity, revision }), [identity, revision]);
+    const owner = useMemo(() => ({ identity, revision, retired: false }), [identity, revision]);
     const latest = useRef<{ owner: typeof owner; load: typeof load } | null>(null);
     // Only a committed render may change request ownership or the loader. A suspended
     // transition still masks its own data without retiring the view left on screen.
-    useLayoutEffect(() => { latest.current = { owner, load }; });
+    useLayoutEffect(() => { latest.current = owner.retired ? null : { owner, load }; });
     useLayoutEffect(() => () => {
         if (latest.current?.owner === owner) latest.current = null;
     }, [owner]);
@@ -42,8 +42,14 @@ export function useInsightRead<T>(key: string | null, load: (options: InsightsRe
         });
         return () => { live = false; controller.abort(); };
     }, [identity, owner, generation, auth.isCurrent]);
-    const matches = identity !== null && state?.owner === owner;
-    const reload = useCallback(() => { latest.current = null; setRevision(r => r + 1); }, []);
+    const matches = identity !== null && !owner.retired && state?.owner === owner;
+    const reload = useCallback(() => {
+        // A suspended retry may leave this view committed. Its later layout effects
+        // must never republish the operation that the retry already revoked.
+        if (latest.current) latest.current.owner.retired = true;
+        latest.current = null;
+        setRevision(r => r + 1);
+    }, []);
     return { data: matches ? state.data ?? null : null, error: matches ? state.error ?? null : null,
         loading: identity !== null && !matches, reload };
 }

@@ -15,7 +15,8 @@ export function LearnerTable({ rows, onOpen, sort }: { rows: LearnerRow[]; onOpe
 
 /** Live S22 Learner Table (DESIGN.md r12): Membership pill, Progress, Mastery counts, Latest recommendation (no Latest score column). */
 export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerRow[]; onOpen: (id: string) => void; learnerHref?: (id: string) => string }) {
-    return (
+    // Reserve space for both the label and the mastery values in stacked rows.
+    return <Box sx={{ '& dl': { gridTemplateColumns: 'minmax(96px, 1fr) minmax(0, 1fr)' }, '& dt': { overflowWrap: 'anywhere' } }}>
         <DataTable
             label="Learners"
             rows={rows}
@@ -62,9 +63,9 @@ export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerR
                     render: (row) => (
                         <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
                             {masteryOrder.map((state) => (
-                                <Box key={state} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                                <Box key={state} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', maxWidth: '100%' }}>
                                     <MasteryTag state={state} />
-                                    <span className="cm-tabular">{row.mastery[state]}</span>
+                                    <Box component="span" className="cm-tabular" sx={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>{row.mastery[state]}</Box>
                                 </Box>
                             ))}
                         </Box>
@@ -98,5 +99,5 @@ export function LiveLearnerTable({ rows, onOpen, learnerHref }: { rows: LearnerR
                 </Box>
             </Tooltip> : <CircleAction label={`Open ${row.name}`} icon="arrow-right" variant="ink" onClick={() => onOpen(row.id)} />}
         />
-    );
+    </Box>;
 }
