@@ -358,11 +358,13 @@ dependencies, runs lifecycle regressions and all five projects with one worker,
 external target/image/account overrides unset and the owned disposable stack.
 Its separate `always()` recovery step also fails the job when cleanup is incomplete;
 only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 40-minute budget within the 125-minute job; explicit steps
-sum to 113 minutes with 12 minutes of outer margin. It includes source-free
+cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
+sum to 128 minutes with 12 minutes of outer margin. It includes source-free
 Maven dependency-layer preparation and explicitly enables quiz auto-submit.
 The eight-minute always-run recovery and two-minute summary remain bounded.
-Configured budgets do not establish performance guarantees or cure assertion failures.
+The suite budget includes stack setup and the complete single-worker inventory,
+with headroom for runner/build variance. Per-test limits and zero retries remain
+unchanged. Configured budgets do not establish performance guarantees or cure assertion failures.
 
 [CI VM](../.github/workflows/ci-vm.yml) has seven jobs: deployment script;
 PostgreSQL and containment; real-backend runtime privileges; containerd image
