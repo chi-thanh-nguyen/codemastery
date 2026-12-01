@@ -488,6 +488,27 @@ downloads expose `Content-Disposition`; files pass through authorized backend
 operations, never a public storage URL. Submission version tokens retain their
 exact timestamp text, including microseconds.
 
+### Disposable E2E storage
+
+The [shared fixture](../e2e/fixtures/local-stack.ts) uses the Compose-pinned MinIO
+and initializer images on each run's private network, without host storage ports.
+The unchanged initializer provisions `STORAGE_BUCKET=codemastery-e2e` in
+`STORAGE_REGION=us-east-1`; the backend uses those values plus
+`STORAGE_ENDPOINT=http://minio:9000`, `STORAGE_PATH_STYLE_ACCESS=true` and explicit
+`MAX_UPLOAD_SIZE=1MB`, as required by
+[CT19 fixtures](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20).
+These are disposable case values, not production policy or a change to the
+application's `20MB` fallback.
+
+Root and application credentials are generated separately and passed through the
+environment; the backend receives only the application identity and starts after
+successful initialization. Backend failure diagnostics redact generated database,
+JWT and storage credentials. The run inventory and recovery own both containers
+and their anonymous volumes. External-target mode provisions no storage and skips
+fixture-dependent cases. [Testing](testing.md#browser-harness-and-e2e-suite) owns
+commands, isolation and acceptance limits; revision-specific evidence stays in
+[PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266).
+
 ### Optional password recovery
 
 AU07 activates delivery only with valid SMTP host/user/password, a bare sender
@@ -624,14 +645,6 @@ execution, and a historical successful rerun does not erase an earlier failure.
 | Sign-in/restore is refused from another local URL | Match the exact frontend origin with CORS/trusted-origin configuration; localhost and 127.0.0.1 are distinct |
 | Wrapper fails before Maven starts | Check committed URL/pins/newlines and required checksum tooling; do not remove integrity declarations |
 | Browser or Docker lifecycle cannot establish ownership | Preserve inventory/resources and follow `npm run stack:down` and the testing recovery protocol; never force a complete record |
-
-One known acceptance discrepancy remains: [ADR013 §7.3](decisions/verification-and-evaluation.md#adr013-ct19--learner-e2e-suite-f20) specifies CT19 L-N3 fixtures
-with bucket `codemastery-e2e` and explicit `MAX_UPLOAD_SIZE=1MB`, while the integrated
-shared fixture uses `codemastery` and the application fallback 20MB. Source reconciliation at `490f7bf` confirms both actual values remain unchanged;
-no scoped supersession was found. IN08 and FE10 fixture changes supply scheduler
-inputs and do not resolve this separate bucket/upload discrepancy. This guide documents the actual local
-configuration and does not amend CT19 or claim learner-file E2E acceptance;
-fixture/CT19 owners must reconcile that gate.
 
 ## Technical records
 
