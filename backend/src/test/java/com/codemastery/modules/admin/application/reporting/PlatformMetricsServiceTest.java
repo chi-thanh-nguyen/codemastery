@@ -58,12 +58,14 @@ class PlatformMetricsServiceTest {
     private MasteryQueryService mastery;
     @Mock
     private UserAccountService identities;
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactions;
 
     private PlatformMetricsService service;
 
     @BeforeEach
     void setUp() {
-        service = new PlatformMetricsService(enrollments, attempts, mastery, identities);
+        service = new PlatformMetricsService(enrollments, attempts, mastery, identities, transactions);
     }
 
     private void signedInAs(IdentityRole role) {
@@ -84,7 +86,7 @@ class PlatformMetricsServiceTest {
 
         assertThrows(AccessDeniedException.class, () -> service.listCourseMetrics(0, 20));
         assertThrows(AccessDeniedException.class, () -> service.readCourseMetrics(COURSE));
-        verifyNoInteractions(enrollments, attempts, mastery);
+        verifyNoInteractions(transactions, enrollments, attempts, mastery);
     }
 
     @Test
@@ -93,7 +95,7 @@ class PlatformMetricsServiceTest {
         assertThrows(BusinessRuleException.class, () -> service.listCourseMetrics(-1, 20));
         assertThrows(BusinessRuleException.class, () -> service.listCourseMetrics(0, 0));
         assertThrows(BusinessRuleException.class, () -> service.listCourseMetrics(0, 101));
-        verifyNoInteractions(identities, enrollments, attempts, mastery);
+        verifyNoInteractions(transactions, identities, enrollments, attempts, mastery);
     }
 
     // --------------------------------------------------------------------------------------- list

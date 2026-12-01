@@ -202,7 +202,7 @@ class EnrollmentServiceTest {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
                 "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
-                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded");
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded(com.codemastery.modules.assessment.application.event.AssignmentGradedEvent)");
         assertJoinedLearnerCallers(root, allowed);
     }
 
@@ -210,7 +210,7 @@ class EnrollmentServiceTest {
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
         var caller = root.resolve("approved/Caller.java");
         java.nio.file.Files.createDirectories(caller.getParent());
-        var allowed = java.util.Set.of("approved/Caller.java#graded");
+        var allowed = java.util.Set.of("approved/Caller.java#graded()");
         String template = """
                 import java.util.*;
                 import java.util.function.*;
@@ -218,6 +218,9 @@ class EnrollmentServiceTest {
                 import com.codemastery.modules.course.application.service.EnrollmentService.CourseEnrollmentMetrics;
                 import com.codemastery.modules.course.domain.repository.EnrollmentRepository;
                 class Caller {
+                    abstract static class Child extends EnrollmentService {
+                        Child() { super(null, null, null); }
+                    }
                     EnrollmentService service;
                     CourseEnrollmentMetrics metrics;
                     EnrollmentRepository repository;
@@ -242,6 +245,8 @@ class EnrollmentServiceTest {
                 "((EnrollmentService) service).joinedLearnerIds(id);",
                 "Function<UUID, Set<UUID>> ref = service::joinedLearnerIds;",
                 "BiFunction<EnrollmentService, UUID, Set<UUID>> ref = EnrollmentService::joinedLearnerIds;",
+                "Child child = null; child.joinedLearnerIds(id);",
+                "BiFunction<Child, UUID, Set<UUID>> ref = Child::joinedLearnerIds;",
                 "Supplier<Set<UUID>> ref = () -> service.joinedLearnerIds(id);")) {
             String source = template.formatted("graded", use);
             java.nio.file.Files.writeString(caller, source);
@@ -257,6 +262,21 @@ class EnrollmentServiceTest {
         }
         // An unresolved receiver must fail closed rather than bypass the guard.
         java.nio.file.Files.writeString(caller, template.formatted("graded", "missing.joinedLearnerIds(id);"));
+        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        java.nio.file.Files.writeString(caller, template.formatted("graded", "service.joinedLearnerIds(id);")
+                .replace("void graded()", "void graded(int ignored)"));
+        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Inherited extends Child { void graded() { joinedLearnerIds(id); } }
+                """));
+        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Inherited extends Child { void graded() { super.joinedLearnerIds(id); } }
+                """));
+        assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
+        java.nio.file.Files.writeString(caller, template.formatted("published", """
+                class Nested { void graded() { service.joinedLearnerIds(id); } }
+                """));
         assertThrows(AssertionError.class, () -> assertJoinedLearnerCallers(root, allowed));
     }
 
@@ -281,9 +301,10 @@ class EnrollmentServiceTest {
                 String path = root.toAbsolutePath().relativize(java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath())
                         .toString().replace('\\', '/');
                 new com.sun.source.util.TreePathScanner<Void, Void>() {
-                    private String enclosingMethod;
+                    private javax.lang.model.element.ExecutableElement enclosingMethod;
                     @Override public Void visitMethod(com.sun.source.tree.MethodTree node, Void unused) {
-                        String previous = enclosingMethod; enclosingMethod = node.getName().toString();
+                        var previous = enclosingMethod;
+                        enclosingMethod = (javax.lang.model.element.ExecutableElement) trees.getElement(getCurrentPath());
                         try { return super.visitMethod(node, unused); } finally { enclosingMethod = previous; }
                     }
                     private void check() {
@@ -293,7 +314,13 @@ class EnrollmentServiceTest {
                                 && task.getTypes().isSubtype(method.getEnclosingElement().asType(), producerType)
                                 && method.getParameters().size() == 1
                                 && method.getParameters().getFirst().asType().toString().equals("java.util.UUID")) {
-                            assertTrue(allowed.contains(path) || allowed.contains(path + "#" + enclosingMethod),
+                            boolean permittedMethod = enclosingMethod != null
+                                    && enclosingMethod.getEnclosingElement() instanceof javax.lang.model.element.TypeElement owner
+                                    && owner.getNestingKind() == javax.lang.model.element.NestingKind.TOP_LEVEL
+                                    && owner.getSimpleName().contentEquals(java.nio.file.Path.of(path).getFileName()
+                                            .toString().replaceFirst("\\.java$", ""))
+                                    && allowed.contains(path + "#" + enclosingMethod);
+                            assertTrue(allowed.contains(path) || permittedMethod,
                                     () -> "Unapproved CT22 joined-learner caller: " + path + "#" + enclosingMethod);
                         }
                     }

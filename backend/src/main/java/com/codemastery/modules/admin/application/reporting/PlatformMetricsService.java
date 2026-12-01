@@ -13,13 +13,16 @@ import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.course.application.service.EnrollmentService.CourseEnrollmentMetrics;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Platform metrics (IN12; CT13.metrics, CT13.reads and CT13.rest in ADR012 section 13).
@@ -37,13 +40,17 @@ public class PlatformMetricsService {
     private final AttemptService attempts;
     private final MasteryQueryService mastery;
     private final UserAccountService identities;
+    private final TransactionTemplate snapshot;
 
     public PlatformMetricsService(EnrollmentService enrollments, AttemptService attempts, MasteryQueryService mastery,
-                                  UserAccountService identities) {
+                                  UserAccountService identities, PlatformTransactionManager transactions) {
         this.enrollments = Objects.requireNonNull(enrollments);
         this.attempts = Objects.requireNonNull(attempts);
         this.mastery = Objects.requireNonNull(mastery);
         this.identities = Objects.requireNonNull(identities);
+        this.snapshot = new TransactionTemplate(Objects.requireNonNull(transactions));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     /** One Course row ({@code B7CourseMetrics}); the rate and the average are null when they are undefined. */
@@ -65,33 +72,48 @@ public class PlatformMetricsService {
      * stage order: malformed paging is 400 (stage 2) before the role 403 (stage 3), and both precede any read.
      * A null {@code page} or {@code size} uses the approved paging defaults.
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CourseMetricsView> listCourseMetrics(Integer page, Integer size) {
         int pageNumber = page == null ? PageResponse.DEFAULT_PAGE : page;
         int pageSize = size == null ? PageResponse.DEFAULT_SIZE : size;
         PageResponse.validateRequest(pageNumber, pageSize);
         requireAdministrator();
 
-        PageResponse<CourseEnrollmentMetrics> courses = enrollments.readEnrollmentMetrics(pageNumber, pageSize);
-        List<CourseMetricsView> rows = courses.content().stream()
-                .map(course -> row(course, attempts.readQuizOutcome(course.courseId(), course.joinedLearnerIds())))
-                .toList();
-        return new PageResponse<>(rows, courses.page(), courses.size(), courses.totalElements(),
-                courses.totalPages());
+        // Transaction setup can fail too; it must follow syntax and service-level role admission.
+        return readSnapshot(() -> {
+            PageResponse<CourseEnrollmentMetrics> courses = enrollments.readEnrollmentMetrics(pageNumber, pageSize);
+            List<CourseMetricsView> rows = courses.content().stream()
+                    .map(course -> row(course, attempts.readQuizOutcome(course.courseId(), course.joinedLearnerIds())))
+                    .toList();
+            return new PageResponse<>(rows, courses.page(), courses.size(), courses.totalElements(),
+                    courses.totalPages());
+        });
     }
 
     /** One Course (hidden or published): the row figures plus the mastery distribution, in skill name order. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CourseMetricsDetailView readCourseMetrics(UUID courseId) {
         Objects.requireNonNull(courseId, "courseId");
         requireAdministrator();
 
-        CourseEnrollmentMetrics course = enrollments.readEnrollmentMetrics(courseId)
-                .orElseThrow(PlatformMetricsService::unavailable);
-        QuizOutcome outcome = attempts.readQuizOutcome(courseId, course.joinedLearnerIds());
-        List<SkillMasteryView> distribution = mastery.readMasteryDistribution(courseId, course.joinedLearnerIds())
-                .stream().map(PlatformMetricsService::skill).toList();
-        return new CourseMetricsDetailView(row(course, outcome), distribution);
+        return readSnapshot(() -> {
+            CourseEnrollmentMetrics course = enrollments.readEnrollmentMetrics(courseId)
+                    .orElseThrow(PlatformMetricsService::unavailable);
+            QuizOutcome outcome = attempts.readQuizOutcome(courseId, course.joinedLearnerIds());
+            List<SkillMasteryView> distribution = mastery.readMasteryDistribution(courseId, course.joinedLearnerIds())
+                    .stream().map(PlatformMetricsService::skill).toList();
+            return new CourseMetricsDetailView(row(course, outcome), distribution);
+        });
+    }
+
+    private <T> T readSnapshot(Supplier<T> read) {
+        // REQUIRED may join an existing transaction; never inherit a weaker or writable snapshot,
+        // including an empty page that would not reach Assessment's or Adaptive's snapshot guard.
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(
+                            TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Reporting requires a read-only REPEATABLE READ snapshot");
+        }
+        return snapshot.execute(status -> read.get());
     }
 
     private void requireAdministrator() {

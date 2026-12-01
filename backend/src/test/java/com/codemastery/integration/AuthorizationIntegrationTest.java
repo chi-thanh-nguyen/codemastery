@@ -3348,6 +3348,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     class MetricsEndpoints {
         private static final String PATH = "/api/admin/metrics/courses";
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager reportingTransactions;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.course.application.service.EnrollmentService enrollments;
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.assessment.application.service.AttemptService attempts;
@@ -3363,6 +3365,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,'<Skill>')", skill, course);
         }
         @AfterEach void removeFixtures() {
+            org.mockito.Mockito.reset(reportingTransactions);
             org.mockito.Mockito.reset(target(enrollments), target(attempts), target(masteries));
             cleanupSharedPostgresql(() -> {
                 jdbc.update("DELETE FROM skills WHERE course_id=?", course);
@@ -3401,6 +3404,38 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             return List.of(PATH + "?page=-1", PATH + "?size=0", PATH + "?size=101", PATH + "?page=1.5",
                     PATH + "?page=99999999999", PATH + "?page=", PATH + "?page=0&page=1", PATH + "?sort=title",
                     PATH + "/bad", PATH + "/0-0-0-0-1", PATH + "/" + course + "?page=0");
+        }
+        @Test void transactionSetupFailureCannotPreemptSyntaxOrAdministratorRefusal() throws Exception {
+            String administrator = bearer(admin);
+            String learner = bearer(insertUser("learner", "active"));
+            String instructor = bearer(owner);
+            doAnswer(invocation -> {
+                org.springframework.transaction.TransactionDefinition definition = invocation.getArgument(0);
+                if (definition.getIsolationLevel() == org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive reporting connection failure");
+                }
+                return invocation.callRealMethod();
+            }).when(reportingTransactions).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+            for (String token : List.of(administrator, learner, instructor)) {
+                for (String route : List.of(PATH + "?size=0", PATH + "?size=101", PATH + "?page=-1", PATH + "/bad")) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String token : List.of(learner, instructor)) {
+                for (String route : List.of(PATH, PATH + "/" + course, PATH + "/" + UUID.randomUUID())) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                String body = mvc.perform(get(route).header("Authorization", administrator))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive"));
+            }
+            noOwnerRead();
         }
         @Test void administratorValidationLookupNullPropertiesAndExactOpenApiFields() throws Exception {
             String token = bearer(admin);

@@ -3143,13 +3143,20 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             } finally { read.countDown(); committed.countDown(); }
         }
 
-        @Test void wrongOuterSnapshotAndMissingServiceProxyAreDiscriminatingNegativeControls() throws Exception {
-            var target = AopTestUtils.<com.codemastery.modules.admin.application.reporting.PlatformMetricsService>getUltimateTargetObject(metrics);
-            assertThrows(IllegalTransactionStateException.class, () -> target.readCourseMetrics(course));
+        @Test void programmaticSnapshotAlsoProtectsDirectEntrypointsAndRejectsIncompatibleOuterTransactions() {
+            // The service owns transaction setup after admission, including without an Admin AOP proxy.
+            expectedInitial(metrics.readCourseMetrics(course).course());
             var wrong = new TransactionTemplate(transactionManager); wrong.setReadOnly(true);
             wrong.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> target.readCourseMetrics(course)));
-            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> target.listCourseMetrics(0, 100)));
+            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.readCourseMetrics(course)));
+            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.listCourseMetrics(0, 100)));
+            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.listCourseMetrics(Integer.MAX_VALUE, 100)));
+            assertThrows(IllegalStateException.class, () -> wrong.execute(tx -> metrics.readCourseMetrics(UUID.randomUUID())));
+            var writable = new TransactionTemplate(transactionManager);
+            writable.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.readCourseMetrics(course)));
+            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.listCourseMetrics(0, 100)));
+            assertThrows(IllegalStateException.class, () -> writable.execute(tx -> metrics.listCourseMetrics(Integer.MAX_VALUE, 100)));
         }
 
         private Set<UUID> largePopulation() {
@@ -3170,26 +3177,43 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             return read.execute(tx -> enrollmentReads.readEnrollmentMetrics(course).orElseThrow().joinedLearnerIds());
         }
         @Test void largeJoinedCohortRetainsEveryScoredPairAndExactRounding() {
-            largePopulation();
+            Set<UUID> population = largePopulation();
+            Set<UUID> expected = new java.util.HashSet<>(jdbc.queryForList(
+                    "SELECT md5(? || n)::uuid FROM generate_series(1,65536) n", UUID.class, tag));
+            expected.addAll(learners.subList(0, 6));
+            assertEquals(expected, population, "every joined learner, with no left learner or foreign ID");
             var detail = metrics.readCourseMetrics(course);
             assertEquals(65542, detail.course().joinedLearners());
             assertEquals(6, detail.course().scoredLearnerQuizPairs());
             assertEquals(new java.math.BigDecimal("16.67"), detail.course().averageQuizScore());
-            assertEquals(65537, detail.masteryDistribution().getFirst().unknown());
+            assertLargeDistribution(detail.masteryDistribution());
         }
         @Test void adaptiveBulkReadAlsoSupportsALargeValidPopulation() {
             Set<UUID> population = largePopulation();
             var read = new TransactionTemplate(transactionManager); read.setReadOnly(true);
             read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
             var distribution = read.execute(tx -> masteryReads.readMasteryDistribution(course, population));
-            assertEquals(65537, distribution.getFirst().unknown());
-            assertEquals(2, distribution.getFirst().mastered());
+            assertLargeDistribution(distribution.stream().map(count ->
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            count.skillId(), count.skillName(), count.unknown(), count.learning(), count.mastered(), count.weak()))
+                    .toList());
+        }
+
+        private void assertLargeDistribution(
+                List<com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView> distribution) {
+            assertEquals(List.of(
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            skills.getFirst(), "Alpha", 65537, 1, 2, 2),
+                    new com.codemastery.modules.admin.application.reporting.PlatformMetricsService.SkillMasteryView(
+                            skills.get(1), "beta", 65542, 0, 0, 0)), distribution);
         }
 
         @Test void executableRuntimeMatrixPermitsBothMetricsReadsWithoutAnyNewGrant() throws Exception {
             String role = "in12_" + UUID.randomUUID().toString().replace("-", "");
+            boolean created = false;
             try {
                 jdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT");
+                created = true;
                 jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
                 String deployment = java.nio.file.Files.readString(java.nio.file.Path.of("..", "infrastructure", "vm", "deploy.sh"));
                 String matrix = deployment.split("RUNTIME_PRIVILEGE_MATRIX='\\n", 2)[1].split("\\n'", 2)[0];
@@ -3207,7 +3231,10 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     expectedInitial(row(false)); expectedInitial(row(true));
                     assertEquals(2, metrics.readCourseMetrics(course).masteryDistribution().size());
                 });
-            } finally { jdbc.execute("DROP OWNED BY " + role); jdbc.execute("DROP ROLE " + role); }
+            } finally {
+                if (created) cleanupSharedPostgresql(() -> jdbc.execute("DROP OWNED BY " + role),
+                        () -> jdbc.execute("DROP ROLE " + role));
+            }
         }
     }
 }
