@@ -393,6 +393,8 @@ Partial reruns retain GitHub's run/attempt provenance and rerun dependent jobs;
 each newly executed partition creates its own fresh discovery snapshot. The existing
 release verifier still authenticates the latest `E2E` job evaluation. No report artifact is shared
 between jobs; plan outputs contain only engines and an inventory digest.
+If retained prerequisites are absent or inconsistent in GitHub's attempt listing,
+the gate refuses them; rerun all jobs instead of combining local evidence from attempts.
 
 Each browser suite retains its 55-minute budget within a 140-minute job. Explicit
 step budgets sum to 128 minutes, leaving 12 minutes of outer margin. The planner

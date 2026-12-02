@@ -156,12 +156,12 @@ jobs:
           # The default owned disposable stack only: no external target and no
           # image override may reach setup.
           unset E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD E2E_STACK E2E_MATERIAL_FILES
-          # On a timeout or cancellation the runner signals only this step's root
-          # process (SIGINT, then SIGTERM, then a kill of that process alone).
+          # On cancellation the runner signals the step's entry process (SIGINT,
+          # then SIGTERM); forced escalation can kill the process tree.
           # `exec` makes npm that process, npm forwards the signal to its script
           # shell, and bash (unlike dash, Ubuntu's sh) runs the single script
-          # command in place, so the r2 lifecycle coordinator receives it,
-          # forwards it to its runner and finalizes the run.
+          # command in place, so the r2 lifecycle coordinator can forward those
+          # signals and finalize. Forced termination still needs independent recovery.
           E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test -- --project="${E2E_ENGINE}-*"
       - name: Recover the disposable stack
         id: cleanup
