@@ -15,6 +15,7 @@ function exact(value: unknown, keys: string[]): Record<string, unknown> {
 export function decodeAdminUser(value: unknown): AdminUser {
     const row = exact(value, ['userId', 'email', 'displayName', 'role', 'accountStatus']);
     if (!uuid(row.userId) || typeof row.email !== 'string' || row.email.length === 0 || typeof row.displayName !== 'string' || !stripInput(row.displayName)
+        || [...row.displayName].length > 100 || /[\u0000-\u001f\u007f-\u009f]/.test(row.displayName)
         || !roles.includes(row.role as string) || !statuses.includes(row.accountStatus as string)) throw protocolError();
     return { ...row } as unknown as AdminUser;
 }

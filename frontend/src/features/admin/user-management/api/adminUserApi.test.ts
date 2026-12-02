@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHttpClient, request } from '../../../../shared/api/httpClient';
 import type { HttpSend } from '../../../../shared/api/httpClient';
+import { ApiError } from '../../../../shared/types/apiTypes';
 import { changeAdminUserAccountStatus, changeAdminUserRole, decodeAdminUser, searchAdminUsers } from './adminUserApi';
 vi.mock('../../../../shared/api/httpClient', async original => ({ ...await original<typeof import('../../../../shared/api/httpClient')>(), request: vi.fn() }));
 const id = 'a0000000-0000-4000-8000-000000000001', other = '00000000-0000-4000-8000-000000000002';
@@ -96,10 +97,22 @@ describe('FE20 CT12 operations through the actual shared transport', () => {
 it.each(['\u00a0', '\u2007', '\u202f', '\ufeff'])('admits producer-valid Unicode display name %j without normalization', displayName => {
     expect(decodeAdminUser(row({ displayName })).displayName).toBe(displayName);
 });
+it.each(['a'.repeat(101), '😀'.repeat(101), 'name\u0000', 'name\u001f', 'name\u007f', 'name\u0085', 'name\u009f'])('rejects producer-disallowed display name %#', displayName => {
+    expect(() => decodeAdminUser(row({ displayName }))).toThrowError(expect.objectContaining({ kind: 'protocol' }));
+});
+it.each(['😀'.repeat(100), '\u{10ffff}', '\u200b', 'e\u0301', '\u00a0name\ufeff'])('preserves valid scalar and exact display-name boundaries %#', displayName => {
+    expect(decodeAdminUser(row({ displayName })).displayName).toBe(displayName);
+});
+it.each(['', ' ', '\t\n', '\u1680\u2000\u2028\u3000', null, 1, {}])('rejects blank or malformed display name %#', displayName => {
+    expect(() => decodeAdminUser(row({ displayName }))).toThrowError(expect.objectContaining({ kind: 'protocol' }));
+});
 
 const protectionPath = `/admin/users/${id}/role`;
 it.each([
     { media: 'application/problem+json; broken' }, { media: 'application/problem+json; charset="unterminated' }, { media: 'application/problem+json; charset=iso-8859-1' },
+    { media: 'application/problem+json; charset=utf-8; charset=utf-8' }, { media: 'application/problem+json; charset=utf-8; charset=iso-8859-1' },
+    { media: 'application/problem+json; charset="utf-8"junk' }, { media: 'application/problem+json; charset="utf-8;"' },
+    { media: 'application/problem+json; charset=utf-8; private=value' }, { media: 'application/problem+json;' },
     { media: 'text/html' }, { media: 'application/problem+jsonx' }, { media: '' },
     { patch: { type: 'https://untrusted.test/problem' } }, { patch: { title: null } },
     { patch: { status: '409' } }, { patch: { instance: `/api/admin/users/${other}/role` } },
@@ -111,7 +124,9 @@ it.each([
     fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409,
         detail: 'Cannot change your own account', instance: `/api${path}`, ...input.patch }, status, input.media ?? 'application/problem+json'));
     const error = await request(path, { method: input.method ?? 'PUT', auth: input.auth ?? 'authenticated', expectedStatus: 200, decode: v => v }).catch(e => e);
-    expect(error).not.toMatchObject({ message: "You can't change your own role or status." }); expect(JSON.stringify(error)).not.toContain('PRIVATE_SENTINEL');
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: 'http', status, message: status === 400 ? 'Please check the supplied information.' : 'The request conflicts with existing information.' });
+    expect(fetcher).toHaveBeenCalledOnce(); expect(JSON.stringify(error)).not.toContain('PRIVATE_SENTINEL');
 });
 it('isolates arbitrary protection-envelope extensions and private field diagnostics', async () => {
     fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'Cannot change your own account', instance: `/api${protectionPath}`,
@@ -119,7 +134,11 @@ it('isolates arbitrary protection-envelope extensions and private field diagnost
     const error = await changeAdminUserRole(id, 'Learner').catch(e => e);
     expect(error.message).toBe("You can't change your own role or status."); expect(JSON.stringify(error)).not.toContain('PRIVATE_SENTINEL');
 });
-it.each(['application/problem+json; charset=UTF-8', 'APPLICATION/PROBLEM+JSON; charset="utf-8"'])('admits the backend UTF-8 protection media %s', async media => {
-    fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'Cannot change your own account', instance: `/api${protectionPath}` }, 409, media));
-    await expect(changeAdminUserRole(id, 'Learner')).rejects.toMatchObject({ message: "You can't change your own role or status." });
+it.each(['role', 'account-status'] as const)('admits both code-owned protections and UTF-8 variants for %s', async operation => {
+    for (const media of ['application/problem+json', 'application/problem+json; charset=UTF-8', 'APPLICATION/PROBLEM+JSON; charset="utf-8"', 'application/problem+json ; charset = "UTF-8"']) {
+        for (const [detail, message] of [['Cannot change your own account', "You can't change your own role or status."], ['An active Administrator must remain', 'CodeMastery needs at least one active Administrator.']]) {
+            fetcher.mockResolvedValueOnce(json({ type: 'about:blank', title: 'Conflict', status: 409, detail, instance: `/api/admin/users/${id}/${operation}` }, 409, media));
+            await expect(operation === 'role' ? changeAdminUserRole(id, 'Learner') : changeAdminUserAccountStatus(id, 'locked')).rejects.toMatchObject({ kind: 'http', status: 409, message, problem: { detail: message } });
+        }
+    }
 });

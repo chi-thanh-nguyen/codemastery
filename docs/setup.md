@@ -375,6 +375,8 @@ explicit review of refreshed users before another change; PUTs are never replaye
 A refresh, acknowledgment or elapsed client deadline does not prove the previous
 transaction ended: it may commit after a later confirmed change. Departure receipts
 are limited to this document and session; reload or session replacement loses them.
+Their recovery floor uses monotonic elapsed time. Access withdrawal preserves the
+uncertainty of a different pending write whose response has not been received.
 A current 403 withdraws directory data/actions without rewriting session identity.
 [PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325) records upstream
 integration and review gates.

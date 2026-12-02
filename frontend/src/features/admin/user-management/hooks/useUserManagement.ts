@@ -59,11 +59,17 @@ export function useUserManagement() {
     function invalidateRead() {
         ++readSequence.current; readController.current?.abort(); snapshot.current = null; snapshotKey.current = null;
     }
-    function withdraw() {
+    function withdraw(refusedWrite?: AbortController) {
+        // A refusal of another request does not establish this dispatched PUT's outcome.
+        // Preserve its original recovery floor before abort settles and releases local ownership.
+        if (write.current && dispatched.current === write.current && write.current !== refusedWrite) {
+            uncertain.current = true; recoveryUntil.current = writeUntil.current;
+            departed.set(auth.isCurrent, { generation, until: recoveryUntil.current });
+        }
         deniedRef.current = generation; setDeniedAt(generation); invalidateRead(); setRead(null);
         write.current?.abort(); setPending(null); clearConfirmation(); setDetail(null); notice(null);
     }
-    function onForbidden() { if (current()) withdraw(); }
+    function onForbidden(refusedWrite?: AbortController) { if (current()) withdraw(refusedWrite); }
     useLayoutEffect(() => {
         mounted.current = true; deniedRef.current = null; uncertain.current = false; recoveryUntil.current = 0;
         confirmationRef.current = null; snapshot.current = null; snapshotKey.current = null;
@@ -72,7 +78,7 @@ export function useUserManagement() {
         if (receipt?.generation === generation) {
             uncertain.current = true; setUnknownAt(generation); notice(unknownNotice); recoveryUntil.current = receipt.until;
             // Never admit a new write from an entry read taken before the departed operation's deadline.
-            timer = setTimeout(() => { if (current()) { invalidateRead(); setRevision(value => value + 1); } }, Math.max(0, receipt.until - Date.now()));
+            timer = setTimeout(() => { if (current()) { invalidateRead(); setRevision(value => value + 1); } }, Math.max(0, receipt.until - performance.now()));
         }
         return () => {
             if (write.current && dispatched.current === write.current && latest.current.isCurrent(generation)) {
@@ -99,7 +105,7 @@ export function useUserManagement() {
     }
     useEffect(() => {
         if (!admitted || write.current) return;
-        const controller = new AbortController(), sequence = ++readSequence.current, startedAt = Date.now();
+        const controller = new AbortController(), sequence = ++readSequence.current, startedAt = performance.now();
         readController.current = controller;
         const valid = () => current() && !controller.signal.aborted && sequence === readSequence.current && key === activeKey.current;
         void bounded(controller, signal => searchAdminUsers({ query: criteria.query, role: criteria.role === 'all' ? undefined : criteria.role,
@@ -138,14 +144,14 @@ export function useUserManagement() {
         if (choice.action === 'role' && !['Learner', 'Instructor', 'Administrator'].includes(role ?? '')) return;
         // Synchronous admission precedes all state updates and every async boundary.
         const controller = new AbortController(); write.current = controller; dispatched.current = null;
-        writeUntil.current = Date.now() + USER_REQUEST_DEADLINE_MS;
+        writeUntil.current = performance.now() + USER_REQUEST_DEADLINE_MS;
         setPending(generation); notice(null); invalidateRead(); setDetail(null);
         const valid = () => current() && write.current === controller && !controller.signal.aborted;
         try {
             const result = await bounded(controller, signal => {
                 if (!valid()) throw new ApiError('cancelled', 'Request cancelled.');
                 dispatched.current = controller;
-                const options = { signal, isCurrent: valid, onForbidden };
+                const options = { signal, isCurrent: valid, onForbidden: () => onForbidden(controller) };
                 return choice.action === 'role' ? changeAdminUserRole(choice.user.userId, role!, options)
                     : changeAdminUserAccountStatus(choice.user.userId, choice.user.accountStatus === 'active' ? 'locked' : 'active', options);
             });
@@ -154,7 +160,7 @@ export function useUserManagement() {
         } catch (value) {
             if (!valid()) return;
             const error = failure(value);
-            if (error.status === 403) withdraw();
+            if (error.status === 403) withdraw(controller);
             else if (error.status === 401) notice({ severity: 'error', message: 'This request was not authorized. Refresh users before making another change.' });
             else if (['network', 'protocol', 'unknown-outcome', 'cancelled'].includes(error.kind) || (error.status ?? 0) >= 500) {
                 uncertain.current = true; setUnknownAt(generation); notice(unknownNotice);
