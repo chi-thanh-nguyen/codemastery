@@ -2295,3 +2295,23 @@ admission and no-mutation-replay rules are unchanged.
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
+
+
+<a id="fe23-audit-calendar-days"></a>
+
+## FE23 audit calendar days
+
+**`FE23-AUDIT-DATES-2026-12-03-r1` — delegated technical decision.** Authority:
+the Project Leader's FE23 full-scope completion instruction for
+[PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328), §7.
+CT31 defines inclusive/exclusive RFC 3339 instants but no browser calendar timezone;
+CT37 formatting leaves timezone selection to the caller. For S24 audit only, label
+and interpret From/To as UTC calendar dates. Send From at UTC midnight and To at
+the following UTC midnight, so a same-day range includes that whole day. Validate
+calendar dates and ordering before sending. Render the returned timestamp verbatim
+with its offset and microseconds. UTC avoids browser-zone/DST-dependent searches;
+browser-local days were considered but would give the same visible dates different
+boundaries across Administrators. This selects frontend presentation only:
+CT31 filters, precision, ordering, paging and server authorization are unchanged;
+no prior contract clause is superseded. Date-boundary regressions live in
+`reportingPages.test.tsx`; independent acceptance remains separate.

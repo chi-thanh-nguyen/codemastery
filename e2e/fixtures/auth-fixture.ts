@@ -108,11 +108,10 @@ export async function gotoAfterRestore(page: Page, path: string) {
 }
 
 /**
- * Signs in through the form. A Learner lands on Learner home; Instructors and Administrators keep the
- * catalogue (Leader instruction of 7 November 2026; the one-use /profile return is unchanged).
+ * Signs in through the form to the activated role start page; the one-use /profile return is unchanged.
  * On failure the error also carries the auth traffic and the page state (see watchAuthTraffic).
  */
-export async function signIn(page: Page, account: Account, start: 'home' | 'teach' | 'courses' = 'home') {
+export async function signIn(page: Page, account: Account, start: 'home' | 'teach' | 'admin' | 'courses' = 'home') {
     const traffic = watchAuthTraffic(page);
     try {
         await gotoAfterRestore(page, '/login');
@@ -121,7 +120,7 @@ export async function signIn(page: Page, account: Account, start: 'home' | 'teac
         await page.locator('#login-password').fill(account.password);
         traffic.mark('form submitted');
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-        await expect(page).toHaveURL(start === 'home' ? /\/home$/ : start === 'teach' ? /\/teach$/ : /\/courses$/);
+        await expect(page).toHaveURL(new RegExp(`/${start}$`));
         await expect(page.getByRole('button', { name: accountMenuName(account) })).toBeVisible();
     } catch (error) {
         if (error instanceof Error) {

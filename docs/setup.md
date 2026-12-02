@@ -361,10 +361,12 @@ The actual [route registry](../frontend/src/routes/routePaths.ts) and
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments, course Mastery Map, placement diagnostic and protected Profile;
 Instructor authoring, Q&A, Skills/mapping/
-adaptive settings, grading and learner insights; and one Administrator group with Users,
-Courses and Reports. The default Administrator start remains `/courses` while the `/admin`
-Overview is unregistered; `/admin/users`, `/admin/courses` and `/admin/reports` are
-available through their delivered navigation entries. Audit is unregistered.
+adaptive settings, grading and learner insights; and one Administrator group with
+Overview (`/admin`), Users (`/admin/users`), Courses, Reports and Audit log
+(`/admin/audit`). The Administrator start and logo destination are `/admin`. Reporting uses
+CT13 metrics, CT31 audit reads and the read-only CT12 Users search for Actor selection.
+Course and audit results use server pagination; audit dates are inclusive UTC days
+as defined in [the FE23 date decision](decisions/frontend.md#fe23-audit-calendar-days).
 Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
 
