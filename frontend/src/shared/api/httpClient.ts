@@ -118,6 +118,12 @@ const reasons: Record<number, string> = {
 function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string): string | null {
     if (options.auth !== 'authenticated') return null;
     const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+    // CT12.user: distinguish only the two code-owned protection details after
+    // the complete ProblemDetail envelope has passed validation. No raw detail escapes.
+    if (options.method === 'PUT' && status === 409 && new RegExp(`^/api/admin/users/${uuid}/(role|account-status)$`).test(path)) {
+        if (detail === 'Cannot change your own account') return "You can't change your own role or status.";
+        if (detail === 'An active Administrator must remain') return 'CodeMastery needs at least one active Administrator.';
+    }
     const course = `/api/courses/${uuid}`;
     const matches = (suffix: string) => new RegExp(`^${course}${suffix}$`).test(path);
     if (matches('/adaptive-settings') && options.method === 'PUT' && status === 409) {
