@@ -81,7 +81,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * placement {@code CT14-IN10-PLACEMENT-2026-11-24-r1}): insert, filtered/ordered/paged reads, execution
  * under a role holding exactly the CT17-P6 r10 {@code audit_logs} row (SELECT, INSERT), the row written by
  * {@link AuditLogService#record}, and the read over HTTP. Repository and service tests run in one
- * transaction that is always rolled back; the HTTP tests commit their fixtures and remove them.
+ * transaction that is always rolled back; service search and HTTP tests commit and remove owned fixtures.
  * Transaction atomicity is in {@code InteractionAdminIntegrationTest}; the authorization, precedence and
  * no-store matrix is in {@code AuthorizationIntegrationTest} (ADR012 section 19.3).
  */
@@ -367,13 +367,22 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
     // ---------------------------------------------------------------- AuditLogService.search
 
     @Test
-    void searchResolvesActorDisplayNamesFromTheAccounts() {
-        inRolledBackTransaction(() -> {
-            UUID admin = user("admin", "Audit Admin");
-            UUID other = user("admin", "Second Admin");
-            audits.append(row(admin, AuditAction.USER_LOCKED, T0));
-            audits.append(row(other, AuditAction.COURSE_HIDDEN, T0.plusSeconds(1)));
-            flushAndClear();
+    void searchResolvesActorDisplayNamesFromTheAccounts() throws Exception {
+        List<UUID> actors = new ArrayList<>();
+        try (AutoCloseable cleanup = () -> cleanupSharedPostgresql(() -> {
+            for (UUID actor : actors) {
+                jdbc.update("DELETE FROM public.audit_logs WHERE actor_id=?", actor);
+                jdbc.update("DELETE FROM public.users WHERE id=?", actor);
+            }
+        })) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                actors.add(user("admin", "Audit Admin"));
+                actors.add(user("admin", "Second Admin"));
+                audits.append(row(actors.get(0), AuditAction.USER_LOCKED, T0));
+                audits.append(row(actors.get(1), AuditAction.COURSE_HIDDEN, T0.plusSeconds(1)));
+                flushAndClear();
+            });
+            UUID admin = actors.get(0), other = actors.get(1);
             signIn(admin, Role.ADMIN);
 
             PageResponse<AuditLogView> mine = auditService.search(admin, null, null, null, null, null, 0, 10);
@@ -385,7 +394,7 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
                     () -> assertEquals("user_locked", mine.content().get(0).action()),
                     () -> assertEquals(1, theirs.totalElements()),
                     () -> assertEquals("Second Admin", theirs.content().get(0).actorDisplayName()));
-        });
+        }
     }
 
     /** CT31.read: the page and its count are read in one read-only REPEATABLE READ transaction. */
