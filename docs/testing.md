@@ -220,7 +220,9 @@ disposable stack and the same generated Administrator as FE20, CT12 status chang
 and PostgreSQL-backed metrics/audit/search reads. Its catalogue-owned Courses record
 population after publication and shift metrics page membership; target Courses are
 located through server pagination. Run it from `e2e/` with
-`npm test -- --project=chromium-desktop --grep "FE23 reporting"`. Controlled-response
+`npm test -- --project=chromium-desktop --project=chromium-mobile --project=webkit-mobile --grep "FE23 reporting"`.
+Row assertions cover both tables and stacked lists; audit calendar bounds come
+from the generated audit timestamps. Controlled-response
 checks alone do not establish real-backend persistence; neither suite establishes
 independent QA or release acceptance.
 

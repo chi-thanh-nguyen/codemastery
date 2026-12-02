@@ -119,7 +119,7 @@ describe('FE23 independent read ownership and render-time privileged isolation',
 
 
 describe('FE23 committed ownership under interrupted React work', () => {
-    it.each(['resource', 'admission'] as const)('keeps a committed read live after a speculative %s render suspends', async kind => {
+    it.each([['resource', 'success'], ['resource', 'error'], ['admission', 'success'], ['admission', 'error']] as const)('keeps a committed read live after a speculative %s render suspends: %s', async (kind, outcome) => {
         const pending = deferred<string>(), abandoned = new Promise<never>(() => {});
         const read = vi.fn(() => pending.promise), attempts: string[] = [];
         function ConcurrentProbe({ resource, suspend }: { resource: string; suspend: boolean }) {
@@ -127,7 +127,7 @@ describe('FE23 committed ownership under interrupted React work', () => {
             const result = useReportingRead(access, resource, read);
             attempts.push(resource);
             if (suspend) throw abandoned;
-            return <div>{resource}:{result.loading ? 'loading' : result.data ?? 'empty'}</div>;
+            return <div>{resource}:{result.loading ? 'loading' : result.data ?? result.error?.message ?? 'empty'}</div>;
         }
         const tree = (resource: string, suspend = false, role: 'Learner' | 'Administrator' = 'Administrator') =>
             <Suspense fallback="Suspended"><AuthContext.Provider value={{ ...auth, user: { id, displayName: 'Admin', role } }}><ConcurrentProbe resource={resource} suspend={suspend} /></AuthContext.Provider></Suspense>;
@@ -135,11 +135,32 @@ describe('FE23 committed ownership under interrupted React work', () => {
         await act(async () => startTransition(() => root.render(tree(kind === 'resource' ? 'B' : 'A', true, kind === 'admission' ? 'Learner' : 'Administrator'))));
         expect(attempts.length).toBeGreaterThan(1); // The speculative hook invocation really happened.
         expect(host.textContent).toBe('A:loading'); // It did not commit or replace the live UI.
-        await act(async () => pending.resolve('committed result'));
-        expect(host.textContent).toBe('A:committed result');
+        await act(async () => outcome === 'success' ? pending.resolve('committed result') : pending.reject(new ApiError('network', 'committed failure')));
+        expect(host.textContent).toBe(outcome === 'success' ? 'A:committed result' : 'A:committed failure');
         expect(read).toHaveBeenCalledTimes(1); // No replacement request hides a dropped completion.
         await act(async () => root.render(tree('B')));
         expect(read).toHaveBeenCalledTimes(2); // A real commit does start a new owner.
+    });
+
+    it('honors committed admission refusal while a different resource is rendering speculatively', async () => {
+        const pending = deferred<string>(), suspended = new Promise<never>(() => {});
+        const read = vi.fn((_options: Parameters<typeof listCourseMetrics>[2]) => pending.promise);
+        const attempts: string[] = [];
+        function ConcurrentProbe({ resource, suspend = false }: { resource: string; suspend?: boolean }) {
+            const access = useReportingAccess(), result = useReportingRead(access, resource, read);
+            attempts.push(resource);
+            if (suspend) throw suspended;
+            return <div>{access.denied ? 'denied' : result.data ?? 'loading'}</div>;
+        }
+        const tree = (resource: string, suspend = false) => <AuthContext.Provider value={auth}><Suspense fallback="suspended"><ConcurrentProbe resource={resource} suspend={suspend} /></Suspense></AuthContext.Provider>;
+        await act(async () => root.render(tree('A')));
+        const committed = read.mock.calls[0][0]!;
+        await act(async () => startTransition(() => root.render(tree('B', true))));
+        expect(attempts).toContain('B'); expect(host.textContent).toBe('loading'); expect(read).toHaveBeenCalledTimes(1);
+        await act(async () => committed.onForbidden?.());
+        expect(host.textContent).toBe('denied'); expect(committed.isCurrent?.()).toBe(false); expect(committed.signal?.aborted).toBe(true);
+        await act(async () => pending.resolve('obsolete privileged result'));
+        expect(host.textContent).toBe('denied'); expect(read).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -188,4 +209,24 @@ it('does not resurrect the first A detail after a committed A → B → A transi
     await act(async () => b.resolve(detail(other))); expect(metrics.detail.data).toBeUndefined();
     await act(async () => last.resolve({ ...detail(id), title: 'Current A' }));
     expect(metrics.detail.data?.title).toBe('Current A'); expect(metrics.detail.loading).toBe(false);
+});
+
+it('does not revive an invalidated selection when page-shrink recovery finds that Course again', async () => {
+    await render();
+    vi.mocked(listCourseMetrics).mockResolvedValueOnce({ ...page([row(id)], 2), totalPages: 3, totalElements: 41 });
+    await act(async () => metrics.loadPage(2));
+    await act(async () => metrics.selectCourseDetail(id));
+    expect(metrics.detail.data?.courseId).toBe(id);
+    vi.mocked(listCourseMetrics)
+        .mockResolvedValueOnce({ ...page([], 2), totalElements: 1, totalPages: 1 })
+        .mockResolvedValueOnce(page([row(id)]));
+    await act(async () => metrics.refresh());
+    expect(metrics.page).toBe(0);
+    expect(metrics.courses.map(course => course.courseId)).toEqual([id]);
+    expect(metrics.selectedCourseId).toBe('');
+    expect(metrics.detail.data).toBeUndefined();
+    expect(readCourseMetrics).toHaveBeenCalledTimes(1);
+    await act(async () => metrics.selectCourseDetail(id));
+    expect(readCourseMetrics).toHaveBeenCalledTimes(2);
+    expect(metrics.detail.data?.courseId).toBe(id);
 });

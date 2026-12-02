@@ -1525,6 +1525,108 @@ describe('FE20/FE23 shared transport and departed screen ownership', () => {
         expect(body).not.toHaveBeenCalled();
         if (to === '/admin/users' && status === 403) expect(host.textContent).toContain(adminUser.email);
     });
+
+    it.each([401, 403])('isolates a replacement Administrator from a delivered old-session %s', async status => {
+        await mount('/courses'); await login('Original Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        expect(new URL(old[0]).pathname).toBe('/api/admin/metrics/courses');
+        const generation = auth.generation;
+        await login('Replacement Administrator', 'Administrator');
+        expect(auth.generation).toBeGreaterThan(generation); expect(old[1].signal?.aborted).toBe(true);
+        const refusal = new Response(new ReadableStream(), { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json');
+        await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(location.pathname).toBe('/admin');
+        expect(host.querySelector('main h1')?.textContent).toBe('Platform overview');
+        expect(host.textContent).toContain('Replacement Administrator'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it('does not let a departed reporting instance deny a new instance of the same route', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        await go('/admin/users'); await go('/admin');
+        expect(old[1].signal?.aborted).toBe(true);
+        expect(fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/metrics/courses')).toHaveLength(2);
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(location.pathname).toBe('/admin'); expect(auth.isAuthenticated).toBe(true);
+        expect(host.querySelector('main h1')?.textContent).toBe('Platform overview'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it('withdraws same-screen admission for a superseded reporting read even after its replacement succeeded', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        await click('Refresh'); expect(old[1].signal?.aborted).toBe(true);
+        expect(host.textContent).toContain('No courses yet');
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(location.pathname).toBe('/admin');
+        expect(host.textContent).toContain("You don't have access to this page");
+        expect(host.textContent).not.toContain('No courses yet'); expect(body).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403])('preserves a renewed bearer while applying old-bearer %s to the current reporting owner', async status => {
+        fetcher.mockResolvedValueOnce(json(loginResponse('Administrator', 'Administrator')));
+        window.history.replaceState(null, '', '/profile');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        expect(auth.isAuthenticated).toBe(true);
+        const generation = auth.generation, sessionSignal = auth.sessionSignal;
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go('/admin'); const old = fetcher.mock.calls.at(-1)!;
+        // The actual provider rotates in-place after 14 minutes, retaining the screen/request owner.
+        fetcher.mockImplementationOnce(async () => json(loginResponse('Administrator', 'Administrator')));
+        await act(async () => vi.advanceTimersByTime(840_000));
+        expect(auth.generation).toBe(generation); expect(auth.sessionSignal).toBe(sessionSignal);
+        expect(old[1].signal?.aborted).toBe(false);
+        expect(host.querySelector('main h1')?.textContent, JSON.stringify(fetcher.mock.calls.map(([url]) => new URL(url).pathname))).toBe('Platform overview');
+        await click('Refresh'); const renewed = fetcher.mock.calls.at(-1)!;
+        expect(new URL(renewed[0]).pathname).toBe('/api/admin/metrics/courses');
+        expect(renewed[1].headers.get('Authorization')).not.toBe(old[1].headers.get('Authorization'));
+        const refusal = new Response(new ReadableStream(), { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliver(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(auth.generation).toBe(generation);
+        expect(sessionSignal?.aborted).toBe(false); expect(location.pathname).toBe('/admin');
+        expect(host.textContent).toContain(status === 403 ? "You don't have access to this page" : 'No courses yet');
+        expect(body).not.toHaveBeenCalled();
+    });
+
+    it('owns canonical CT12 Actor searches independently of Audit reads and observes superseded Actor refusals', async () => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliverAudit!: (response: Response) => void, deliverActor!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliverAudit = resolve; }));
+        await go('/admin/audit'); const auditRead = fetcher.mock.calls.at(-1)!;
+        expect(new URL(auditRead[0]).pathname).toBe('/api/admin/audit-logs');
+        const search = async (query: string) => {
+            const input = host.querySelector<HTMLInputElement>('section[aria-label="Actor filter"] input')!;
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => host.querySelector('form[aria-label="Actor search"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+        };
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliverActor = resolve; }));
+        await search('obsolete'); const oldActor = fetcher.mock.calls.at(-1)!;
+        expect(new URL(oldActor[0]).pathname).toBe('/api/admin/users');
+        expect(new URL(oldActor[0]).searchParams.get('query')).toBe('obsolete');
+        await search('directory'); const currentActor = fetcher.mock.calls.at(-1)!;
+        expect(new URL(currentActor[0]).searchParams.get('query')).toBe('directory');
+        expect(oldActor[1].signal?.aborted).toBe(true); expect(auditRead[1].signal?.aborted).toBe(false);
+        expect(currentActor[1].headers.get('Authorization')).toBe(auditRead[1].headers.get('Authorization'));
+        expect(host.textContent).toContain(adminUser.email);
+        await act(async () => deliverAudit(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })));
+        expect(host.textContent).toContain('No entries match these filters'); expect(host.textContent).toContain(adminUser.email);
+        const refusal = new Response(new ReadableStream(), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refusal, 'json'); await act(async () => deliverActor(refusal));
+        expect(auth.isAuthenticated).toBe(true); expect(host.textContent).toContain("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(body).not.toHaveBeenCalled();
+    });
 });
 
 describe('FE20 production Administrator Users route', () => {
