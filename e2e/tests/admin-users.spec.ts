@@ -21,6 +21,8 @@ test('FE20 directory, role authority, lock revocation and unlock against the dis
         // Initial protected Instructor request is refused with the same future bearer.
         expect((await isolated.get(api('/instructor/courses'), { headers })).status()).toBe(403);
         await signIn(page, administrator, 'courses');
+        const navigation = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+        if (await navigation.isVisible()) await navigation.click();
         await page.getByRole('link', { name: 'Users', exact: true }).click(); await expect(page).toHaveURL(/\/admin\/users$/);
         const search = page.getByRole('searchbox', { name: 'Search users' });
         await search.fill(administrator.email); await expect(page.getByText('Showing 1 of 1 users')).toBeVisible();
