@@ -116,6 +116,11 @@ The shared submission fixture also retains AD13/AD10 diagnostic, ordering,
 subscriber, admission and recovery regressions; they execute once. QA04 checks
 full pre-existing rows, progress insertion/update, manual completion, Enrollment
 reconciliation, uncommitted invisibility and exact V12 expiry/correctness.
+Concurrency oracles identify the physical workers and Course-root blocking chain,
+rejecting unrelated waits and downstream-first locks. Both threshold ordering cases
+check production classification and resulting progress/routing. Repeated processing
+compares complete committed rows and publication counts; the subscriber allowlist
+observes the actual quiz envelope before dispatch and retains failures across rollback.
 Run it without unrelated suites from `backend/`:
 
 ```bash
