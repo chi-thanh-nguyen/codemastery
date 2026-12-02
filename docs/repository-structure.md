@@ -904,6 +904,19 @@ introduced. The two CI-consumed Deployment references retain their original path
 
 ## Frontend and presentation placement
 
+### FE20 focused verification placement — 2 December 2026
+
+The Leader's FE20 full-scope instruction for [PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325)
+authorizes colocated `api/adminUserApi.test.ts`, `hooks/useUserManagement.test.tsx`,
+`hooks/useUserManagement.transport.test.tsx`,
+`pages/UserManagementPage.test.tsx` and `pages/UserManagementPage.browser.cjs` under
+`frontend/src/features/admin/user-management/`. The browser module enters through
+the existing owned-build runner's `--fe20` option. `e2e/tests/admin-users.spec.ts`
+uses the existing disposable-stack lifecycle; its Administrator is registered and
+promoted only in that stack by `e2e/fixtures/local-stack.ts`. Existing route and
+shared transport tests cover the integration seams. Existing CODEOWNERS apply;
+no production directory, dependency or backend interface is added.
+
 ### FE19 focused verification placement — 1 December 2026
 
 The Leader's PR #324 full-scope completion instruction authorizes three colocated

@@ -30,6 +30,8 @@ const course = { id, title: 'Course details', description: 'Programming foundati
 const page = { content: [course], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 const detail = { ...course, prerequisiteDescription: null, syllabus: [] };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+const adminUser = { userId: '00000000-0000-4000-8000-000000000002', displayName: 'Server directory row', email: 'directory@example.test', role: 'Learner', accountStatus: 'active' };
+const adminUsersPage = { content: [adminUser], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 function Probe() { auth = useAuth(); navigate = useNavigate(); return null; }
 beforeEach(() => {
     // The lazy landing illustration may mount during any direct-entry test, independently of import timing.
@@ -38,6 +40,8 @@ beforeEach(() => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T10:00:00Z')); vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     fetcher = vi.fn((url: string, _init?: RequestInit) => {
         const pathname = new URL(url).pathname;
+        if (pathname === '/api/admin/metrics/courses') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+        if (pathname === '/api/admin/users') return Promise.resolve(json(adminUsersPage));
         if (pathname === '/api/me/notifications/unread-count') return Promise.resolve(json({ unreadCount: 0 }));
         if (pathname === '/api/me/notifications') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
         if (pathname === '/api/instructor/courses') return Promise.resolve(json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
@@ -893,7 +897,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect(items.some(({ href }) => href === '/notifications')).toBe(false);
     });
     it.each([
-        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Overview', 'Courses', 'Reports', 'Audit log', 'Catalogue']],
+        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']],
     ] as const)('filters %s against the actual delivered route tree', (role, labels) => {
         expect(roleNavigation(role).map(({ label }) => label)).toEqual(labels);
         expect(notificationsAvailable(role)).toBe(role !== 'Administrator');
@@ -944,7 +948,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect(currentSection('/courses/one')).toBe('/courses');
         expect(currentSection('/home')).toBeUndefined();
     });
-    it.each(['/admin/users'])
+    it.each(['/admin/not-delivered'])
     ('leaves inactive %s unregistered for anonymous visitors and every authenticated role', async (path) => {
         await mount(path);
         expect(location.pathname).toBe(path); expect(host.querySelector('main h1')?.textContent).toBe('Page not found');
@@ -962,7 +966,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Teaching', 'Grading', 'Learners', 'Catalogue']);
         expect(host.querySelector('header nav [aria-current]')).toBeNull();
         await login('C', 'Administrator');
-        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Overview', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
+        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Overview', 'Users', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
         expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('a pending Profile return wins once for %s sign-in', async (role) => {
@@ -1227,7 +1231,7 @@ describe('FE22 production Administrator moderation activation', () => {
     });
 });
 
-// FE21 and FE22 bind one Administrator group; unfinished Administrator screens stay inactive.
+// FE20–FE23 bind all five delivered destinations in one Administrator group.
 describe('FE21 production Administrator Courses route', () => {
     const adminCourse = { courseId: id, title: 'Server administration row', publicationStatus: 'published', instructorId: id, instructorDisplayName: null };
     function coursesResponse() {
@@ -1247,8 +1251,8 @@ describe('FE21 production Administrator Courses route', () => {
         await mount('/login'); await login('Administrator', 'Administrator'); coursesResponse(); fetcher.mockClear(); await go('/admin/courses');
         expect(host.textContent).toContain('Server administration row'); expect(host.textContent).toContain('Name unavailable'); expect(host.textContent).not.toContain('Enrolments');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Courses'); expect(document.activeElement).toBe(host.querySelector('main h1'));
-        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']); expect(roleStartPath('Administrator')).toBe('/admin');
-        for (const path of ['/admin/users']) expect(isDestinationLive(path, 'Administrator')).toBe(false);
+        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']); expect(roleStartPath('Administrator')).toBe('/admin');
+        for (const path of ['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit']) expect(isDestinationLive(path, 'Administrator')).toBe(true);
         expect(currentSection('/ADMIN/COURSES/?page=1#top', 'Administrator')).toBe('/admin/courses');
         expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/admin/courses']);
     });
@@ -1269,7 +1273,7 @@ describe('FE21 production Administrator Courses route', () => {
     });
 });
 
-it('FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
+it('FE20/FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
     const routes: RouteObject[] = WORKSPACE_ROUTES.map(route => route.id === 'administrator' && route.index !== true
         ? { ...route, children: route.children!.some(child => child.id === 'admin-reports') ? route.children
             : [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);
@@ -1277,7 +1281,7 @@ it('FE21/FE22 composition keeps the delivered sibling unique without another rol
     const adminChildren = routes.find(route => route.id === 'administrator')!.children!;
     expect(adminChildren.filter(route => route.id === 'admin-reports')).toHaveLength(1);
     expect(new Set(adminChildren.map(route => route.id)).size).toBe(adminChildren.length);
-    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']);
+    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']);
     expect(currentSection('/admin/reports', 'Administrator', routes)).toBe('/admin/reports');
     for (const role of ['Learner', 'Instructor'] as const) expect(isDestinationLive('/admin/reports', role, routes)).toBe(false);
     expect(isDestinationLive('/admin/reports', 'Administrator')).toBe(true);
@@ -1495,5 +1499,82 @@ describe('FE23 real reporting route registration', () => {
     it('uses /admin for Administrator root and logo destinations', async () => {
         await mount('/login'); await login('Administrator', 'Administrator'); fetcher.mockResolvedValue(json(emptyPage)); await go('/');
         expect(location.pathname).toBe('/admin'); expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
+    });
+});
+
+describe('FE20/FE23 shared transport and departed screen ownership', () => {
+    it.each([
+        ['/admin', '/admin/users', 403, 'Users'],
+        ['/admin/users', '/admin', 403, 'Platform overview'],
+        ['/admin', '/admin/users', 401, 'Sign in'],
+    ] as const)('delivered %s refusal after departure to %s (status %s) respects screen/session ownership', async (from, to, status, heading) => {
+        await mount('/courses'); await login('Administrator', 'Administrator');
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        await go(from);
+        const dispatched = fetcher.mock.calls.at(-1)!;
+        expect(new URL(dispatched[0]).pathname).toBe(from === '/admin' ? '/api/admin/metrics/courses' : '/api/admin/users');
+        await go(to); expect(dispatched[1].signal?.aborted).toBe(true);
+        expect(host.querySelector('main h1')?.textContent).toBe(to === '/admin' ? 'Platform overview' : 'Users');
+        const refused = new Response('{}', { status, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refused, 'json').mockReturnValue(new Promise(() => {}));
+        await act(async () => deliver(refused));
+        expect(host.querySelector('main h1')?.textContent).toBe(heading);
+        expect(auth.isAuthenticated).toBe(status !== 401);
+        expect(location.pathname).toBe(status === 401 ? '/login' : to);
+        expect(body).not.toHaveBeenCalled();
+        if (to === '/admin/users' && status === 403) expect(host.textContent).toContain(adminUser.email);
+    });
+});
+
+describe('FE20 production Administrator Users route', () => {
+    it('activates exactly one delivered Users destination in the native role group', () => {
+        const groups = WORKSPACE_ROUTES.filter(r => r.id === 'administrator');
+        expect(groups).toHaveLength(1); expect(groups[0].children?.filter(r => r.id === 'admin-users')).toHaveLength(1);
+        expect(isDestinationLive('/ADMIN/USERS/', 'Administrator')).toBe(true);
+        expect(currentSection('/admin/users?query=x#top', 'Administrator')).toBe('/admin/users');
+        expect(roleStartPath('Administrator')).toBe('/admin');
+    });
+    it('redirects anonymous direct entry before any private request', async () => {
+        await mount('/admin/users'); expect(location.pathname).toBe('/login'); expect(fetcher).not.toHaveBeenCalled();
+    });
+    it.each(['Learner', 'Instructor'])('refuses %s without mounting or reading the directory', async role => {
+        await mount('/login'); await login('Other', role); fetcher.mockClear(); await go('/admin/users');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/users'))).toBe(false);
+    });
+    it('reaches Users through navigation, focuses its heading and uses the actual shared transport', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); await go('/courses'); fetcher.mockClear(); await click('Users');
+        expect(location.pathname).toBe('/admin/users'); expect(host.querySelector('main h1')?.textContent).toBe('Users');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Users'); expect(document.activeElement).toBe(host.querySelector('main h1'));
+        expect(host.textContent).toContain(adminUser.email); expect(host.textContent).not.toContain('Sample user');
+        const calls = fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/api/admin/users'); expect(calls).toHaveLength(1); expect(calls[0][1].headers.has('Authorization')).toBe(true);
+        expect(calls[0][1].cache).toBe('no-store');
+    });
+    it('waits for restore and clears directory and detail on session replacement', async () => {
+        let restore!: (response: Response) => void; const response = new Promise<Response>(r => { restore = r; });
+        fetcher.mockImplementation((url: string) => Promise.resolve(new URL(url).pathname === '/api/auth/refresh' ? response : json(adminUsersPage)));
+        window.history.replaceState(null, '', '/admin/users');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        expect(host.textContent).toContain('Restoring your session'); expect(fetcher).toHaveBeenCalledTimes(1); expect(location.pathname).toBe('/admin/users');
+        await act(async () => restore(json(loginResponse('Restored Administrator', 'Administrator')))); expect(host.textContent).toContain(adminUser.email);
+        await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.getAttribute('aria-label') === `View user: ${adminUser.displayName}`)!.click());
+        expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(true);
+        await login('Learner replacement', 'Learner'); expect(host.textContent).not.toContain(adminUser.email); expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(false);
+    });
+    it('withdraws Users immediately at 403 headers even when its error body never completes', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); await go('/admin/users');
+        expect(host.textContent).toContain(adminUser.email);
+        const refused = new Response('{}', { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refused, 'json').mockReturnValue(new Promise(() => {})); fetcher.mockResolvedValueOnce(refused);
+        await click('Refresh users');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(host.querySelector('main form')).toBeNull();
+        expect(auth.isAuthenticated).toBe(true); expect(body).not.toHaveBeenCalled();
+    });
+    it('uses the canonical current-401 session-ended path', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator');
+        fetcher.mockResolvedValueOnce(json({}, 401)); await go('/admin/users');
+        expect(auth.isAuthenticated).toBe(false); expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain(adminUser.email);
     });
 });

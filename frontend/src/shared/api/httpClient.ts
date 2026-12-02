@@ -22,7 +22,10 @@ export interface RequestOptions<T> {
     signal?: AbortSignal;
     /** Owning feature rejects superseded operations even within one session. */
     isCurrent?: () => boolean;
-    /** Session-owned refusal at delivered 403 headers; the consumer also checks its mounted screen owner. */
+    /** Session-owned authority signal, even when this operation's data is superseded/cancelled.
+     * Called at 403 headers, never for another generation or after session end. No body is exposed.
+     * Consumers must also check their mounted owner before withdrawing protected state.
+     */
     onForbidden?: () => void;
     /** Default JSON mode: exact status, JSON media, a nonempty body and successful decoding. */
     responseMode?: 'json';
@@ -117,9 +120,17 @@ const reasons: Record<number, string> = {
     500: 'Internal Server Error', 503: 'Service Unavailable',
 };
 /** FE18-N7-2026-11-29-r1: closed grammar, not a general server-detail escape hatch. */
-function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string): string | null {
+function admittedAuthoringDetail(path: string, options: AnyRequestOptions, status: number, detail: string, media: string): string | null {
     if (options.auth !== 'authenticated') return null;
     const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+    // CT12.user: distinguish only the two code-owned protection details after
+    // the complete ProblemDetail envelope has passed validation. No raw detail escapes.
+    if (options.method === 'PUT' && status === 409 && new RegExp(`^/api/admin/users/${uuid}/(role|account-status)$`).test(path)) {
+        // CT12 emits UTF-8 JSON. Malformed parameters/other charsets retain generic text.
+        if (!/^application\/problem\+json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(media)) return null;
+        if (detail === 'Cannot change your own account') return "You can't change your own role or status.";
+        if (detail === 'An active Administrator must remain') return 'CodeMastery needs at least one active Administrator.';
+    }
     const course = `/api/courses/${uuid}`;
     const matches = (suffix: string) => new RegExp(`^${course}${suffix}$`).test(path);
     if (matches('/adaptive-settings') && options.method === 'PUT' && status === 409) {
@@ -153,14 +164,14 @@ function httpFailure(status: number, value: unknown, media: string, path: string
     let message = messages[status] ?? 'The request could not be completed.';
     let problem: ProblemDetail | undefined;
     const fields: Record<string, string> = {};
-    if (media === 'application/problem+json' && isRecord(value) && value.type === 'about:blank' &&
+    if (media.split(';')[0].trim().toLowerCase() === 'application/problem+json' && isRecord(value) && value.type === 'about:blank' &&
         value.status === status && typeof value.title === 'string' && value.title === reasons[status] && typeof value.detail === 'string' &&
         value.instance === path &&
         (value.errors === undefined || Array.isArray(value.errors) && value.errors.every((entry) =>
             isRecord(entry) && ['field', 'code', 'message'].every((key) => typeof entry[key] === 'string')))) {
         // FE18-N7: admit only operation/status-specific code-owned public text.
         // Arbitrary extensions, field messages and diagnostics retain the existing isolation.
-        message = admittedAuthoringDetail(path, options, status, value.detail) ?? message;
+        message = admittedAuthoringDetail(path, options, status, value.detail, media) ?? message;
         const errors = Array.isArray(value.errors) ? value.errors as Record<string, string>[] : [];
         const safeErrors = errors.filter((entry) => ['email', 'password', 'displayName'].includes(entry.field))
             .sort((a, b) => a.field.localeCompare(b.field) || a.code.localeCompare(b.code))
@@ -230,13 +241,16 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             requireCurrent();
             throw multipart ? unknownUpload() : new ApiError('network', 'Unable to connect. Please try again.');
         }
-        if (response.status === 403 && session && sessionCurrent()) options.onForbidden?.();
-        requireCurrent();
-        // Do not await an untrusted error stream before invalidating current 401.
-        if (response.status === 401 && session) {
+        // Authority belongs to the captured session, independently of feature data ownership.
+        // A delivered refusal must not disappear behind a superseded read or a hung error body.
+        if (response.status === 401 && session && sessionCurrent()) {
+            const operationCurrent = current();
             access!.invalidate(session.generation, session.accessToken);
+            if (!operationCurrent) throw cancelled();
             throw httpFailure(401, undefined, '', url.pathname, options);
         }
+        if (response.status === 403 && session && sessionCurrent()) options.onForbidden?.();
+        requireCurrent();
         if (multipart && response.status >= 500) throw unknownUpload(response.status);
         if (mode === 'binary' && response.ok) {
             const media = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
@@ -259,17 +273,18 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             requireCurrent();
             return decoded;
         }
-        const media = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+        const contentType = response.headers.get('Content-Type') ?? '';
+        const media = contentType.split(';')[0].trim().toLowerCase();
         if (response.ok && (!acceptsStatus(response.status) || media !== 'application/json')) throw multipart ? unknownUpload(response.status) : protocolError();
-        if (!response.ok && media !== 'application/problem+json') throw httpFailure(response.status, undefined, media, url.pathname, options);
+        if (!response.ok && media !== 'application/problem+json') throw httpFailure(response.status, undefined, contentType, url.pathname, options);
         let value: unknown;
         try { value = await response.json(); } catch {
             requireCurrent();
-            if (!response.ok) throw httpFailure(response.status, undefined, media, url.pathname, options);
+            if (!response.ok) throw httpFailure(response.status, undefined, contentType, url.pathname, options);
             throw multipart ? unknownUpload(response.status) : protocolError();
         }
         requireCurrent();
-        if (!response.ok) throw httpFailure(response.status, value, media, url.pathname, options);
+        if (!response.ok) throw httpFailure(response.status, value, contentType, url.pathname, options);
         if (!acceptsStatus(response.status) || media !== 'application/json') throw multipart ? unknownUpload(response.status) : protocolError();
         let decoded: unknown;
         try {

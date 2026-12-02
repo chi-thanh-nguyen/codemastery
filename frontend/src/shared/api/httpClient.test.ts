@@ -16,6 +16,42 @@ function sessionAccess() {
     return { access, replace: () => { session = { generation: 2, accessToken: 'synthetic-next', expiresAt: Date.now() + 10000 }; }, logout: () => { session = null; } };
 }
 describe('CT16 HTTP boundary', () => {
+    it.each(['before dispatch', 'after dispatch'] as const)('handles caller abort %s without inventing an undelivered refusal', async stage => {
+        const { access } = sessionAccess(), controller = new AbortController();
+        let finish!: (response: Response) => void;
+        fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+        if (stage === 'before dispatch') controller.abort();
+        const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', signal: controller.signal })).catch(error => error);
+        if (stage === 'after dispatch') {
+            expect(fetcher).toHaveBeenCalledOnce(); controller.abort();
+            const response = json({}, 401, 'application/problem+json'), body = vi.spyOn(response, 'json'); finish(response);
+            expect(await pending).toMatchObject({ kind: 'cancelled' }); expect(body).not.toHaveBeenCalled();
+            expect(access.invalidate).toHaveBeenCalledExactlyOnceWith(1, 'synthetic-session');
+        } else {
+            expect(await pending).toMatchObject({ kind: 'cancelled' }); expect(fetcher).not.toHaveBeenCalled(); expect(access.invalidate).not.toHaveBeenCalled();
+        }
+    });
+    it.each(['public', 'authenticated'] as const)('notifies only an authenticated 403 owner; mode=%s', async auth => {
+        const { access } = sessionAccess(), onForbidden = vi.fn(); fetcher.mockResolvedValueOnce(json({}, 403));
+        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth, onForbidden }))).rejects.toMatchObject({ kind: 'http', status: 403, message: 'Access is denied.' });
+        expect(onForbidden.mock.calls).toEqual(auth === 'authenticated' ? [[]] : []); expect(access.invalidate).not.toHaveBeenCalled();
+    });
+    it.each(['replacement', 'abort'] as const)('rechecks data ownership after a synchronous 403 callback causes %s', async action => {
+        const { access, replace } = sessionAccess(), controller = new AbortController();
+        const response = json({}, 403, 'application/problem+json'), body = vi.spyOn(response, 'json').mockReturnValue(new Promise(() => {}));
+        fetcher.mockResolvedValueOnce(response);
+        const onForbidden = vi.fn(() => { if (action === 'replacement') replace(); else controller.abort(); });
+        await expect(createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', signal: controller.signal, onForbidden }))).rejects.toMatchObject({ kind: 'cancelled' });
+        expect(onForbidden.mock.calls).toEqual([[]]); expect(body).not.toHaveBeenCalled(); expect(access.invalidate).not.toHaveBeenCalled();
+    });
+    it.each(['logout', 'expiry', 'replacement'] as const)('does not notify a 403 callback after session %s', async boundary => {
+        vi.useFakeTimers(); const { access, logout, replace } = sessionAccess(), onForbidden = vi.fn();
+        let finish!: (response: Response) => void; fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+        const pending = createHttpClient('https://api.test', access)('/courses', operation({ auth: 'authenticated', onForbidden })).catch(error => error);
+        expect(fetcher).toHaveBeenCalledOnce();
+        if (boundary === 'logout') logout(); else if (boundary === 'replacement') replace(); else vi.setSystemTime(Date.now() + 10001);
+        finish(json({}, 403)); expect(await pending).toMatchObject({ kind: 'cancelled' }); expect(onForbidden).not.toHaveBeenCalled();
+    });
     it.each(['', ' ', '//outside.test', 'https://api.test/api', 'https://a:b@api.test', 'https://api.test?x=1', 'https://api.test/#x', 'http://outside.test', '/other', 'https://api.test/../', 'https://api.test\\evil'])('rejects invalid API configuration %s before fetch', (base) => {
         expect(() => createHttpClient(base)).toThrow(ApiError); expect(fetcher).not.toHaveBeenCalled();
     });

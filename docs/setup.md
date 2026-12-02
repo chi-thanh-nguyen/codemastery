@@ -362,13 +362,26 @@ They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments, course Mastery Map, placement diagnostic and protected Profile;
 Instructor authoring, Q&A, Skills/mapping/
 adaptive settings, grading and learner insights; and one Administrator group with
-Overview (`/admin`), Courses, Reports and Audit log (`/admin/audit`). The Administrator
-start and logo destination are `/admin`. Users remains unregistered. Reporting uses
+Overview (`/admin`), Users (`/admin/users`), Courses, Reports and Audit log
+(`/admin/audit`). The Administrator start and logo destination are `/admin`. Reporting uses
 CT13 metrics, CT31 audit reads and the read-only CT12 Users search for Actor selection.
 Course and audit results use server pagination; audit dates are inclusive UTC days
 as defined in [the FE23 date decision](decisions/frontend.md#fe23-audit-calendar-days).
 Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
+
+FE20 consumes IN11's CT12 search, role and account-status operations. Filters and
+pagination are server-owned; details use the decoded directory row. Every mutation
+rereads the directory. An unconfirmed outcome survives read failures and requires
+explicit review of refreshed users before another change; PUTs are never replayed.
+A refresh, acknowledgment or elapsed client deadline does not prove the previous
+transaction ended: it may commit after a later confirmed change. Departure receipts
+are limited to this document and session; reload or session replacement loses them.
+Their recovery floor uses monotonic elapsed time. Access withdrawal preserves the
+uncertainty of a different pending write whose response has not been received.
+A current 403 withdraws directory data/actions without rewriting session identity.
+[PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325) records upstream
+integration and review gates.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
