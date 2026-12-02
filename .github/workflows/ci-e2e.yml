@@ -21,10 +21,10 @@ jobs:
   e2e:
     name: E2E
     runs-on: ubuntu-24.04
-    # Outer budget (ADR008 §10.5). The step budgets below sum to 128 minutes and
+    # Outer budget (ADR008 §10.5). The step budgets below sum to 148 minutes and
     # leave 12 for checkout, Node setup, post steps and termination grace, so
     # recovery and the summary keep their own time after a timed-out suite.
-    timeout-minutes: 140
+    timeout-minutes: 160
     defaults:
       run:
         working-directory: e2e
@@ -89,9 +89,9 @@ jobs:
       - name: Run the E2E suite on all five projects
         id: e2e
         # The single-worker inventory includes five browser projects and stack setup.
-        # Allow bounded runner/build variance within 55 minutes; retain the existing
+        # Allow bounded runner/build variance within 75 minutes; retain the existing
         # per-test limits, zero retries, failure propagation and independent recovery.
-        timeout-minutes: 55
+        timeout-minutes: 75
         shell: bash
         run: |
           set -euo pipefail

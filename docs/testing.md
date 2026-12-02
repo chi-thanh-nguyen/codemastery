@@ -379,8 +379,8 @@ dependencies, runs lifecycle regressions and all five projects with one worker,
 external target/image/account overrides unset and the owned disposable stack.
 Its separate `always()` recovery step also fails the job when cleanup is incomplete;
 only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
-sum to 128 minutes with 12 minutes of outer margin. It includes source-free
+cleanup. The suite step has a 75-minute budget within the 160-minute job; explicit steps
+sum to 148 minutes with 12 minutes of outer margin. It includes source-free
 Maven dependency-layer preparation and explicitly enables quiz auto-submit.
 The eight-minute always-run recovery and two-minute summary remain bounded.
 The suite budget includes stack setup and the complete single-worker inventory,
@@ -701,6 +701,23 @@ URL, answers or deadline. Maintain one nonnested main region through every state
 Native E2E imports the pinned five-project Playwright Test registry; test-side API
 waiting for expiry is separate from a browser that does not poll. Explicitly
 disabling the disposable scheduler must fail the expiry case, not skip its oracle.
+
+FE33 regressions belong in `learning/pages/LearnerHomePage.test.tsx`,
+`learning/api/learningApi.test.ts` and `mastery/api/masteryApi.test.ts`.
+Exercise the production route and real runtime decoders: bounded request counts,
+ID-based progress joins, snapshot mismatch recovery, completed Remedial guidance,
+strict identities/paging/instants, null responses, isolated retries and aborted or
+late reads across navigation and session changes. Enrichment failure must retain
+the real resume link and the approved fallback without invented titles or ordinals.
+Recommendation pagination must retain keyboard focus, expose Previous on read
+failure, reject late replaced pages and recover after population shrinkage. An
+all-null page must not claim later pages contain no recommendations. Browser
+empty-state checks must await each independently owned read's settled state.
+`npm run test:browser -- --fe33` uses controlled REST responses against an owned
+production build for S6 widths (including 1199/1200), Light/Dark/System, long
+content, keyboard links/focus and failure recovery. It needs local loopback and
+browser permission. It is not real-backend or screen-reader evidence; executed
+receipts and limitations remain in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330).
 
 FE12/S9 regressions belong in `masteryApi.test.ts` and `quiz.test.tsx`; shared
 navigation behavior belongs in `presentation.test.tsx`. Preserve coherent

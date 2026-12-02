@@ -29,7 +29,7 @@ const SCREENS: ScreenDef[] = [
     { id: 'forgot-password', workspace: 'public', title: 'Forgot password', spec: 'F1', status: 'Proposed', note: 'CT02 recovery contract pending', bare: true },
     { id: 'reset-password', workspace: 'public', title: 'Reset password', spec: 'F1', status: 'Proposed', note: 'CT02 recovery contract pending', bare: true },
     { id: 'reset-expired', workspace: 'public', title: 'Reset link expired', spec: 'F1', status: 'Proposed', note: 'CT02 recovery contract pending', bare: true },
-    { id: 'learner-home', workspace: 'learner', title: 'Learner home (full design)', spec: 'S6', status: 'Preview', note: 'Live at /home with active courses only; resume, progress and Up next wait for CT22 and Adaptive', nav: 'learner-home' },
+    { id: 'learner-home', workspace: 'learner', title: 'Learner home (full design)', spec: 'S6', status: 'Preview', note: 'FE33 Final composition is implemented in PR #330; deadline, result and reply entries remain preview only', nav: 'learner-home' },
     { id: 'my-courses', workspace: 'learner', title: 'My courses (sample memberships)', spec: 'S5', status: 'Preview', note: 'Live page uses the real API; tiles here open the sample workspace', nav: 'my-courses' },
     { id: 'course', workspace: 'learner', title: 'Course workspace — Path', spec: 'S7', status: 'Preview', note: 'CT21/CT22 progress and resume pending', nav: 'my-courses' },
     { id: 'lesson', workspace: 'learner', title: 'Lesson reader with Q&A', spec: 'S8', status: 'Preview', note: 'Lesson content, CT09 files, Interaction pending', nav: 'my-courses' },
@@ -60,7 +60,7 @@ const LIVE: { title: string; spec: string; href: string; note: string }[] = [
     { title: 'Landing page', spec: 'S25', href: '/', note: 'Public; signed-in visitors go to their start page' },
     { title: 'Course catalogue', spec: 'S3', href: '/courses', note: 'Real API: search, filter, paging' },
     { title: 'Sign in', spec: 'S2', href: '/login', note: 'Real API' }, { title: 'Create account', spec: 'S2', href: '/register', note: 'Real API' },
-    { title: 'Learner home', spec: 'S6', href: '/home', note: 'Real API (active memberships); Learner sign-in required' },
+    { title: 'Learner home', spec: 'S6', href: '/home', note: 'Real API (memberships, progress, resume, recommendations); Learner sign-in required' },
     { title: 'My courses', spec: 'S5', href: '/my-courses', note: 'Real API; Learner sign-in required' }, { title: 'Profile', spec: 'S16', href: '/profile', note: 'Session snapshot; sign-in required' },
     { title: 'Page not found', spec: 'F14', href: '/missing-page', note: 'System state' },
 ];
