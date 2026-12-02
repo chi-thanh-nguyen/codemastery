@@ -631,18 +631,35 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     UUID.randomUUID(), fixtureTarget, digest, capability.equals("expired") ? "-1 minute" : "29 minutes");
             byte[] other = new byte[32]; new SecureRandom().nextBytes(other);
             jdbc.update("INSERT INTO password_reset_tokens VALUES(?,?,?,now(),now()+interval '30 minutes')", UUID.randomUUID(), admin, other);
+            var original = recoveryState(fixtureTarget);
+            var otherOriginal = recoveryState(admin);
             assertTrue(management.changeRole(fixtureTarget, "Instructor").changed());
+            assertEquals(original, recoveryState(fixtureTarget));
             assertFalse(management.changeRole(fixtureTarget, "Instructor").changed());
+            assertEquals(original, recoveryState(fixtureTarget));
             assertFalse(management.changeAccountStatus(fixtureTarget, "active").changed());
-            assertEquals(capability.equals("absent") ? 0 : 1, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
+            assertEquals(original, recoveryState(fixtureTarget));
             assertTrue(management.changeAccountStatus(fixtureTarget, "locked").changed());
+            assertEquals(List.of(), recoveryState(fixtureTarget), "actual lock retires even expired capabilities");
+            // Deliberate oracle fixture, not a legitimate recovery issuance on a locked account.
+            byte[] lockedDigest = new byte[32]; new SecureRandom().nextBytes(lockedDigest);
+            jdbc.update("INSERT INTO password_reset_tokens VALUES(?,?,?,now(),now()+interval '30 minutes')",
+                    UUID.randomUUID(), fixtureTarget, lockedDigest);
+            var lockedFixture = recoveryState(fixtureTarget);
             assertFalse(management.changeAccountStatus(fixtureTarget, "locked").changed());
+            assertEquals(lockedFixture, recoveryState(fixtureTarget));
             assertTrue(management.changeAccountStatus(fixtureTarget, "active").changed());
+            assertEquals(lockedFixture, recoveryState(fixtureTarget));
             assertFalse(management.changeAccountStatus(fixtureTarget, "active").changed());
-            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
-            assertTrue(java.util.Arrays.equals(other, jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=?", byte[].class, admin)));
+            assertEquals(lockedFixture, recoveryState(fixtureTarget));
+            assertEquals(otherOriginal, recoveryState(admin));
             assertEquals(List.of("user_role_set_instructor", "user_locked", "user_unlocked"),
                     independentRead("SELECT action FROM audit_logs WHERE actor_id=? ORDER BY occurred_at,id", admin));
+        }
+
+        private List<java.util.Map<String, Object>> recoveryState(UUID userId) {
+            return jdbc.queryForList("SELECT id,user_id,encode(token_digest,'hex') AS digest,issued_at,expires_at "
+                    + "FROM password_reset_tokens WHERE user_id=?", userId);
         }
 
         @Test void revokedRefreshCannotReturnAfterUnlockAndLaterFailureRollsBackEverything() {
@@ -1998,6 +2015,26 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                 tx.setRollbackOnly();
             });
             assertEquals("Original name", committedFixtureName());
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"REPEATABLE READ", "READ ONLY"})
+        void physicalDecisionGuardRejectsIncompatibleEnlistedConnection(String mode) {
+            writable().executeWithoutResult(tx -> {
+                // Must precede the first transaction query; Spring metadata deliberately stays writable RC.
+                jdbc.execute("SET TRANSACTION " + (mode.equals("READ ONLY") ? "READ ONLY" : "ISOLATION LEVEL " + mode));
+                assertEquals(mode.equals("READ ONLY") ? "read committed/on" : "repeatable read/off",
+                        jdbc.queryForObject("SELECT current_setting('transaction_isolation')||'/'||"
+                                + "current_setting('transaction_read_only')", String.class));
+                try (var separate = dataSource.getConnection(); var query = separate.createStatement();
+                     var state = query.executeQuery("SELECT current_setting('transaction_isolation')||'/'||"
+                             + "current_setting('transaction_read_only')")) {
+                    assertTrue(state.next());
+                    assertEquals("read committed/off", state.getString(1), "separate-connection negative control");
+                } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+                assertFalse(decisionRepository.isReadCommittedWriteTransaction(), "direct physical repository guard");
+                assertFalse(tx.isCompleted());
+                tx.setRollbackOnly();
+            });
         }
 
         @ParameterizedTest @ValueSource(booleans = {false, true})

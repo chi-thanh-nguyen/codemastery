@@ -59,6 +59,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -107,7 +108,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private javax.sql.DataSource dataSource;
 
-    @MockitoBean
+    // Reset only after the real asynchronous FIFO has settled, including failed test bodies.
+    @MockitoBean(reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
     private ResetEmailDelivery resetEmailDelivery;
 
     @Autowired
@@ -147,7 +149,9 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanCommittedUsersAndSecurityContext() {
         try {
+            settleRecoveryWork();
             cleanupSharedPostgresql(() -> {
+                org.mockito.Mockito.reset(resetEmailDelivery);
                 for (String email : testEmails) {
                     jdbc.update("DELETE FROM public.password_reset_tokens WHERE user_id IN "
                             + "(SELECT id FROM public.users WHERE email = ?)", email);
@@ -162,6 +166,40 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         } finally {
             REQUIRED_DEPENDENCY.set(Health.up().build());
             SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void settleRecoveryWork() {
+        if (isolationLoss() != null) return; // The quarantined context and its mocks must not be reused/reset.
+        Object service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(context.getBean(
+                com.codemastery.modules.auth.application.service.PasswordResetService.class));
+        var worker = (java.util.concurrent.ExecutorService)
+                org.springframework.test.util.ReflectionTestUtils.getField(service, "executor");
+        settleRecoveryWorker(worker, java.time.Duration.ofSeconds(20),
+                () -> ((org.springframework.context.ConfigurableApplicationContext) context).close());
+    }
+
+    /** A completed queue marker proves the entire previous runnable returned, unlike a delivery latch. */
+    private static void settleRecoveryWorker(java.util.concurrent.ExecutorService worker,
+                                             java.time.Duration budget, Runnable quarantine) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            var marker = worker.submit(() -> { });
+            long deadline = System.nanoTime() + budget.toNanos();
+            while (true) {
+                try {
+                    marker.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    return;
+                } catch (InterruptedException signal) { interrupted = true; }
+            }
+        } catch (Exception failure) {
+            var loss = new IllegalStateException("Recovery worker settlement unproved; context quarantined", failure);
+            recordIsolationLoss(loss);
+            try { releaseResources(quarantine, () -> shutdownWorkers(worker)); }
+            catch (RuntimeException | Error secondary) { loss.addSuppressed(secondary); }
+            throw loss;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -3018,18 +3056,23 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     @Nested
     class AdminUserEndpoints {
         private static final String PATH="/api/admin/users";
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean(
+                reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
         org.springframework.transaction.PlatformTransactionManager userTransactions;
         private UUID admin,target;
         @BeforeEach void fixtures() { admin=insertUser("admin","active");target=insertUser("learner","active"); }
         @AfterEach void auditCleanup() {
-            org.mockito.Mockito.reset(userTransactions);
-            cleanupSharedPostgresql(()->jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin));
+            settleRecoveryWork();
+            cleanupSharedPostgresql(() -> {
+                org.mockito.Mockito.reset(userTransactions, sessionUsers);
+                jdbc.update("DELETE FROM audit_logs WHERE actor_id=?",admin);
+            });
         }
         private String bearer(UUID id) {return "Bearer "+sessionToken(id);}
         private String path(Object id,String op){return PATH+"/"+id+"/"+op;}
 
-        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean(
+                reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
         com.codemastery.modules.auth.domain.repository.UserRepository sessionUsers;
 
         private UUID originatingSession(String bearer) {
@@ -3041,8 +3084,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     .contentType("application/json").content(JSON.writeValueAsString(Map.of("accountStatus", state))));
         }
 
-        /** A sentinel delivery drains the real single-worker FIFO before fixtures or spies are removed. */
-        private final class RecoveryMailbox {
+        /** Owned scope settles the real FIFO even when a delivery or the test body fails. */
+        private final class RecoveryMailbox implements AutoCloseable {
             final List<ResetEmailMessage> messages = java.util.Collections.synchronizedList(new ArrayList<>());
             final Map<String, CountDownLatch> barriers = new ConcurrentHashMap<>();
             RecoveryMailbox() {
@@ -3060,10 +3103,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertTrue(delivered.await(20, TimeUnit.SECONDS), "recovery worker delivery");
                 return capabilityOf(messages.stream().filter(m -> m.recipient().equals(email)).reduce((a,b) -> b).orElseThrow());
             }
-            void drain() throws Exception {
-                UUID sentinel = insertUser("learner", "active");
-                issue(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, sentinel));
-            }
+            void drain() { settleRecoveryWork(); }
+            @Override public void close() { drain(); }
         }
 
         @Test void actualLockPermanentlyRetiresPreLockRecoveryAndAllowsFreshPostUnlockRecovery() throws Exception {
@@ -3071,9 +3112,8 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             String hash = storedHash(target);
             UUID other = insertUser("learner", "active");
             String otherCapability = storedCapability(other);
-            var mailbox = new RecoveryMailbox();
             String email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
-            try {
+            try (var mailbox = new RecoveryMailbox()) {
                 assertEquals(1, resetTokenCount(target));
                 mvc.perform(get("/api/me/notifications").header("Authorization", targetBearer)).andExpect(status().isOk());
                 accountStatus(auth, "locked").andExpect(status().isOk())
@@ -3107,18 +3147,17 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 confirmReset(fresh, syntheticPassword()).andExpect(status().isBadRequest());
                 assertEquals(List.of("user_locked", "user_unlocked"), jdbc.queryForList(
                         "SELECT action FROM audit_logs WHERE actor_id=? ORDER BY occurred_at,id", String.class, admin));
-            } finally { mailbox.drain(); }
+            }
         }
 
         @ParameterizedTest @ValueSource(booleans = {false, true})
         void recoveryIssuanceAndAccountLockSerializeOnTheUserRow(boolean issuanceFirst) throws Exception {
             String auth = bearer(admin), email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
-            var mailbox = new RecoveryMailbox();
             var issued = new CountDownLatch(1); var release = new CountDownLatch(1);
             var waiter = new java.util.concurrent.atomic.AtomicInteger();
             var issuer = new java.util.concurrent.atomic.AtomicInteger();
             var pool = boundedWorkers(Executors.newFixedThreadPool(1));
-            try {
+            try (var mailbox = new RecoveryMailbox(); pool; AutoCloseable gate = release::countDown) {
                 if (issuanceFirst) {
                     doAnswer(call -> {
                         Object result = call.callRealMethod();
@@ -3164,9 +3203,45 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     String retired = capabilityOf(mailbox.messages.stream().filter(m -> m.recipient().equals(email)).findFirst().orElseThrow());
                     confirmReset(retired, syntheticPassword()).andExpect(status().isBadRequest());
                 }
+            }
+        }
+
+        @Test
+        void unprovedRecoverySettlementQuarantinesBeforeCleanupAndPreservesPrimaryFailure() throws Exception {
+            var worker = Executors.newSingleThreadExecutor();
+            var active = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var quarantined = new java.util.concurrent.atomic.AtomicBoolean();
+            var primary = new AssertionError("controlled test-body failure");
+            Throwable simulated = null;
+            worker.submit(() -> {
+                active.countDown();
+                while (release.getCount() != 0) {
+                    try { release.await(); } catch (InterruptedException ignored) { /* cancellation is not settlement */ }
+                }
+            });
+            try {
+                assertTrue(active.await(5, TimeUnit.SECONDS));
+                Thread.currentThread().interrupt();
+                assertSame(primary, assertThrows(AssertionError.class, () -> {
+                    try (AutoCloseable scope = () -> settleRecoveryWorker(worker, java.time.Duration.ZERO, () -> {
+                        quarantined.set(true); release.countDown();
+                    })) { throw primary; }
+                }));
+                assertTrue(Thread.currentThread().isInterrupted());
+                assertTrue(quarantined.get()); assertTrue(worker.isTerminated());
+                simulated = primary.getSuppressed()[0];
+                assertSame(simulated, isolationLoss());
+                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+                assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
+                assertFalse(deleted.get());
+                assertThrows(IllegalStateException.class,
+                        () -> new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation());
+                assertEquals(org.springframework.test.context.bean.override.mockito.MockReset.NONE,
+                        getClass().getDeclaredField("sessionUsers").getAnnotation(
+                                org.springframework.test.context.bean.override.mockito.MockitoSpyBean.class).reset());
             } finally {
-                release.countDown(); shutdownWorkers(pool);
-                try { mailbox.drain(); } finally { org.mockito.Mockito.reset(sessionUsers); }
+                Thread.interrupted(); release.countDown(); shutdownWorkers(worker);
+                if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
             }
         }
 

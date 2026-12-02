@@ -755,8 +755,10 @@ capability. Verify another user's row, absent/expired rows, role changes and no-
 Inject retirement, later session/audit and completion failures, observe intended
 pending effects and read committed rollback from another connection. Observe actual
 blocking PIDs for issuance/confirmation versus User locks, including an old digest
-observed before lock and confirmed only after unlock. Drain the asynchronous FIFO
-with a later sentinel and settle all workers before resetting spies or cleanup.
+observed before lock and confirmed only after unlock. Complete a marker on the real
+asynchronous FIFO and settle owned workers before resetting mocks or cleanup, even
+after test-body failure. Unproved settlement fences shared fixtures and quarantines
+the context; automatic mock reset must not race a surviving recovery worker.
 Moderation guard witnesses also compare enlisted JDBC/JPA PID/transaction identity,
 retain a dirty entity without flushing, and fail after pending Course hide effects
 to prove caught failures cannot commit those effects.
