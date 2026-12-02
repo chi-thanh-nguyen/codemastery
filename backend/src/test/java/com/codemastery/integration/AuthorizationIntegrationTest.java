@@ -3343,4 +3343,175 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** IN12 / B7-O12 through the actual JWT filter, MVC binding and real PostgreSQL providers. */
+    @Nested
+    class MetricsEndpoints {
+        private static final String PATH = "/api/admin/metrics/courses";
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager reportingTransactions;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.course.application.service.EnrollmentService enrollments;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.assessment.application.service.AttemptService attempts;
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.adaptive.application.mastery.MasteryQueryService masteries;
+        private UUID admin, owner, course, skill;
+
+        @BeforeEach void fixtures() {
+            admin = insertUser("admin", "active"); owner = insertUser("instructor", "active");
+            course = UUID.randomUUID(); skill = UUID.randomUUID();
+            jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                    + "VALUES (?,?,'IN12 <Course>','Fixture','hidden',false)", course, owner);
+            jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,'<Skill>')", skill, course);
+        }
+        @AfterEach void removeFixtures() {
+            org.mockito.Mockito.reset(reportingTransactions);
+            org.mockito.Mockito.reset(target(enrollments), target(attempts), target(masteries));
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM skills WHERE course_id=?", course);
+                jdbc.update("DELETE FROM courses WHERE id=?", course);
+            });
+        }
+        private <T> T target(T bean) { return org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean); }
+        private String bearer(UUID user) { return "Bearer " + sessionToken(user); }
+        private void noOwnerRead() {
+            org.mockito.Mockito.verifyNoInteractions(target(enrollments), target(attempts), target(masteries));
+        }
+        @Test void authenticationPrecedesAllMalformedQueriesAndPathsAndSessionRefusal() throws Exception {
+            String locked = bearer(insertUser("admin", "locked"));
+            for (String token : List.of("", "Bearer invalid", locked)) {
+                for (String route : List.of(PATH, PATH + "?size=0", PATH + "/bad", PATH + "/0-0-0-0-1")) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isUnauthorized())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            noOwnerRead();
+        }
+        @ParameterizedTest @ValueSource(strings={"learner", "instructor"})
+        void syntaxPrecedesRoleAndRolePrecedesMissingCourseOrActorlessRead(String role) throws Exception {
+            String token = bearer(insertUser(role, "active"));
+            for (String route : List.of(PATH, PATH + "/" + course, PATH + "/" + UUID.randomUUID())) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            for (String route : invalidRoutes()) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            noOwnerRead();
+        }
+        private List<String> invalidRoutes() {
+            return List.of(PATH + "?page=-1", PATH + "?size=0", PATH + "?size=101", PATH + "?page=1.5",
+                    PATH + "?page=99999999999", PATH + "?page=", PATH + "?page=0&page=1", PATH + "?sort=title",
+                    PATH + "/bad", PATH + "/0-0-0-0-1", PATH + "/" + course + "?page=0");
+        }
+        @Test void transactionSetupFailureCannotPreemptSyntaxOrAdministratorRefusal() throws Exception {
+            String administrator = bearer(admin);
+            String learner = bearer(insertUser("learner", "active"));
+            String instructor = bearer(owner);
+            doAnswer(invocation -> {
+                org.springframework.transaction.TransactionDefinition definition = invocation.getArgument(0);
+                if (definition.getIsolationLevel() == org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive reporting connection failure");
+                }
+                return invocation.callRealMethod();
+            }).when(reportingTransactions).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+            for (String token : List.of(administrator, learner, instructor)) {
+                for (String route : List.of(PATH + "?size=0", PATH + "?size=101", PATH + "?page=-1", PATH + "/bad")) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String token : List.of(learner, instructor)) {
+                for (String route : List.of(PATH, PATH + "/" + course, PATH + "/" + UUID.randomUUID())) {
+                    mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+            }
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                String body = mvc.perform(get(route).header("Authorization", administrator))
+                        .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive"));
+            }
+            noOwnerRead();
+        }
+        @Test void administratorValidationLookupNullPropertiesAndExactOpenApiFields() throws Exception {
+            String token = bearer(admin);
+            for (String route : invalidRoutes()) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            noOwnerRead();
+            mvc.perform(get(PATH + "/" + UUID.randomUUID()).header("Authorization", token))
+                    .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"));
+            String pageBody = mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andReturn().getResponse().getContentAsString();
+            var page = JSON.readTree(pageBody);
+            assertEquals(Set.of("content", "page", "size", "totalElements", "totalPages"), Set.copyOf(page.propertyNames()));
+            var row = page.get("content").get(0);
+            Set<String> rowFields = Set.of("courseId", "title", "publicationStatus", "activeEnrollments", "completedEnrollments",
+                    "leftEnrollments", "joinedLearners", "completedLearners", "completionRatePercent", "scoredLearnerQuizPairs", "averageQuizScore");
+            assertEquals(rowFields, Set.copyOf(row.propertyNames()));
+            assertTrue(row.has("completionRatePercent") && row.get("completionRatePercent").isNull());
+            assertTrue(row.has("averageQuizScore") && row.get("averageQuizScore").isNull());
+            String detailBody = mvc.perform(get(PATH + "/" + course).header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andReturn().getResponse().getContentAsString();
+            var detail = JSON.readTree(detailBody);
+            var detailFields = new java.util.HashSet<>(rowFields); detailFields.add("masteryDistribution");
+            assertEquals(detailFields, Set.copyOf(detail.propertyNames()));
+            for (String field : rowFields) assertEquals(row.get(field), detail.get(field));
+            var distribution = detail.get("masteryDistribution").get(0);
+            assertEquals(Set.of("skillId", "skillName", "unknown", "learning", "mastered", "weak"), Set.copyOf(distribution.propertyNames()));
+            assertEquals("<Skill>", distribution.get("skillName").asString());
+            assertEquals(0, distribution.get("unknown").asInt());
+            assertFalse(detailBody.contains("joinedLearnerIds")); assertFalse(detailBody.contains("password"));
+            mvc.perform(get(PATH).param("page", "2147483647").param("size", "100").header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty()).andExpect(jsonPath("$.totalElements").value(1));
+        }
+        @Test void currentAuthorizationRejectsDemotionLockAndRevocationWithTheSameToken() throws Exception {
+            String token = bearer(admin);
+            mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isOk());
+            jdbc.update("UPDATE users SET role='instructor' WHERE id=?", admin);
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                mvc.perform(get(route).header("Authorization", token)).andExpect(status().isForbidden());
+            }
+            jdbc.update("UPDATE users SET role='admin',account_status='locked' WHERE id=?", admin);
+            mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isUnauthorized());
+            jdbc.update("UPDATE users SET account_status='active' WHERE id=?", admin);
+            String expired = bearer(admin);
+            jdbc.update("UPDATE refresh_sessions SET created_at=created_at-interval '8 days', expires_at=expires_at-interval '7 days' WHERE user_id=?", admin);
+            mvc.perform(get(PATH).header("Authorization", expired)).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            // Use a fresh session to distinguish revocation from the expiry refusal above.
+            String revoked = bearer(admin);
+            jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=?", admin);
+            mvc.perform(get(PATH + "/" + course).header("Authorization", revoked)).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+        }
+        @Test void providerFailureIsASafe500WithNoPartialSuccessfulMetrics() throws Exception {
+            org.mockito.Mockito.doThrow(new IllegalStateException("Sensitive provider detail"))
+                    .when(target(attempts)).readQuizOutcome(any(), any());
+            for (String route : List.of(PATH, PATH + "/" + course)) {
+                String body = mvc.perform(get(route).header("Authorization", bearer(admin))).andExpect(status().isInternalServerError())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("Sensitive")); assertFalse(body.contains("Exception")); assertFalse(body.contains("content"));
+            }
+            org.mockito.Mockito.verifyNoInteractions(target(masteries));
+        }
+        @ParameterizedTest @ValueSource(strings={"POST", "PUT", "PATCH", "DELETE", "HEAD"})
+        void unsupportedMethodsAndUnrelatedRoutesStayDenied(String method) throws Exception {
+            String token = bearer(admin);
+            for (String route : List.of(PATH, PATH + "/" + course, "/api/admin/metrics/other")) {
+                mvc.perform(request(HttpMethod.valueOf(method), route).header("Authorization", token)).andExpect(status().isForbidden());
+            }
+            mvc.perform(get("/api/admin/metrics/other").header("Authorization", token)).andExpect(status().isForbidden());
+            noOwnerRead();
+        }
+    }
 }

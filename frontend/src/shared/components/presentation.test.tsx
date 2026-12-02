@@ -883,6 +883,29 @@ describe('Lit Path design-system primitives', () => {
         expect(host.querySelector('h2')?.textContent).toBe('Up next'); expect(host.textContent).toContain('Nothing else needs your attention.');
         await click([...host.querySelectorAll('a')].find((a) => a.textContent === 'Open lesson')!); expect(open).toHaveBeenCalledTimes(1);
     });
+    it.each([{ctrlKey:true},{metaKey:true},{shiftKey:true},{altKey:true},{button:1}])('guidance destination preserves native modified activation %j',async modifiers=>{
+        const open=vi.fn();await render(<GuidanceStack entries={[{id:'r',tone:'lilac',icon:'route',type:'Recommended',body:<p>Review</p>,action:{label:'Open lesson',href:'/courses/c/lessons/l',onClick:open}}]}/>);
+        const link=host.querySelector('a')!,event=new MouseEvent('click',{bubbles:true,cancelable:true,...modifiers});
+        await act(async()=>{link.dispatchEvent(event);});expect(event.defaultPrevented).toBe(false);expect(open).not.toHaveBeenCalled();expect(link.getAttribute('href')).toBe('/courses/c/lessons/l');
+    });
+    it('guidance destination cancels one ordinary activation and respects an already cancelled event',async()=>{
+        const open=vi.fn();let cancelled=false;
+        await render(<div onClickCapture={event=>{if(cancelled)event.preventDefault();}}><GuidanceStack entries={[{id:'r',tone:'lilac',icon:'route',type:'Recommended',body:<p>Review</p>,action:{label:'Open lesson',href:'/courses/c/lessons/l',onClick:open}}]}/></div>);
+        const link=host.querySelector('a')!,plain=new MouseEvent('click',{bubbles:true,cancelable:true});
+        await act(async()=>{link.dispatchEvent(plain);});expect(plain.defaultPrevented).toBe(true);expect(open).toHaveBeenCalledOnce();
+        cancelled=true;await act(async()=>{link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));});expect(open).toHaveBeenCalledOnce();
+        await act(async()=>{link.dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));});expect(open).toHaveBeenCalledOnce();
+    });
+    it('guidance keeps href-only native activation and callback-only preview activation',async()=>{
+        const open=vi.fn();await render(<GuidanceStack entries={[
+            {id:'native',tone:'lilac',icon:'route',type:'Recommended',body:<p>Review</p>,action:{label:'Native',href:'/courses/c/lessons/l'}},
+            {id:'preview',tone:'lilac',icon:'route',type:'Sample',body:<p>Sample</p>,action:{label:'Sample',onClick:open}},
+        ]}/>);
+        const [native,preview]=host.querySelectorAll('a'),event=new MouseEvent('click',{bubbles:true,cancelable:true});
+        await act(async()=>{native.dispatchEvent(event);});expect(event.defaultPrevented).toBe(false);
+        const modified=new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true});
+        await act(async()=>{preview.dispatchEvent(modified);});expect(modified.defaultPrevented).toBe(true);expect(open).toHaveBeenCalledOnce();
+    });
     it('gives the search pill an accessible name and a clear action, and progress a text value', async () => {
         const clear = vi.fn();
         await render(<><SearchPill label="Search courses" value="loops" onChange={vi.fn()} onClear={clear} maxLength={100} /><ProgressLine completed={4} total={12} percent={33} /></>);

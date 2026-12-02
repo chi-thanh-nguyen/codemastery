@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Box, ToggleButton, ToggleButtonGroup, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
@@ -17,7 +18,9 @@ export interface SegmentedControlProps<T extends string> {
 }
 /** Keep the active segment and its 2px/2px ring inside this track only. */
 function exposeFocusedSegment(track: HTMLElement) {
-    const button = track.ownerDocument.activeElement;
+    exposeSegment(track, track.ownerDocument.activeElement);
+}
+function exposeSegment(track: HTMLElement, button: Element | null) {
     if (button?.parentElement !== track) return;
     const target = button.getBoundingClientRect(), viewport = track.getBoundingClientRect();
     if (target.left - 4 < viewport.left) track.scrollLeft += Math.floor(target.left - 4 - viewport.left);
@@ -26,7 +29,23 @@ function exposeFocusedSegment(track: HTMLElement) {
 
 /** Pill segmented control: single-select toggle group with aria-pressed items (DESIGN.md › Tabs and segmented filters). */
 export function SegmentedControl<T extends string>({ label, value, options, onChange, fullWidth, controls }: SegmentedControlProps<T>) {
-    return <ToggleButtonGroup exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
+    const track = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const element = track.current;
+        if (!element) return;
+        const reveal = () => {
+            const focused = element.ownerDocument.activeElement;
+            const keyboardTarget = focused?.parentElement === element && focused.matches(':focus-visible') ? focused : null;
+            exposeSegment(element, keyboardTarget ?? element.querySelector('[aria-pressed="true"]'));
+        };
+        // Direct links and reflow must expose the selected destination. This runs
+        // after commit, so pointer-down cannot move a target before its click.
+        reveal();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
+        observer?.observe(element);
+        return () => observer?.disconnect();
+    }, [value]);
+    return <ToggleButtonGroup ref={track} exclusive value={value} aria-label={label} onChange={(_, next: T | null) => { if (next !== null) onChange(next); }}
         onFocusCapture={(event) => {
             // Pointer focus must not move the target between pointer-down and click.
             if (event.target.matches(':focus-visible')) exposeFocusedSegment(event.currentTarget);

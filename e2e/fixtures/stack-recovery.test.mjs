@@ -1004,3 +1004,77 @@ describe('round 3: a stale reconciliation can never persist its view, even while
 function createSocketServerForTest(path, onConnect) {
     return netCreateServer((socket) => { onConnect(); socket.destroy(); }).listen(path);
 }
+
+describe('FE26 disposable browser/API target binding', () => {
+    test('accepts the owned endpoints and refuses substituted targets and resource identities', async () => {
+        const { admitDisposableTarget } = await import('./stack-recovery.mjs');
+        const root = mkdtempSync(join(tmpdir(), 'cm-target-'));
+        const sockets = join(root, 'sockets'); mkdirSync(sockets, { mode: 0o700 });
+        const control = join(sockets, `${RUN}.sock`), previous = process.env.CODEMASTERY_E2E_INVENTORY;
+        process.env.CODEMASTERY_E2E_INVENTORY = join(root, 'runs', 'test.json');
+        const target = { base: 'http://127.0.0.1:32101', api: 'http://127.0.0.1:32102' };
+        const netId = '1'.repeat(64), pgId = '2'.repeat(64), appId = '3'.repeat(64);
+        const preview = { pid: process.pid, birth: processIdentity(process.pid).birth, control };
+        const original = { mode: 'disposable', runId: RUN, ownerUid: process.getuid(), host: HOST, docker: DAEMON, processes: { preview }, intents: [
+            { kind: 'network', name: RUN, state: 'created', dockerId: netId },
+            { kind: 'container', role: 'postgres', name: `${RUN}-postgres`, state: 'created', dockerId: pgId, volumes: 'recorded' },
+            { kind: 'container', role: 'backend', name: `${RUN}-backend`, state: 'created', dockerId: appId, volumes: 'recorded' },
+            { kind: 'volume', container: pgId, destination: '/var/lib/postgresql/data', state: 'created', exclusive: true, dockerId: ANON },
+        ] };
+        const container = (id, role) => ({ Id: id, Name: `/${RUN}-${role}`, Running: true,
+            Labels: { 'codemastery.e2e': 'disposable', 'codemastery.e2e.run': RUN, 'codemastery.e2e.owner': String(process.getuid()) },
+            Networks: { [RUN]: { NetworkID: netId, Aliases: role === 'postgres' ? ['postgres'] : [] } },
+            Ports: role === 'backend' ? { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '32102' }] } : {},
+            Mounts: role === 'postgres' ? [{ Type: 'volume', Name: ANON, Destination: '/var/lib/postgresql/data' }] : [] });
+        const originals = { [pgId]: container(pgId, 'postgres'), [appId]: container(appId, 'backend') };
+        let reply = { ok: true, runId: RUN, ...preview, baseUrl: target.base };
+        const server = netCreateServer(socket => {
+            socket.once('data', raw => { assert.equal(JSON.parse(raw).command, 'ping'); socket.end(JSON.stringify(reply)); });
+        });
+
+        const docker = (resources, drift = false) => {
+            let infos = 0;
+            return args => {
+                assert.ok(!args.join(' ').includes('.Config.Env'), 'diagnostics must not project container credentials');
+                return { ok: true, stdout: args[0] === 'info' ? (drift && infos++ ? 'another-daemon' : DAEMON.daemonId)
+                    : JSON.stringify(resources[args[3]]) };
+            };
+        };
+        try {
+            server.listen(control); await once(server, 'listening'); chmodSync(control, 0o600);
+            assert.equal((await admitDisposableTarget(original, target, docker(originals))).containerId, pgId);
+            const denied = async (change) => {
+                const record = structuredClone(original), resources = structuredClone(originals), urls = { ...target };
+                change(record, resources, urls);
+                await assert.rejects(() => admitDisposableTarget(record, urls, docker(resources)), /refused/);
+            };
+            await denied((r, s, urls) => { urls.base = 'https://external.invalid'; });
+            await denied((r, s, urls) => { urls.api = 'https://external.invalid'; });
+            await denied((r, s, urls) => { urls.base = 'http://127.0.0.1:32103'; });
+            await denied((r, s, urls) => { urls.api = 'http://127.0.0.1:32103'; });
+            await denied(r => { r.mode = 'external'; });
+            await denied(r => { r.docker.endpoint = 'tcp://external.invalid:2375'; });
+            await denied(r => { r.intents[1].state = 'pending'; });
+            await denied((r, s) => { s[pgId].Id = '4'.repeat(64); });
+            await denied((r, s) => { s[appId].Running = false; });
+            await denied((r, s) => { s[appId].Labels['codemastery.e2e.run'] = 'cm-e2e-other'; });
+            await denied((r, s) => { s[appId].Networks[RUN].NetworkID = '4'.repeat(64); });
+            await denied((r, s) => { s[pgId].Mounts[0].Type = 'bind'; });
+            await denied(r => { r.intents[3].exclusive = false; });
+            await denied((r, s) => { s[appId].Ports['8080/tcp'][0].HostIp = '0.0.0.0'; });
+            reply = { ...reply, birth: 'stale-preview' };
+            await denied(() => {});
+            reply = { ...reply, birth: preview.birth, baseUrl: 'http://127.0.0.1:32103' };
+            await denied(() => {});
+            reply = { ...reply, baseUrl: target.base };
+            await assert.rejects(() => admitDisposableTarget(original, target, docker(originals, true)), /refused/);
+            chmodSync(control, 0o666);
+            await denied(() => {});
+        } finally {
+            if (previous === undefined) delete process.env.CODEMASTERY_E2E_INVENTORY;
+            else process.env.CODEMASTERY_E2E_INVENTORY = previous;
+            if (server.listening) await new Promise(resolve => server.close(resolve));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

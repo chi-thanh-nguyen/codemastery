@@ -61,6 +61,8 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
         { id: 'my-courses', path: ROUTE_PATHS.MY_COURSES },
         { id: 'learner-course', path: ROUTE_PATHS.COURSE_LEARN },
         { id: 'learner-lesson', path: ROUTE_PATHS.COURSE_LESSON },
+        { id: 'learner-diagnostic', path: ROUTE_PATHS.COURSE_DIAGNOSTIC },
+        { id: 'learner-mastery', path: ROUTE_PATHS.COURSE_MASTERY },
         { id: 'learner-assessments', path: ROUTE_PATHS.COURSE_ASSESSMENTS },
         { id: 'learner-quiz', path: ROUTE_PATHS.COURSE_QUIZ },
         { id: 'learner-quiz-attempt', path: ROUTE_PATHS.COURSE_QUIZ_ATTEMPT },
@@ -77,6 +79,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { id: 'instructor', handle: { roles: ['Instructor'] }, children: [
         { id: 'teaching', path: ROUTE_PATHS.TEACH },
         { id: 'grading', path: ROUTE_PATHS.TEACH_GRADING },
+        { id: 'insight-entry', path: ROUTE_PATHS.TEACH_LEARNERS },
         { id: 'grade-submission', path: ROUTE_PATHS.TEACH_SUBMISSION },
         { id: 'create-course', path: ROUTE_PATHS.TEACH_COURSE_NEW },
         { id: 'course-editor', path: ROUTE_PATHS.TEACH_COURSE, children: [
@@ -85,9 +88,11 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
                 { id: 'course-content', path: ROUTE_PATHS.TEACH_COURSE_CONTENT },
                 { id: 'course-skills', path: ROUTE_PATHS.TEACH_COURSE_SKILLS },
                 { id: 'course-qa', path: ROUTE_PATHS.TEACH_QA },
+                { id: 'course-learners', path: ROUTE_PATHS.TEACH_COURSE_LEARNERS },
                 { id: 'course-assessments', path: ROUTE_PATHS.TEACH_COURSE_ASSESSMENTS },
                 { id: 'course-settings', path: ROUTE_PATHS.TEACH_COURSE_SETTINGS },
             ] },
+            { id: 'course-learner', path: ROUTE_PATHS.TEACH_COURSE_LEARNER },
             { id: 'course-lesson', path: ROUTE_PATHS.TEACH_LESSON },
             { id: 'course-quiz', path: ROUTE_PATHS.TEACH_QUIZ },
             { id: 'course-assignment', path: ROUTE_PATHS.TEACH_ASSIGNMENT },

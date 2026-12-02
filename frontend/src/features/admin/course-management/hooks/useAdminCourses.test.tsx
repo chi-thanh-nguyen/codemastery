@@ -206,3 +206,13 @@ it('old-session confirm, cancel and select cannot affect the new session', async
     await render(); await select(); const old = output; generation = 2; await render(); await select(); const target = output.target;
     await act(async () => { old.cancel(); old.select(id); void old.confirmHide(); }); expect(output.target).toBe(target); expect(hideAdminCourse).not.toHaveBeenCalled();
 });
+
+it('an owned old-bearer 401 is a refused hide, keeps the current session and reconciles without replay', async () => {
+    await render(); await select();
+    vi.mocked(hideAdminCourse).mockRejectedValueOnce(new ApiError('http', 'Authentication failed.', 401));
+    await act(async () => output.confirmHide());
+    expect(auth.isCurrent(generation)).toBe(true); expect(output.notice?.message).toBe('Authentication failed.');
+    expect(host.textContent).not.toContain('Your session ended'); expect(output.notice?.severity).toBe('error');
+    expect(output.busy).toBe(false); expect(output.data?.content[0]).toEqual(row);
+    expect(hideAdminCourse).toHaveBeenCalledOnce(); expect(listAdminCourses).toHaveBeenCalledTimes(2);
+});

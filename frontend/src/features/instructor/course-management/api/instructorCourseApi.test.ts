@@ -70,3 +70,27 @@ describe('CT37 canonical YouTube admission', () => {
     it('admits only the exact privacy-enhanced embed serialization with outer ASCII spaces', () => { expect(youtubeEmbedAddress(' https://www.youtube-nocookie.com/embed/a_B-1 ')).toBe('https://www.youtube-nocookie.com/embed/a_B-1'); });
     it.each(['https://youtube.com/watch?v=a', 'https://www.youtube-nocookie.com:443/embed/a', 'https://www.youtube-nocookie.com/embed/a?x=1', 'https://www.youtube-nocookie.com/embed/a#x', 'https://www.youtube-nocookie.com/embed/%61', 'https://www.youtube-nocookie.com.evil.test/embed/a', 'https://evil@www.youtube-nocookie.com/embed/a', 'https://www.youtube-nocookie.com/embed/a/b', 'HTTPS://www.youtube-nocookie.com/embed/a', '\thttps://www.youtube-nocookie.com/embed/a', 'https://www.youtube-nocookie.com/embed/'])('rejects %s', (source) => expect(youtubeEmbedAddress(source)).toBeNull());
 });
+
+describe('FE19 consumed owner-read consistency', () => {
+    const summary = { id: course, title: 'Course', description: 'Description', publicationStatus: 'published' };
+    const tree = { ...summary, prerequisiteDescription: null, chapters: [{ id: chapter, title: 'Chapter', position: 1, lessons: [{ ...lessonBody, materials: [] }] }] };
+    it.each([
+        { content: [], page: 0, size: 100, totalElements: 1, totalPages: 1 },
+        { content: [summary, summary], page: 0, size: 100, totalElements: 2, totalPages: 1 },
+        { content: [summary], page: 1, size: 100, totalElements: 102, totalPages: 2 },
+    ])('rejects missing or duplicated owned Course entries %#', async body => {
+        fetcher.mockResolvedValue(json(body)); await expect(api.listOwnedCourses(body.page, 100)).rejects.toMatchObject({ kind: 'protocol' });
+    });
+    it.each(['chapter', 'lesson'])('rejects duplicate %s identities in the shared Course tree', async duplicate => {
+        const second = { ...tree.chapters[0], id: duplicate === 'chapter' ? chapter : course, position: 2,
+            lessons: duplicate === 'lesson' ? [{ ...lessonBody, chapterId: course, materials: [] }] : [] };
+        fetcher.mockResolvedValue(json({ ...tree, chapters: [...tree.chapters, second] }));
+        await expect(api.getOwnedCourse(course)).rejects.toMatchObject({ kind: 'protocol' });
+    });
+    it('retains full, partial-final and beyond-last owned Course pages', async () => {
+        for (const [p, total, content] of [[0, 1, [summary]], [1, 101, [summary]], [2, 101, []]] as const) {
+            fetcher.mockResolvedValue(json({ content, page: p, size: 100, totalElements: total, totalPages: Math.ceil(total / 100) }));
+            expect((await api.listOwnedCourses(p, 100)).content).toEqual(content);
+        }
+    });
+});

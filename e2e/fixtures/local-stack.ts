@@ -36,6 +36,9 @@ import { STACK_LABEL, dockerIdentity, ownerLabel, reconcile, recordVolumeAssocia
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..');
+/** ADR013 §7.3 (CT19-FIXTURES r2) explicit E2E storage case values; not production values. */
+export const E2E_STORAGE_BUCKET = 'codemastery-e2e';
+export const E2E_MAX_UPLOAD_SIZE = '1MB';
 export { STACK_LABEL };
 /**
  * Labels that tie a resource to this run and to the OS account that owns it. The owning PID is
@@ -443,7 +446,7 @@ export default async function globalSetup() {
         const initIntent = intend({ kind: 'container', name: init, image: initializer.image, role: 'minio-init', volumes: 'pending' });
         const initId = await docker(['run', '-d', '--name', init, ...runLabels(runId), '--network', network,
             '-e', 'MINIO_ROOT_USER', '-e', 'MINIO_ROOT_PASSWORD', '-e', 'STORAGE_ACCESS_KEY', '-e', 'STORAGE_SECRET_KEY',
-            '-e', 'STORAGE_BUCKET=codemastery', '-e', 'STORAGE_REGION=us-east-1', '--entrypoint', '/bin/sh', initializer.image,
+            '-e', `STORAGE_BUCKET=${E2E_STORAGE_BUCKET}`, '-e', 'STORAGE_REGION=us-east-1', '--entrypoint', '/bin/sh', initializer.image,
             '-ec', initializer.command[0].replaceAll('$$', '$')], secrets);
         created(initIntent, initId, 'run-owned bucket and application identity initializer');
         await recordAnonymousVolumes(inventoryFile, initIntent, initId, init);
@@ -484,7 +487,8 @@ export default async function globalSetup() {
         const backendId = await docker(['run', '-d', '--name', backend, ...runLabels(runId), '--network', network, '-p', `127.0.0.1:${backendPort}:8080`,
             '-e', 'DB_HOST=postgres', '-e', 'DB_PORT=5432', '-e', 'DB_NAME', '-e', 'DB_USER', '-e', 'DB_PASSWORD', '-e', 'JWT_SECRET',
             '-e', 'STORAGE_ACCESS_KEY', '-e', 'STORAGE_SECRET_KEY', '-e', 'STORAGE_ENDPOINT=http://minio:9000',
-            '-e', 'STORAGE_BUCKET=codemastery', '-e', 'STORAGE_REGION=us-east-1', '-e', 'STORAGE_PATH_STYLE_ACCESS=true',
+            '-e', `STORAGE_BUCKET=${E2E_STORAGE_BUCKET}`, '-e', 'STORAGE_REGION=us-east-1', '-e', 'STORAGE_PATH_STYLE_ACCESS=true',
+            '-e', `MAX_UPLOAD_SIZE=${E2E_MAX_UPLOAD_SIZE}`,
             // Explicit disposable test values for ADR007 CT38 quiz-expiry consumers (PR #296).
             ...Object.keys(quizExpiryFixture).flatMap((name) => ['-e', name]),
             '-e', `CORS_ALLOWED_ORIGINS=${baseUrl}`, '-e', 'SERVER_PORT=8080', backendImage],
@@ -492,7 +496,7 @@ export default async function globalSetup() {
             STORAGE_ACCESS_KEY: secrets.STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY: secrets.STORAGE_SECRET_KEY });
         created(backendIntent, backendId, 'started by this run');
         await recordAnonymousVolumes(inventoryFile, backendIntent, backendId, backend);
-        await waitForBackend(apiUrl, backend, [secrets.POSTGRES_PASSWORD, secrets.JWT_SECRET, secrets.STORAGE_ACCESS_KEY, secrets.STORAGE_SECRET_KEY]);
+        await waitForBackend(apiUrl, backend, runSecrets);
 
         // Instructor account through the real registration API, then promoted in the disposable database only.
         const instructor = { email: `e2e-instructor-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E Course Instructor' };

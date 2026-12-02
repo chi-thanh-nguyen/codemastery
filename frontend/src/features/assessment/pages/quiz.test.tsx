@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { appTheme } from '../../../app/theme/theme';
 import { AuthContext } from '../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../app/providers/AuthProvider';
 import { ApiError } from '../../../shared/types/apiTypes';
+import { bindAuthSession } from '../../../shared/api/httpClient';
+import { b6ReadAdaptiveGuidance } from '../../mastery/api/masteryApi';
 import * as api from '../api/quizApi';
-import { LiveQuizIntroPage, LiveQuizAttemptPage } from './QuizAttemptPage';
-import { LiveQuizResultPage } from './QuizResultPage';
+import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from './QuizAttemptPage';
+import { LiveQuizResultPage, rememberPlacementQuiz } from './QuizResultPage';
 import { LiveAttemptHistoryPage } from './AttemptHistoryPage';
 import { rememberQuizSummaries, CURRENT_DOC_INSTANCE } from '../hooks/useQuizSummary';
 import type { B3Attempt, B3AttemptResult } from '../types/assessmentTypes';
@@ -27,9 +29,12 @@ const page=(content:unknown[]=[],p=0,total=content.length,size=20)=>({content,pa
 let host:HTMLDivElement,root:Root,auth:AuthContextValue,lifetime:AbortController,generation=0,navigate:ReturnType<typeof useNavigate>;
 const guidance=vi.fn();
 function Probe(){const location=useLocation();navigate=useNavigate();return <output>{location.pathname+location.search}</output>;}
-async function mount(path=`/courses/${c}/quizzes/${q}`,state:unknown=null){await act(async()=>root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[{pathname:path.split('?')[0],search:path.includes('?')?'?'+path.split('?')[1]:'',state}]}><Probe/><Routes><Route path="/courses/:courseId/quizzes/:quizId" element={<LiveQuizIntroPage courseId={c} quizId={q} courseTitle="Course"/>}/><Route path="/courses/:courseId/quizzes/:quizId/attempt" element={<LiveQuizAttemptPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/attempts/:attemptId" element={<LiveQuizResultPage courseId={c} attemptId={a} readGuidance={guidance}/>}/></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));}
+function DiagnosticRoute(){const {courseId=''}=useParams(),location=useLocation();return <LiveDiagnosticPage key={`${auth.generation}|${courseId}|${location.key}`} courseId={courseId} readGuidance={guidance}/>;}
+function ResultRoute(){const {courseId='',attemptId=''}=useParams();return <LiveQuizResultPage key={`${auth.generation}|${courseId}|${attemptId}`} courseId={courseId} attemptId={attemptId} readGuidance={guidance}/>;}
+function AttemptRoute(){const {courseId='',quizId=''}=useParams();return <LiveQuizAttemptPage key={`${auth.generation}|${courseId}|${quizId}`} courseId={courseId} quizId={quizId}/>;}
+async function mount(path=`/courses/${c}/quizzes/${q}`,state:unknown=null){await act(async()=>root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[{pathname:path.split('?')[0],search:path.includes('?')?'?'+path.split('?')[1]:'',state}]}><Probe/><Routes><Route path="/courses/:courseId/quizzes/:quizId" element={<LiveQuizIntroPage courseId={c} quizId={q} courseTitle="Course"/>}/><Route path="/courses/:courseId/quizzes/:quizId/attempt" element={<AttemptRoute/>}/><Route path="/courses/:courseId/quizzes/:quizId/history" element={<LiveAttemptHistoryPage courseId={c} quizId={q}/>}/><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute/>}/><Route path="/courses/:courseId/diagnostic" element={<DiagnosticRoute/>}/></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));}
 const text=()=>document.body.textContent??'';
-async function click(label:string){await act(async()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent===label);expect(b).toBeTruthy();b!.click();});}
+async function click(label:string){await act(async()=>{const b=[...document.querySelectorAll<HTMLElement>('button,a')].find(b=>b.textContent===label);expect(b).toBeTruthy();b!.click();});}
 beforeEach(()=>{generation++;lifetime=new AbortController();host=document.createElement('div');document.body.append(host);root=createRoot(host);auth={user:{id:c,displayName:'Learner',role:'Learner'},generation,isAuthenticated:true,restoring:false,isCurrent:g=>g===generation&&!lifetime.signal.aborted,sessionSignal:lifetime.signal,login:vi.fn(),register:vi.fn(),logout:vi.fn(),rememberProfile:vi.fn(),startPath:'/home',consumeReturn:()=>'/home'};vi.useFakeTimers();vi.setSystemTime(new Date(attempt.startedAt));vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([summary],0,1,100) as never);vi.mocked(api.listAttemptHistory).mockResolvedValue(page() as never);vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,startStatus:201});vi.mocked(api.readQuizAttempt).mockResolvedValue(attempt);vi.mocked(api.readAttemptResult).mockResolvedValue(result);guidance.mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
 afterEach(async()=>{await act(async()=>{lifetime.abort();root.unmount();});host.remove();vi.resetAllMocks();vi.unstubAllGlobals();vi.useRealTimers();});
 it('complete current-document cache avoids lookup but never the authoritative access read',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);await mount();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.listAttemptHistory).toHaveBeenCalledOnce();expect(text()).toContain('Actual practice');});
@@ -43,10 +48,10 @@ it('409 start reconciles authoritative history without replay',async()=>{vi.mock
 it('missing attempt identity reads page 0 size 1 and never starts',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);await mount(`/courses/${c}/quizzes/${q}/attempt`);expect(vi.mocked(api.listAttemptHistory).mock.calls[0].slice(0,4)).toEqual([c,q,0,1]);expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
 it('result without quiz identity is a local invalid-link state with no result/guidance request',async()=>{await mount(`/courses/${c}/attempts/${a}`);expect(text()).toContain("We can't show this result from this link");expect(api.readAttemptResult).not.toHaveBeenCalled();expect(guidance).not.toHaveBeenCalled();});
 it('result 409 has deliberate retry and never polls',async()=>{vi.mocked(api.readAttemptResult).mockRejectedValueOnce(new ApiError('http','pending',409)).mockResolvedValueOnce(result);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Result not ready yet');await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(api.readAttemptResult).toHaveBeenCalledOnce();expect(document.querySelector('a[href$="attempt?attemptId='+a+'"]')).not.toBeNull();await click('Try again');expect(api.readAttemptResult).toHaveBeenCalledTimes(2);expect(text()).toContain('Question review');expect(text()).not.toContain('Result not ready yet');});
-it('result reads current guidance, uses cache provenance and never hardcodes kind or displays answer keys',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);guidance.mockResolvedValue({adaptiveEnabled:true,currentRecommendation:{type:'remedial',targetLessonId:x,reason:'Review exact server reason',targetCompleted:true}});await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{quizTitle:'Injected title'});expect(text()).toContain('Actual practice');expect(text()).toContain('Practice quiz');expect(text()).toContain('Review exact server reason');expect(text()).not.toMatch(/Injected title|Skills updated|Correct answer:/);expect(document.querySelector('a[href$="/mastery"]')).toBeNull();expect(document.querySelector(`a[href="/courses/${c}/lessons/${x}"]`)).not.toBeNull();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
+it('result reads current guidance, uses cache provenance and never hardcodes kind or displays answer keys',async()=>{rememberQuizSummaries(generation,c,[summary],lifetime.signal);guidance.mockResolvedValue({adaptiveEnabled:true,currentRecommendation:{type:'remedial',targetLessonId:x,reason:'Review exact server reason',targetCompleted:true}});await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{quizTitle:'Injected title'});expect(text()).toContain('Actual practice');expect(text()).toContain('Practice quiz');expect(text()).toContain('Review exact server reason');expect(text()).not.toMatch(/Injected title|Skills updated|Correct answer:/);expect(document.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Open Mastery Map');expect(text()).not.toContain('See your Mastery Map');expect(document.querySelector(`a[href="/courses/${c}/lessons/${x}"]`)).not.toBeNull();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('direct result starts no summary lookup and does not trust a history title',async()=>{await mount(`/courses/${c}/attempts/${a}?quizId=${q}`,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizTitle:'Injected'});expect(text()).toContain('Quiz result');expect(text()).not.toContain('Injected');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
 it('history can reach page 2 and preserves quiz identity on result links',async()=>{vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page(Array.from({length:20},(_,i)=>({...row,attemptId:a.slice(0,-2)+String(i+10),attemptNumber:21-i})),0,21) as never).mockResolvedValue(page([{...row,status:'submitted',submittedAt:result.submittedAt,scorePercentage:0}],1,21) as never);await mount(`/courses/${c}/quizzes/${q}/history`);await act(async()=>(document.querySelector('[aria-label="Go to page 2"]') as HTMLButtonElement).click());expect(vi.mocked(api.listAttemptHistory).mock.calls.at(-1)?.slice(2,4)).toEqual([1,20]);await click('View result');expect(document.querySelector('output')?.textContent).toContain(`attempts/${a}?quizId=${q}`);});
-it('only delivered learner Quiz destinations are activated; diagnostic and map remain gated',()=>{for(const path of [`/courses/${c}/quizzes/${q}`,`/courses/${c}/quizzes/${q}/attempt`,`/courses/${c}/quizzes/${q}/history`,`/courses/${c}/attempts/${a}`]){expect(isDestinationLive(path,'Learner')).toBe(true);expect(isDestinationLive(path,'Instructor')).toBe(false);}expect(isDestinationLive(`/courses/${c}/diagnostic`,'Learner')).toBe(false);expect(isDestinationLive(`/courses/${c}/mastery`,'Learner')).toBe(false);});
+it('delivered learner Quiz, diagnostic and map destinations are activated only for Learners',()=>{for(const path of [`/courses/${c}/quizzes/${q}`,`/courses/${c}/quizzes/${q}/attempt`,`/courses/${c}/quizzes/${q}/history`,`/courses/${c}/attempts/${a}`,`/courses/${c}/diagnostic`,`/courses/${c}/mastery`]){expect(isDestinationLive(path,'Learner')).toBe(true);expect(isDestinationLive(path,'Instructor')).toBe(false);expect(isDestinationLive(path)).toBe(false);}});
 it.each(['result','history'])('denied %s shows the course access handoff',async screen=>{vi.mocked(api.readAttemptResult).mockRejectedValue(new ApiError('http','denied',403));vi.mocked(api.listAttemptHistory).mockRejectedValue(new ApiError('http','denied',403));await mount(screen==='result'?`/courses/${c}/attempts/${a}?quizId=${q}`:`/courses/${c}/quizzes/${q}/history`);expect(text()).toContain('Access denied');expect(document.querySelector(`a[href="/courses/${c}"]`)).not.toBeNull();});
 it('a complete current-document navigation summary is used without lookup',async()=>{await mount(undefined,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizSummary:summary});expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.listAttemptHistory).toHaveBeenCalledOnce();expect(text()).toContain(summary.title);});
 it('an incomplete current-document hint still performs a summary lookup',async()=>{await mount(undefined,{docInstance:CURRENT_DOC_INSTANCE,sessionGeneration:generation,userId:c,quizSummary:{...summary,timeLimitSeconds:undefined}});expect(api.listLearnerQuizzes).toHaveBeenCalledOnce();expect(text()).toContain('05:00');});
@@ -125,4 +130,237 @@ it('beforeunload warns through a reverted in-flight save and its corrective conf
     await act(async () => resolveFirst({ ...attempt, questions: [{ ...attempt.questions[0], kind: 'multiple_choice', selectedOptions: [true, false] }] }));
     expect(api.saveQuizAnswers).toHaveBeenCalledTimes(2); expect(warn()).toBe(true);
     await act(async () => resolveCorrection({ ...attempt, questions: [{ ...attempt.questions[0], kind: 'multiple_choice' }] })); expect(warn()).toBe(false);
+});
+
+// S9 placement diagnostic (FE09 slice consumed by FE12): server-chosen Quiz, read-only resume, no skip mutation.
+const offer={adaptiveEnabled:true,placementOffered:true,placementQuizId:q,currentRecommendation:null};
+const diagnosticPath=`/courses/${c}/diagnostic`;
+it('diagnostic not offered shows the unavailable state without history or start',async()=>{guidance.mockResolvedValue({adaptiveEnabled:true,placementOffered:false,placementQuizId:null,currentRecommendation:null});await mount(diagnosticPath);expect(text()).toContain("The placement diagnostic isn't available for you in this course.");expect(api.listAttemptHistory).not.toHaveBeenCalled();expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(document.querySelector(`a[href="/courses/${c}/learn"]`)?.textContent).toBe('Back to course');expect(document.querySelector(`a[href="/courses/${c}/mastery"]`)).not.toBeNull();});
+it('diagnostic reads the server-chosen Quiz history page 0 size 1 and resumes an active attempt by read only',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);await mount(diagnosticPath);expect(vi.mocked(api.listAttemptHistory).mock.calls[0].slice(0,4)).toEqual([c,q,0,1]);expect([...document.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);await click('Resume diagnostic');expect(document.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(api.readQuizAttempt).toHaveBeenCalledOnce();});
+it('overdue diagnostic offers Check again and no start',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockResolvedValue(page([{...row,status:'overdue'}],0,1,1) as never);await mount(diagnosticPath);expect(text()).toContain('Your diagnostic is being submitted because time ran out.');expect([...document.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic'||b.textContent==='Resume diagnostic')).toBe(false);await click('Check again');expect(guidance).toHaveBeenCalledTimes(4);expect(api.listAttemptHistory).toHaveBeenCalledTimes(2);expect(api.startQuizAttempt).not.toHaveBeenCalled();});
+it('failed diagnostic history keeps Start diagnostic, which starts once and opens the attempt by identity',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockRejectedValueOnce(new ApiError('network','offline'));vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,startStatus:200});await mount(diagnosticPath);expect(text()).toContain("We couldn't check for a diagnostic in progress.");await act(async()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='Start diagnostic')!;b.click();b.click();});expect(api.startQuizAttempt).toHaveBeenCalledOnce();expect(vi.mocked(api.startQuizAttempt).mock.calls[0].slice(0,2)).toEqual([c,q]);expect(document.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);expect(text()).toContain('You already had an attempt in progress.');});
+it.each([404,409])('diagnostic start %s reloads guidance and shows that it is no longer available',async status=>{guidance.mockResolvedValueOnce(offer).mockResolvedValue({adaptiveEnabled:true,placementOffered:false,placementQuizId:null,currentRecommendation:null});vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','gone',status));await mount(diagnosticPath);await click('Start diagnostic');expect(guidance).toHaveBeenCalledTimes(2);expect(text()).toContain('The placement diagnostic is no longer available.');expect(api.startQuizAttempt).toHaveBeenCalledOnce();});
+it('skipping the diagnostic opens the course path without any request',async()=>{guidance.mockResolvedValue(offer);await mount(diagnosticPath);vi.mocked(api.listAttemptHistory).mockClear();await click('Skip and start from the beginning');expect(document.querySelector('output')?.textContent).toBe(`/courses/${c}/learn`);expect(api.startQuizAttempt).not.toHaveBeenCalled();expect(api.listAttemptHistory).not.toHaveBeenCalled();});
+it('diagnostic membership refusal is a page state',async()=>{guidance.mockRejectedValue(new ApiError('http','forbidden',403));await mount(diagnosticPath);expect(text()).toContain('Join this course to take the placement diagnostic');expect(api.listAttemptHistory).not.toHaveBeenCalled();});
+it('a diagnostic result leads with See your Mastery Map; the quiz intro defers to the diagnostic page',async()=>{const diagnostic={...summary,kind:'diagnostic' as const,title:'Placement'};rememberQuizSummaries(generation,c,[diagnostic],lifetime.signal);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);const map=document.querySelector<HTMLAnchorElement>(`a[href="/courses/${c}/mastery"]`)!;expect(map.textContent).toBe('See your Mastery Map');expect(map.className).toContain('MuiButton-contained');await act(async()=>{navigate(`/courses/${c}/quizzes/${q}`);});expect(document.querySelector(`a[href="${diagnosticPath}"]`)?.textContent).toBe('Open diagnostic');expect([...document.querySelectorAll('button')].some(b=>b.textContent==='Start quiz')).toBe(false);});
+
+it('submitted diagnostic history after offered guidance never exposes Start',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockResolvedValue(page([{...row,status:'submitted',submittedAt:result.submittedAt,scorePercentage:0}],0,1,1) as never);await mount(diagnosticPath);expect(text()).toContain("You've completed the placement diagnostic.");expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);expect(host.querySelector(`a[href="/courses/${c}/attempts/${a}?quizId=${q}"]`)?.textContent).toBe('View diagnostic result');expect(api.startQuizAttempt).not.toHaveBeenCalled();});
+it('Start blocks conflicting Skip and double activation until authoritative handoff',async()=>{guidance.mockResolvedValue(offer);let done!:(v:unknown)=>void;vi.mocked(api.startQuizAttempt).mockImplementation(()=>new Promise(r=>{done=r;}) as never);await mount(diagnosticPath);await click('Start diagnostic');const skip=[...host.querySelectorAll<HTMLElement>('a')].find(b=>b.textContent==='Skip and start from the beginning')!;expect(skip.getAttribute('aria-disabled')).toBe('true');await act(async()=>skip.click());expect(host.querySelector('output')?.textContent).toBe(diagnosticPath);expect(api.startQuizAttempt).toHaveBeenCalledOnce();await act(async()=>done({...attempt,startStatus:201}));expect(host.querySelector('output')?.textContent).toContain('/attempt?attemptId=');});
+it('409 with stale offered guidance and overdue history recovers without a second start',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page() as never).mockResolvedValue(page([{...row,status:'overdue'}],0,1,1) as never);vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','conflict',409));await mount(diagnosticPath);await click('Start diagnostic');expect(text()).toContain('Your diagnostic is being submitted because time ran out.');expect(text()).not.toContain('no longer available');expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);await click('Check again');expect(api.startQuizAttempt).toHaveBeenCalledOnce();});
+it.each([false,true])('S9 placement identity normalizes alphabetic quiz and course UUIDs in both directions (%s)',async reverse=>{
+    const course='abcdef01-0000-4000-8000-000000000001',quiz='abcdef02-0000-4000-8000-000000000002';
+    const offered=reverse?quiz.toUpperCase():quiz, requested=reverse?quiz:quiz.toUpperCase();
+    const offeredCourse=reverse?course.toUpperCase():course, resultCourse=reverse?course:course.toUpperCase();
+    guidance.mockResolvedValue({...offer,placementQuizId:offered});
+    vi.mocked(api.readAttemptResult).mockResolvedValue({...result,courseId:resultCourse,quizId:requested});
+    vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,courseId:offeredCourse,quizId:offered,startStatus:201});
+    vi.mocked(api.readQuizAttempt).mockResolvedValue({...attempt,courseId:offeredCourse,quizId:offered});
+    await mount(`/courses/${offeredCourse}/diagnostic`);
+    expect(api.listAttemptHistory).toHaveBeenCalledWith(offeredCourse,offered,0,1,expect.anything());
+    await click('Start diagnostic');
+    guidance.mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    await act(async()=>navigate(`/courses/${resultCourse}/attempts/${a}?quizId=${requested}`));
+    expect(api.readAttemptResult).toHaveBeenCalledWith(resultCourse,requested,a,expect.anything());
+    const map=host.querySelector<HTMLAnchorElement>(`a[href="/courses/${resultCourse}/mastery"]`)!;
+    expect(map.textContent).toBe('See your Mastery Map');expect(map.className).toContain('MuiButton-contained');
+    expect(text()).toContain('Quiz result');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+    vi.mocked(api.readAttemptResult).mockResolvedValue({...result,courseId:resultCourse,quizId:x});
+    await act(async()=>navigate(`/courses/${resultCourse}/attempts/${a}?quizId=${x}`));
+    expect(host.querySelector(`a[href="/courses/${resultCourse}/mastery"]`)?.textContent).toBe('Open Mastery Map');
+});
+it('a withdrawn offer, another session or another course never marks a result as the diagnostic',async()=>{const stale=new AbortController();rememberPlacementQuiz(generation-1,c,q,stale.signal);rememberPlacementQuiz(generation,x,q,lifetime.signal);const ended=new AbortController();ended.abort();rememberPlacementQuiz(generation,c,q,ended.signal);guidance.mockResolvedValue({...offer,placementOffered:false,placementQuizId:null});await mount(diagnosticPath);expect(text()).toContain("isn't available");guidance.mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));expect(host.querySelector(`a[href="/courses/${c}/mastery"]`)?.textContent).toBe('Open Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
+// S12 starts no list lookup (DESIGN r12): without a held summary a diagnostic result keeps the generic secondary Map handoff.
+it('cold diagnostic result entry starts no lookup and never infers diagnostic kind',async()=>{vi.mocked(api.listLearnerQuizzes).mockResolvedValue(page([{...summary,kind:'diagnostic'}],0,1,100) as never);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).toContain('Quiz result');expect(text()).toContain('Question review');const map=host.querySelector<HTMLAnchorElement>(`a[href="/courses/${c}/mastery"]`)!;expect(map.textContent).toBe('Open Mastery Map');expect(map.className).not.toContain('MuiButton-contained');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();});
+
+it('unknown Start outcome followed by failed history cannot replay until a successful authoritative check',async()=>{guidance.mockResolvedValue(offer);vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page() as never).mockRejectedValueOnce(new ApiError('network','offline')).mockResolvedValue(page([row],0,1,1) as never);vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('network','unknown'));await mount(diagnosticPath);await click('Start diagnostic');expect([...host.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='Start diagnostic')?.disabled).toBe(true);await click('Try again');expect(host.querySelector(`a[href="/courses/${c}/quizzes/${q}/attempt?attemptId=${a}"]`)?.textContent).toBe('Resume diagnostic');expect(api.startQuizAttempt).toHaveBeenCalledOnce();});
+it('leaving during committed Start discards handoff and returning recovers by history without another start',async()=>{guidance.mockResolvedValue(offer);let done!:(v:unknown)=>void;vi.mocked(api.startQuizAttempt).mockImplementation(()=>new Promise(r=>{done=r;}) as never);await mount(diagnosticPath);await click('Start diagnostic');await act(async()=>navigate(`/courses/${c}/learn`));await act(async()=>done({...attempt,startStatus:201}));expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/learn`);vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);await act(async()=>navigate(diagnosticPath));expect(text()).toContain('Resume diagnostic');expect(api.startQuizAttempt).toHaveBeenCalledOnce();});
+it('session end while Start is pending never hands its attempt to a replacement session',async()=>{guidance.mockResolvedValue(offer);let done!:(v:unknown)=>void;vi.mocked(api.startQuizAttempt).mockImplementation(()=>new Promise(r=>{done=r;}) as never);await mount(diagnosticPath);await click('Start diagnostic');await act(async()=>lifetime.abort());await act(async()=>done({...attempt,startStatus:201}));expect(host.querySelector('output')?.textContent).toBe(diagnosticPath);expect(api.readQuizAttempt).not.toHaveBeenCalled();});
+
+it.each([404,409].flatMap(status=>['empty','failed'].map(history=>({status,history}))))('known refusal $status with $history history remains read-only after unchanged guidance',async({status,history})=>{
+    guidance.mockResolvedValue(offer);
+    vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','refused',status));
+    vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page([],0,0,1) as never);
+    if(history==='failed')vi.mocked(api.listAttemptHistory).mockRejectedValue(new ApiError('network','offline'));
+    await mount(diagnosticPath);await click('Start diagnostic');
+    expect(text()).toContain('The placement diagnostic is no longer available.');
+    expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);
+    expect(text()).not.toContain('Starting reopens');
+    await click('Check again');await click('Check again');
+    expect(guidance).toHaveBeenCalledTimes(4);expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+    expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);
+    await act(async()=>vi.advanceTimersByTimeAsync(30000));expect(guidance).toHaveBeenCalledTimes(4);
+});
+it.each(['active','overdue','submitted'] as const)('known refusal recovers %s by reads and clears contradictory notices',async status=>{
+    guidance.mockResolvedValue(offer);vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','refused',409));
+    vi.mocked(api.listAttemptHistory).mockResolvedValueOnce(page([],0,0,1) as never).mockResolvedValue(page([{...row,status,...(status==='submitted'?{submittedAt:result.submittedAt,scorePercentage:0}:{})}],0,1,1) as never);
+    await mount(diagnosticPath);await click('Start diagnostic');expect(text()).not.toContain('no longer available');
+    expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);
+    if(status==='active'){await click('Resume diagnostic');expect(api.readQuizAttempt).toHaveBeenCalledOnce();}
+    else if(status==='overdue'){await click('Check again');expect(text()).toContain('being submitted because time ran out');}
+    else {await click('View diagnostic result');expect(api.readAttemptResult).toHaveBeenCalledWith(c,q,a,expect.anything());}
+    expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('known refusal releases only a new authoritative placement identity and drops its notice',async()=>{
+    const first='abcdef02-0000-4000-8000-000000000002',next='abcdef03-0000-4000-8000-000000000003';guidance.mockResolvedValue({...offer,placementQuizId:first});
+    vi.mocked(api.startQuizAttempt).mockRejectedValueOnce(new ApiError('http','refused',404)).mockResolvedValue({...attempt,quizId:next,startStatus:201});
+    vi.mocked(api.readQuizAttempt).mockResolvedValue({...attempt,quizId:next});
+    await mount(diagnosticPath);await click('Start diagnostic');
+    // Case changes alone are the same refused identity.
+    guidance.mockResolvedValue({...offer,placementQuizId:first.toUpperCase()});await click('Check again');
+    expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Start diagnostic')).toBe(false);
+    guidance.mockResolvedValue({...offer,placementQuizId:next});await click('Check again');
+    expect(text()).not.toContain('no longer available');await click('Start diagnostic');
+    expect(vi.mocked(api.startQuizAttempt).mock.calls.map(args=>args.slice(0,2))).toEqual([[c,first],[c,next]]);
+    expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${next}/attempt?attemptId=${a}`);
+});
+it.each(['course','session'] as const)('known refusal never crosses a production %s route boundary',async boundary=>{
+    guidance.mockResolvedValue(offer);vi.mocked(api.startQuizAttempt).mockRejectedValueOnce(new ApiError('http','refused',409));
+    await mount(diagnosticPath);await click('Start diagnostic');
+    if(boundary==='session'){
+        await act(async()=>{lifetime.abort();root.render(null);});generation++;lifetime=new AbortController();
+        auth={...auth,generation,user:{id:x,displayName:'Learner B',role:'Learner'},sessionSignal:lifetime.signal};await mount(diagnosticPath);
+    }else await act(async()=>navigate(`/courses/${x}/diagnostic`));
+    expect(text()).not.toContain('no longer available');expect([...host.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='Start diagnostic')?.disabled).toBe(false);
+});
+it('known refusal followed by membership denial never offers Start',async()=>{
+    guidance.mockResolvedValueOnce(offer).mockRejectedValue(new ApiError('http','denied',403));vi.mocked(api.startQuizAttempt).mockRejectedValue(new ApiError('http','denied',403));
+    await mount(diagnosticPath);await click('Start diagnostic');expect(text()).toContain('Join this course');expect(text()).not.toContain('Start diagnostic');expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('placement memory is purged when a live session ends after a successful write',async()=>{
+    rememberPlacementQuiz(generation,c,q,lifetime.signal);await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(text()).toContain('See your Mastery Map');await act(async()=>{lifetime.abort();root.render(null);});
+    lifetime=new AbortController();auth={...auth,sessionSignal:lifetime.signal};await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    expect(text()).not.toContain('See your Mastery Map');expect(text()).toContain('Open Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it.each(['practice','test'] as const)('held %s summary takes precedence over placement display memory',async kind=>{
+    rememberPlacementQuiz(generation,c,q,lifetime.signal);rememberQuizSummaries(generation,c,[{...summary,kind}],lifetime.signal);
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);expect(text()).not.toContain('See your Mastery Map');expect(text()).toContain('Open Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it('superseded S9 history cannot publish placement memory',async()=>{
+    guidance.mockResolvedValue(offer);let finish!:(v:never)=>void;vi.mocked(api.listAttemptHistory).mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+    await mount(diagnosticPath);await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    await act(async()=>finish(page([row],0,1,1) as never));expect(text()).not.toContain('See your Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it('Strict Mode remount keeps successful current-session placement display evidence',async()=>{
+    rememberPlacementQuiz(generation,c,q,lifetime.signal);
+    await act(async()=>root.render(<StrictMode><ThemeProvider theme={appTheme}><AuthContext.Provider value={auth}><MemoryRouter initialEntries={[`/courses/${c}/attempts/${a}?quizId=${q}`]}><Routes><Route path="/courses/:courseId/attempts/:attemptId" element={<ResultRoute/>}/></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider></StrictMode>));
+    expect(text()).toContain('See your Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it.each(['practice','test'] as const)('an unattempted placement offer cannot misclassify a later %s result after an Instructor edit',async kind=>{
+    guidance.mockResolvedValue(offer);await mount(diagnosticPath);
+    // CT23 permits hidden, never-attempted Quiz replacement. Another document starts/submits
+    // the changed Quiz; this document then reads its valid result without a held summary.
+    guidance.mockResolvedValue({...offer,placementOffered:false,placementQuizId:null});
+    await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`,{state:{quizSummary:{...summary,kind}}}));
+    expect(text()).toContain('Question review');expect(text()).not.toContain('See your Mastery Map');
+    expect(text()).toContain('Open Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it('a definition change between the offer and Start never writes stale placement identity',async()=>{
+    guidance.mockResolvedValueOnce(offer).mockResolvedValue({...offer,placementOffered:false,placementQuizId:null});
+    await mount(diagnosticPath);await click('Start diagnostic');
+    await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).toContain('Open Mastery Map');expect(text()).not.toContain('See your Mastery Map');
+    expect(api.startQuizAttempt).toHaveBeenCalledOnce();expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it('a definition change before the history response cannot establish stale placement identity',async()=>{
+    guidance.mockResolvedValueOnce(offer).mockResolvedValue({...offer,placementOffered:false,placementQuizId:null});
+    vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);
+    await mount(diagnosticPath);await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).not.toContain('See your Mastery Map');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it('failed post-Start display confirmation preserves a committed attempt without replay or unknown notice',async()=>{
+    guidance.mockResolvedValueOnce(offer).mockRejectedValue(new ApiError('network','offline'));
+    await mount(diagnosticPath);await click('Start diagnostic');
+    expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    expect(api.startQuizAttempt).toHaveBeenCalledOnce();expect(text()).not.toContain("couldn't confirm whether");
+});
+it.each(['departure','session end'] as const)('post-Start placement confirmation follows document-session lifetime after %s',async boundary=>{
+    let finish!:(value:typeof offer)=>void;guidance.mockResolvedValueOnce(offer).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    await mount(diagnosticPath);await click('Start diagnostic');expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+    if(boundary==='departure')await act(async()=>navigate(`/courses/${c}/learn`));
+    else await act(async()=>{lifetime.abort();root.render(null);});
+    await act(async()=>finish(offer));
+    if(boundary==='session end'){lifetime=new AbortController();auth={...auth,sessionSignal:lifetime.signal};await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);}
+    else await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).toContain(boundary==='session end'?'Open Mastery Map':'See your Mastery Map');expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('S12 result retry, guidance retry and history return remain lookup-free',async()=>{
+    vi.mocked(api.readAttemptResult).mockRejectedValueOnce(new ApiError('http','pending',409)).mockResolvedValue(result);
+    guidance.mockRejectedValueOnce(new ApiError('network','offline')).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);await click('Try again');expect(text()).toContain('Question review');
+    await click('Try again');await click('Attempt history');
+    vi.mocked(api.listAttemptHistory).mockResolvedValue(page([{...row,status:'submitted',submittedAt:result.submittedAt,scorePercentage:0}],0,1) as never);
+    await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).toContain('Question review');expect(api.listLearnerQuizzes).not.toHaveBeenCalled();
+});
+it.each([200,201] as const)('committed diagnostic Start %s opens questions while optional confirmation is pending',async startStatus=>{
+    guidance.mockResolvedValueOnce(offer).mockReturnValueOnce(new Promise(()=>{}));
+    vi.mocked(api.startQuizAttempt).mockResolvedValue({...attempt,startStatus});
+    await mount(diagnosticPath);await click('Start diagnostic');
+    expect(host.querySelector('output')?.textContent).toBe(`/courses/${c}/quizzes/${q}/attempt?attemptId=${a}`);
+    expect(host.querySelector('input[type="radio"]')).not.toBeNull();expect(text()).not.toContain('Starting…');
+    expect(api.startQuizAttempt).toHaveBeenCalledOnce();expect(api.readQuizAttempt).toHaveBeenCalledOnce();
+});
+it('active diagnostic history exposes Resume while optional confirmation is pending',async()=>{
+    guidance.mockResolvedValueOnce(offer).mockReturnValueOnce(new Promise(()=>{}));
+    vi.mocked(api.listAttemptHistory).mockResolvedValue(page([row],0,1,1) as never);
+    await mount(diagnosticPath);await click('Resume diagnostic');
+    expect(host.querySelector('input[type="radio"]')).not.toBeNull();expect(api.startQuizAttempt).not.toHaveBeenCalled();
+});
+it('late placement confirmation updates an already admitted result without another request',async()=>{
+    let finish!:(value:typeof offer)=>void;
+    guidance.mockResolvedValueOnce(offer).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    await mount(diagnosticPath);await click('Start diagnostic');
+    await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    expect(text()).toContain('Question review');expect(text()).toContain('Open Mastery Map');
+    const resultReads=vi.mocked(api.readAttemptResult).mock.calls.length,guidanceReads=guidance.mock.calls.length;
+    await act(async()=>finish(offer));
+    expect(text()).toContain('See your Mastery Map');expect(api.readAttemptResult).toHaveBeenCalledTimes(resultReads);
+    expect(guidance).toHaveBeenCalledTimes(guidanceReads);expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it.each(['withdrawn','different quiz','session replacement','different course','denied result'] as const)('late placement evidence preserves the %s boundary',async boundary=>{
+    let finish!:(value:unknown)=>void;
+    guidance.mockResolvedValueOnce(offer).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    await mount(diagnosticPath);await click('Start diagnostic');
+    if(boundary==='session replacement'){
+        await act(async()=>{lifetime.abort();root.render(null);});generation++;lifetime=new AbortController();
+        auth={...auth,generation,user:{id:x,displayName:'Learner B',role:'Learner'},sessionSignal:lifetime.signal};
+        await mount(`/courses/${c}/attempts/${a}?quizId=${q}`);
+    }else{
+        if(boundary==='different course')vi.mocked(api.readAttemptResult).mockResolvedValue({...result,courseId:x});
+        if(boundary==='denied result')vi.mocked(api.readAttemptResult).mockRejectedValue(new ApiError('http','denied',403));
+        await act(async()=>navigate(`/courses/${boundary==='different course'?x:c}/attempts/${a}?quizId=${q}`));
+    }
+    await act(async()=>finish(boundary==='withdrawn'?{...offer,placementOffered:false,placementQuizId:null}:boundary==='different quiz'?{...offer,placementQuizId:x}:offer));
+    expect(text()).not.toContain('See your Mastery Map');
+    expect(text()).toContain(boundary==='denied result'?'Access denied':'Open Mastery Map');
+    expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('late confirmation rejection cannot replace an admitted result with unknown Start recovery',async()=>{
+    let fail!:(error:ApiError)=>void;
+    guidance.mockResolvedValueOnce(offer).mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject;})).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    await mount(diagnosticPath);await click('Start diagnostic');await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+    await act(async()=>fail(new ApiError('network','offline')));
+    expect(text()).toContain('Question review');expect(text()).toContain('Open Mastery Map');
+    expect(text()).not.toContain("couldn't confirm whether");expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+});
+it('late diagnostic confirmation survives same-session renewal past the original token expiry',async()=>{
+    const now=Date.now();let session={generation,accessToken:'synthetic-old',expiresAt:now+1000,signal:lifetime.signal};
+    const unbind=bindAuthSession({capture:()=>session,isCurrent:g=>g===generation&&Date.now()<session.expiresAt,invalidate:vi.fn()});
+    let finish!:(value:Response)=>void;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(()=>new Promise<Response>(resolve=>{finish=resolve;}));
+    vi.stubEnv('VITE_API_BASE_URL','/api');vi.stubGlobal('fetch',fetcher);
+    guidance.mockResolvedValueOnce(offer).mockImplementationOnce(b6ReadAdaptiveGuidance).mockResolvedValue({adaptiveEnabled:false,currentRecommendation:null});
+    try {
+        await mount(diagnosticPath);await click('Start diagnostic');
+        await act(async()=>navigate(`/courses/${c}/attempts/${a}?quizId=${q}`));
+        expect(text()).toContain('Question review');expect(text()).toContain('Open Mastery Map');
+        const resultReads=vi.mocked(api.readAttemptResult).mock.calls.length,guidanceReads=guidance.mock.calls.length;
+        session={...session,accessToken:'synthetic-renewed',expiresAt:now+60000};
+        await act(async()=>vi.advanceTimersByTimeAsync(2000));
+        await act(async()=>finish(new Response(JSON.stringify({...offer,courseId:c,lessons:[]}),{status:200,headers:{'Content-Type':'application/json'}})));
+        expect(text()).toContain('See your Mastery Map');expect(api.readAttemptResult).toHaveBeenCalledTimes(resultReads);
+        expect(guidance).toHaveBeenCalledTimes(guidanceReads);expect(api.listLearnerQuizzes).not.toHaveBeenCalled();expect(api.startQuizAttempt).toHaveBeenCalledOnce();
+        expect(fetcher).toHaveBeenCalledOnce();expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-old');
+    }finally{unbind();vi.unstubAllEnvs();}
 });

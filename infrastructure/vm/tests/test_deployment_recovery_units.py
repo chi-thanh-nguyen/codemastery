@@ -88,6 +88,89 @@ class FixtureResourceNames(unittest.TestCase):
                     self.assertEqual(result, prefix + checksum)
 
 
+class SshFixtureBuildDiagnostics(unittest.TestCase):
+    def run_fixture(self, build_status, failure=""):
+        with tempfile.TemporaryDirectory() as temp:
+            calls = os.path.join(temp, "calls")
+            stdin = os.path.join(temp, "Dockerfile")
+            scratch = os.path.join(temp, "scratch")
+            os.mkdir(scratch, 0o700)
+            docker = os.path.join(temp, "docker")
+            with open(docker, "w") as stub:
+                stub.write(f"#!{sys.executable}\n" + '''
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FIXTURE_CALLS"], "a") as log:
+    log.write(json.dumps(args) + "\\n")
+if args[0] == "build":
+    with open(os.environ["FIXTURE_STDIN"], "w") as source:
+        source.write(sys.stdin.read())
+    print("build stdout witness")
+    print("APT diagnostic witness", file=sys.stderr)
+    sys.exit(int(os.environ["FIXTURE_BUILD_STATUS"]))
+if args[0] == "run":
+    sys.exit(23)  # Deliberate stop before contacting a Docker daemon.
+if args[0] == "rm" or args[:2] == ["image", "rm"]:
+    sys.exit(0)
+sys.exit(97)  # Unexpected Docker operations must never silently succeed.
+''')
+            os.chmod(docker, 0o700)
+            if failure in ("read_log", "remove_work"):
+                command = "cat" if failure == "read_log" else "rm"
+                with open(os.path.join(temp, command), "w") as stub:
+                    stub.write("#!/bin/sh\nexit 74\n")
+                os.chmod(os.path.join(temp, command), 0o700)
+            script = "infrastructure/vm/tests/test-ssh-deployment-gates.sh"
+            command = (["bash", "-c", 'exec 2>&-; exec bash "$1"', "_", script]
+                       if failure == "closed_stderr" else ["bash", script])
+            result = subprocess.run(
+                command, cwd=ROOT, capture_output=True, text=True, timeout=10,
+                env={**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"],
+                     "TMPDIR": scratch, "FIXTURE_CALLS": calls, "FIXTURE_STDIN": stdin,
+                     "FIXTURE_BUILD_STATUS": str(build_status)},
+            )
+            with open(calls) as log:
+                commands = [json.loads(line) for line in log]
+            with open(stdin) as source:
+                dockerfile = source.read()
+            self.assertTrue(dockerfile.startswith("FROM ubuntu:24.04\nRUN "))
+            self.assertTrue(dockerfile.endswith('CMD ["/usr/sbin/sshd", "-D", "-e"]\n'))
+            image = commands[0][3]
+            name = image.split(":", 1)[1]
+            expected = [["build", "--progress=plain", "-t", image, "-"]]
+            if build_status == 0:
+                expected.append(["run", "-d", "--name", name, "-p", "127.0.0.1::2222", image,
+                                 "sh", "-c", "ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e"])
+            expected.extend([["rm", "-f", name], ["image", "rm", image]])
+            self.assertEqual(commands, expected)
+            if failure != "remove_work":
+                self.assertEqual(os.listdir(scratch), [])
+            return result
+
+    def test_failed_build_keeps_diagnostics_and_status_and_never_starts_ssh(self):
+        for status in (1, 42, 100, 125):
+            with self.subTest(status=status):
+                result = self.run_fixture(status)
+                self.assertEqual(result.returncode, status)
+                self.assertIn(f"SSH fixture image build failed (exit {status})", result.stderr)
+                self.assertIn("build stdout witness", result.stderr)
+                self.assertIn("APT diagnostic witness", result.stderr)
+
+    def test_successful_build_stays_quiet_and_continues_to_container_start(self):
+        result = self.run_fixture(0)
+        self.assertEqual(result.returncode, 23)
+        self.assertNotIn("build stdout witness", result.stdout + result.stderr)
+        self.assertNotIn("APT diagnostic witness", result.stdout + result.stderr)
+
+    def test_diagnostic_errors_preserve_build_status(self):
+        for failure in ("read_log", "closed_stderr"):
+            with self.subTest(failure=failure):
+                self.assertEqual(self.run_fixture(42, failure).returncode, 42)
+
+    def test_cleanup_error_preserves_existing_failure(self):
+        self.assertEqual(self.run_fixture(42, "remove_work").returncode, 42)
+
+
 class FlywayAndCompatibility(unittest.TestCase):
     def setUp(self):
         self.migrations = ops.release_migrations(release_inventory(), ROOT)

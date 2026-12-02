@@ -61,7 +61,7 @@ describe('FE21 approved REST transport and runtime boundaries', () => {
         await expect(hideAdminCourse(id)).rejects.toMatchObject({ kind: 'http', status }); expect(invalidate).not.toHaveBeenCalled(); expect(fetcher).toHaveBeenCalledTimes(1);
     });
     it('invalidates only a current 401 and refuses anonymous requests', async () => {
-        fetcher.mockResolvedValue(json({}, 401)); await expect(listAdminCourses()).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1);
+        fetcher.mockResolvedValue(json({}, 401)); await expect(listAdminCourses()).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1, 'synthetic');
         await expect(hideAdminCourse(id)).rejects.toMatchObject({ status: 401 }); expect(fetcher).toHaveBeenCalledTimes(1);
     });
     it('suppresses late old-generation responses and cancelled caller reads', async () => {

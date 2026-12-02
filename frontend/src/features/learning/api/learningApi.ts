@@ -1,6 +1,8 @@
 import { request } from '../../../shared/api/httpClient';
 import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
 import type {
+    PracticeRecommendationResponse,
+    RecommendedPractice,
     CourseMembership,
     CourseProgress,
     CourseProgressPage,
@@ -312,4 +314,30 @@ export function b5DownloadMaterialFile(courseId: string, lessonId: string, mater
     return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/materials/${encodeURIComponent(materialId)}/file`, {
         ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, responseMode: 'binary',
     }).then(file => { if (file.blob.type !== 'application/pdf') throw protocolError(); return file; });
+}
+
+/** CT07-PRACTICE-RECOMMENDATION r1: selection belongs exclusively to the server. */
+export function b8ReadPracticeRecommendation(courseId: string, lessonId: string, options: MembershipOptions = {}): Promise<PracticeRecommendationResponse> {
+    return request(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/practice-recommendation`, {
+        ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: value => {
+            const row = object(value, ['courseId', 'lessonId', 'adaptiveEnabled', 'recommendation']);
+            if (typeof row.courseId !== 'string' || !uuid.test(row.courseId) || row.courseId.toLowerCase() !== courseId.toLowerCase()
+                || typeof row.lessonId !== 'string' || !uuid.test(row.lessonId) || row.lessonId.toLowerCase() !== lessonId.toLowerCase()
+                || typeof row.adaptiveEnabled !== 'boolean') throw protocolError();
+            let recommendation: RecommendedPractice | null = null;
+            if (row.recommendation !== null) {
+                const r = object(row.recommendation, ['quizId', 'quizTitle', 'difficulty', 'targetDifficulty', 'fallback', 'skillId', 'skillName', 'skillState', 'reason']);
+                const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+                if (!row.adaptiveEnabled || typeof r.quizId !== 'string' || !uuid.test(r.quizId) || !text(r.quizTitle)
+                    || !['easy', 'medium', 'hard'].includes(r.difficulty as string) || !['easy', 'medium', 'hard'].includes(r.targetDifficulty as string)
+                    || typeof r.fallback !== 'boolean' || r.fallback !== (r.difficulty !== r.targetDifficulty)
+                    || typeof r.skillId !== 'string' || !uuid.test(r.skillId) || !text(r.skillName)
+                    || !['unknown', 'learning', 'mastered', 'weak'].includes(r.skillState as string)
+                    || r.targetDifficulty !== (r.skillState === 'learning' ? 'medium' : r.skillState === 'mastered' ? 'hard' : 'easy')
+                    || !text(r.reason)) throw protocolError();
+                recommendation = r as unknown as RecommendedPractice;
+            }
+            return { courseId: row.courseId, lessonId: row.lessonId, adaptiveEnabled: row.adaptiveEnabled, recommendation };
+        },
+    });
 }
