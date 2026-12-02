@@ -3459,7 +3459,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertEquals("no-store", response.getHeader("Cache-Control"));
                 assertTrue(response.getContentAsString().contains("Authentication failed."));
                 unchangedAndUnaudited();
-            } finally { org.mockito.Mockito.reset(sessionUsers); }
+            }
         }
 
         @ParameterizedTest @ValueSource(strings={"role", "account-status"})
@@ -3490,7 +3490,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
                     mvc.perform(get(PATH).header("Authorization", auth)).andExpect(status().isUnauthorized());
                 } finally { release.countDown(); }
-            } finally { org.mockito.Mockito.reset(sessionUsers); }
+            }
         }
 
         @ParameterizedTest @ValueSource(strings={"missing", "revoked", "expired", "mismatched", "demoted", "locked", "no-op"})
@@ -3527,7 +3527,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(invalidation.equals("no-op") ? "instructor/active" : "learner/active",
                         jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
                 assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
-            } finally { org.mockito.Mockito.reset(sessionUsers); }
+            }
         }
 
         @Test void logoutAfterProtectedReadDoesNotCancelTheAuthorizedMutation() throws Exception {
@@ -3555,7 +3555,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertEquals("locked",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,target));
                 assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
                 mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isUnauthorized());
-            } finally {org.mockito.Mockito.reset(sessionUsers);}
+            }
         }
 
         @Test void sessionReadFailureFailsClosedAfterAdmissionWithSafe500() throws Exception {
