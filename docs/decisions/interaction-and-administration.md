@@ -757,9 +757,10 @@ Password reset's User `FOR UPDATE` and the mutation's actor `FOR NO KEY UPDATE`
 serialize: a reset committed before this decision is observed and refuses the
 queued mutation; a mutation holding its actor lock first may finish (including
 audit/commit) before reset revokes the old sessions. No extra session lock, schema,
-privilege, retry or independent transaction is needed. Session-only logout, replay,
-replacement and purge remain concurrent: their changes visible to the session-read
-statement are observed, but a later revocation may commit before this mutation
+privilege, retry or independent transaction is needed. Same-account sign-in
+replacement and session-cap enforcement also serialize through the actor User lock.
+Session-only logout, replay, cross-account replacement and purge remain concurrent:
+their changes visible to the session-read statement are observed, but a later revocation may commit before this mutation
 commits. This is not a global cancellation guarantee. Session expiry is sampled
 at that protected decision; later expiry does not cancel the unit. Access-JWT
 expiry remains checked at initial admission only; refresh-token idle expiry is

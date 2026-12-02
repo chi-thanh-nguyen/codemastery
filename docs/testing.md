@@ -744,6 +744,9 @@ that cannot substitute, actor demotion/locking 403 precedence, no-ops and safe
 provider failure. Identity-only fixtures cannot authorize these writes. Admission
 validation and role/body decisions must survive mutation-acquisition faults;
 Admin read snapshots must refuse incompatible caller transactions.
+Moderation write guards must check physical PostgreSQL isolation and write mode,
+including callers with unspecified Spring isolation metadata; default READ COMMITTED
+callers remain supported, with completion and rollback owned by the outer caller.
 
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one

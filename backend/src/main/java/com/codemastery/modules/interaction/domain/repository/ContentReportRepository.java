@@ -6,6 +6,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ContentReportRepository {
+    /** Checks the caller's physical transaction without flushing pending changes or taking row locks. */
+    boolean isReadCommittedWriteTransaction();
     Optional<ContentReport> findById(UUID id);
     ContentReport save(ContentReport report);
     org.springframework.data.domain.Page<ContentReport> findByStatus(ContentReport.Status status,

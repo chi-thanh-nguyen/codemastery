@@ -1111,9 +1111,12 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
     class AdministrativeReadSnapshots {
         @Autowired com.codemastery.modules.admin.application.service.AdminCourseService courses;
         @Autowired com.codemastery.modules.admin.application.service.ContentModerationService moderation;
+        @MockitoSpyBean com.codemastery.modules.admin.domain.repository.AuditLogRepository snapshotAuditRows;
+        @MockitoSpyBean com.codemastery.modules.course.application.service.CourseManagementService snapshotCourses;
+        @MockitoSpyBean com.codemastery.modules.interaction.application.service.ContentReportService snapshotReports;
 
         @ParameterizedTest
-        @org.junit.jupiter.params.provider.CsvSource({"false,2", "true,2", "false,4"})
+        @org.junit.jupiter.params.provider.CsvSource({"false,2", "true,2", "false,4", "true,8", "false,8", "true,-1", "false,-1"})
         void incompatibleCallersCannotWeakenEmptyReadSnapshots(boolean readOnly, int isolation) {
             signIn(admin, Role.ADMIN);
             var caller = new TransactionTemplate(transactionManager);
@@ -1127,14 +1130,44 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertEquals(0,committedAuditRows(admin));
         }
 
-        @Test void compatibleCallerSharesTheReadOnlyRepeatableReadSnapshot() {
+        private String physicalSnapshot() {
+            assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
+            assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
+            String sql = "SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text";
+            String physical = jdbc.queryForObject(sql, String.class);
+            assertEquals(physical, entityManager.createNativeQuery(sql, String.class).getSingleResult());
+            return physical;
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void compatibleCallerSharesTheReadOnlyRepeatableReadSnapshot(boolean rollbackOnly) {
             signIn(admin, Role.ADMIN);
+            var observed = new java.util.ArrayList<String>();
+            var completions = new java.util.ArrayList<Integer>();
+            doAnswer(call -> { observed.add(physicalSnapshot()); return call.callRealMethod(); })
+                    .when(snapshotAuditRows).search(any(), any());
+            doAnswer(call -> { observed.add(physicalSnapshot()); return call.callRealMethod(); })
+                    .when(snapshotCourses).listCoursesForAdministration(null, null, 0, 20);
+            doAnswer(call -> { observed.add(physicalSnapshot()); return call.callRealMethod(); })
+                    .when(snapshotReports).listReportsForModeration("open", 0, 20);
             var caller = new TransactionTemplate(transactionManager);
             caller.setReadOnly(true); caller.setIsolationLevel(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
             caller.executeWithoutResult(tx -> {
+                String physical = physicalSnapshot();
+                TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCompletion(int status) { completions.add(status); }
+                        });
+                if (rollbackOnly) tx.setRollbackOnly();
                 audit.search(null,null,null,null,null,null,0,20);
                 courses.list(null,null,0,20); moderation.list(null,0,20);
+                assertEquals(List.of(physical, physical, physical), observed);
+                assertEquals(physical, physicalSnapshot());
+                assertTrue(completions.isEmpty(), "nested reads cannot complete the caller's transaction");
             });
+            assertEquals(List.of(rollbackOnly
+                    ? org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK
+                    : org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED), completions);
             assertEquals(0,committedAuditRows(admin));
         }
     }
@@ -1328,6 +1361,29 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             UUID id = UUID.randomUUID();
             jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES(?,?,?,'completed')", id, fixtureTarget, course);
             return id;
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"read committed", "repeatable read", "serializable"})
+        void defaultOuterIsolationMustMatchThePhysicalCourseTransaction(String isolation) {
+            UUID id = course("published", "Default isolation");
+            signIn(admin, Role.ADMIN);
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                jdbc.execute("SET TRANSACTION ISOLATION LEVEL " + isolation);
+                org.junit.jupiter.api.Assertions.assertNull(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+                assertEquals(isolation, jdbc.queryForObject("SHOW transaction_isolation", String.class));
+                if (isolation.equals("read committed")) {
+                    assertTrue(service.hideCourse(id).changed());
+                    assertEquals("hidden", jdbc.queryForObject("SELECT publication_status FROM courses WHERE id=?", String.class, id));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                    assertEquals("published", storedStatus(id));
+                    assertEquals(0, committedAuditRows(admin));
+                } else {
+                    assertThrows(IllegalStateException.class, () -> service.hideCourse(id));
+                }
+                tx.setRollbackOnly();
+            });
+            assertEquals("published", storedStatus(id));
+            assertEquals(0, committedAuditRows(admin));
         }
 
         @Test void hideCommitsExactlyOneCanonicalAuditRowAndNoOpDoesNotAudit() {
@@ -1736,6 +1792,66 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         String lessonStatus() { return independentRead("SELECT publication_status FROM lessons WHERE id=?",lesson).getFirst(); }
         String membership() { return independentRead("SELECT status FROM enrollments WHERE id=?",enrollment).getFirst(); }
         boolean postHidden() { return Boolean.parseBoolean(independentRead("SELECT is_hidden::text FROM discussion_posts WHERE id=?",post).getFirst()); }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({
+                "post,hide,read committed", "post,dismiss,read committed",
+                "lesson,hide,read committed", "lesson,dismiss,read committed",
+                "post,hide,repeatable read", "post,dismiss,repeatable read",
+                "lesson,hide,repeatable read", "lesson,dismiss,repeatable read",
+                "post,hide,serializable", "post,dismiss,serializable",
+                "lesson,hide,serializable", "lesson,dismiss,serializable"})
+        void defaultOuterIsolationMustMatchThePhysicalModerationTransaction(String target, String decision,
+                                                                            String isolation) {
+            UUID selected = report(target.equals("lesson"));
+            var caller = new TransactionTemplate(transactionManager);
+            caller.executeWithoutResult(tx -> {
+                // Model an unspecified caller using a non-default PostgreSQL isolation level.
+                // Spring metadata stays null; the actual transaction is deliberately observable.
+                jdbc.execute("SET TRANSACTION ISOLATION LEVEL " + isolation);
+                org.junit.jupiter.api.Assertions.assertNull(org.springframework.transaction.support.TransactionSynchronizationManager
+                        .getCurrentTransactionIsolationLevel());
+                assertEquals(isolation, jdbc.queryForObject("SHOW transaction_isolation", String.class));
+                if (isolation.equals("read committed")) {
+                    assertEquals(decision, moderation.decide(selected, () -> decision).decision());
+                    assertEquals(decision.equals("hide") ? "resolved" : "dismissed",
+                            jdbc.queryForObject("SELECT status FROM content_reports WHERE id=?", String.class, selected));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                    // Joining must neither commit nor make pending effects visible to other connections.
+                    assertEquals("open", reportStatus(selected));
+                    assertEquals(0, committedAuditRows(admin));
+                } else {
+                    assertThrows(IllegalStateException.class, () -> moderation.decide(selected, () -> decision));
+                    assertEquals("open", jdbc.queryForObject("SELECT status FROM content_reports WHERE id=?", String.class, selected));
+                    assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                }
+                tx.setRollbackOnly();
+            });
+            assertEquals("open", reportStatus(selected));
+            assertFalse(postHidden());
+            assertEquals("published", lessonStatus());
+            assertEquals(0, committedAuditRows(admin));
+        }
+
+        @ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({"post,hide", "post,dismiss", "lesson,hide", "lesson,dismiss"})
+        void physicalReadOnlyModerationIsRefusedEvenWithWritableSpringMetadata(String target, String decision) {
+            UUID selected = report(target.equals("lesson"));
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                jdbc.execute("SET TRANSACTION READ ONLY");
+                assertFalse(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
+                assertThrows(IllegalStateException.class, () -> moderation.decide(selected, () -> decision));
+                assertEquals("open", jdbc.queryForObject("SELECT status FROM content_reports WHERE id=?", String.class, selected));
+                assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                tx.setRollbackOnly();
+            });
+            assertEquals("open", reportStatus(selected));
+            assertFalse(postHidden());
+            assertEquals("published", lessonStatus());
+            assertEquals(0, committedAuditRows(admin));
+        }
+
         void conflict(Runnable action) {
             var failure=assertThrows(com.codemastery.common.exception.BusinessRuleException.class,action::run);
             assertEquals(org.springframework.http.HttpStatus.CONFLICT,failure.getStatus());
