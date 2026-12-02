@@ -881,6 +881,15 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 context.getLogger("com.codemastery.sh05-concurrent-control").warn("stale observer control");
                 assertTrue(events.isEmpty(), "stale dispatch must discriminate a missing positive control");
                 progress.phase = ProbePhase.CONCURRENT_ASSERTIONS;
+                LoggingConcurrencyProbe.assertProtectedOutputs(context);
+                // Rebuilding must not erase a structural defect in the configured observer.
+                var replacement = context.getLogger(Logger.ROOT_LOGGER_NAME).iteratorForAppenders().next();
+                replacement.clearAllFilters();
+                var unprotected = assertThrows(AssertionError.class,
+                        () -> LoggingConcurrencyProbe.assertConcurrentResults(logging, context, events));
+                assertTrue(unprotected.getMessage().startsWith("One deny boundary per output"),
+                        "Missing pre-rebuild protection must fail before output replacement");
+                LoggingConcurrencyProbe.protectOutput(replacement);
                 LoggingConcurrencyProbe.assertConcurrentResults(logging, context, events);
             } finally { release.countDown(); context.stop(); }
         }
@@ -1071,11 +1080,18 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
 
         private static void assertConcurrentResults(LoggingSystem logging, LoggerContext context,
                                                      List<ILoggingEvent> events) {
+            // Inspect configured structure before rebuilding can replace it. This iterator
+            // does not use the stale dispatch cache exercised by the publication witness.
+            assertProtectedOutputs(context);
             // Reset/attachment races may cache a stopped observer in Logback. After writer
             // termination, rebuild actual Boot output and its observer before the final control.
             // Keep the complete concurrent history for the confidentiality oracle below.
             initialize(logging, true);
             LoggingLifecycleProbe.captureEvents(context, events);
+            var console = (ch.qos.logback.core.OutputStreamAppender<?>)
+                    context.getLogger(Logger.ROOT_LOGGER_NAME).getAppender("CONSOLE");
+            assertInstanceOf(org.springframework.boot.logging.logback.StructuredLogEncoder.class, console.getEncoder(),
+                    "Final rebuilt output must preserve Boot ECS encoding");
             LoggerFactory.getLogger("com.codemastery.sh05-concurrent-control").warn("final application control");
             synchronized (events) {
                 assertTrue(events.stream().anyMatch(event -> "final application control".equals(event.getFormattedMessage())),

@@ -175,8 +175,10 @@ lease return, and explicit physical-session oracles.
 Storage fixtures use the Compose-pinned MinIO/mc, private buckets and a separate
 bucket-scoped application identity. Bootstrap root credentials remain test-only.
 Concurrent logging probes retain the full event history for confidentiality checks.
-After logging workers terminate, rebuild output and its observer before the final
-application positive control; a sink attached during reset is not a settled observer.
+After logging workers terminate, assert configured output/filter protection before
+rebuilding output and its observer for the final application positive control;
+a sink attached during reset is not a settled observer. Reassess the pinned Logback
+snapshot-publication scheduling seam when upgrading that dependency.
 Unknown creation/deletion acknowledgments do not establish ownership or authorize
 adopting/deleting an existing bucket/user/policy. Track provisioning stages and
 actual remote settlement; synthetic provider faults are not interoperability
