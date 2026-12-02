@@ -98,8 +98,8 @@ public class AuthController {
 
     /** CT02-REST: JSON-only public request; other media types are rejected with CT18 415. */
     @PostMapping(path = "/password-reset-requests", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<PasswordResetAcknowledgement> requestPasswordReset(@RequestBody String json) {
-        PasswordResetRequest request = AuthRequests.parsePasswordResetRequest(json);
+    public ResponseEntity<PasswordResetAcknowledgement> requestPasswordReset(@RequestBody byte[] json) {
+        PasswordResetRequest request = AuthRequests.parsePasswordResetRequest(AuthRequests.requireUtf8(json));
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
                 .body(new PasswordResetAcknowledgement(
                         passwordResets.requestReset(request.email()).message()));
@@ -107,8 +107,8 @@ public class AuthController {
 
     /** CT02-REST: JSON-only public confirmation; never authenticates or issues a JWT. */
     @PostMapping(path = "/password-resets", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<PasswordResetCompleted> confirmPasswordReset(@RequestBody String json) {
-        PasswordResetConfirmRequest request = AuthRequests.parsePasswordResetConfirmRequest(json);
+    public ResponseEntity<PasswordResetCompleted> confirmPasswordReset(@RequestBody byte[] json) {
+        PasswordResetConfirmRequest request = AuthRequests.parsePasswordResetConfirmRequest(AuthRequests.requireUtf8(json));
         String message = passwordResets.resetPassword(request.token(), request.password()).message();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PasswordResetCompleted(message));
     }

@@ -49,7 +49,8 @@ public class AuthService {
         if (password == null || !new StrongPassword.Validator().isValid(password, null)
                 || publicName == null || publicName.isBlank()
                 || publicName.codePointCount(0, publicName.length()) > 100
-                || publicName.codePoints().anyMatch(Character::isISOControl)) {
+                || publicName.codePoints().anyMatch(cp -> Character.isISOControl(cp)
+                        || cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE)) {
             throw invalidRequest();
         }
         if (users.findByEmail(canonicalEmail).isPresent()) {
@@ -79,7 +80,8 @@ public class AuthService {
         if (password == null) {
             throw invalidRequest();
         }
-        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(password)
+                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             PASSWORDS.matches("", DUMMY_HASH);
             throw authenticationFailed();
         }

@@ -35,6 +35,10 @@ public @interface StrongPassword {
             if (codePoints < 15) {
                 return false;
             }
+            // Encoding must preserve the credential, never replace an unpaired surrogate.
+            if (!StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
+                return false;
+            }
             final int utf8Bytes = value.toString().getBytes(StandardCharsets.UTF_8).length;
             return utf8Bytes <= 72;
         }

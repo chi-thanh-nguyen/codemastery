@@ -55,11 +55,11 @@ public class CourseStructureController {
     public ResponseEntity<OwnedChapter> createCourseChapter(@PathVariable String courseId,
                                                             @RequestParam MultiValueMap<String, String> params,
                                                             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                            @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                            @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
-        var title = CourseStructureRequests.chapterTitle(body);
+        var title = CourseStructureRequests.chapterTitle(CourseRequest.utf8Body(body));
         if (title.isEmpty()) {
             access.requireCourseOwnership(course);
             throw CourseRequest.invalidBody();
@@ -71,11 +71,11 @@ public class CourseStructureController {
     public ResponseEntity<SiblingOrder> orderCourseChapters(@PathVariable String courseId,
                                                             @RequestParam MultiValueMap<String, String> params,
                                                             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                            @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                            @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
-        var order = CourseStructureRequests.siblingOrder(body);
+        var order = CourseStructureRequests.siblingOrder(CourseRequest.utf8Body(body));
         if (order.isEmpty()) {
             access.requireCourseOwnership(course);
             throw CourseRequest.invalidBody();
@@ -87,12 +87,12 @@ public class CourseStructureController {
     public ResponseEntity<OwnedChapter> updateCourseChapter(@PathVariable String courseId, @PathVariable String chapterId,
                                                             @RequestParam MultiValueMap<String, String> params,
                                                             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                            @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                            @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
         UUID chapter = parseCourseId(chapterId);
-        var title = CourseStructureRequests.chapterTitle(body);
+        var title = CourseStructureRequests.chapterTitle(CourseRequest.utf8Body(body));
         if (title.isEmpty()) {
             structure.requireOwnedChapter(course, chapter);
             throw CourseRequest.invalidBody();
@@ -104,12 +104,12 @@ public class CourseStructureController {
     public ResponseEntity<OwnedLesson> createCourseLesson(@PathVariable String courseId, @PathVariable String chapterId,
                                                           @RequestParam MultiValueMap<String, String> params,
                                                           @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                          @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                          @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
         UUID chapter = parseCourseId(chapterId);
-        var write = CourseStructureRequests.lessonWrite(body);
+        var write = CourseStructureRequests.lessonWrite(CourseRequest.utf8Body(body));
         if (write.isEmpty()) {
             structure.requireOwnedChapter(course, chapter);
             throw CourseRequest.invalidBody();
@@ -121,12 +121,12 @@ public class CourseStructureController {
     public ResponseEntity<SiblingOrder> orderChapterLessons(@PathVariable String courseId, @PathVariable String chapterId,
                                                             @RequestParam MultiValueMap<String, String> params,
                                                             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                            @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                            @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
         UUID chapter = parseCourseId(chapterId);
-        var order = CourseStructureRequests.siblingOrder(body);
+        var order = CourseStructureRequests.siblingOrder(CourseRequest.utf8Body(body));
         if (order.isEmpty()) {
             structure.requireOwnedChapter(course, chapter);
             throw CourseRequest.invalidBody();
@@ -145,12 +145,12 @@ public class CourseStructureController {
     public ResponseEntity<OwnedLesson> updateCourseLesson(@PathVariable String courseId, @PathVariable String lessonId,
                                                           @RequestParam MultiValueMap<String, String> params,
                                                           @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                          @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                          @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
         UUID lesson = parseCourseId(lessonId);
-        var write = CourseStructureRequests.lessonWrite(body);
+        var write = CourseStructureRequests.lessonWrite(CourseRequest.utf8Body(body));
         if (write.isEmpty()) {
             access.requireLessonOwnership(course, lesson);
             throw CourseRequest.invalidBody();
@@ -162,12 +162,12 @@ public class CourseStructureController {
     public ResponseEntity<OwnedLesson> setCourseLessonPublication(@PathVariable String courseId, @PathVariable String lessonId,
                                                                   @RequestParam MultiValueMap<String, String> params,
                                                                   @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-                                                                  @RequestBody(required = false) String body) throws HttpMediaTypeNotSupportedException {
+                                                                  @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
         CourseRequest.requireJson(contentType);
         CourseSearchRequest.noQuery(params);
         UUID course = parseCourseId(courseId);
         UUID lesson = parseCourseId(lessonId);
-        var status = CourseRequest.publication(body);
+        var status = CourseRequest.publication(CourseRequest.utf8Body(body));
         if (status.isEmpty()) {
             access.requireLessonOwnership(course, lesson);
             throw CourseRequest.invalidBody();

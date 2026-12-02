@@ -253,6 +253,37 @@ class AuditLogRepositoryIntegrationTest extends AbstractIntegrationTest {
         });
     }
 
+    @Test
+    void nativeLongOffsetFallbackPreservesFiltersAndDatabaseOrdering() {
+        inRolledBackTransaction(() -> {
+            UUID actor = user("admin", "Audit Native Admin");
+            UUID otherActor = user("admin", "Audit Other Native Admin");
+            String target = UUID.randomUUID().toString();
+            AuditLog first = new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0);
+            AuditLog second = new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.plusSeconds(1));
+            for (AuditLog row : List.of(first, second,
+                    new AuditLog(UUID.randomUUID(), otherActor, "user_locked", "user", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_unlocked", "user", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "course", target, T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", UUID.randomUUID().toString(), T0),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.minusNanos(1000)),
+                    new AuditLog(UUID.randomUUID(), actor, "user_locked", "user", target, T0.plusSeconds(2)))) {
+                audits.append(row);
+            }
+            flushAndClear();
+            var filter = new AuditLogFilter(actor, "user_locked", "user", target, T0, T0.plusSeconds(2));
+            // Exercise the same native fallback at a small offset: billions of fixture rows are unnecessary
+            // to verify PostgreSQL parameter types, every predicate and the actual ordered row result.
+            Object adapter = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(audits);
+            List<AuditLog> nativeRows = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    adapter, "readNativePage", filter, PageRequest.of(0, 20));
+            assertEquals(List.of(second.getId(), first.getId()), nativeRows.stream().map(AuditLog::getId).toList());
+            List<AuditLog> nativeSecondPage = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    adapter, "readNativePage", filter, PageRequest.of(1, 1));
+            assertEquals(List.of(first.getId()), nativeSecondPage.stream().map(AuditLog::getId).toList());
+        });
+    }
+
     // ---------------------------------------------------------------- append-only
 
     @Test

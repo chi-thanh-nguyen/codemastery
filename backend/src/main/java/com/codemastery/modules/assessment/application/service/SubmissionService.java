@@ -208,7 +208,7 @@ public class SubmissionService {
 
         // Stage 3: Admission & assignment visibility before reading multipart stream
         UUID learnerId = requireSelfLearnerId();
-        Assignment precheckAssignment = runRead(() -> admitLearnerAssignment(courseId, assignmentId));
+        runRead(() -> admitLearnerAssignment(courseId, assignmentId));
 
         // Stage 4: Read and validate file part shape, size, extension and magic bytes
         FilePart part = Objects.requireNonNull(partSupplier.get());
@@ -232,8 +232,13 @@ public class SubmissionService {
 
                 // Stage 5: Unlocked lifecycle pre-check before writing to storage
                 runRead(() -> {
+                    // Multipart validation can overlap an owner edit. Read the deadline in this
+                    // fresh snapshot; the stage-3 visibility snapshot must not reject an extension.
+                    Assignment currentAssignment = assignments.findInCourse(assignmentId, courseId)
+                            .orElseThrow(SubmissionService::unavailable);
+                    requirePublishedVisibleAssignment(courseId, currentAssignment);
                     Instant preNow = currentMicros();
-                    if (!preNow.isBefore(precheckAssignment.deadline_at())) {
+                    if (!preNow.isBefore(currentAssignment.deadline_at())) {
                         throw conflict("Assignment deadline has passed");
                     }
                     Submission existing = assignments

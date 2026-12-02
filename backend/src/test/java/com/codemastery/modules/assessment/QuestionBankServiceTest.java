@@ -637,6 +637,31 @@ class QuestionBankServiceTest {
             assertEquals(List.of(true, false), request.correctOptions());
         }
 
+        @Test
+        void utf8BodyRejectsMalformedBytesAndPreservesValidUnicode() {
+            String valid = body("\"" + SKILL + "\"", "\"P \uFFFD\uD83D\uDE00\"", "\"single_choice\"",
+                    "\"easy\"", "[\"A\",\"B\"]", "[true,false]");
+            var decoded = QuestionRequest.parseUtf8(valid.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                    .orElseThrow();
+            assertEquals("P \uFFFD\uD83D\uDE00", decoded.prompt());
+            assertEquals(QuestionRequest.parse(valid).orElseThrow(), decoded);
+
+            String template = body("\"" + SKILL + "\"", "\"X\"", "\"single_choice\"",
+                    "\"easy\"", "[\"A\",\"B\"]", "[true,false]");
+            int marker = template.indexOf("\"X\"") + 1;
+            byte[] prefix = template.substring(0, marker).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] suffix = template.substring(marker + 1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (byte[] invalid : List.of(new byte[] {(byte) 0xC3, 0x28},
+                    new byte[] {(byte) 0xC0, (byte) 0xAF},
+                    new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80})) {
+                byte[] raw = java.nio.ByteBuffer.allocate(prefix.length + invalid.length + suffix.length)
+                        .put(prefix).put(invalid).put(suffix).array();
+                assertTrue(QuestionRequest.parseUtf8(raw).isEmpty(), "Malformed UTF-8 must not become replacement text");
+            }
+            assertTrue(QuestionRequest.parseUtf8(null).isEmpty());
+            assertTrue(QuestionRequest.parseUtf8(new byte[0]).isEmpty());
+        }
+
         static Stream<Arguments> rejectedBodies() {
             String s = "\"" + SKILL + "\"";
             String valid = body(s, "\"P\"", "\"single_choice\"", "\"easy\"", "[\"A\",\"B\"]", "[true,false]");

@@ -69,6 +69,7 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired com.codemastery.modules.interaction.application.service.DiscussionService discussions;
     @Autowired com.codemastery.modules.interaction.application.service.ContentReportService reports;
+    @Autowired com.codemastery.modules.interaction.application.service.NotificationService notifications;
     @Autowired com.codemastery.modules.course.application.service.CourseCatalogueService catalogue;
     @Autowired com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository posts;
     @Autowired com.codemastery.modules.interaction.domain.repository.ContentReportRepository reportRepository;
@@ -804,6 +805,66 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
         return tx().execute(status -> {
             pids.add(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
             return action.get();
+        });
+    }
+
+    /** Feature-owned CT11/CT30/CT32 application-boundary regression, not a QA campaign. */
+    @Test
+    void interactionListsRefuseIncompatibleCallerTransactions() {
+        for (int isolation : List.of(java.sql.Connection.TRANSACTION_READ_COMMITTED,
+                java.sql.Connection.TRANSACTION_REPEATABLE_READ, java.sql.Connection.TRANSACTION_SERIALIZABLE)) {
+            for (boolean readOnly : List.of(false, true)) {
+                if (readOnly && isolation == java.sql.Connection.TRANSACTION_REPEATABLE_READ) continue;
+                var caller = tx();
+                caller.setIsolationLevel(isolation);
+                caller.setReadOnly(readOnly);
+                caller.executeWithoutResult(status -> {
+                    try {
+                        signIn(LEARNER, com.codemastery.modules.auth.domain.model.Role.LEARNER);
+                        assertEquals("Interaction reads require a read-only REPEATABLE READ snapshot",
+                                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                                        () -> notifications.listOwn(LEARNER, false, 0, 20)).getMessage());
+                        assertEquals("Interaction reads require a read-only REPEATABLE READ snapshot",
+                                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                                        () -> notifications.unreadCount(LEARNER)).getMessage());
+                        assertEquals("Interaction reads require a read-only REPEATABLE READ snapshot",
+                                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                                        () -> discussions.list(LESSON, 0, 20)).getMessage());
+                        signIn(ADMIN, com.codemastery.modules.auth.domain.model.Role.ADMIN);
+                        assertEquals("Interaction reads require a read-only REPEATABLE READ snapshot",
+                                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                                        () -> reports.listReportsForModeration("open", 0, 20)).getMessage());
+                    } finally {
+                        status.setRollbackOnly();
+                    }
+                });
+            }
+        }
+    }
+
+    @Test
+    void interactionListsAdmitCompatibleSnapshotAndStandaloneCalls() {
+        signIn(LEARNER, com.codemastery.modules.auth.domain.model.Role.LEARNER);
+        assertEquals(0, notifications.listOwn(LEARNER, false, 0, 20).getTotalElements());
+        assertEquals(0, notifications.unreadCount(LEARNER));
+        assertEquals(1, discussions.list(LESSON, 0, 20).totalElements());
+        signIn(ADMIN, com.codemastery.modules.auth.domain.model.Role.ADMIN);
+        assertEquals(0, reports.listReportsForModeration("open", 0, 20).totalElements());
+
+        var caller = tx();
+        caller.setReadOnly(true);
+        caller.setIsolationLevel(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+        caller.executeWithoutResult(status -> {
+            String before = jdbc.queryForObject("SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class);
+            signIn(LEARNER, com.codemastery.modules.auth.domain.model.Role.LEARNER);
+            assertEquals(0, notifications.listOwn(LEARNER, false, 0, 20).getTotalElements());
+            assertEquals(0, notifications.unreadCount(LEARNER));
+            assertEquals(1, discussions.list(LESSON, 0, 20).totalElements());
+            signIn(ADMIN, com.codemastery.modules.auth.domain.model.Role.ADMIN);
+            assertEquals(0, reports.listReportsForModeration("open", 0, 20).totalElements());
+            assertEquals(before, jdbc.queryForObject("SELECT pg_backend_pid()::text || '/' || pg_current_snapshot()::text", String.class));
+            assertEquals("repeatable read", jdbc.queryForObject("SHOW transaction_isolation", String.class));
+            assertEquals("on", jdbc.queryForObject("SHOW transaction_read_only", String.class));
         });
     }
 

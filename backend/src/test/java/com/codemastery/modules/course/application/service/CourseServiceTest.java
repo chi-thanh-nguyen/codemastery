@@ -589,6 +589,22 @@ class CourseServiceTest {
         assertFalse(CourseManagementService.isSpace('a'));
     }
 
+    /** Raw JSON bytes must be decoded without changing accepted title or content text. */
+    @Test void authoringJsonDecodesUtf8WithoutReplacingMalformedBytes() {
+        String valid = "{\"title\":\"Café 😀 �\",\"description\":\"Body\",\"prerequisiteDescription\":null}";
+        assertEquals(valid, com.codemastery.modules.course.api.dto.CourseRequest.utf8Body(
+                valid.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertTrue(com.codemastery.modules.course.api.dto.CourseRequest.courseWrite(valid).isPresent());
+        assertNull(com.codemastery.modules.course.api.dto.CourseRequest.utf8Body(null));
+        for (byte[] malformed : List.of(new byte[]{(byte)0xC3, 0x28},
+                new byte[]{(byte)0xC0, (byte)0xAF}, new byte[]{(byte)0x80},
+                new byte[]{(byte)0xED, (byte)0xA0, (byte)0x80})) {
+            String decoded = com.codemastery.modules.course.api.dto.CourseRequest.utf8Body(malformed);
+            assertNull(decoded);
+            assertTrue(com.codemastery.modules.course.api.dto.CourseRequest.courseWrite(decoded).isEmpty());
+        }
+    }
+
     /** F3: the controllers' JSON-only check, shared by every JSON-body operation. */
     @Test void onlyAnApplicationJsonContentTypeIsAccepted() throws Exception {
         com.codemastery.modules.course.api.dto.CourseRequest.requireJson("application/json");

@@ -11,7 +11,7 @@ import type { AuthContextValue } from './AuthProvider';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { LoginPage } from '../../features/auth/pages/LoginPage';
 import { RegisterPage } from '../../features/auth/pages/RegisterPage';
-import { registrationInput, canonicalEmail, decodeLoginResponse, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
+import { registrationInput, canonicalEmail, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
 import { confirmPasswordReset, requestPasswordReset } from '../../features/auth/api/authApi';
 import type { UserRole } from '../../features/auth/types/authTypes';
 import { request } from '../../shared/api/httpClient';
@@ -48,6 +48,20 @@ async function fillRegister(password = payload.password) {
     await change('email', payload.email); await change('displayName', payload.displayName); await change('password', password); await change('confirmPassword', password);
 }
 describe('CT01 input predicates through FE03 boundaries', () => {
+    it.each(['\uD800', '\uDC00'])('rejects unpaired Unicode at credential and public-name boundaries %#', (invalid) => {
+        const password = 'a'.repeat(15) + invalid;
+        expect(() => registrationInput({ ...payload, password })).toThrow();
+        expect(() => passwordResetConfirmInput({ token: 'A'.repeat(43), password })).toThrow();
+        expect(() => registrationInput({ ...payload, displayName: `Name${invalid}` })).toThrow();
+        expect(() => decodePublicUser(user(`Name${invalid}`))).toThrow();
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+    it('preserves valid supplementary and replacement characters under the representation rule', () => {
+        const displayName = '\u{1D800}\uFFFD', password = '😀'.repeat(15);
+        expect(registrationInput({ ...payload, displayName, password })).toMatchObject({ displayName, password });
+        expect(passwordResetConfirmInput({ token: 'A'.repeat(43), password }).password).toBe(password);
+        expect(decodePublicUser(user(displayName)).displayName).toBe(displayName);
+    });
     it.each([
         ['a'.repeat(14), false], ['a'.repeat(15), true], ['😀'.repeat(8), false], ['😀'.repeat(15), true],
         ['e\u0301'.repeat(7), false], ['e\u0301'.repeat(7) + 'x', true],

@@ -619,6 +619,33 @@ class AttemptServiceTest {
         }
 
         @Test
+        void quizUtf8BodiesRejectMalformedBytesAndPreserveValidUnicode() {
+            String valid = "{\"title\":\"T \uFFFD\uD83D\uDE00\",\"kind\":\"practice\",\"timeLimitSeconds\":60,\"questionIds\":[]}";
+            var decoded = WriteQuizRequest.parseUtf8(valid.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                    .orElseThrow();
+            assertEquals("T \uFFFD\uD83D\uDE00", decoded.title());
+            assertEquals(WriteQuizRequest.parse(valid).orElseThrow(), decoded);
+            String template = "{\"title\":\"X\",\"kind\":\"practice\",\"timeLimitSeconds\":60,\"questionIds\":[]}";
+            int marker = template.indexOf("\"X\"") + 1;
+            byte[] prefix = template.substring(0, marker).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] suffix = template.substring(marker + 1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (byte[] invalid : List.of(new byte[] {(byte) 0xC3, 0x28},
+                    new byte[] {(byte) 0xC0, (byte) 0xAF},
+                    new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80})) {
+                byte[] raw = java.nio.ByteBuffer.allocate(prefix.length + invalid.length + suffix.length)
+                        .put(prefix).put(invalid).put(suffix).array();
+                assertTrue(WriteQuizRequest.parseUtf8(raw).isEmpty());
+            }
+            assertTrue(WriteQuizRequest.parseUtf8(null).isEmpty());
+            assertTrue(WriteQuizRequest.parseUtf8(new byte[0]).isEmpty());
+            String publication = "{\"publicationStatus\":\"hidden\"}";
+            assertEquals(PublicationRequest.parse(publication),
+                    PublicationRequest.parseUtf8(publication.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertTrue(PublicationRequest.parseUtf8(new byte[] {(byte) 0xC3, 0x28}).isEmpty());
+            assertTrue(PublicationRequest.parseUtf8(null).isEmpty());
+        }
+
+        @Test
         void inputAndViewsAreDeeplyImmutableCopies() {
             List<UUID> source = new ArrayList<>(List.of(Q1));
             QuizInput copied = new QuizInput("T", "practice", 60, source);

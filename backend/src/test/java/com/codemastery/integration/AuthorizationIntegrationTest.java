@@ -262,6 +262,29 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void registrationRejectsUnpairedSurrogateDisplayNameWithoutPersistence() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        // Send the ASCII JSON escape itself; constructing request bytes from an unpaired
+        // Java surrogate would replace it before the production JSON decoder sees it.
+        String json = "{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
+                + "\",\"displayName\":\"Synthetic " + "\\" + "ud800\"}";
+        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        List<String> stored = jdbc.queryForList(
+                "SELECT display_name FROM public.users WHERE email=?", String.class, email);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertTrue(stored.isEmpty(), "Invalid display names must not create an account"),
+                () -> {
+                    if (!stored.isEmpty()) {
+                        assertEquals("Synthetic " + (char) 0xD800, stored.getFirst(),
+                                "An accepted display name must never be silently replaced in PostgreSQL");
+                    }
+                });
+    }
+
+    @Test
     void passwordResetStoresOnlyDigestConsumesTokenAndRequiresOrdinarySignIn() throws Exception {
         String email = newEmail();
         String oldPassword = syntheticPassword();
@@ -1021,6 +1044,49 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
 
         @Test
+        void malformedUtf8JsonIsRejectedAfterCourseAdmission() throws Exception {
+            String path = "/api/courses/" + course + "/questions";
+            String owned = sessionToken(owner);
+            String outsider = sessionToken(insertUser("instructor", "active"));
+            byte[] malformed = validBody().replace("Predict the output", "Predict x(")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            int invalidByte = validBody().replace("Predict the output", "Predict x(").indexOf("x(");
+            malformed[invalidByte] = (byte) 0xC3; // A UTF-8 lead byte followed by ASCII '(' is invalid.
+            assertThrows(java.nio.charset.CharacterCodingException.class,
+                    () -> java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                            .decode(java.nio.ByteBuffer.wrap(malformed)));
+
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post(path).header("Authorization", "Bearer " + outsider)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            mvc.perform(post("/api/courses/{c}/questions", hiddenCourse)
+                            .header("Authorization", "Bearer " + outsider)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isNotFound())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+
+            // A genuine Unicode replacement character is valid data; it must remain distinct
+            // from accepting a malformed byte sequence and silently manufacturing that character.
+            String validUnicode = validBody().replace("Predict the output", "Predict \uFFFD(");
+            mvc.perform(post(path).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validUnicode.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.prompt").value("Predict \uFFFD("));
+
+            String before = bank();
+            mvc.perform(post(path).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            assertEquals(before, bank(), "Malformed JSON bytes must not create a modified Question");
+        }
+
+        @Test
         void ownerBodiesOutsideTheClosedContractAre400WithNoEffect() throws Exception {
             String bearer = sessionToken(owner);
             String valid = validBody();
@@ -1757,6 +1823,48 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             }
         }
 
+        @Test
+        void clockRollbackStillRevokesPresentedSession() {
+            UUID userId = insertUser("learner", "active");
+            var account = userRepository.findById(userId).orElseThrow();
+            Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var issued = clockedSessions(issuedAt).start(account, java.util.Optional.empty());
+            var afterRollback = clockedSessions(issuedAt.minusSeconds(5));
+
+            afterRollback.end(java.util.Optional.of(issued.refreshToken()));
+            afterRollback.end(java.util.Optional.of(issued.refreshToken()));
+
+            assertEquals(issuedAt, jdbc.queryForObject(
+                    "SELECT revoked_at FROM public.refresh_sessions WHERE id = ?",
+                    java.sql.Timestamp.class, issued.sessionId()).toInstant());
+            assertTrue(userRepository.findSessionUser(userId, issued.sessionId(), issuedAt).isEmpty());
+        }
+
+        @Test
+        void clockRollbackCapRevokesOlderSessionsAndRetainsNewIssuance() {
+            UUID userId = insertUser("learner", "active");
+            var account = userRepository.findById(userId).orElseThrow();
+            Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var beforeRollback = clockedSessions(issuedAt);
+            for (int i = 0; i < RefreshSessionService.MAX_ACTIVE_SESSIONS; i++) {
+                beforeRollback.start(account, java.util.Optional.empty());
+            }
+
+            var issued = clockedSessions(issuedAt.minusSeconds(5))
+                    .start(account, java.util.Optional.empty());
+
+            assertFalse(revoked(issued.sessionId()), "the new session survives cap enforcement");
+            assertEquals(RefreshSessionService.MAX_ACTIVE_SESSIONS, activeSessions(userId));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.refresh_sessions "
+                    + "WHERE user_id = ? AND revoked_at = created_at", Integer.class, userId));
+        }
+
+        private RefreshSessionService clockedSessions(Instant instant) {
+            return new RefreshSessionService(userRepository, transactionManager,
+                    java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC),
+                    new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        }
+
         // ---- Second independent-review remediation N01 (ADR014 §16). ----
 
         @Test
@@ -2011,6 +2119,72 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
         private String validBody() {
             return "{\"title\":\"Loops II\",\"kind\":\"test\",\"timeLimitSeconds\":120,\"questionIds\":[\"" + q1 + "\"]}";
+        }
+
+        @Test
+        void quizUtf8JsonIsRejectedAfterCourseAdmissionWithoutChangingValidUnicode() throws Exception {
+            String owned = sessionToken(owner);
+            String outsider = sessionToken(insertUser("instructor", "active"));
+            String template = validBody().replace("Loops II", "X(");
+            byte[] malformed = template.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            malformed[template.indexOf("X(")] = (byte) 0xC3;
+            for (String route : List.of("POST /quizzes", "PUT /quizzes/" + quiz)) {
+                String[] operation = route.split(" ");
+                for (UUID scope : List.of(course, hiddenCourse)) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                    "/api/courses/" + scope + operation[1])
+                                    .header("Authorization", "Bearer " + outsider)
+                                    .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                            .andExpect(scope.equals(course) ? status().isForbidden() : status().isNotFound())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), "/api/courses/" + course + operation[1])
+                                .header("Authorization", "Bearer " + owned)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM public.quizzes WHERE course_id=?", Integer.class, course));
+            assertEquals("Loops", jdbc.queryForObject("SELECT title FROM public.quizzes WHERE id=?", String.class, quiz));
+            mvc.perform(post("/api/courses/{c}/quizzes", course).header("Authorization", "Bearer " + owned)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validBody().replace("Loops II", "\uFFFD\uD83D\uDE00")
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.title").value("\uFFFD\uD83D\uDE00"));
+        }
+
+        @Test
+        void attemptFormBodyDoesNotPreemptCourseAdmission() throws Exception {
+            UUID member = insertUser("learner", "active");
+            enrol(member, course, "active");
+            String admitted = sessionToken(member);
+            String outsider = sessionToken(insertUser("learner", "active"));
+            UUID attempt = UUID.randomUUID();
+            for (String route : List.of("POST /attempts", "PUT /attempts/" + attempt + "/answers",
+                    "POST /attempts/" + attempt + "/submission")) {
+                String[] operation = route.split(" ");
+                for (UUID scope : List.of(course, hiddenCourse)) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                    "/api/courses/" + scope + "/quizzes/" + quiz + operation[1])
+                                    .header("Authorization", "Bearer " + outsider)
+                                    .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("answers=invalid"))
+                            .andExpect(scope.equals(course) ? status().isForbidden() : status().isNotFound())
+                            .andExpect(header().string("Cache-Control", "no-store"));
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                "/api/courses/" + course + "/quizzes/" + quiz + operation[1])
+                                .header("Authorization", "Bearer " + admitted)
+                                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("answers=invalid"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+                mvc.perform(request(HttpMethod.valueOf(operation[0]),
+                                "/api/courses/" + course + "/quizzes/" + quiz + operation[1] + "?unexpected=1")
+                                .header("Authorization", "Bearer " + outsider)
+                                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isBadRequest());
+            }
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM public.attempts WHERE quiz_id=?", Integer.class, quiz));
         }
 
         /** The six Instructor operations against one Course; bodies are valid. */
@@ -2989,6 +3163,70 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     private static String syntheticPassword() {
         return "qa01-" + UUID.randomUUID() + "-synthetic";
+    }
+
+    @Test
+    void courseAuthoringRejectsMalformedUtf8AfterAdmission() throws Exception {
+        UUID owner = insertUser("instructor", "active"), other = insertUser("instructor", "active");
+        UUID course = UUID.randomUUID(), hidden = UUID.randomUUID(), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+        jdbc.update("INSERT INTO courses(id,instructor_id,title,description,publication_status,adaptive_enabled) "
+                + "VALUES (?,?,'Original','Description','published',false), (?,?,'Hidden','Description','hidden',false)",
+                course, owner, hidden, owner);
+        jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Original chapter',1)", chapter, course);
+        jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Original lesson',1,'hidden')",
+                lesson, chapter);
+        try {
+            String ownerToken = "Bearer " + sessionToken(owner), otherToken = "Bearer " + sessionToken(other);
+            byte[] createBody = "{\"title\":\"AøB\",\"description\":\"Description\",\"prerequisiteDescription\":null}"
+                    .getBytes(StandardCharsets.UTF_8);
+            for (int index = 0; index < createBody.length; index++) {
+                if (createBody[index] == (byte) 0xB8) createBody[index] = 0x28;
+            }
+            mvc.perform(post("/api/instructor/courses").header("Authorization", ownerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(createBody))
+                    .andExpect(status().isBadRequest());
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM courses WHERE instructor_id=?", Integer.class, owner));
+            for (String route : List.of("PUT /api/instructor/courses/" + course,
+                    "POST /api/instructor/courses/" + course + "/chapters",
+                    "PUT /api/instructor/courses/" + course + "/lessons/" + lesson)) {
+                String[] operation = route.split(" ");
+                String body = operation[1].endsWith("/chapters") ? "{\"title\":\"MARKER\"}"
+                        : operation[1].contains("/lessons/") ? "{\"title\":\"MARKER\",\"contentMarkdown\":null}"
+                        : "{\"title\":\"MARKER\",\"description\":\"Description\",\"prerequisiteDescription\":null}";
+                byte[] malformed = body.replace("MARKER", "AøB").getBytes(StandardCharsets.UTF_8);
+                // U+00F8 is C3 B8; replacing its continuation byte leaves invalid C3 28.
+                for (int index = 0; index < malformed.length; index++) {
+                    if (malformed[index] == (byte) 0xB8) malformed[index] = 0x28;
+                }
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).header("Authorization", ownerToken)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).header("Authorization", otherToken)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed))
+                        .andExpect(status().isForbidden());
+                mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1]).contentType(MediaType.APPLICATION_JSON)
+                                .content(malformed)).andExpect(status().isUnauthorized());
+                if (!operation[1].contains("/lessons/")) {
+                    mvc.perform(request(HttpMethod.valueOf(operation[0]), operation[1].replace(course.toString(), hidden.toString()))
+                                    .header("Authorization", otherToken).contentType(MediaType.APPLICATION_JSON).content(malformed))
+                            .andExpect(status().isNotFound());
+                }
+            }
+            assertEquals("Original", jdbc.queryForObject("SELECT title FROM courses WHERE id=?", String.class, course));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM chapters WHERE course_id=?", Integer.class, course));
+            assertEquals("Original lesson", jdbc.queryForObject("SELECT title FROM lessons WHERE id=?", String.class, lesson));
+            String valid = "{\"title\":\"Valid � 😀\",\"description\":\"Description\",\"prerequisiteDescription\":null}";
+            mvc.perform(put("/api/instructor/courses/" + course).header("Authorization", ownerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(valid.getBytes(StandardCharsets.UTF_8)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Valid � 😀"));
+            assertEquals("Valid � 😀", jdbc.queryForObject("SELECT title FROM courses WHERE id=?", String.class, course));
+        } finally {
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM lessons WHERE chapter_id=?", chapter);
+                jdbc.update("DELETE FROM chapters WHERE course_id=?", course);
+                jdbc.update("DELETE FROM courses WHERE id IN (?,?)", course, hidden);
+            });
+        }
     }
 
     @ParameterizedTest

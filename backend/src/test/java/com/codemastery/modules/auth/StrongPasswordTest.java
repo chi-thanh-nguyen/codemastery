@@ -92,6 +92,14 @@ class StrongPasswordTest {
             assertTrue(predicate.isValid(null, null));
         }
 
+        @Test
+        void rejectsMalformedUnicodeBeforeUtf8EncodingCanReplaceIt() {
+            for (String value : new String[] {"a".repeat(15) + '\uD800', "a".repeat(15) + '\uDC00'}) {
+                assertFalse(StandardCharsets.UTF_8.newEncoder().canEncode(value), "independent encoding precondition");
+                assertFalse(predicate.isValid(value, null), "an unrepresentable credential must not be changed by encoding");
+            }
+        }
+
         @ParameterizedTest(name = "{0}")
         @MethodSource("com.codemastery.modules.auth.StrongPasswordTest#charSequences")
         void acceptsSupportedCharSequencesAtTheUnicodeByteBoundary(String type, CharSequence value) {

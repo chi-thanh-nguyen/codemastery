@@ -58,9 +58,38 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
                 Sort.by(Sort.Order.desc("occurredAt"), Sort.Order.desc("id")));
         Specification<AuditLogEntity> matching = matching(filter);
         if (pagination.getOffset() > Integer.MAX_VALUE) {
-            return new PageImpl<>(List.of(), pagination, jpaRepository.count(matching));
+            long total = jpaRepository.count(matching);
+            return new PageImpl<>(readNativePage(filter, pagination), pagination, total);
         }
         return jpaRepository.findAll(matching, pagination).map(mapper::toDomain);
+    }
+
+    /** JPA's integer first-result limit must not truncate a valid CT18 long-offset page. */
+    private List<AuditLog> readNativePage(AuditLogFilter filter, Pageable pageable) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM public.audit_logs WHERE 1=1");
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        condition(sql, parameters, "actor_id = :actorId", "actorId", filter.actorId());
+        condition(sql, parameters, "action = :action", "action", filter.action());
+        condition(sql, parameters, "target_type = :targetType", "targetType", filter.targetType());
+        condition(sql, parameters, "target_reference = :targetReference", "targetReference", filter.targetReference());
+        condition(sql, parameters, "occurred_at >= :occurredFrom", "occurredFrom", filter.occurredFrom());
+        condition(sql, parameters, "occurred_at < :occurredTo", "occurredTo", filter.occurredTo());
+        sql.append(" ORDER BY occurred_at DESC, id DESC LIMIT :limit OFFSET :offset");
+        var query = entityManager.createNativeQuery(sql.toString(), AuditLogEntity.class);
+        parameters.forEach(query::setParameter);
+        query.setParameter("limit", pageable.getPageSize());
+        query.setParameter("offset", pageable.getOffset());
+        List<AuditLog> result = new ArrayList<>();
+        for (Object row : query.getResultList()) result.add(mapper.toDomain((AuditLogEntity) row));
+        return result;
+    }
+
+    private static void condition(StringBuilder sql, java.util.Map<String, Object> parameters,
+                                  String predicate, String name, Object value) {
+        if (value != null) {
+            sql.append(" AND ").append(predicate);
+            parameters.put(name, value);
+        }
     }
 
     private static Specification<AuditLogEntity> matching(AuditLogFilter filter) {

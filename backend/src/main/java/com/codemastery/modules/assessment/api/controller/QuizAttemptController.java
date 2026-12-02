@@ -227,7 +227,10 @@ public class QuizAttemptController {
     }
 
     private static void noQuery(HttpServletRequest request) {
-        if (!request.getParameterMap().isEmpty()) throw new BusinessRuleException("Unexpected query parameter");
+        // Servlet parameters also include form-body fields. Only URI query input precedes
+        // Course admission; an unsupported body must retain the subsequent body-validation stage.
+        String query = request.getQueryString();
+        if (query != null && !query.isEmpty()) throw new BusinessRuleException("Unexpected query parameter");
     }
 
     private static void requireEmptyBody(HttpServletRequest request) {

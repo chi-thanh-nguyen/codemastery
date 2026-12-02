@@ -2315,6 +2315,42 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test void as09MultipartLifecyclePrecheckReadsCommittedDeadlineChanges() {
+        try (var f = new AssignmentFixture()) {
+            assignmentService.replace(f.base.course, f.assignment,
+                    new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                            "AS09", "Instructions", f.now, f.base.lesson));
+            var observed = new ObservedStorage();
+            var service = assignmentConsumer(observed, java.time.Clock.fixed(f.now, java.time.ZoneOffset.UTC));
+            f.learner();
+            var accepted = service.submitOrReplace(f.base.course, f.assignment, () -> {
+                f.owner();
+                assignmentService.replace(f.base.course, f.assignment,
+                        new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                                "AS09", "Instructions", f.now.plusSeconds(3600), f.base.lesson));
+                f.learner();
+                return assignmentPdf("extended.pdf", PDF_A);
+            });
+            assertTrue(accepted.created());
+            assertEquals(f.now, f.submittedAt());
+            assertEquals(1, observed.stored.size());
+
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT,
+                    assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                            () -> service.submitOrReplace(f.base.course, f.assignment, () -> {
+                                f.owner();
+                                assignmentService.replace(f.base.course, f.assignment,
+                                        new com.codemastery.modules.assessment.application.service.AssignmentService.AssignmentInput(
+                                                "AS09", "Instructions", f.now, f.base.lesson));
+                                f.learner();
+                                return assignmentPdf("shortened.pdf", PDF_B);
+                            })).getStatus());
+            assertEquals(1, observed.stored.size(), "A committed deadline shortening must precede storage");
+            assertEquals("extended.pdf", materialJdbc.queryForObject(
+                    "SELECT original_filename FROM submissions WHERE assignment_id=?", String.class, f.assignment));
+        }
+    }
+
     @Test void as09DeadlineChangedDuringUploadAndDeleteFailureRemainSafe() throws Exception {
         try (var f = new AssignmentFixture()) {
             var observed = new ObservedStorage() {

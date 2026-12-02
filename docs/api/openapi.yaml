@@ -8374,13 +8374,13 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Minimum15 Unicode code points, maximum72 UTF-8 bytes; never trim/normalize.",
+            "description": "Well-formed Unicode only: minimum15 code points, maximum72 UTF-8 bytes; never trim/normalize or replace unpaired surrogates.",
             "minLength": 15,
             "x-max-utf8-bytes": 72
           },
           "displayName": {
             "type": "string",
-            "description": "Trim first; resulting value nonblank, at most 100 Unicode code points and no control characters. Raw input length is not the trimmed-length predicate."
+            "description": "Trim first; resulting value must be well-formed Unicode, nonblank, at most 100 code points and contain no control characters or unpaired surrogates. Raw input length is not the trimmed-length predicate."
           }
         },
         "required": [
@@ -8401,7 +8401,7 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Exact untrimmed, unnormalized credential. Incorrect/over-72-byte candidates follow generic 401 with costly verification, never BCrypt truncation. Registration complexity rules are not a separate login error."
+            "description": "Exact untrimmed, unnormalized, well-formed Unicode credential. Incorrect, malformed-Unicode or over-72-byte candidates follow generic 401 with costly verification, never BCrypt truncation or replacement. Registration complexity rules are not a separate login error."
           }
         },
         "required": [
@@ -9793,7 +9793,7 @@
           "password": {
             "type": "string",
             "writeOnly": true,
-            "description": "Minimum15 Unicode code points, maximum72 UTF-8 bytes; never trim/normalize.",
+            "description": "Well-formed Unicode only: minimum15 code points, maximum72 UTF-8 bytes; never trim/normalize or replace unpaired surrogates.",
             "minLength": 15,
             "x-max-utf8-bytes": 72
           }

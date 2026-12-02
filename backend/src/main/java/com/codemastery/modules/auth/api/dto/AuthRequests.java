@@ -101,6 +101,16 @@ public final class AuthRequests {
         }
     }
 
+    /** Decode network JSON without silently replacing malformed password or email bytes. */
+    public static String requireUtf8(byte[] json) {
+        try {
+            return java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                    .decode(java.nio.ByteBuffer.wrap(json)).toString();
+        } catch (java.nio.charset.CharacterCodingException | NullPointerException malformed) {
+            throw new BusinessRuleException("Invalid reset request.");
+        }
+    }
+
     public static PasswordResetConfirmRequest parsePasswordResetConfirmRequest(String json) {
         JsonNode input = parseStrictObject(json);
         if (!Set.of("token", "password").containsAll(input.propertyNames())) {
@@ -175,7 +185,8 @@ public final class AuthRequests {
         public boolean isValid(String value, ConstraintValidatorContext context) {
             return value == null || (!value.isBlank()
                     && value.codePointCount(0, value.length()) <= 100
-                    && value.codePoints().noneMatch(Character::isISOControl));
+                    && value.codePoints().noneMatch(cp -> Character.isISOControl(cp)
+                            || cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE));
         }
     }
 }
