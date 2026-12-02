@@ -1748,6 +1748,7 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @Autowired com.codemastery.modules.course.application.service.LessonProgressService progress;
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.auth.application.service.UserAccountService identities;
+        @MockitoSpyBean com.codemastery.modules.interaction.domain.repository.ContentReportRepository decisionRepository;
         UUID owner, course, chapter, lesson, retainedLesson, enrollment, post, reply;
         java.time.Instant auditEarliest;
 
@@ -1850,6 +1851,61 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
             assertFalse(postHidden());
             assertEquals("published", lessonStatus());
             assertEquals(0, committedAuditRows(admin));
+        }
+
+        @Test void physicalDecisionGuardUsesTheEnlistedConnectionWithoutFlushingPendingEntities() {
+            assertInstanceOf(org.springframework.orm.jpa.JpaTransactionManager.class, transactionManager);
+            assertThrows(IllegalTransactionStateException.class, decisionRepository::isReadCommittedWriteTransaction);
+            writable().executeWithoutResult(tx -> {
+                assertSame(dataSource, ((org.springframework.orm.jpa.JpaTransactionManager) transactionManager).getDataSource());
+                var connection = entityManager.unwrap(org.hibernate.engine.spi.SessionImplementor.class)
+                        .getJdbcCoordinator().getLogicalConnection();
+                assertSame(org.springframework.jdbc.datasource.DataSourceUtils.getConnection(dataSource), connection.getPhysicalConnection());
+                assertTrue(Set.of(org.hibernate.ConnectionReleaseMode.ON_CLOSE, org.hibernate.ConnectionReleaseMode.AFTER_TRANSACTION)
+                        .contains(connection.getConnectionHandlingMode().getReleaseMode()));
+                String physical = jdbc.queryForObject("SELECT pg_backend_pid()||'/'||pg_current_xact_id()", String.class);
+                // This invalid dirty entity would fail if the guard flushed it.
+                changeFixtureThroughJpa("   ");
+                assertTrue(decisionRepository.isReadCommittedWriteTransaction());
+                String jpa = entityManager.unwrap(org.hibernate.Session.class).doReturningWork(c -> {
+                    try (var q=c.createStatement(); var row=q.executeQuery("SELECT pg_backend_pid()||'/'||pg_current_xact_id()")) {
+                        assertTrue(row.next()); return row.getString(1);
+                    }
+                });
+                assertEquals(physical, jpa);
+                assertEquals("Original name", jdbc.queryForObject("SELECT display_name FROM users WHERE id=?", String.class, fixtureTarget));
+                assertEquals("Original name", committedFixtureName());
+                assertFalse(tx.isCompleted());
+                tx.setRollbackOnly();
+            });
+            assertEquals("Original name", committedFixtureName());
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void lateLessonDecisionGuardFailureRollsBackEarlierCourseEffects(boolean providerFailure) {
+            UUID selected = report(true);
+            com.codemastery.modules.interaction.domain.repository.ContentReportRepository store =
+                    AopTestUtils.getUltimateTargetObject(decisionRepository);
+            var injected = new IllegalStateException("Controlled physical guard provider failure");
+            doAnswer(call -> {
+                assertEquals("hidden", jdbc.queryForObject("SELECT publication_status FROM lessons WHERE id=?", String.class, lesson));
+                assertEquals("completed", jdbc.queryForObject("SELECT status FROM enrollments WHERE id=?", String.class, enrollment));
+                assertEquals("published", lessonStatus());
+                assertEquals("active", membership());
+                if (providerFailure) throw injected;
+                return false;
+            }).when(store).isReadCommittedWriteTransaction();
+            try {
+                assertThrows(org.springframework.transaction.UnexpectedRollbackException.class,
+                        () -> writable().executeWithoutResult(tx -> {
+                            var failure = assertThrows(RuntimeException.class, () -> moderation.decide(selected, () -> "hide"));
+                            if (providerFailure) assertSame(injected, failure.getCause());
+                            else assertInstanceOf(IllegalStateException.class, failure);
+                            assertTrue(tx.isRollbackOnly());
+                        }));
+                assertEquals("published", lessonStatus()); assertEquals("active", membership());
+                assertEquals("open", reportStatus(selected)); assertEquals(0, committedAuditRows(admin));
+            } finally { org.mockito.Mockito.reset(store); }
         }
 
         void conflict(Runnable action) {
