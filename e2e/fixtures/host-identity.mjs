@@ -7,10 +7,11 @@
 // the boot and PID-namespace identity, and macOS' native kinfo_proc start time (microseconds), so
 // there is one qualified implementation rather than two.
 import { spawnSync } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handDown, ownershipProblem, readInventory, readMarker } from './run-inventory.mjs';
+import { admissionProblem, handDown, ownershipProblem, readInventory, readMarker } from './run-inventory.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const launcher = join(here, 'lifecycle.py');
@@ -152,4 +153,36 @@ export function verifyDirectory(recorded, runId) {
     const marker = readMarker(recorded.path);
     if (marker !== runId) return { ok: false, why: `the run marker is ${marker === null ? 'missing' : 'another run'}` };
     return { ok: true };
+}
+
+/** Re-admit a Playwright worker before a persistence observation. Environment values alone are
+ * not ownership: use the canonical private registry, checkout inode, live process births and the
+ * coordinator-owned runner group. Recovery cannot dispose resources while this group is alive. */
+export function admittedWorkerRecord(checkoutDir, { env = process.env, pid = process.pid,
+    ppid = process.ppid, identity = processIdentity, group = processGroup, host = hostIdentity } = {}) {
+    const refuse = () => { throw new Error('Persistence witness refused: lifecycle worker ownership is not current'); };
+    const checkout = realpathSync(checkoutDir), info = lstatSync(checkout);
+    const key = `${info.dev}-${info.ino}`;
+    const registry = join(realpathSync(userInfo().homedir), '.codemastery-e2e');
+    for (const directory of [registry, join(registry, 'runs')]) {
+        const stat = lstatSync(directory);
+        if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o700) refuse();
+    }
+    const file = join(registry, 'runs', `${key}.json`);
+    if (env.CODEMASTERY_E2E_INVENTORY !== file || env.CODEMASTERY_E2E_LOCK_KEY !== key) refuse();
+    const record = readInventory(file);
+    const runner = record?.processes?.runner, supervisor = record?.processes?.supervisor;
+    if (record?.contract !== 'CT34-FIXTURES-2026-11-10-r2' || !runner || !supervisor || runner.pid !== ppid || runner.group !== runner.pid
+        || record.checkout?.path !== checkout || record.checkout?.dev !== info.dev || record.checkout?.ino !== info.ino
+        || record.fence !== Number(env.CODEMASTERY_E2E_FENCE)
+        || admissionProblem({ env, ppid: supervisor.pid, pid: runner.pid, checkoutDir: checkout })) refuse();
+    const currentHost = host();
+    for (const entry of [runner, supervisor]) {
+        if (classifyProcess(entry, { recordedHost: record.host, host: currentHost, identity: identity(entry.pid) }).state !== 'exact-live') refuse();
+    }
+    const members = group(runner.group);
+    const worker = identity(pid);
+    if (!members.reliable || !worker.reliable || !worker.exists || !worker.birth
+        || !members.members.some(member => member.pid === pid && member.birth === worker.birth)) refuse();
+    return record;
 }
