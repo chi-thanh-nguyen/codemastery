@@ -300,11 +300,17 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
         await expect(page.getByText('Mastery states reflect the latest submitted quiz evidence for each skill.',{exact:true}).first()).toBeVisible();
         await expect(page.locator('main#main-content')).toHaveCount(1);await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
         await expectLearningTarget(start,true);await expectLearningTarget(page.locator('main header a').first());
-        const ratio=await page.getByText(chosen.reason,{exact:true}).evaluate(el=>{
+        // Responsive relocation can replace guidance after the locator resolves. Poll
+        // the current node under the existing expect budget; detached samples cannot pass.
+        let ratio=0;
+        await expect.poll(async()=>ratio=await page.getByText(chosen.reason,{exact:true}).evaluate(el=>{
+            if(!el.isConnected)return 0;
             const luminance=(color:string)=>{const rgb=color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
             let ground:Element|null=el;while(ground&&['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(ground).backgroundColor))ground=ground.parentElement;
+            if(!ground)return 0;
             const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(ground!).backgroundColor);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-        });expect(ratio).toBeGreaterThanOrEqual(4.5);guidanceContrast.push({scheme:await page.locator('html').getAttribute('data-color-scheme')??'',ratio});
+        }),{message:'FE09 current guidance text contrast is at least 4.5'}).toBeGreaterThanOrEqual(4.5);
+        guidanceContrast.push({scheme:await page.locator('html').getAttribute('data-color-scheme')??'',ratio});
     };
     for(const [name,path] of [['course',`${course}/learn`],['lesson',`${course}/lessons/${targetLesson}`]]){
         await page.goto(new URL(path,target.base).href);await checkGuidance();
