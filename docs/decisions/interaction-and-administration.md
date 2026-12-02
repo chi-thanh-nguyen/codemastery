@@ -954,7 +954,12 @@ admission or resource lookup (404 concealed or missing); (4) 400 body shape and
 field rules; (5) 409 lifecycle or protection rules under lock; (6) 500 provider,
 integrity, clock or transaction failure with rollback. Under-lock exceptions at stage 5 (§10.1) are the existing actor-role/status 403,
 then the originating-session 401 of `CT12-SESSION-2026-12-02-r1`, before lifecycle
-or protection decisions.
+or protection decisions. Transaction acquisition follows decidable syntax and
+role admission. Moderation's non-locking report admission and deferred body
+validation precede mutation acquisition; that lookup may require its own read
+transaction, and its provider failure cannot be deferred past the lookup.
+Read-only REPEATABLE READ list operations reject an incompatible existing caller
+transaction rather than silently inherit its isolation or write mode.
 
 <a id="adr012-ct13-reporting"></a>
 
