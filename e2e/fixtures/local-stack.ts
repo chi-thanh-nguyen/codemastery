@@ -518,7 +518,7 @@ export default async function globalSetup() {
             "UPDATE users SET role = 'instructor' WHERE email = :'email' RETURNING id;\n");
         if (!/^[0-9a-f-]{36}$/.test(instructorId)) throw new Error('Instructor promotion failed');
         await timePhase('catalogue-load', async () => docker([...psql, '-v', `instructor_id=${instructorId}`], pg, await readFile(join(here, 'catalogue-fixture.sql'), 'utf8')));
-        // FE20's synthetic Administrator exists only in this lifecycle-owned disposable database.
+        // FE20/FE23 synthetic Administrator exists only in this lifecycle-owned disposable database.
         const administrator = { email: `e2e-admin-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E User Administrator' };
         await api(apiUrl, '/api/auth/register', administrator);
         const administratorId = await docker([...psql, '-v', `email=${administrator.email}`], pg,
