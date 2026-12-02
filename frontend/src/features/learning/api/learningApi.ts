@@ -1,5 +1,5 @@
 import { request } from '../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import { ApiError, isApiTimestamp, isRecord, protocolError } from '../../../shared/types/apiTypes';
 import type {
     PracticeRecommendationResponse,
     RecommendedPractice,
@@ -10,6 +10,7 @@ import type {
     CourseResume,
     LearnerLesson,
     LearnerResume,
+    LearningCourseStructure,
     LessonProgressEntry,
     MembershipFilter,
     MembershipPage,
@@ -174,7 +175,7 @@ function decodeLearnerResume(value: unknown): LearnerResume {
     if (
         typeof pos.courseId !== 'string' || !uuid.test(pos.courseId) ||
         typeof pos.lessonId !== 'string' || !uuid.test(pos.lessonId) ||
-        typeof pos.lastVisitedAt !== 'string' || !Number.isFinite(Date.parse(pos.lastVisitedAt))
+        !isApiTimestamp(pos.lastVisitedAt)
     ) {
         throw protocolError();
     }
@@ -338,6 +339,35 @@ export function b8ReadPracticeRecommendation(courseId: string, lessonId: string,
                 recommendation = r as unknown as RecommendedPractice;
             }
             return { courseId: row.courseId, lessonId: row.lessonId, adaptiveEnabled: row.adaptiveEnabled, recommendation };
+        },
+    });
+}
+
+/** CT16 F1: the learning feature owns its public syllabus binding for resume enrichment. */
+export function getPublishedLearningCourse(courseId: string, options: MembershipOptions = {}): Promise<LearningCourseStructure> {
+    return request(`/courses/${encodeURIComponent(courseId)}`, {
+        ...options, method: 'GET', auth: 'public', expectedStatus: 200, decode: value => {
+            const r = object(value, ['id', 'title', 'description', 'instructorId', 'instructorDisplayName', 'prerequisiteDescription', 'syllabus']);
+            const id = (v: unknown): v is string => typeof v === 'string' && uuid.test(v);
+            const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+            if (!id(r.id) || !sameId(courseId, r.id) || !text(r.title) || typeof r.description !== 'string' || !id(r.instructorId)
+                || r.instructorDisplayName !== null && !text(r.instructorDisplayName)
+                || r.prerequisiteDescription !== null && typeof r.prerequisiteDescription !== 'string' || !Array.isArray(r.syllabus)) throw protocolError();
+            const syllabus = r.syllabus.map(value => {
+                const c = object(value, ['id', 'title', 'position', 'lessons']);
+                if (!id(c.id) || !text(c.title) || !integer(c.position, 1) || !Array.isArray(c.lessons)) throw protocolError();
+                const lessons = c.lessons.map(value => {
+                    const l = object(value, ['id', 'title', 'position']);
+                    if (!id(l.id) || !text(l.title) || !integer(l.position, 1)) throw protocolError();
+                    return { id: l.id, title: l.title, position: l.position };
+                });
+                if (new Set(lessons.map(l => l.position)).size !== lessons.length) throw protocolError();
+                return { id: c.id, title: c.title, position: c.position, lessons };
+            });
+            if (!unique(syllabus.map(c => c.id)) || !unique(syllabus.flatMap(c => c.lessons.map(l => l.id)))
+                || new Set(syllabus.map(c => c.position)).size !== syllabus.length) throw protocolError();
+            return { id: r.id, title: r.title, description: r.description, instructorId: r.instructorId,
+                instructorDisplayName: r.instructorDisplayName as string | null, prerequisiteDescription: r.prerequisiteDescription as string | null, syllabus };
         },
     });
 }
