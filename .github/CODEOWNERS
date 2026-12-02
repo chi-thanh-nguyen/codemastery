@@ -10,8 +10,10 @@
 /AGENTS.md                                                                                           @chi-thanh-nguyen
 /README.md                                                                                           @chi-thanh-nguyen
 /CONTRIBUTING.md                                                                                     @chi-thanh-nguyen
+/DESIGN.md                                                                                           @chi-thanh-nguyen
 /SECURITY.md                                                                                         @chi-thanh-nguyen
 /LICENSE                                                                                             @chi-thanh-nguyen
+/.coderabbit.yaml                                                                                    @chi-thanh-nguyen
 /.editorconfig                                                                                       @chi-thanh-nguyen
 /.gitattributes                                                                                      @chi-thanh-nguyen
 /.gitignore                                                                                          @chi-thanh-nguyen
@@ -175,3 +177,5 @@
 # API / Deployment
 /docs/api/openapi.yaml                                                                               @chi-thanh-nguyen
 /docs/deployment.md                                                                                  @chi-thanh-nguyen
+/docs/recovery.md                                                                                   @chi-thanh-nguyen
+/docs/release.md                                                                                    @chi-thanh-nguyen

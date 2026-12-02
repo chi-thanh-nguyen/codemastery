@@ -94,6 +94,71 @@ export function makeDocker(endpoint = null, timeoutMs = DOCKER_TIMEOUT_MS) {
 /** `docker` bound to `endpoint` when it supports binding (an injected test double is used as is). */
 export const pinnedTo = (docker, endpoint) => (typeof docker.at === 'function' ? docker.at(endpoint) : docker);
 
+/** Bind an already admitted worker's browser/REST targets to its live disposable resources.
+ * The private preview channel supplies its actual listening address; Docker supplies the backend
+ * port and its association with PostgreSQL. Environment URLs alone prove neither relationship. */
+export async function admitDisposableTarget(record, target, docker = makeDocker(record.docker?.endpoint, 10_000)) {
+    const require = (ok) => { if (!ok) throw new Error('Disposable target refused: live stack identity does not match'); };
+    require(record.mode === 'disposable' && /^(unix|npipe):\/\//.test(record.docker?.endpoint ?? ''));
+    for (const url of [target.base, target.api]) require(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(url));
+    const daemon = docker(['info', '--format', '{{.ID}}']);
+    require(daemon.ok && daemon.stdout.trim() === record.docker.daemonId);
+    const intent = (kind, role) => {
+        const entries = record.intents.filter(entry => entry.kind === kind && (role ? entry.role === role : entry.name === record.runId));
+        require(entries.length === 1 && entries[0].state === 'created' && /^[0-9a-f]{64}$/.test(entries[0].dockerId));
+        return entries[0];
+    };
+    const network = intent('network'), postgres = intent('container', 'postgres'), backend = intent('container', 'backend');
+    const inspect = (entry, role) => {
+        require(entry.name === `${record.runId}-${role}` && entry.volumes === 'recorded');
+        // No container environment or credentials enter replies or assertion diagnostics.
+        const result = docker(['inspect', '--type', 'container', entry.dockerId, '--format',
+            '{"Id":{{json .Id}},"Name":{{json .Name}},"Running":{{json .State.Running}},"Labels":{{json .Config.Labels}},"Ports":{{json .NetworkSettings.Ports}},"Networks":{{json .NetworkSettings.Networks}},"Mounts":{{json .Mounts}}}']);
+        require(result.ok);
+        const seen = JSON.parse(result.stdout);
+        require(seen.Id === entry.dockerId && seen.Name === `/${entry.name}` && seen.Running === true);
+        require(seen.Labels?.['codemastery.e2e'] === 'disposable' && seen.Labels?.['codemastery.e2e.run'] === record.runId
+            && seen.Labels?.['codemastery.e2e.owner'] === String(record.ownerUid));
+        const networks = Object.entries(seen.Networks ?? {});
+        require(networks.length === 1 && networks[0][0] === record.runId && networks[0][1].NetworkID === network.dockerId);
+        return seen;
+    };
+    const pg = inspect(postgres, 'postgres'), app = inspect(backend, 'backend');
+    require(pg.Networks[record.runId].Aliases?.includes('postgres'));
+    const volumes = record.intents.filter(entry => entry.kind === 'volume' && entry.container === postgres.dockerId);
+    require(Array.isArray(pg.Mounts) && pg.Mounts.length > 0 && pg.Mounts.length === volumes.length);
+    for (const mount of pg.Mounts) require(mount.Type === 'volume' && /^[0-9a-f]{64}$/.test(mount.Name)
+        && volumes.some(entry => entry.dockerId === mount.Name && entry.destination === mount.Destination && entry.exclusive === true && entry.state === 'created'));
+    const ports = app.Ports?.['8080/tcp'];
+    require(Array.isArray(ports) && ports.length === 1 && ports[0].HostIp === '127.0.0.1'
+        && target.api === `http://127.0.0.1:${ports[0].HostPort}`);
+
+    const preview = record.processes.preview;
+    require(classifyProcess(preview, { recordedHost: record.host }).state === 'exact-live');
+    const control = join(dirname(dirname(process.env.CODEMASTERY_E2E_INVENTORY)), 'sockets', `${record.runId}.sock`);
+    require(preview.control === control);
+    for (const [path, socket] of [[dirname(control), false], [control, true]]) {
+        const stat = lstatSync(path);
+        require(!stat.isSymbolicLink() && stat.uid === process.getuid() && (stat.mode & 0o777) === (socket ? 0o600 : 0o700)
+            && (socket ? stat.isSocket() : stat.isDirectory()));
+    }
+    const reply = await new Promise((resolve, reject) => {
+        const socket = connect(control);
+        let raw = '';
+        const timer = setTimeout(() => socket.destroy(new Error('Preview identity probe timed out')), 5000);
+        socket.setEncoding('utf8');
+        socket.on('connect', () => socket.end(`${JSON.stringify({ command: 'ping' })}\n`));
+        socket.on('data', chunk => { raw += chunk; if (raw.length > 4096) socket.destroy(new Error('Oversized preview identity')); });
+        socket.on('error', () => reject(new Error('Preview identity unavailable')));
+        socket.on('close', () => { clearTimeout(timer); try { resolve(JSON.parse(raw)); } catch { reject(new Error('Preview identity unavailable')); } });
+    });
+    require(reply.ok && reply.runId === record.runId && reply.pid === preview.pid && reply.birth === preview.birth && reply.baseUrl === target.base);
+    require(classifyProcess(preview, { recordedHost: record.host }).state === 'exact-live');
+    const after = docker(['info', '--format', '{{.ID}}']);
+    require(after.ok && after.stdout.trim() === record.docker.daemonId);
+    return { containerId: postgres.dockerId, docker };
+}
+
 /**
  * The Docker client endpoint, context and daemon ID to pin for this run. Only a daemon local to this
  * client host is supported (a Unix socket or Windows pipe, which includes a local Docker Desktop

@@ -124,9 +124,9 @@ export interface ProgressLineProps { completed: number; total: number; percent: 
 /** Linear progress with its value in text ("12 of 20 lessons · 60%"). Values come from the owning contract. */
 export function ProgressLine({ completed, total, percent, unit = 'lessons', label = 'Course progress' }: ProgressLineProps) {
     const text = `${completed} of ${total} ${unit} · ${percent}%`;
-    return <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+    return <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, rowGap: 1, minWidth: 0 }}>
         <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, percent))} aria-label={label} aria-valuetext={text} sx={{ flex: '1 1 120px', minWidth: 80 }} />
-        <Typography component="span" className="cm-tabular" sx={{ fontSize: '0.9375rem', fontWeight: 600, whiteSpace: 'nowrap' }}>{text}</Typography>
+        <Typography component="span" className="cm-tabular" sx={{ fontSize: '0.9375rem', fontWeight: 600, maxWidth: '100%', overflowWrap: 'anywhere' }}>{text}</Typography>
     </Box>;
 }
 

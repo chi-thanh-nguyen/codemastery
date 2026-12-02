@@ -81,7 +81,7 @@ export const learnerSkills: SkillView[] = [
 ];
 
 export const sampleRecommendation: RecommendationView = {
-    id: 'rec-1', type: 'remedial', targetLessonId: 'l5', targetLessonTitle: 'If Statements', skillId: 'conditionals', createdAtLabel: 'Thu 5 Nov, 21:12',
+    id: 'rec-1', type: 'remedial', targetLessonId: 'l5', targetLessonTitle: 'If Statements', createdAtLabel: 'Thu 5 Nov, 21:12',
     reason: 'For loops is Weak and its prerequisite Conditionals is not mastered yet. Review If Statements before continuing with loops.',
 };
 
@@ -221,10 +221,10 @@ const userNames: [string, UserRowView['role'], UserRowView['status']][] = [['Lin
     ['Khanh Ngo', 'Learner', 'active'], ['Phuong Dang', 'Learner', 'active'], ['Son Ly', 'Instructor', 'active']];
 export const users: UserRowView[] = userNames.map(([displayName, role, status], index) => ({ id: `user-${index + 1}`, displayName, role, status, email: `${displayName.toLowerCase().replace(/\s+/g, '.')}@example.test` }));
 export const adminCourses: AdminCourseRow[] = [
-    { id: 'c-intro', title: COURSE_TITLE, instructorName: 'Instructor Demo', publication: 'published', enrolments: 6 },
-    { id: 'c-practice', title: 'Programming Practice', instructorName: 'Instructor Demo', publication: 'hidden', enrolments: 3 },
-    { id: 'c-data', title: 'Working with Data', instructorName: 'Son Ly', publication: 'published', enrolments: 2 },
-    { id: 'c-draft', title: 'Instructor Draft', instructorName: null, publication: 'hidden', enrolments: 0 },
+    { id: 'c-intro', title: COURSE_TITLE, instructorName: 'Instructor Demo', publication: 'published' },
+    { id: 'c-practice', title: 'Programming Practice', instructorName: 'Instructor Demo', publication: 'hidden' },
+    { id: 'c-data', title: 'Working with Data', instructorName: 'Son Ly', publication: 'published' },
+    { id: 'c-draft', title: 'Instructor Draft', instructorName: null, publication: 'hidden' },
 ];
 export const reports: ReportRow[] = [
     { id: 'rep1', targetType: 'Post', targetLabel: 'Post by Khanh Ngo in For Loops', excerpt: 'Just copy the answers from last year, they are the same.', courseTitle: COURSE_TITLE, reporter: 'Mai Tran', reportedAtLabel: 'Thu 5 Nov, 18:22', status: 'open' },

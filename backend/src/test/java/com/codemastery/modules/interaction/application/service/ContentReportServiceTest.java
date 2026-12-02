@@ -13,6 +13,7 @@ import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepos
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -45,6 +46,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ContentReportServiceTest {
 
+    private static final String APPROVED_EXACT_LOOKUP_CALLER =
+            "com/codemastery/modules/admin/application/service/ContentModerationService.java";
     private static final Instant NOW = Instant.parse("2026-11-18T05:06:07.123456789Z");
     private static final UUID LESSON = UUID.fromString("00000000-0000-0000-0000-00000000a001");
     private static final UUID OTHER_LESSON = UUID.fromString("00000000-0000-0000-0000-00000000a002");
@@ -245,5 +248,153 @@ class ContentReportServiceTest {
         assertThrows(NullPointerException.class, () -> service.reportLesson(LESSON, null));
         assertThrows(NullPointerException.class, () -> service.reportPost(LESSON, null, reason("x")));
         verifyNoInteractions(courseAccess, posts, reports, identities);
+    }
+    @Test void exactModerationLookupAdmitsAdministratorAndReadsOnlyTheSelectedIdentity() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID(), postId = UUID.randomUUID();
+        when(reports.findById(id)).thenReturn(Optional.of(new ContentReport(id, REPORTER, postId, null,
+                "reason", ContentReport.Status.DISMISSED, NOW, NOW)));
+        when(posts.findById(postId)).thenReturn(Optional.of(post(postId, LESSON, null, true)));
+        var result = service.findReportForModeration(id).orElseThrow();
+        assertEquals(new ContentReportService.ModerationTarget(id, "dismissed", "discussion_post", postId, LESSON), result);
+        org.mockito.Mockito.verifyNoMoreInteractions(reports, posts);
+        verifyNoInteractions(courseAccess);
+    }
+
+    @Test void exactLookupOfMissingReportIsEmptyAndDoesNotScanOrLock() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID();
+        org.junit.jupiter.api.Assertions.assertTrue(service.findReportForModeration(id).isEmpty());
+        verify(reports).findById(id);
+        org.mockito.Mockito.verifyNoMoreInteractions(reports);
+        verifyNoInteractions(posts, courseAccess);
+    }
+
+    @Test void exactLookupRejectsOtherRolesBeforePersistence() {
+        reporterIs(IdentityRole.LEARNER);
+        assertThrows(AccessDeniedException.class, () -> service.findReportForModeration(UUID.randomUUID()));
+        verifyNoInteractions(reports, posts, courseAccess);
+    }
+
+    @Test void exactLookupFailsClosedOnInconsistentExclusiveTargetsOrMissingPosts() {
+        reporterIs(IdentityRole.ADMINISTRATOR);
+        UUID id = UUID.randomUUID(), postId = UUID.randomUUID();
+        for (ContentReport report : List.of(
+                new ContentReport(id, REPORTER, null, null, "reason", ContentReport.Status.OPEN, NOW, null),
+                new ContentReport(id, REPORTER, postId, LESSON, "reason", ContentReport.Status.OPEN, NOW, null),
+                new ContentReport(id, REPORTER, postId, null, "reason", ContentReport.Status.OPEN, NOW, null))) {
+            when(reports.findById(id)).thenReturn(Optional.of(report));
+            assertThrows(IllegalStateException.class, () -> service.findReportForModeration(id));
+        }
+    }
+    @Test void exactLookupHasOnlyItsNormativelyAllowlistedProductionConsumer() throws Exception {
+        assertOnlyApprovedExactLookupCaller(java.nio.file.Path.of("src/main/java"));
+    }
+
+    @Test void exactLookupCallerGuardDetectsAuthorizedDirectCall(@TempDir java.nio.file.Path root) throws Exception {
+        writeApprovedExactLookupCaller(root);
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER), exactLookupCallers(root));
+        assertOnlyApprovedExactLookupCaller(root);
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedDirectCall(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "service.findReportForModeration(id)");
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedBoundReference(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "service::findReportForModeration");
+    }
+
+    @Test void exactLookupCallerGuardRejectsUnauthorizedUnboundReference(@TempDir java.nio.file.Path root) throws Exception {
+        assertUnauthorizedExactLookupUsage(root, "ContentReportService::findReportForModeration");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"direct", "bound", "unbound"})
+    void exactLookupCallerGuardRejectsUnicodeEscapedUsage(String form, @TempDir java.nio.file.Path root) throws Exception {
+        // Build the Java escape at runtime so this test's own compilation cannot normalize it.
+        String escaped = String.valueOf((char) 92) + "u0066indReportForModeration";
+        String expression = switch (form) {
+            case "direct" -> "service." + escaped + "(id)";
+            case "bound" -> "service::" + escaped;
+            default -> "ContentReportService::" + escaped;
+        };
+        assertUnauthorizedExactLookupUsage(root, expression);
+    }
+
+    @Test void exactLookupCallerGuardIgnoresDeclarationsCommentsAndStrings(@TempDir java.nio.file.Path root) throws Exception {
+        writeExactLookupFixture(root, "interaction/DeclarationOnly.java", """
+                class DeclarationOnly {
+                    // service.findReportForModeration(id); service::findReportForModeration
+                    /* ContentReportService::findReportForModeration */
+                    String example = "service.findReportForModeration(id); service::findReportForModeration";
+                    Object findReportForModeration(Object id) { return null; }
+                }
+                """);
+        assertEquals(java.util.Set.of(), exactLookupCallers(root));
+    }
+
+    private static void assertUnauthorizedExactLookupUsage(java.nio.file.Path root, String expression) throws Exception {
+        writeApprovedExactLookupCaller(root);
+        String unauthorized = "other/UnauthorizedCaller.java";
+        writeExactLookupFixture(root, unauthorized, """
+                class UnauthorizedCaller {
+                    Object call(ContentReportService service, UUID id) { return %s; }
+                }
+                """.formatted(expression));
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER, unauthorized), exactLookupCallers(root));
+        assertThrows(AssertionError.class, () -> assertOnlyApprovedExactLookupCaller(root));
+    }
+
+    private static void writeApprovedExactLookupCaller(java.nio.file.Path root) throws java.io.IOException {
+        writeExactLookupFixture(root, APPROVED_EXACT_LOOKUP_CALLER, """
+                class ContentModerationService {
+                    Object call(ContentReportService service, UUID id) { return service.findReportForModeration(id); }
+                }
+                """);
+    }
+
+    private static void writeExactLookupFixture(java.nio.file.Path root, String relativePath, String source)
+            throws java.io.IOException {
+        var path = root.resolve(relativePath);
+        java.nio.file.Files.createDirectories(path.getParent());
+        java.nio.file.Files.writeString(path, source);
+    }
+
+    private static void assertOnlyApprovedExactLookupCaller(java.nio.file.Path root) throws java.io.IOException {
+        assertEquals(java.util.Set.of(APPROVED_EXACT_LOOKUP_CALLER), exactLookupCallers(root));
+    }
+
+    // Parse-only fixtures exercise the production-source scanner without requiring symbol resolution.
+    private static java.util.Set<String> exactLookupCallers(java.nio.file.Path sourceRoot) throws java.io.IOException {
+        var root = sourceRoot.toAbsolutePath().normalize();
+        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        var callers = new java.util.HashSet<String>();
+        try (var paths = java.nio.file.Files.walk(root); var files = compiler.getStandardFileManager(null, null, null)) {
+            // javac normalizes Unicode escapes before parsing; a raw-text prefilter can miss calls.
+            var candidates = paths.filter(path -> path.toString().endsWith(".java")).toList();
+            if (candidates.isEmpty()) return callers;
+            var task = (com.sun.source.util.JavacTask) compiler.getTask(null, files, null,
+                    List.of("-proc:none"), null, files.getJavaFileObjectsFromPaths(candidates));
+            for (var unit : task.parse()) new com.sun.source.util.TreeScanner<Void, Void>() {
+                @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree invocation, Void unused) {
+                    var selected = invocation.getMethodSelect();
+                    String method = selected instanceof com.sun.source.tree.MemberSelectTree member
+                            ? member.getIdentifier().toString() : selected.toString();
+                    recordUsage(method);
+                    return super.visitMethodInvocation(invocation, unused);
+                }
+                @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree reference, Void unused) {
+                    recordUsage(reference.getName().toString());
+                    return super.visitMemberReference(reference, unused);
+                }
+                private void recordUsage(String method) {
+                    if (method.equals("findReportForModeration")) callers.add(root.relativize(
+                            java.nio.file.Path.of(unit.getSourceFile().toUri()).toAbsolutePath().normalize())
+                            .toString().replace(java.io.File.separatorChar, '/'));
+                }
+            }.scan(unit, null);
+        }
+        return callers;
     }
 }

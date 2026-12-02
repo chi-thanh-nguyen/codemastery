@@ -12,6 +12,7 @@
 // Usage (from frontend/):
 //   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
 //   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
+//   npm run test:browser -- --fe33                 # production Learner home, controlled REST
 //   npm run test:browser                          # builds, serves on a free 127.0.0.1 port, Chromium
 //   npm run test:browser -- --engine all          # chromium, webkit and firefox in turn
 //   npm run test:browser -- --url http://127.0.0.1:4173/ --out /tmp/evidence --engine webkit
@@ -154,6 +155,16 @@ function createApi() {
                 .filter((c) => filter === 'all' || (filter === 'joined' ? c.status !== 'left' : c.status === filter));
             return route.fulfill(ok({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: rows.length ? 1 : 0 }));
         }
+        if (p === '/me/resume') return route.fulfill(ok({ position: null }));
+        if (p === '/me/course-progress' || p === '/me/recommendations') {
+            const visible = courses.filter(c => state.memberships.get(c.id) === 'active');
+            const rows = p === '/me/recommendations'
+                ? visible.map(c => ({ courseId: c.id, courseTitle: c.title, recommendation: null, targetLessonTitle: null }))
+                : visible.filter(c => !url.searchParams.has('courseId') || url.searchParams.getAll('courseId').includes(c.id))
+                    .map(c => ({ courseId: c.id, title: c.title, membershipStatus: 'active', completedLessons: 0, totalLessons: 3, progressPercentage: 0, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000001' }));
+            const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20);
+            return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
+        }
         return route.fulfill(problem(404, 'Not found.', url.pathname));
     }
     return { state, handle };
@@ -193,6 +204,64 @@ const sampleText = () => {
     return rows;
 };
 
+// Read painted pixels, not just computed outline properties: an ancestor can clip a valid outline.
+async function focusPaint(page, screenshotPath) {
+    await page.evaluate(() => document.fonts.ready);
+    // MUI focus state can settle after the key event. Read the pill that actually paints the ring.
+    await page.waitForFunction(() => {
+        const n = document.activeElement, pill = getComputedStyle(n, '::before');
+        return n.matches(':focus-visible') && getComputedStyle(n).outlineStyle === 'none' && pill.outlineStyle === 'solid' &&
+            Number.parseFloat(pill.outlineWidth) === 2 && Number.parseFloat(pill.outlineOffset) === 2;
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const readFocus = () => page.evaluate(() => {
+        const n = document.activeElement, r = n.getBoundingClientRect(), ring = getComputedStyle(n, '::before');
+        return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), keyboard: n.matches(':focus-visible'),
+            width: r.width, height: r.height, x: r.x, y: r.y, right: r.right, bottom: r.bottom,
+            color: ring.outlineColor, style: ring.outlineStyle, ground: getComputedStyle(n.parentElement).backgroundColor };
+    });
+    // Screenshot capture can itself settle a pending font/layout update in WebKit. Discard only
+    // captures whose geometry/style changed during capture; missing paint never causes a retry.
+    let focus, png, settled = false, settlementAttempts = 0;
+    for (; settlementAttempts < 4; settlementAttempts++) {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const before = await readFocus();
+        png = (await page.screenshot({ path: screenshotPath, animations: 'disabled' })).toString('base64');
+        focus = await readFocus();
+        if (JSON.stringify(before) === JSON.stringify(focus)) { settled = true; break; }
+    }
+    assert(settled, 'focus geometry/style must settle across screenshot capture');
+    assert(focus.keyboard && focus.style === 'solid', 'a real keyboard focus indicator is active');
+    assert(focus.width >= 44 && focus.height >= 44, 'focus painting preserves the interactive target');
+    const painted = await page.evaluate(async ({ png, focus }) => {
+        const img = new Image(); img.src = `data:image/png;base64,${png}`; await img.decode();
+        const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+        const scaleX = img.naturalWidth / innerWidth, scaleY = img.naturalHeight / innerHeight;
+        const swatch = document.createElement('canvas'); swatch.width = swatch.height = 1;
+        const color = swatch.getContext('2d');
+        // System Highlight can be translucent; compare its painted composite on the track.
+        color.fillStyle = focus.ground; color.fillRect(0, 0, 1, 1);
+        const ground = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        color.fillStyle = focus.color; color.fillRect(0, 0, 1, 1);
+        const rgb = [...color.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        if (rgb.every((channel, index) => Math.abs(channel - ground[index]) <= 24)) throw new Error('Focus sampling cannot distinguish the ring from the track.');
+        const cx = (focus.x + focus.right) / 2, cy = (focus.y + focus.bottom) / 2;
+        const bands = { top: [cx - 1, focus.y, cx + 1, focus.y + 3], bottom: [cx - 1, focus.bottom - 3, cx + 1, focus.bottom - 1],
+            left: [focus.x - 4, cy - 1, focus.x - 1, cy + 1], right: [focus.right + 1, cy - 1, focus.right + 3, cy + 1] };
+        return Object.fromEntries(Object.entries(bands).map(([edge, [left, top, right, bottom]]) => {
+            let found = false;
+            for (let y = Math.floor(top * scaleY); y <= Math.ceil(bottom * scaleY); y++) for (let x = Math.floor(left * scaleX); x <= Math.ceil(right * scaleX); x++) {
+                const pixel = ctx.getImageData(x, y, 1, 1).data;
+                if (rgb.every((channel, index) => Math.abs(channel - pixel[index]) <= 24)) found = true;
+            }
+            return [edge, found];
+        }));
+    }, { png, focus });
+    assert(Object.values(painted).every(Boolean), `${focus.label} has painted focus on all four edges: ${JSON.stringify({ focus, painted })}`);
+    return { ...focus, painted, settlementAttempts: settlementAttempts + 1 };
+}
+
 async function main() {
     const playwright = loadPlaywright();
     fs.mkdirSync(out, { recursive: true });
@@ -218,7 +287,12 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            if (!result.launchError && result.passed.length + result.failed.length === 0) {
+                result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
+            }
+            // Error collection is a runner-wide gate even when --case excludes its named error check.
+            if (result.pageErrors?.length) result.failed.push({ name: 'uncaught page errors', error: JSON.stringify(result.pageErrors) });
             report.engines.push(result); failed += result.failed.length;
         }
     } finally {
@@ -770,6 +844,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await contrastContext.close();
         });
         if (engine === 'chromium') await check('forced colours: tinted states get a real border and keyboard focus keeps a visible outline (Chromium emulation)', async () => {
+            // S6 has no status pills or KPI tiles. Exercise a screen that actually owns tinted states.
+            await page.goto(url('/preview?screen=mastery')); await ready(page);
             await page.emulateMedia({ forcedColors: 'active' });
             const borders = await page.evaluate(() => [...document.querySelectorAll('[data-tone]')].slice(0, 5).map((node) => getComputedStyle(node).borderStyle));
             assert(borders.length > 0 && borders.every((style) => style !== 'none'), JSON.stringify(borders));
@@ -1057,8 +1133,11 @@ async function runEngine(playwright, engine, baseUrl) {
                 for (let i = 0; i < 14; i++) {
                     await page.keyboard.press('Tab');
                     const info = await page.evaluate(() => { const el = document.activeElement; if (!el || el === document.body) return null; const s = getComputedStyle(el); const tile = el.closest('article'); const ts = tile ? getComputedStyle(tile) : null;
-                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', input: el.tagName === 'INPUT' }; });
-                    if (info && !(info.outline || info.shadow || info.tileShadow || info.input)) missing.push(info.name);
+                        const field = el.closest('.MuiOutlinedInput-root'), edge = field?.querySelector('fieldset'), fs = edge ? getComputedStyle(edge) : null;
+                        const fieldOutline = !!field?.classList.contains('Mui-focused') && !!fs && fs.borderTopStyle !== 'none' && parseFloat(fs.borderTopWidth) >= 2 && fs.borderTopColor !== 'transparent' && fs.borderTopColor !== 'rgba(0, 0, 0, 0)';
+                        const before = getComputedStyle(el, '::before'), insetOutline = before.content !== 'none' && before.outlineStyle !== 'none' && parseFloat(before.outlineWidth) >= 2;
+                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', fieldOutline, insetOutline }; });
+                    if (info && !(info.outline || info.shadow || info.tileShadow || info.fieldOutline || info.insetOutline)) missing.push(info.name);
                 }
                 assert.deepEqual(missing, []);
             });
@@ -1212,13 +1291,16 @@ async function runEngine(playwright, engine, baseUrl) {
             await page.locator('#login-email').fill('learner@example.test'); await page.locator('#login-password').fill('correct-password-123');
             // A Learner signs in to Learner home (Leader instruction, 7 November 2026; other roles keep /courses).
             await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.waitForURL(/\/home$/);
-            await check(`sign-in lands a Learner on Learner home, which lists active memberships only, without pending sections (${width} px)`, async () => {
+            await check(`sign-in lands a Learner on Learner home with active memberships and authoritative FE33 empty states (${width} px)`, async () => {
                 await page.getByRole('heading', { level: 1, name: 'Welcome back, Harness Learner' }).waitFor();
                 if (width >= 900) assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
                 const list = page.getByRole('list', { name: 'Your active courses' }); await list.waitFor();
                 assert.equal(await list.getByRole('listitem').count(), 1);
                 assert(api.state.requests.some((r) => r.startsWith('GET /api/me/courses') && r.includes('status=active')));
-                assert.equal(await page.getByText(/Continue learning|Up next/).count(), 0);
+                await page.getByText('Nothing needs your attention right now.', { exact: true }).waitFor();
+                await page.locator('[aria-labelledby="home-continue"]').waitFor({ state: 'detached' });
+                assert.equal(await page.getByRole('heading', { name: 'Up next', exact: true }).count(), 1);
+                await page.getByRole('link', { name: 'Next lesson in Introduction to Programming', exact: true }).waitFor();
                 const size = await overflow(page); assert(size.scroll <= size.client);
                 await page.screenshot({ path: path.join(dir, `home-${width}.png`), fullPage: true });
             });
@@ -1535,7 +1617,7 @@ function Shell(){
  const location=useLocation(),navigate=useNavigate();const query=new URLSearchParams(location.search);const role:any=query.get('role')||'Administrator';
  const long=query.get('name')!=='short';const name=long?'Alexandria Nguyễn Montgomery':'Alex Nguyen';
  const selected=currentSection(location.pathname,role,routes);
- const navItems=roleNavigation(role,routes).map(item=>({...item,icon:<PresentationIcon name={item.icon}/>}));
+ const navItems=query.get('navigation')==='none'?[]:roleNavigation(role,routes).map(item=>({...item,icon:<PresentationIcon name={item.icon}/>}));
  const go=(path:string)=>navigate(path+location.search);
  return <DashboardLayout navItems={navItems} selectedNavId={selected} onNavSelect={go} brandHref={'/courses'+location.search} onBrandSelect={()=>go('/courses')}
   headerUtilities={notificationsAvailable(role,routes)?<HeaderIconButton label="Notifications" icon="bell" href={'/notifications'+location.search} current={selected==='/notifications'} onClick={(e:any)=>{e?.preventDefault();go('/notifications')}}/>:undefined}
@@ -2169,13 +2251,15 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
                 result.focus.push({ scenario, phase: 'release-owner', ...beforeRelease });
             } finally { mutationRelease?.(); hold?.release(); await x.close(`focus-${scenario}`); }
         });
-        await check('supplemental no uncaught page errors', async () => { assert.equal(result.pageErrors.length, 0, JSON.stringify(result.pageErrors)); assert(!result.console.some((message) => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(message)), JSON.stringify(result.console)); });
+        // Diagnostics are unconditional and never count as substantive browser scenarios.
+        if (result.pageErrors.length || result.console.some(message => /Uncaught|TypeError|ReferenceError|SyntaxError/.test(message)))
+            result.failed.push({ name: 'supplemental no uncaught page errors', error: JSON.stringify({ pageErrors: result.pageErrors, console: result.console }) });
     } finally { await browser.close(); }
     return result;
 }
 
 // Lifecycle helpers are exported for presentation.browser.test.ts; the harness runs only when executed directly.
-module.exports = { buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine };
+module.exports = { focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine };
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
 
 
@@ -2360,5 +2444,442 @@ async function runFE17Engine(playwright, engine, baseUrl) {
         for (const role of ['Learner','Administrator']) await check(`role isolation ${role}`,async()=>{const x=await open(1280,'light',role);try{await goto(x.page,gradePath);await x.page.getByRole('heading',{name:"You don't have access to this page"}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
         await check('invalid link offers Back to grading without a submission request',async()=>{const x=await open();try{await goto(x.page,`/teach/grading/${id}`);await x.page.getByRole('heading',{name:"We can't open this submission from this link."}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
     } finally {await browser.close();}
+    return result;
+}
+
+// FE22-IR-04/05: real text geometry and hit targets in the production shell.
+async function runFE22TargetedEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    try {
+        for (const width of [390, 1024]) {
+            const name = `report details keyboard scroll ${width}px`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const api = createApi(); api.state.role = 'Administrator'; api.state.restore = true;
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const report = { reportId: instructorId, status: 'open', reason: 'Report reason\n'.repeat(50), createdAt: '2026-11-29T01:00:00Z', resolvedAt: null,
+                    reporterId: instructorId, reporterDisplayName: 'Synthetic reporter', targetType: 'discussion_post', postId: instructorId,
+                    postContent: 'Full reported content\n'.repeat(100) + 'REPORT CONTENT END', postAuthorId: instructorId, postAuthorDisplayName: 'Synthetic author', postHidden: true,
+                    lessonId: instructorId, lessonTitle: 'Lesson context', lessonPublicationStatus: 'published', courseId: instructorId, courseTitle: 'Course context' };
+                const requests = [];
+                await page.route('**/api/**', route => {
+                    requests.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+                    return new URL(route.request().url()).pathname === '/api/admin/content-reports'
+                        ? route.fulfill(ok({ content: [report], page: 0, size: 20, totalElements: 1, totalPages: 1 })) : api.handle(route);
+                });
+                await page.goto(new URL('/admin/reports', baseUrl).href);
+                const trigger = page.getByRole('button', { name: /^Review report/ }); await trigger.click();
+                const sheet = page.getByRole('dialog', { name: 'Report details', exact: true }), close = sheet.getByRole('button', { name: 'Close report details' });
+                const region = sheet.getByRole('region', { name: 'Report content and context', exact: true });
+                await close.focus(); await page.keyboard.press('Tab');
+                assert(await region.evaluate(n => n === document.activeElement), 'real Tab navigation reaches the actual scroll region');
+                const before = await region.evaluate(n => ({ top: n.scrollTop, height: n.clientHeight, total: n.scrollHeight, box: n.getBoundingClientRect().toJSON() }));
+                assert(before.total > before.height * 2 && before.top === 0, 'content genuinely exceeds the initial viewport');
+                const text = region.getByText(report.postContent, { exact: true });
+                const bottomBefore = await text.boundingBox(); assert(bottomBefore.y + bottomBefore.height > before.box.bottom, 'end of reported content is initially inaccessible without scrolling');
+                await page.keyboard.press('End');
+                await page.waitForFunction(() => document.querySelector('[role="region"][aria-label="Report content and context"]').scrollTop > 0);
+                // Native scrolling can animate even under reduced motion. Wait for its actual endpoint.
+                await page.waitForFunction(() => { const n = document.querySelector('[role="region"][aria-label="Report content and context"]'); return n.scrollTop + n.clientHeight >= n.scrollHeight - 1; });
+                const after = await region.evaluate(n => ({ top: n.scrollTop, box: n.getBoundingClientRect().toJSON(), focus: n === document.activeElement,
+                    outline: getComputedStyle(n).outlineStyle, offset: getComputedStyle(n).outlineOffset }));
+                const bottomAfter = await text.boundingBox();
+                assert(after.focus && after.top > before.top && bottomAfter.y + bottomAfter.height <= after.box.bottom + 1 && bottomAfter.y + bottomAfter.height >= after.box.y, 'keyboard reveals the complete end of reported content');
+                assert.equal(after.outline, 'solid'); assert.equal(after.offset, '-2px');
+                await page.screenshot({ path: path.join(dir, `report-scroll-${width}.png`), animations: 'disabled' });
+                await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Hide content');
+                const sheetNode = await sheet.elementHandle();
+                await page.keyboard.press('Enter');
+                const confirmation = page.getByRole('dialog', { name: 'Hide this content?', exact: true }); await confirmation.waitFor();
+                const confirmationNode = await confirmation.elementHandle();
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+                await page.keyboard.press('Escape');
+                // Role queries exclude aria-hidden retiring modals before their transition ends.
+                // Wait for physical removal before sending Escape to the underlying Drawer.
+                await page.waitForFunction(n => !n.isConnected, confirmationNode);
+                await page.waitForFunction(() => document.activeElement?.textContent === 'Hide content');
+                await page.keyboard.press('Escape'); await page.waitForFunction(n => !n.isConnected, sheetNode);
+                await page.waitForFunction(() => document.querySelector('button[aria-label^="Review report"]') === document.activeElement);
+                assert(await trigger.evaluate(n => n === document.activeElement), 'Escape restores the original Review trigger');
+                assert(!requests.some(r => r.startsWith('PUT ')), 'reading and cancellation never admit a write');
+                result.measurements.push({ name, before, after }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error), stack: error.stack }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        if (flag('fixture-url')) for (const [width, scale] of [[390, 1], [599, 1], [1280, 1], [390, 2]]) {
+            const name = `header no-navigation ${width}px ${scale * 100}%`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                await page.goto(new URL('/courses?role=Administrator&name=short&navigation=none', flag('fixture-url')).href);
+                const home = page.getByRole('link', { name: 'CodeMastery home', exact: true }); await home.waitFor();
+                await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForFunction(({ width, scale }) => Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('[data-wordmark]')).fontSize) - (width < 600 ? 22.5 : 25) * scale) < .1, { width, scale });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const data = await page.locator('header').evaluate(header => {
+                    const slot = header.querySelector('[data-brand-slot]'), word = header.querySelector('[data-wordmark]'), brand = header.querySelector('[aria-label="CodeMastery home"]');
+                    const r = n => n.getBoundingClientRect().toJSON(), style = getComputedStyle(word);
+                    const range = document.createRange(); range.selectNodeContents(word);
+                    const ink = range.getBoundingClientRect();
+                    return { slot: r(slot), brand: r(brand), word: r(word), ink: ink.toJSON(), compact: style.clip !== 'auto' || style.clipPath !== 'none',
+                        docWidth: document.documentElement.scrollWidth, viewport: innerWidth, nav: header.querySelectorAll('[data-nav-item]').length };
+                });
+                assert.equal(data.nav, 0); assert.equal(data.compact, scale === 2, 'wordmark compacts only when it genuinely cannot fit');
+                if (width === 390 && scale === 1) assert(data.slot.width >= data.brand.width - 1 && data.brand.width > data.slot.width / 2, 'brand fits all remaining space but cannot fit half of it');
+                assert(data.docWidth <= data.viewport + 1, 'no-navigation header remains contained');
+                await page.locator('header').screenshot({ path: path.join(dir, `header-empty-${width}-${scale}.png`) });
+                result.measurements.push({ name, ...data }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const preference of ['light', 'dark']) for (const forcedColors of engine === 'chromium' ? [false, true] : [false]) {
+            for (const caller of ['Course editor', 'Skills', 'wrapped Skills']) {
+                const name = `segmented focus ${caller} ${preference}${forcedColors ? ' forced colours' : ''}`;
+                if (flag('case') && !name.includes(flag('case'))) continue;
+                const wrapped = caller === 'wrapped Skills';
+                const context = await browser.newContext({ viewport: { width: wrapped ? 768 : 390, height: 1000 }, reducedMotion: 'reduce', forcedColors: forcedColors ? 'active' : 'none' });
+                try {
+                    await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+                    const page = await context.newPage(); page.setDefaultTimeout(6000);
+                    page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                    await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                    if (caller !== 'Course editor') {
+                        await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector('[aria-label="Course editor sections"] button[aria-pressed="true"]')?.textContent === 'Skills');
+                    }
+                    const group = page.getByRole('group', { name: caller === 'Course editor' ? 'Course editor sections' : 'Skill editor sections', exact: true });
+                    await group.waitFor();
+                    const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                    if (wrapped) {
+                        await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                        await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.querySelector('[aria-label="Skill editor sections"] button')).fontSize) === 30);
+                    }
+                    await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
+                    await page.evaluate(() => document.fonts.ready);
+                    assert(await group.evaluate((n, wrapped) => wrapped ? n.clientHeight > 44 : n.scrollWidth > n.clientWidth, wrapped), 'the intended wrapped or scrolling layout is exercised');
+                    await buttons.first().focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft');
+                    for (let i = 0; i < labels.length; i++) {
+                        if (i) await page.keyboard.press('ArrowRight');
+                        assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[i], 'keyboard focus belongs to the intended segment');
+                        const focus = await focusPaint(page, path.join(dir, `${name}-${i}.png`));
+                        const target = await buttons.nth(i).evaluate(n => {
+                            const r = n.getBoundingClientRect(), g = n.parentElement.getBoundingClientRect();
+                            return { label: n.textContent, box: r.toJSON(), port: g.toJSON(), scroll: n.parentElement.scrollLeft,
+                                contained: r.left - 4 >= g.left - 1 && r.right + 4 <= g.right + 1,
+                                edges: [[r.x + r.width / 2, r.y + 1], [r.x + r.width / 2, r.bottom - 1], [r.x + 1, r.y + r.height / 2], [r.right - 1, r.y + r.height / 2]]
+                                    .map(([x, y]) => ({ owned: n.contains(document.elementFromPoint(x, y)), owner: document.elementFromPoint(x, y)?.textContent })) };
+                        });
+                        assert(target.contained && target.edges.every(edge => edge.owned), `the focused target and its 4px paint clearance remain in the scrollport with cardinal-edge hit ownership: ${JSON.stringify(target)}`);
+                        result.measurements.push({ name, phase: i, focus });
+                    }
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels.at(-1));
+                    // A caller may focus its newly selected region; re-enter the group by keyboard.
+                    await buttons.last().focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
+                    result.measurements.push({ name, phase: 'last selected', focus: await focusPaint(page, path.join(dir, `${name}-selected.png`)) });
+                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'selection stays exclusive');
+                    await page.keyboard.press('Home');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
+                    result.measurements.push({ name, phase: 'Home recovery', focus: await focusPaint(page, path.join(dir, `${name}-home.png`)) });
+                    if (!wrapped) {
+                        const before = await group.evaluate(n => n.scrollLeft), label = await group.getAttribute('aria-label');
+                        await group.hover(); await page.mouse.wheel(120, 0);
+                        await page.waitForFunction(({ label, before }) => document.querySelector(`[aria-label="${label}"]`).scrollLeft > before, { label, before });
+                        await page.keyboard.press('End'); await page.keyboard.press('Home');
+                        result.measurements.push({ name, phase: 'keyboard recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel-recovery.png`)) });
+                        await buttons.first().click();
+                        await page.waitForFunction(label => [...document.querySelectorAll('[aria-label$="editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), labels[0]);
+                    }
+                    const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+                    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert(boxes[i].right <= boxes[j].x || boxes[j].right <= boxes[i].x || boxes[i].bottom <= boxes[j].y || boxes[j].bottom <= boxes[i].y, 'targets do not overlap');
+                    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scrolling stays contained');
+                    result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+                } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+                finally { await context.close(); }
+            }
+        }
+        // FE22-IR-06: each key starts from its own retained-focus reflow. A navigation
+        // correction must never mask a broken activation-only path.
+        const retainedCases = [
+            ...['light', 'dark'].flatMap(preference => ['End', 'Enter', 'Space'].map(key => ({ key, preference, geometry: 'resize' }))),
+            { key: 'Control+Space', preference: 'light', geometry: 'resize' },
+            { key: 'End', preference: 'light', geometry: 'wrapped-to-scroll' },
+            { key: 'Home', preference: 'light', geometry: 'deliberate-scroll' },
+            { key: 'Space', preference: 'light', geometry: 'pointer-to-keyboard' },
+        ];
+        for (const { key, preference, geometry } of retainedCases) {
+            const name = `segmented retained focus ${geometry} ${key} ${preference}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 768, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const requests = [];
+                await page.route('**/api/**', route => { requests.push(route.request().url()); return route.abort(); });
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                await page.getByRole('button', { name: 'Skills', exact: true }).click();
+                const group = page.getByRole('group', { name: 'Skill editor sections', exact: true });
+                await group.waitFor();
+                await page.waitForFunction(p => document.documentElement.dataset.colorScheme === p, preference);
+                await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button');
+                if (geometry === 'wrapped-to-scroll') {
+                    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').clientHeight > 44);
+                }
+                // Tab into the real roving group; no programmatic refocus after reflow.
+                await buttons.first().click(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Skill graph');
+                await page.keyboard.press('End');
+                if (key === 'Home') await page.keyboard.press('Home');
+                const retained = await page.evaluateHandle(() => document.activeElement);
+                const snapshot = () => group.evaluate(track => {
+                    const n = track.ownerDocument.activeElement, r = n.getBoundingClientRect(), port = track.getBoundingClientRect();
+                    return { label: n.textContent, pressed: n.getAttribute('aria-pressed'), box: r.toJSON(), port: port.toJSON(),
+                        scroll: track.scrollLeft, wrapped: track.clientHeight > r.height + 1, scrolling: track.scrollWidth > track.clientWidth,
+                        pageX: scrollX, pageY: scrollY, pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+                });
+                result.measurements.push({ name, phase: 'wide', ...(await snapshot()) });
+                await page.setViewportSize({ width: 390, height: 1000 });
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                assert(await retained.evaluate(n => n === document.activeElement && n.isConnected), 'resize retains the exact focused DOM element');
+                const narrowed = await snapshot();
+                assert(narrowed.scrolling && !narrowed.wrapped, 'actual narrowed single-row scrolling layout');
+                result.measurements.push({ name, phase: 'retained after resize', ...narrowed });
+                if (geometry === 'deliberate-scroll') {
+                    await group.hover(); await page.mouse.wheel(120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft > 0);
+                }
+                if (geometry === 'pointer-to-keyboard') {
+                    // Adaptive mode is partly visible; press its exposed area without locator auto-scrolling.
+                    await buttons.first().click();
+                    const b = await buttons.last().boundingBox(), port = await group.boundingBox();
+                    assert(b.x < port.x + port.width && b.x + b.width > port.x + port.width, 'pointer target really is partially visible');
+                    await group.evaluate(track => {
+                        window.__segmentEvents = [];
+                        for (const type of ['pointerdown', 'pointerup', 'click']) track.addEventListener(type, event => {
+                            window.__segmentEvents.push({ type, label: event.target.closest('button')?.textContent, scroll: track.scrollLeft });
+                        });
+                    });
+                    const before = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.move(Math.min(port.x + port.width - 6, b.x + b.width / 2), b.y + b.height / 2);
+                    await page.mouse.down();
+                    const down = await group.evaluate(n => n.scrollLeft);
+                    await page.mouse.up();
+                    const events = await page.evaluate(() => window.__segmentEvents);
+                    assert.equal(down, before, 'pointer-down does not reposition the target');
+                    assert.deepEqual(events.map(e => [e.type, e.label, e.scroll]), ['pointerdown', 'pointerup', 'click'].map(type => [type, 'Adaptive mode', before]), 'pointer event ownership and geometry stay stable');
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true');
+                    result.measurements.push({ name, phase: 'pointer activation', events });
+                }
+                await group.evaluate(track => {
+                    window.__segmentFocusEvents = 0; window.__segmentClicks = 0;
+                    track.addEventListener('focusin', () => window.__segmentFocusEvents++);
+                    track.addEventListener('click', () => window.__segmentClicks++);
+                });
+                const beforeKey = await snapshot();
+                if (geometry === 'resize') assert(
+                    beforeKey.box.x - 4 < beforeKey.port.x - 1 || beforeKey.box.right + 4 > beforeKey.port.right + 1,
+                    'pre-key retained target lacks the same 4px clearance required after recovery');
+                result.measurements.push({ name, phase: 'before key', ...beforeKey });
+                const owner = await page.evaluateHandle(() => document.activeElement);
+                await page.keyboard.press(key);
+                assert(await owner.evaluate(n => n === document.activeElement), 'same-item interaction retains exact focus ownership');
+                const after = await snapshot();
+                result.measurements.push({ name, phase: `after ${key}`, ...after });
+                result.measurements.push({ name, phase: 'paint', focus: await focusPaint(page, path.join(dir, `${name}.png`)) });
+                assert(after.box.left - 4 >= after.port.left - 1 && after.box.right + 4 <= after.port.right + 1,
+                    `retained focus interaction exposes complete target and 4px clearance: ${JSON.stringify(after)}`);
+                assert.equal(after.pageX, beforeKey.pageX, 'no horizontal document scrolling');
+                assert.equal(after.pageY, beforeKey.pageY, 'no vertical document scrolling');
+                assert(after.pageWidth <= after.viewport + 1, 'no document overflow');
+                if (key === 'End') await page.keyboard.press('Space'); // Original End -> Space reproduction.
+                const expected = key === 'Home' ? 'Skill graph' : 'Adaptive mode';
+                if (key !== 'Home') await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"] button:last-child').getAttribute('aria-pressed') === 'true');
+                assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1, 'exclusive selection');
+                assert.equal(await group.locator('button[aria-pressed="true"]').textContent(), expected);
+                assert(await owner.evaluate(n => n === document.activeElement), 'activation does not manufacture another focus event');
+                assert.equal(await page.evaluate(() => window.__segmentFocusEvents), 0, 'no blur/refocus workaround');
+                assert.equal(await page.evaluate(() => window.__segmentClicks), key === 'Home' ? 0 : 1, 'native activation dispatches exactly one click');
+                if (geometry === 'pointer-to-keyboard') {
+                    // A deliberate wheel away stays put until the next relevant key.
+                    await group.hover(); await page.mouse.wheel(-120, 0);
+                    await page.waitForFunction(() => document.querySelector('[aria-label="Skill editor sections"]').scrollLeft === 0);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(await group.evaluate(n => n.scrollLeft), 0, 'no forced snap-back after deliberate scroll');
+                    assert(await owner.evaluate(n => n === document.activeElement), 'wheel does not change focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'same-item recovery after wheel', focus: await focusPaint(page, path.join(dir, `${name}-wheel.png`)) });
+                    await page.keyboard.press('ArrowLeft');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Lesson mapping');
+                    await page.keyboard.press('ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Adaptive mode');
+                    result.measurements.push({ name, phase: 'focus-changing navigation', focus: await focusPaint(page, path.join(dir, `${name}-arrows.png`)) });
+                    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true', 'navigation does not select');
+                    await page.setViewportSize({ width: 768, height: 1000 });
+                    assert(await owner.evaluate(n => n === document.activeElement), 'narrow-to-wide retains focus');
+                    await page.keyboard.press('End');
+                    result.measurements.push({ name, phase: 'wide recovery', focus: await focusPaint(page, path.join(dir, `${name}-wide.png`)) });
+                }
+                assert.equal(requests.length, 0, 'preview remains isolated; exposure sends no API requests');
+                await owner.dispose(); await retained.dispose();
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const caller of ['FE21 filters', 'FE22 filters', 'horizontal ViewRail']) {
+            const name = `segmented shared caller ${caller}`;
+            if (flag('case') && !name.includes(flag('case'))) continue;
+            const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, reducedMotion: 'reduce' });
+            try {
+                const api = createApi(); api.state.role = 'Administrator'; api.state.restore = true;
+                const page = await context.newPage(); page.setDefaultTimeout(6000);
+                page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                const reads = [], writes = [], previewRequests = [], rail = caller === 'horizontal ViewRail';
+                const endpoint = caller === 'FE21 filters' ? '/api/admin/courses' : '/api/admin/content-reports';
+                await page.route('**/api/**', route => {
+                    const req = route.request(), url = new URL(req.url());
+                    if (rail) previewRequests.push(req.method() + ' ' + url.pathname);
+                    if (req.method() !== 'GET' && !url.pathname.startsWith('/api/auth/')) writes.push(req.method() + ' ' + url.pathname);
+                    if (url.pathname !== endpoint || rail) return api.handle(route);
+                    assert.equal(req.method(), 'GET'); reads.push(url.search);
+                    return route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+                });
+                const initial = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                await page.goto(new URL(rail ? '/preview?screen=mastery' : caller === 'FE21 filters' ? '/admin/courses' : '/admin/reports', baseUrl).href);
+                if (initial) await initial;
+                const group = page.getByRole('group', { name: rail ? 'Map view' : caller === 'FE21 filters' ? 'Publication' : 'Report status', exact: true });
+                await group.waitFor(); await page.evaluate(() => document.fonts.ready);
+                const buttons = group.getByRole('button'), labels = await buttons.allTextContents();
+                const initialSelected = await group.locator('button[aria-pressed="true"]').textContent();
+                await buttons.first().focus(); await page.keyboard.press('End'); await page.keyboard.press('Home');
+                const selected = () => group.locator('button[aria-pressed="true"]').textContent();
+                assert.equal(await selected(), initialSelected);
+                const baselineReads = reads.length;
+                for (const [index, key] of [[rail ? 0 : 1, 'Enter'], [rail ? 1 : 2, 'Space']]) {
+                    const before = reads.length;
+                    await page.keyboard.press(index === 0 ? 'Home' : index === 2 ? 'End' : rail ? 'End' : 'ArrowRight');
+                    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[index]);
+                    assert.equal(reads.length, before, 'focus navigation never sends a filter request');
+                    const response = rail ? null : page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
+                    await page.keyboard.press(key);
+                    if (response) await response;
+                    await page.waitForFunction(({ label, text }) => document.querySelector(`[aria-label="${label}"] button[aria-pressed="true"]`)?.textContent === text,
+                        { label: await group.getAttribute('aria-label'), text: labels[index] });
+                    if (!rail) {
+                        const status = caller === 'FE21 filters' ? ['all', 'published', 'hidden'][index] : ['open', 'resolved', 'dismissed'][index];
+                        assert.equal(reads.length, before + 1, 'one native activation sends exactly one authoritative filter request');
+                        assert.equal(new URLSearchParams(reads.at(-1)).get(caller === 'FE21 filters' ? 'publicationStatus' : 'status'), status);
+                    }
+                    await page.keyboard.press(key);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    assert.equal(reads.length, before + (rail ? 0 : 1), 'repeated activation retains exclusive selection without a duplicate request');
+                    assert.equal(await group.locator('button[aria-pressed="true"]').count(), 1);
+                    result.measurements.push({ name, phase: `${labels[index]} ${key}`, focus: await focusPaint(page, path.join(dir, `${name}-${index}.png`)) });
+                }
+                assert.equal(baselineReads, rail ? 0 : 1, 'actual production initial request or network-free preview');
+                if (rail) assert.deepEqual(previewRequests, [], 'complete preview journey makes no API request');
+                assert.deepEqual(writes, [], 'keyboard exposure does not mutate data');
+                const boxes = await buttons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+                assert(boxes.every(b => b.width >= 44 && b.height >= 44), 'shared caller targets remain at least 44x44');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'caller overflow stays contained');
+                result.measurements.push({ name, reads, boxes });
+                result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+            } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+            finally { await context.close(); }
+        }
+        for (const role of [null, 'Administrator', 'Learner', 'Instructor']) for (const width of [359, 360, 389, 390, 599, 600]) {
+            for (const scale of width === 360 ? [1, 2] : [1]) for (const count of role === 'Learner' && width === 360 ? [0, 100000] : [0]) {
+                const name = `header ${role || 'anonymous'} ${width}px ${scale * 100}% count=${count}`;
+                if (flag('case') && !name.includes(flag('case'))) continue;
+                const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+                try {
+                    const api = createApi(); api.state.role = role; api.state.restore = !!role;
+                    const page = await context.newPage();
+                    page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+                    await page.route('**/api/**', route => new URL(route.request().url()).pathname === '/api/me/notifications/unread-count'
+                        ? route.fulfill(ok({ unreadCount: count })) : api.handle(route));
+                    await page.goto(new URL('/courses', baseUrl).href);
+                    if (role) await page.locator('[data-account-menu]').waitFor(); else await page.locator('header').first().getByText('Sign in', { exact: true }).waitFor();
+                    await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
+                    // Initial React/theme insertion can follow the first visible action. Verify the text actually scaled.
+                    await page.waitForFunction(({ size, scale }) => Math.abs(Number.parseFloat(getComputedStyle(document.querySelector('header [data-wordmark]')).fontSize) - size * scale) < .1,
+                        { size: width < 390 ? 20 : width < 600 ? 22.5 : 25, scale });
+                    await page.evaluate(() => document.fonts.ready);
+                    // ResizeObserver/layout and the asynchronous badge settle before the geometry oracle.
+                    if (count) await page.locator('[data-wide-header-badge]').waitFor();
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const data = await page.locator('header').first().evaluate(header => {
+                        const rect = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+                        const word = header.querySelector('[data-wordmark]'), style = getComputedStyle(word), w = rect(word);
+                        const range = document.createRange(); range.selectNodeContents(word); const ink = range.getBoundingClientRect();
+                        const visible = w.width > 1 && w.height > 1 && style.clip === 'auto' && style.clipPath === 'none' && ink.width <= w.width + 1 && word.contains(document.elementFromPoint(ink.x + ink.width / 2, ink.y + ink.height / 2));
+                        const controls = [...header.querySelectorAll('a,button')].filter(n => n.getClientRects().length && n.getBoundingClientRect().width > 0).map(n => ({ name: n.getAttribute('aria-label') || n.textContent, ...rect(n) }));
+                        const badge = header.querySelector('[data-wide-header-badge] > span[aria-hidden]');
+                        return { viewport: innerWidth, document: document.documentElement.scrollWidth, header: rect(header), headerScroll: header.scrollWidth, wordmark: { visible, ...w }, controls, badge: badge ? rect(badge) : null };
+                    });
+                    result.measurements.push({ name, ...data });
+                    assert(data.document <= width + 1 && data.headerScroll <= width + 1, 'document/header contained');
+                    assert.equal(await page.getByRole('link', { name: 'CodeMastery home', exact: true }).count(), 1);
+                    for (const c of data.controls) {
+                        if (c.name !== 'Sign in') assert(c.width >= 44 && c.height >= 44, `${c.name} target >=44`);
+                        assert(c.x >= -0.5 && c.right <= width + 0.5 && c.y >= 0 && c.bottom <= data.header.bottom + 0.5, `${c.name} fully contained`);
+                        if (c.name.startsWith('Account menu')) assert(c.width >= 52 && c.height >= 52, 'mobile account >=52');
+                    }
+                    if (scale === 1 && !count && (width >= 390 || !role && width >= 360)) assert(data.wordmark.visible, 'required wordmark actually visible');
+                    if (!role && width === 360 && scale === 2) assert(!data.wordmark.visible, 'large anonymous text compacts only when the complete lockup cannot fit');
+                    if (width < 360 || count) assert(!data.wordmark.visible, 'existing compact lockup retained');
+                    if (args.includes('--fe18-composed') && role && role !== 'Administrator' && width < 390) assert(!data.wordmark.visible, 'FE18 bounded utility amendment retained');
+                    if (data.badge) { assert(data.badge.x >= 0 && data.badge.right <= width && data.badge.y >= 0, 'wide badge contained');
+                        for (const c of data.controls.filter(c => !c.name.startsWith('Notifications'))) assert(data.badge.right <= c.x || data.badge.x >= c.right || data.badge.bottom <= c.y || data.badge.y >= c.bottom, 'badge avoids neighboring targets'); }
+                    if ([360, 390, 599].includes(width) && role === 'Administrator') await page.locator('header').first().screenshot({ path: path.join(dir, `header-${width}-${scale}.png`) });
+                    if ((!role || role === 'Administrator') && width === 360 && scale === 2) {
+                        await page.evaluate(() => { document.documentElement.style.fontSize = '16px'; });
+                        await page.setViewportSize({ width: 390, height: 844 });
+                        await page.waitForFunction(() => { const n = document.querySelector('header [data-wordmark]'), s = getComputedStyle(n); return s.clip === 'auto' && s.clipPath === 'none' && n.getBoundingClientRect().width > 44; });
+                        result.measurements.push({ name: 'same-instance wordmark restored after text/viewport recovery', width: 390, scale: 1 });
+                    }
+                    result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+                } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); }
+                finally { await context.close(); }
+            }
+        }
+        const callerName = 'shared scrolling segments retain distinct caller hit areas';
+        if (!flag('case') || callerName.includes(flag('case'))) {
+            const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+            try {
+                const page = await context.newPage();
+                page.on('pageerror', error => result.pageErrors.push({ name: callerName, error: String(error) }));
+                await page.goto(new URL('/preview?screen=course-editor', baseUrl).href);
+                const skills = page.getByRole('button', { name: 'Skills', exact: true });
+                await skills.click();
+                await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Course editor sections"] button')].some(n => n.textContent === 'Skills' && n.getAttribute('aria-pressed') === 'true'));
+                assert.equal(await skills.getAttribute('aria-pressed'), 'true', 'Skills never dispatches the neighboring Assessments action');
+                for (const label of ['Skill graph', 'Lesson mapping', 'Adaptive mode']) {
+                    const button = page.getByRole('button', { name: label, exact: true });
+                    await button.click();
+                    await page.waitForFunction(label => [...document.querySelectorAll('[aria-label="Skill editor sections"] button')].some(n => n.textContent === label && n.getAttribute('aria-pressed') === 'true'), label);
+                    assert.equal(await button.getAttribute('aria-pressed'), 'true', `${label} selects itself`);
+                    const data = await button.evaluate(n => { const r = n.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(n); const text = range.getBoundingClientRect(); return { width: r.width, height: r.height, textInside: text.left >= r.left && text.right <= r.right, centerOwned: n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), pageWidth: document.documentElement.scrollWidth, viewport: innerWidth }; });
+                    assert(data.width >= 44 && data.height >= 44 && data.textInside && data.centerOwned && data.pageWidth <= data.viewport + 1, 'intrinsic segment width and contained track scrolling');
+                    result.measurements.push({ name: callerName, label, ...data });
+                }
+                result.passed.push(callerName); console.log(`PASS [${engine}] ${callerName}`);
+            } catch (error) { result.failed.push({ name: callerName, error: String(error) }); console.log(`FAIL [${engine}] ${callerName}: ${error}`); }
+            finally { await context.close(); }
+        }
+    } finally { await browser.close(); }
     return result;
 }

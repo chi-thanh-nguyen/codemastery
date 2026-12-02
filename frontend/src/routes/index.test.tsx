@@ -235,8 +235,14 @@ it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/cou
     expect(location.pathname).toBe(start);
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe(start);
 });
-it('shows a Learner home of active courses from the membership API only', async () => {
-    fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses' ? membershipPage() : page)));
+it('keeps active memberships visible while independently rendering approved FE33 empty states', async () => {
+    fetcher.mockImplementation((url: string) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/me/resume') return Promise.resolve(json({ position: null }));
+        if (path === '/api/me/recommendations') return Promise.resolve(json({ ...page, content: [], totalElements: 0, totalPages: 0 }));
+        if (path === '/api/me/course-progress') return Promise.resolve(json({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 }));
+        return Promise.resolve(json(path === '/api/me/courses' ? membershipPage() : page));
+    });
     await mount('/courses'); await login();
     expect([...host.querySelectorAll('header nav a')].map((link) => link.textContent)).toEqual(['Home', 'Catalogue', 'My courses']);
     await go('/home');
@@ -247,15 +253,17 @@ it('shows a Learner home of active courses from the membership API only', async 
     const list = host.querySelector('ul[aria-label="Your active courses"]')!;
     expect(list.textContent).toContain('Active course'); expect(list.textContent).toContain('Instructor · Instructor Demo');
     expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
-    // Resume, progress and recommendations have no contract yet, so their sections are absent.
-    expect(host.textContent).not.toMatch(/Continue learning|Up next|lessons ·|Resume/);
-    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
+    // Null resume is omitted, a successful null recommendation page has the specified empty slot.
+    expect(host.textContent).not.toMatch(/Continue learning|lessons ·|Resume/);
+    expect(host.textContent).toContain('Nothing needs your attention right now.');
+    expect(host.textContent).toContain('Your courses changed');
+    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/course-progress', '/api/me/resume', '/api/me/recommendations', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
 });
 it('links "See all N active courses" to My courses filtered by Active, which reads ?status= and keeps Joined as the default', async () => {
     // 25 active memberships: Home lists the first 20 and links to the rest.
     const statusOf = (url: string) => new URL(url).searchParams.get('status');
     fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/courses'
-        ? { ...membershipPage(), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
+        ? { ...membershipPage(), content: Array.from({ length: 20 }, (_, i) => ({ ...membershipPage().content[0], id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}` })), totalElements: statusOf(url) === 'active' ? 25 : 28, totalPages: 2 } : page)));
     await mount('/courses'); await login(); await go('/home');
     const more = [...host.querySelectorAll<HTMLAnchorElement>('main a')].find((link) => link.textContent === 'See all 25 active courses in My courses')!;
     expect(more.getAttribute('href')).toBe('/my-courses?status=active');
@@ -301,7 +309,8 @@ it('shows Learner home empty and retryable error states', async () => {
     });
     await mount('/courses'); await login(); await go('/home');
     expect(host.textContent).toContain("Couldn't load your courses");
-    fail = false; await click('Try again');
+    fail = false; const courses = host.querySelector('[aria-labelledby="home-courses"]')!;
+    await act(async () => [...courses.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Try again')!.click());
     expect(host.textContent).toContain("You haven't joined a course yet"); expect(host.querySelector('a[href="/courses"]')?.textContent).toBeTruthy();
 });
 describe('FE34 theme preference across routes and the session', () => {
@@ -831,7 +840,7 @@ describe('FE32 Instructor navigation and parent-aware active section (CT16.route
     it('shows Teaching and Catalogue for Instructors and keeps Teaching active across /teach subroutes', async () => {
         await mount('/courses');
         await login('Teacher', 'Instructor');
-        expect([...host.querySelectorAll('header nav a')].map((link) => link.textContent)).toEqual(['Teaching', 'Grading', 'Catalogue']);
+        expect([...host.querySelectorAll('header nav a')].map((link) => link.textContent)).toEqual(['Teaching', 'Grading', 'Learners', 'Catalogue']);
         await go('/teach');
         expect(host.querySelector('main h1')?.textContent).toBe('Teaching');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Teaching');
@@ -884,7 +893,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect(items.some(({ href }) => href === '/notifications')).toBe(false);
     });
     it.each([
-        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Catalogue']], ['Administrator', ['Catalogue']],
+        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Courses', 'Reports', 'Catalogue']],
     ] as const)('filters %s against the actual delivered route tree', (role, labels) => {
         expect(roleNavigation(role).map(({ label }) => label)).toEqual(labels);
         expect(notificationsAvailable(role)).toBe(role !== 'Administrator');
@@ -928,14 +937,14 @@ describe('FE32 complete model and actual route activation', () => {
     });
     it('never leaks an active item to another role or highlights an inactive feature', () => {
         for (const role of ['Learner', 'Administrator'] as const) expect(currentSection('/teach/courses/one', role)).toBeUndefined();
-        expect(currentSection('/courses/one/learn', 'Learner')).toBeUndefined();
+        expect(currentSection('/courses/one/learn', 'Learner')).toBe('/my-courses');
         expect(currentSection('/teach/grading', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/teach/grading/one', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/admin', 'Administrator')).toBeUndefined();
         expect(currentSection('/courses/one')).toBe('/courses');
         expect(currentSection('/home')).toBeUndefined();
     });
-    it.each(['/admin', '/admin/users', '/admin/courses', '/admin/reports', '/admin/audit', '/teach/learners', '/teach/courses/one/learners'])
+    it.each(['/admin', '/admin/users', '/admin/audit'])
     ('leaves inactive %s unregistered for anonymous visitors and every authenticated role', async (path) => {
         await mount(path);
         expect(location.pathname).toBe(path); expect(host.querySelector('main h1')?.textContent).toBe('Page not found');
@@ -950,10 +959,10 @@ describe('FE32 complete model and actual route activation', () => {
         expect(host.querySelector('header nav [aria-current]')?.textContent).toBe('Home');
         await login('B', 'Instructor');
         expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
-        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Teaching', 'Grading', 'Catalogue']);
+        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Teaching', 'Grading', 'Learners', 'Catalogue']);
         expect(host.querySelector('header nav [aria-current]')).toBeNull();
         await login('C', 'Administrator');
-        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Catalogue']);
+        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Courses', 'Reports', 'Catalogue']);
         expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/courses');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('a pending Profile return wins once for %s sign-in', async (role) => {
@@ -1013,7 +1022,7 @@ describe('FE32 registered role guard composition (test-only Administrator screen
 
 
 describe('FE32 role groups cover every delivered Instructor screen', () => {
-    it.each(['/teach', '/teach/courses/new', '/teach/courses/one', '/teach/courses/one/content', '/teach/courses/one/skills',
+    it.each(['/teach/learners', '/teach/courses/one/learners', '/teach/courses/one/learners/two', '/teach', '/teach/courses/new', '/teach/courses/one', '/teach/courses/one/content', '/teach/courses/one/skills',
         '/teach/courses/one/assessments', '/teach/courses/one/settings', '/teach/courses/one/quizzes/one', '/teach/courses/one/assignments/one'])
     ('denies both other roles on %s before any feature request', async (path) => {
         await mount('/courses');
@@ -1182,4 +1191,288 @@ describe('FE11 production activation', () => {
         expect(host.querySelector('main h1')?.textContent).toBe('Production assignment');expect(host.querySelector('strong')?.textContent).toBe('Actual decoded instructions');expect(document.activeElement).toBe(host.querySelector('main h1'));
     });
     it('invalid assignment UUID causes no production assignment request',async()=>{await mount('/login');await login();fetcher.mockClear();await go(`/courses/${id}/assignments/bad`);expect(host.textContent).toContain('Invalid assignment link.');expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/assignments/'))).toBe(false);});
+});
+
+it.each(['/courses/one/learn','/courses/one/lessons/two'])('activates FE08 production destination %s only for Learners',path=>{
+    expect(isDestinationLive(path,'Learner')).toBe(true);
+    expect(isDestinationLive(path,'Instructor')).toBe(false);
+    expect(isDestinationLive(path,'Administrator')).toBe(false);
+    expect(isDestinationLive(path)).toBe(false);
+    expect(currentSection(path,'Learner')).toBe('/my-courses');
+});
+
+
+describe('FE22 production Administrator moderation activation', () => {
+    const reports = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+    it('activates Reports alongside Courses, highlights it and leaves the Administrator start page on Catalogue', async () => {
+        await mount('/courses'); await login('Admin', 'Administrator');
+        fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/admin/content-reports' ? reports : page)));
+        await go('/admin/reports');
+        expect(host.querySelector('main h1')?.textContent).toBe('Content reports');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Reports');
+        expect(roleStartPath('Administrator')).toBe('/courses');
+        expect(WORKSPACE_ROUTES.filter(route => route.id === 'administrator')).toHaveLength(1);
+        expect(currentSection('/ADMIN/REPORTS/?status=open', 'Administrator')).toBe('/admin/reports');
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/admin/content-reports')).toBe(true);
+    });
+    it('redirects anonymous report entry to Sign in before mounting feature requests', async () => {
+        await mount('/admin/reports'); expect(location.pathname).toBe('/login');
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+    });
+    it.each(['Learner', 'Instructor'])('denies %s before issuing moderation requests', async role => {
+        await mount('/courses'); await login('Other', role); fetcher.mockClear(); await go('/admin/reports');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.querySelector('header a[href="/admin/reports"]')).toBeNull();
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+    });
+});
+
+// FE21 and FE22 bind one Administrator group; unfinished Administrator screens stay inactive.
+describe('FE21 production Administrator Courses route', () => {
+    const adminCourse = { courseId: id, title: 'Server administration row', publicationStatus: 'published', instructorId: id, instructorDisplayName: null };
+    function coursesResponse() {
+        const original = fetcher.getMockImplementation()! as (url: string, init?: RequestInit) => Promise<Response>;
+        fetcher.mockImplementation((url: string, init?: RequestInit) => new URL(url).pathname === '/api/admin/courses'
+            ? Promise.resolve(json({ content: [adminCourse], page: 0, size: 20, totalElements: 1, totalPages: 1 })) : original(url, init));
+    }
+    it('anonymous direct entry goes to login without protected requests', async () => {
+        await mount('/admin/courses'); expect(location.pathname).toBe('/login'); expect(fetcher).not.toHaveBeenCalled();
+    });
+    it.each(['Learner', 'Instructor'])('denies %s before mounting FE21 or requesting courses', async role => {
+        await mount('/login'); await login('Other role', role); fetcher.mockClear(); await go('/admin/courses');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+    });
+    it('loads server rows, highlights Courses and keeps Administrator start at catalogue', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); coursesResponse(); fetcher.mockClear(); await go('/admin/courses');
+        expect(host.textContent).toContain('Server administration row'); expect(host.textContent).toContain('Name unavailable'); expect(host.textContent).not.toContain('Enrolments');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Courses'); expect(document.activeElement).toBe(host.querySelector('main h1'));
+        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']); expect(roleStartPath('Administrator')).toBe('/courses');
+        for (const path of ['/admin', '/admin/users', '/admin/audit']) expect(isDestinationLive(path, 'Administrator')).toBe(false);
+        expect(currentSection('/ADMIN/COURSES/?page=1#top', 'Administrator')).toBe('/admin/courses');
+        expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/admin/courses']);
+    });
+    it('restores before admitting the protected feature and clears its rows on session replacement', async () => {
+        let restore!: (value: Response) => void;
+        const restoring = new Promise<Response>(resolve => { restore = resolve; });
+        const original = fetcher.getMockImplementation()! as (url: string, init?: RequestInit) => Promise<Response>;
+        fetcher.mockImplementation((url: string, init?: RequestInit) => new URL(url).pathname === '/api/auth/refresh' ? restoring : original(url, init)); coursesResponse();
+        window.history.replaceState(null, '', '/admin/courses');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        expect(host.textContent).toContain('Restoring your session'); expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/admin/courses')).toBe(false);
+        await act(async () => restore(json(loginResponse('Restored Admin', 'Administrator')))); expect(host.textContent).toContain('Server administration row');
+        await login('Replaced role', 'Learner'); expect(host.textContent).not.toContain('Server administration row'); expect(host.textContent).toContain("You don't have access to this page");
+    });
+    it('a protected 401 ends the current session and removes private rows', async () => {
+        await mount('/login'); await login('Admin', 'Administrator'); fetcher.mockResolvedValueOnce(json({}, 401)); await go('/admin/courses');
+        expect(auth.isAuthenticated).toBe(false); expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain('Server administration row');
+    });
+});
+
+it('FE21/FE22 composition keeps the delivered sibling unique without another role group or navigation registry', () => {
+    const routes: RouteObject[] = WORKSPACE_ROUTES.map(route => route.id === 'administrator' && route.index !== true
+        ? { ...route, children: route.children!.some(child => child.id === 'admin-reports') ? route.children
+            : [...route.children!, { id: 'admin-reports', path: ROUTE_PATHS.ADMIN_REPORTS }] } : route);
+    expect(routes.filter(route => route.id === 'administrator')).toHaveLength(1);
+    const adminChildren = routes.find(route => route.id === 'administrator')!.children!;
+    expect(adminChildren.filter(route => route.id === 'admin-reports')).toHaveLength(1);
+    expect(new Set(adminChildren.map(route => route.id)).size).toBe(adminChildren.length);
+    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']);
+    expect(currentSection('/admin/reports', 'Administrator', routes)).toBe('/admin/reports');
+    for (const role of ['Learner', 'Instructor'] as const) expect(isDestinationLive('/admin/reports', role, routes)).toBe(false);
+    expect(isDestinationLive('/admin/reports', 'Administrator')).toBe(true);
+});
+
+// FE10 actual production composition: the Focus shell retains Learner guards and session ownership.
+describe('FE10 production routing', () => {
+    const quiz='00000000-0000-4000-8000-000000000002', attempt='00000000-0000-4000-8000-000000000003', question='00000000-0000-4000-8000-000000000004';
+    const path=`/courses/${id}/quizzes/${quiz}/attempt?attemptId=${attempt}`;
+    const active={courseId:id,quizId:quiz,attemptId:attempt,attemptNumber:1,startedAt:'2026-10-25T10:00:00Z',expiresAt:'2026-10-25T10:05:00Z',status:'active',questions:[{questionId:question,position:1,prompt:'Production question',kind:'single_choice',options:['A','B'],selectedOptions:[false,false]}]};
+    it('mounts the exact decoded attempt with Focus Theme, no primary navigation, no start, and discards on logout',async()=>{
+        await mount('/courses');await login();
+        fetcher.mockImplementation(async(url:string)=>new URL(url).pathname.endsWith(`/attempts/${attempt}`)?json(active):json({unreadCount:0}));
+        await go(path);expect(host.textContent).toContain('Production question');expect(host.querySelector('header [aria-label="Leave quiz"]')).not.toBeNull();expect(host.querySelector('[aria-label="Primary navigation"]')).toBeNull();
+        expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // sign-in only
+        await act(async()=>auth.logout());expect(host.textContent).not.toContain('Production question');expect(location.pathname).toBe('/login');
+    });
+    it.each(['Instructor','Administrator'])('refuses %s before any Quiz request',async role=>{
+        await mount('/courses');await login('Other role',role);fetcher.mockClear();await go(path);expect(host.textContent).toContain("You don't have access to this page");expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/attempts'))).toBe(false);
+    });
+    it('anonymous entry cannot read or start an attempt',async()=>{await mount(path);expect(location.pathname).toBe('/login');expect(fetcher).not.toHaveBeenCalled();});
+    it.each(['none', 'pointer', 'keyboard', 'dialog', 'query', 'route', 'session', 'hidden', 'blur'] as const)('delayed Focus main heading respects %s cancellation', async cancellation => {
+        await mount('/courses'); await login();
+        let release!: () => void; const pending = new Promise<void>(resolve => { release = resolve; });
+        fetcher.mockImplementation(async (url: string) => {
+            if (new URL(url).pathname.endsWith(`/attempts/${attempt}`)) { await pending; return json(active); }
+            return json({ unreadCount: 0 });
+        });
+        await go(path); expect(host.querySelectorAll('main')).toHaveLength(1); expect(host.querySelector('main h1')).toBeNull();
+        if (cancellation === 'pointer') document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        if (cancellation === 'keyboard') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        if (cancellation === 'dialog') { const dialog = document.createElement('button'); dialog.textContent = 'Dialog action'; host.append(dialog); dialog.focus(); }
+        if (cancellation === 'query') await go(path + '&view=1');
+        if (cancellation === 'route') await go('/courses');
+        if (cancellation === 'session') await act(async () => auth.logout());
+        if (cancellation === 'hidden') { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange')); }
+        if (cancellation === 'blur') window.dispatchEvent(new Event('blur'));
+        await act(async () => release());
+        const heading = host.querySelector<HTMLElement>('main h1');
+        if (cancellation === 'none') { expect(heading?.textContent).toBe('Quiz Attempt 1'); expect(document.activeElement).toBe(heading); }
+        else if (cancellation === 'route' || cancellation === 'session') expect(host.textContent).not.toContain('Production question');
+        else { expect(host.textContent).toContain('Production question'); expect(heading?.textContent).toBe('Quiz Attempt 1'); expect(document.activeElement).not.toBe(heading); }
+    });
+    it.each(['none', 'keyboard', 'query', 'query before history', 'session', 'same-user replacement', 'hash'] as const)('internal attempt identity resolution preserves only uncancelled heading intent: %s', async cancellation => {
+        await mount('/courses'); await login();
+        let releaseHistory!: () => void, releaseAttempt!: () => void;
+        const history = new Promise<void>(resolve => { releaseHistory = resolve; });
+        const attemptRead = new Promise<void>(resolve => { releaseAttempt = resolve; });
+        fetcher.mockImplementation(async (url: string) => {
+            const pathname = new URL(url).pathname;
+            if (pathname.endsWith(`/quizzes/${quiz}/attempts`)) { await history; return json({ content: [{ ...active, questions: undefined, submittedAt: null, scorePercentage: null }], page: 0, size: 1, totalElements: 1, totalPages: 1 }); }
+            if (pathname.endsWith(`/attempts/${attempt}`)) { await attemptRead; return json(active); }
+            return json({ unreadCount: 0 });
+        });
+        await go(path.split('?')[0] + (cancellation === 'hash' ? '?keep=1#question' : '')); expect(host.querySelector('main h1')).toBeNull();
+        if (cancellation === 'query before history') await go(path.split('?')[0] + '?view=1');
+        if (cancellation === 'same-user replacement') await login('Same account replacement');
+        if (cancellation === 'keyboard') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        if (cancellation === 'session') await act(async () => auth.logout());
+        await act(async () => releaseHistory());
+        if (cancellation === 'query') await go(path + '&view=1');
+        await act(async () => releaseAttempt());
+        const heading = host.querySelector<HTMLElement>('main h1');
+        if (cancellation === 'session') { expect(location.pathname).toBe('/login'); expect(host.textContent).not.toContain('Production question'); }
+        else { expect(host.textContent).toContain('Production question'); expect(heading?.textContent).toBe('Quiz Attempt 1');
+            if (cancellation === 'none' || cancellation === 'hash') expect(document.activeElement).toBe(heading); else expect(document.activeElement).not.toBe(heading);
+            if (cancellation === 'hash') { expect(location.hash).toBe('#question'); expect(new URLSearchParams(location.search).get('keep')).toBe('1'); } }
+    });
+    it('real App preferences expose exactly one usable Focus Theme control without mutating the attempt', async () => {
+        window.history.replaceState(null, '', '/login');
+        await act(async () => root.render(<App />)); await formLogin();
+        fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (new URL(url).pathname.endsWith(`/attempts/${attempt}/answers`)) return json({ ...active, questions: [{ ...active.questions[0], selectedOptions: [true, false] }] });
+            return new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? json(active) : json({ unreadCount: 0 });
+        });
+        await act(async () => { window.history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+        const answer = host.querySelector<HTMLInputElement>('input[type="radio"]')!;
+        await act(async () => answer.click()); await act(async () => vi.advanceTimersByTimeAsync(1000));
+        const before = fetcher.mock.calls.length, currentPath = location.href;
+        const themeButtons = host.querySelectorAll<HTMLButtonElement>('header button[aria-label^="Theme:"]');
+        expect(themeButtons).toHaveLength(1);
+        await act(async () => themeButtons[0].click());
+        const dark = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(node => node.textContent?.startsWith('Dark'))!;
+        expect(dark).toBeTruthy(); await act(async () => dark.click());
+        expect(localStorage.getItem('codemastery.theme')).toBe('dark'); expect(location.href).toBe(currentPath);
+        expect(answer.checked).toBe(true); expect(fetcher).toHaveBeenCalledTimes(before);
+        // Moving the clock to the original deadline proves Theme did not extend/reset it.
+        await act(async () => vi.advanceTimersByTimeAsync(299000));
+        expect(answer.disabled).toBe(true); expect(host.textContent).toContain('Time is up.');
+        expect(fetcher).toHaveBeenCalledTimes(before);
+    });
+    it.each([403, 404])('Focus error %s retains one main landmark and focuses its actual recovery heading', async status => {
+        await mount('/courses'); await login();
+        fetcher.mockImplementation(async (url: string) => new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? json({}, status) : json({ unreadCount: 0 }));
+        await go(path);
+        expect(host.querySelectorAll('main')).toHaveLength(1);
+        const heading = host.querySelector('main h1');
+        expect(heading?.textContent).toBe(status === 403 ? 'Access denied' : 'Attempt not available');
+        expect(document.activeElement).toBe(heading);
+    });
+    it.each(['Learner', 'Instructor', 'Administrator'])('direct Focus entry restores %s and focuses only its admitted or denied heading', async role => {
+        let restore!: (response: Response) => void, read!: (response: Response) => void;
+        const restoring = new Promise<Response>(resolve => { restore = resolve; }), reading = new Promise<Response>(resolve => { read = resolve; });
+        fetcher.mockImplementation(async (url: string) => new URL(url).pathname === '/api/auth/refresh' ? restoring
+            : new URL(url).pathname.endsWith(`/attempts/${attempt}`) ? reading : json({ unreadCount: 0 }));
+        window.history.replaceState(null, '', path);
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider refreshSessions><Probe /><AppRouter /></AuthProvider></BrowserRouter></ThemeProvider>));
+        const main = host.querySelector('main'); expect(main).not.toBeNull();
+        await act(async () => restore(json(loginResponse('Restored account', role))));
+        if (role === 'Learner') {
+            expect(host.querySelector('main')).toBe(main);
+            await act(async () => read(json(active)));
+        } else {
+            expect(host.textContent).toContain("You don't have access to this page");
+            expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.includes('/attempts/'))).toBe(false);
+        }
+        expect(document.activeElement).toBe(host.querySelector('main h1'));
+    });
+});
+it('FE10 malformed result identity is contained locally without an operation dispatch',async()=>{await mount('/courses');await login();fetcher.mockClear();await go(`/courses/${id}/attempts/not-a-uuid?quizId=${id}`);expect(host.textContent).toContain("We can't show this result from this link");expect(fetcher.mock.calls.some(([url])=>new URL(url).pathname.includes('/attempts/'))).toBe(false);});
+
+describe('FE12 production Mastery Map and FE09 diagnostic activation', () => {
+    const lessonId = '00000000-0000-4000-8000-000000000031', skillId = '00000000-0000-4000-8000-000000000041';
+    const mapPath = `/courses/${id}/mastery`, diagnosticPath = `/courses/${id}/diagnostic`;
+    function masteryResponses(placementOffered = false) {
+        fetcher.mockImplementation((url: string) => {
+            const path = new URL(url).pathname;
+            if (path === `/api/courses/${id}/mastery-map`) return Promise.resolve(json({ courseId: id, learnerId: id, adaptiveEnabled: true, skills: [{ id: skillId, name: 'Production loops', description: null, state: 'weak', prerequisiteSkillIds: [], relatedLessonIds: [lessonId], latestScore: 40, latestAssessedAt: '2026-10-24T10:00:00Z' }] }));
+            if (path === `/api/courses/${id}/adaptive-guidance`) return Promise.resolve(json({ courseId: id, adaptiveEnabled: true, placementOffered, placementQuizId: placementOffered ? skillId : null, currentRecommendation: null, lessons: [{ lessonId, unmasteredPrerequisiteSkillIds: [] }] }));
+            if (path === `/api/courses/${id}/progress`) return Promise.resolve(json({ courseId: id, title: 'Course details', membershipStatus: 'active', completedLessons: 0, totalLessons: 1, progressPercentage: 0, isComplete: false, nextLessonId: lessonId, lessons: [{ lessonId, completed: false, masterySkipped: false }] }));
+            if (path === `/api/courses/${id}/quizzes/${skillId}/attempts`) return Promise.resolve(json({ content: [], page: 0, size: 1, totalElements: 0, totalPages: 0 }));
+            if (path === `/api/courses/${id}`) return Promise.resolve(json({ ...detail, syllabus: [{ id, title: 'Chapter', position: 1, lessons: [{ id: lessonId, title: 'Production lesson', position: 1 }] }] }));
+            if (path === '/api/me/notifications/unread-count') return Promise.resolve(json({ unreadCount: 0 }));
+            return Promise.resolve(json(page));
+        });
+    }
+    const requested = () => fetcher.mock.calls.map(([url]) => new URL(url).pathname);
+    it.each([mapPath, diagnosticPath])('anonymous direct entry %s requires login without a protected read', async (path) => {
+        await mount(path); expect(location.pathname).toBe('/login'); expect(requested().some((p) => p.includes('mastery-map') || p.includes('adaptive-guidance'))).toBe(false);
+    });
+    it.each(['Instructor', 'Administrator'])('excludes %s from S14 and S9 without adaptive reads', async (role) => {
+        await mount('/login'); await login('Other role', role); fetcher.mockClear();
+        for (const path of [mapPath, diagnosticPath]) { await go(path); expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page"); }
+        expect(requested().some((p) => p.includes('mastery-map') || p.includes('adaptive-guidance'))).toBe(false);
+    });
+    it('a Learner reaches the decoded live map under My courses with heading focus, and the diagnostic offer opens live S9', async () => {
+        await mount('/login'); await login(); masteryResponses(true); await go(mapPath);
+        for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+        expect(host.querySelector('main h1')?.textContent).toBe('Mastery Map'); expect(document.activeElement).toBe(host.querySelector('main h1'));
+        expect(host.textContent).toContain('Production loops'); expect(host.textContent).toContain('Mastery states reflect the latest submitted quiz evidence for each skill.');
+        expect(currentSection(mapPath, 'Learner')).toBe('/my-courses'); expect(currentSection(diagnosticPath, 'Learner')).toBe('/my-courses');
+        await click('Start diagnostic'); for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+        expect(location.pathname).toBe(diagnosticPath); expect(host.querySelector('main h1')?.textContent).toBe('Placement diagnostic');
+        expect(requested()).toContain(`/api/courses/${id}/quizzes/${skillId}/attempts`); expect(fetcher.mock.calls.filter(([url, init]) => new URL(url).pathname.includes('/quizzes/') && (init as RequestInit | undefined)?.method !== 'GET')).toEqual([]);
+    });
+});
+
+describe('FE09 live route composition',()=>{
+    const first='00000000-0000-4000-8000-000000000051',second='00000000-0000-4000-8000-000000000052',skill='00000000-0000-4000-8000-000000000053',quiz='00000000-0000-4000-8000-000000000054';
+    let offered:boolean,enabled:boolean,mapEnabled:boolean,historyReads:number;
+    function install(){fetcher.mockImplementation(async(url:string,init:RequestInit={})=>{
+        const u=new URL(url),p=u.pathname;
+        if(p==='/api/me/notifications/unread-count')return json({unreadCount:0});
+        if(p===`/api/courses/${id}`)return json({...detail,syllabus:[{id,title:'Chapter',position:1,lessons:[{id:first,title:'First canonical',position:1},{id:second,title:'Second target',position:2}]}]});
+        if(p===`/api/courses/${id}/progress`)return json({courseId:id,title:course.title,membershipStatus:'active',completedLessons:0,totalLessons:2,progressPercentage:0,isComplete:false,nextLessonId:first,lessons:[first,second].map(lessonId=>({lessonId,completed:false,masterySkipped:false}))});
+        if(p===`/api/courses/${id}/resume`)return json({courseId:id,resumeLessonId:second,nextLessonId:second});
+        if(p===`/api/courses/${id}/mastery-map`)return json({courseId:id,learnerId:id,adaptiveEnabled:mapEnabled,skills:[{id:skill,name:'Server skill',description:null,state:offered?'unknown':'learning',prerequisiteSkillIds:[],relatedLessonIds:[first,second],latestScore:offered?null:65,latestAssessedAt:offered?null:'2026-10-24T10:00:00Z'}]});
+        if(p===`/api/courses/${id}/adaptive-guidance`)return json({courseId:id,adaptiveEnabled:enabled,placementOffered:enabled&&offered,placementQuizId:enabled&&offered?quiz:null,currentRecommendation:enabled&&!offered?{type:'continue',targetLessonId:second,reason:'Server guidance verbatim',recommendedAt:'2026-10-24T10:00:00Z',targetCompleted:false}:null,lessons:[first,second].map(lessonId=>({lessonId,unmasteredPrerequisiteSkillIds:[]}))});
+        if(p.endsWith('/practice-recommendation'))return json({courseId:id,lessonId:p.split('/').at(-2),adaptiveEnabled:enabled,recommendation:enabled&&!offered?{quizId:quiz,quizTitle:'Server practice',difficulty:'medium',targetDifficulty:'medium',fallback:false,skillId:skill,skillName:'Server skill',skillState:'learning',reason:'Verbatim practice'}:null});
+        if(p===`/api/courses/${id}/lessons/${first}`)return json({id:first,courseId:id,chapterId:id,title:'First canonical',contentMarkdown:'Actual production reader',materials:[]});
+        if(p===`/api/courses/${id}/quizzes/${quiz}/attempts`&&init.method==='GET'){historyReads++;expect(u.searchParams.get('page')).toBe('0');expect(u.searchParams.get('size')).toBe('1');return json({content:[],page:0,size:1,totalElements:0,totalPages:0});}
+        return json({},404);
+    });}
+    beforeEach(()=>{offered=false;enabled=true;mapEnabled=true;historyReads=0;});
+    it('S7 reads guidance once through route composition and practice for its visible target, preserving native hrefs',async()=>{
+        await mount('/courses');await login();install();await go(`/courses/${id}/learn`);
+        expect(host.textContent).toContain('Server guidance verbatim');expect(host.textContent).toContain('Server practice');
+        expect(host.querySelector('a[href$="/quizzes/'+quiz+'"]')?.textContent).toContain('Start practice');expect(host.querySelector('a[href$="/mastery"]')).not.toBeNull();
+        const links=[...host.querySelectorAll<HTMLAnchorElement>('a')];const practice=links.find(a=>a.textContent?.includes('Start practice'))!;
+        const before=location.pathname;let native=true;await act(async()=>{native=practice.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));});expect(native).toBe(true);expect(location.pathname).toBe(before);
+        expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/adaptive-guidance'))).toHaveLength(1);
+        expect(fetcher.mock.calls.filter(([url])=>new URL(url).pathname.endsWith('/practice-recommendation')).at(-1)![0]).toContain(`/lessons/${second}/`);
+        expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1); // Only the explicit login.
+    });
+    it('S7 placement Skip follows progress canonical next, saves no preference and offers again on a later visit',async()=>{
+        await mount('/courses');await login();offered=true;install();await go(`/courses/${id}/learn`);
+        expect(host.querySelector('a[href$="/diagnostic"]')?.textContent).toBe('Start diagnostic');
+        const skip=[...host.querySelectorAll<HTMLAnchorElement>('a')].find(a=>a.textContent==='Skip and start from the beginning')!;expect(skip.getAttribute('href')).toBe(`/courses/${id}/lessons/${first}`);
+        const storage=[localStorage.length,sessionStorage.length];fetcher.mockClear();await act(async()=>skip.click());expect(location.pathname).toBe(`/courses/${id}/lessons/${first}`);expect(host.textContent).toContain('Actual production reader');
+        expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);expect([localStorage.length,sessionStorage.length]).toEqual(storage);
+        await go(`/courses/${id}/learn`);expect(host.textContent).toContain('Take a short placement diagnostic');await click('Start diagnostic');expect(location.pathname).toBe(`/courses/${id}/diagnostic`);expect(historyReads).toBe(1);
+        expect(fetcher.mock.calls.some(([,init])=>init?.method==='POST')).toBe(false);
+    });
+    it('mixed adaptive flags fail advisory composition without preventing canonical course access',async()=>{
+        await mount('/courses');await login();mapEnabled=false;install();await go(`/courses/${id}/learn`);
+        expect(host.textContent).toContain('First canonical');expect(host.textContent).toContain("Couldn't load course skills");expect(host.textContent).not.toContain('Server guidance verbatim');expect(host.textContent).not.toContain('Server practice');
+    });
 });

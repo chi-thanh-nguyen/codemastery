@@ -52,7 +52,7 @@ export interface PageHeaderProps {
 
 function CrumbLink({ crumb, children }: { crumb: Crumb; children: ReactNode }) {
     return <Link href={crumb.href ?? '#'} onClick={(event: MouseEvent) => { if (!crumb.onClick || (crumb.href && !isPlainClick(event))) return; event.preventDefault(); crumb.onClick(); }}
-        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 32, '&:hover': { color: 'text.primary' } }}>{children}</Link>;
+        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 44, maxWidth:'100%', overflowWrap:'anywhere', '& > svg':{flexShrink:0}, '&:hover': { color: 'text.primary' } }}>{children}</Link>;
 }
 
 /** Title row: h1 (route focus target), description, actions, search (DESIGN.md › Page header). */

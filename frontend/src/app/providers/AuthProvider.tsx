@@ -13,6 +13,8 @@ export interface AuthContextValue {
     readonly user: PublicUser | null;
     readonly isAuthenticated: boolean;
     readonly generation: number;
+    /** Session lifetime only; lets document-memory consumers purge private state synchronously. */
+    readonly sessionSignal?: AbortSignal;
     /**
      * True while the provider restores a session from the HttpOnly refresh cookie (ADR014 §7).
      * Route guards wait instead of redirecting; it never authorizes anything.
@@ -212,7 +214,9 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         alive.current = true;
         const unbind = bindAuthSession({
             capture: () => { expire(); return eligible(); }, isCurrent,
-            invalidate: (value) => { if (isCurrent(value)) clear(); },
+            invalidate: (value, accessToken) => {
+                if (isCurrent(value) && session.current?.accessToken === accessToken) clear();
+            },
         });
         return () => {
             unbind(); alive.current = false;
@@ -326,6 +330,7 @@ export function AuthProvider({ children, refreshSessions = false, restoreOnLoad 
         get user() { return eligible()?.user ?? null; },
         get isAuthenticated() { return !!eligible(); },
         get generation() { return generation.current; },
+        get sessionSignal() { return eligible()?.signal; },
         restoring,
         get startPath() { return returnPath.current ?? roleStartPath(eligible()?.user.role); },
         login, register, logout, isCurrent,

@@ -55,4 +55,25 @@ public interface LearnerSkillMasteryJpaRepository extends Repository<LearnerSkil
             + "WHERE user_id = :userId AND skill_id IN (:skillIds)",
             nativeQuery = true)
     List<Object[]> findStates(@Param("userId") UUID userId, @Param("skillIds") Collection<UUID> skillIds);
+
+    /**
+     * Returns whether any row in {@code learner_skill_masteries} references a skill in
+     * {@code skillIds}. Queries only {@code skill_id}, staying within CT17-P6 r8's
+     * {@code SELECT (user_id, skill_id, state)} grant.
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM public.learner_skill_masteries WHERE skill_id IN (:skillIds))",
+            nativeQuery = true)
+    boolean existsAnyForSkills(@Param("skillIds") Collection<UUID> skillIds);
+
+     /**
+     * Bulk column projection of stored {@code (user_id, skill_id, state)} rows for multiple learners
+     * and skills, bound as typed arrays to avoid cohort/graph-size parameter expansion.
+     * Reads only the columns granted by CT17-P6 r8 and loads no managed entity.
+     */
+    @Query(value = "SELECT user_id, skill_id, state FROM public.learner_skill_masteries "
+            + "WHERE user_id = ANY(CAST(:userIds AS uuid[])) AND skill_id = ANY(CAST(:skillIds AS uuid[]))",
+            nativeQuery = true)
+    List<Object[]> findStatesForLearners(
+            @Param("userIds") UUID[] userIds,
+            @Param("skillIds") UUID[] skillIds);
 }

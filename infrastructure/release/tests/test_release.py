@@ -108,7 +108,7 @@ class SmokeEnvironmentTests(unittest.TestCase):
             env = os.environ.copy()
             # Ambient values must never hide a missing generator input.
             keys = ("APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS",
-                    "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE")
+                    "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE", "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS", "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE")
             for key in keys:
                 env.pop(key, None)
             subprocess.run(["bash", "-c", 'source "$1"; write_smoke_env "$2" "$3"', "_",
@@ -118,7 +118,7 @@ class SmokeEnvironmentTests(unittest.TestCase):
                 lines = generated.read().splitlines()
             values = dict(line.split("=", 1) for line in lines)
             self.assertEqual(len(lines), len(values), "duplicate generated keys")
-            self.assertEqual([values.get(key) for key in keys], ["false", "1000", "2"])
+            self.assertEqual([values.get(key) for key in keys], ["false", "1000", "2", "false", "1000", "90", "2"])
             self.assertEqual(values["CORS_ALLOWED_ORIGINS"], origin)
             self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
 

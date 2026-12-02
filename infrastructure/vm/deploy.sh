@@ -321,6 +321,7 @@ validate_env_file() {
            MINIO_ROOT_USER MINIO_ROOT_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY \
            JWT_SECRET CORS_ALLOWED_ORIGINS \
            APP_QUIZ_AUTO_SUBMIT_ENABLED APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE \
+           APP_DEADLINE_REMINDER_ENABLED APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE \
            SPRING_FLYWAY_URL SPRING_FLYWAY_USER SPRING_FLYWAY_PASSWORD; do
     need "${k}"
   done
@@ -334,7 +335,9 @@ validate_env_file() {
 
   [[ "$(env_get APP_QUIZ_AUTO_SUBMIT_ENABLED)" =~ ^(true|false)$ ]] \
     || fail "APP_QUIZ_AUTO_SUBMIT_ENABLED must be explicit true or false."
-  for k in APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE; do
+  [[ "$(env_get APP_DEADLINE_REMINDER_ENABLED)" =~ ^(true|false)$ ]] \
+    || fail "APP_DEADLINE_REMINDER_ENABLED must be explicit true or false."
+  for k in APP_QUIZ_AUTO_SUBMIT_DELAY_MS APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE APP_DEADLINE_REMINDER_DELAY_MS APP_DEADLINE_REMINDER_LEAD_MINUTES APP_DEADLINE_REMINDER_BATCH_SIZE; do
     python3 - "$(env_get "$k")" <<'PYQUIZ' || fail "$k must be an integer in 1..2147483647."
 import re, sys
 value = sys.argv[1]
@@ -483,6 +486,8 @@ allowed_environment = {
                 "STORAGE_REGION", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
                 "JWT_SECRET", "JWT_EXPIRATION", "CORS_ALLOWED_ORIGINS",
                 "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
+                "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS", "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE",
+                "ADAPTIVE_SETTINGS_STATEMENT_TIMEOUT_MS", "ADAPTIVE_SETTINGS_TRANSACTION_TIMEOUT_MS",
                 "SERVER_PORT", "SERVER_FORWARD_HEADERS_STRATEGY", "SPRING_PROFILES_ACTIVE"},
     "frontend": set(),
 }
@@ -729,7 +734,10 @@ def bindings(service, keys):
 bindings("postgres", ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"))
 bindings("backend", ("DB_NAME", "DB_USER", "DB_PASSWORD", "SPRING_FLYWAY_URL",
                      "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD", "JWT_SECRET",
-                     "CORS_ALLOWED_ORIGINS", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY"))
+                     "CORS_ALLOWED_ORIGINS", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
+                     "APP_QUIZ_AUTO_SUBMIT_ENABLED", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS", "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE",
+                     "APP_DEADLINE_REMINDER_ENABLED", "APP_DEADLINE_REMINDER_DELAY_MS",
+                     "APP_DEADLINE_REMINDER_LEAD_MINUTES", "APP_DEADLINE_REMINDER_BATCH_SIZE"))
 bindings("minio", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"))
 bindings("minio-init", ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY"))
 for k, v in {"DB_HOST": "postgres", "DB_PORT": "5432", "STORAGE_ENDPOINT": "http://minio:9000",
@@ -1362,7 +1370,10 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-26-r14 CO09 material-write row and
 # CT17-P6-PRIVILEGES-2026-11-26-r15 AS08 timed-attempt rows and
 # CT17-P6-PRIVILEGES-2026-11-27-r16 AS09 submission row and
-# CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows
+# CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows and
+# CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads and
+# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes and
+# CT17-P6-PRIVILEGES-2026-12-02-r20 IN11 user administration
 # (all within the ADR012 §19.2 ceiling):
 # the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
@@ -1371,8 +1382,8 @@ SQL
 # Fields: relation, table privileges, column privileges (PRIV(col,...) joined by
 # '+'), reviewed columns ('*' = Flyway-managed, not pinned); '-' means none.
 RUNTIME_PRIVILEGE_MATRIX='
-users                    SELECT,INSERT  UPDATE(password_hash)                    id,email,password_hash,display_name,role,account_status
-courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
+users                    SELECT,INSERT  UPDATE(password_hash,role,account_status)                    id,email,password_hash,display_name,role,account_status
+courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
 chapters                 SELECT,INSERT  UPDATE(title,position)                   id,course_id,title,position
 lessons                  SELECT,INSERT  UPDATE(title,content_markdown,position,publication_status) id,chapter_id,title,content_markdown,position,publication_status
 learning_materials       SELECT,INSERT  UPDATE(title,publication_status,text_content,external_video_url,object_key,original_filename)                                        id,lesson_id,title,material_type,publication_status,text_content,object_key,original_filename,external_video_url
@@ -1389,7 +1400,7 @@ attempt_answers          SELECT,INSERT  UPDATE(selected_options,is_correct)     
 assignments              SELECT,INSERT  UPDATE(lesson_id,title,instructions,deadline_at,publication_status) id,course_id,lesson_id,title,instructions,deadline_at,publication_status
 submissions              SELECT,INSERT  UPDATE(object_key,original_filename,submitted_at,grade_percentage,feedback,graded_at)       id,assignment_id,user_id,object_key,original_filename,submitted_at,grade_percentage,feedback,graded_at
 learner_skill_masteries  INSERT         SELECT(user_id,skill_id,state)+UPDATE(state) id,user_id,skill_id,state
-path_recommendations     INSERT         -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
+path_recommendations     SELECT,INSERT  -                                        id,enrollment_id,lesson_id,recommendation_type,reason,recommended_at
 discussion_posts         SELECT,INSERT  UPDATE(is_hidden)                                        id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden
 notifications            SELECT,INSERT  UPDATE(is_read)                          id,user_id,message,is_read,created_at
 content_reports          SELECT,INSERT  UPDATE(status,resolved_at)                                        id,reporter_id,discussion_post_id,lesson_id,reason,status,created_at,resolved_at
@@ -1612,10 +1623,10 @@ verify_runtime_privileges() {  # present (before migration) | complete (after mi
     || fail "Could not verify runtime privileges against the approved matrix; ingress remains closed."
   if [[ -n "${violations}" ]]; then
     printf '%s\n' "${violations}" | head -n 25 | sed 's/^/  violation: /' >&2
-    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission and r17 Interaction rows); reconcile explicitly. Ingress remains closed."
+    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows); reconcile explicitly. Ingress remains closed."
   fi
   if [[ "${mode}" == "complete" ]]; then
-    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission and r17 Interaction rows) verified (every public relation reviewed)"
+    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows) verified (every public relation reviewed)"
   fi
   log "  ok: runtime privileges equal the approved matrix (${mode} schema)"
 }
@@ -1646,13 +1657,16 @@ ROLLBACK;
 SQL
   expect_denied  "runtime role reading Flyway history" 42501 "${app}" "${app_pw}" <<<'SELECT 1 FROM public.flyway_schema_history LIMIT 1;'
   # Behavioral probes complement the exact ACL comparison below; none touches a row.
-  expect_denied  "runtime role changing account roles" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
-  expect_denied  "runtime role changing account email or status" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email, account_status = account_status WHERE false;'
+  expect_allowed "runtime role changing account roles" "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
+  expect_allowed "runtime role changing account status" "${app}" "${app_pw}" <<<'UPDATE public.users SET account_status = account_status WHERE false;'
+  expect_denied "runtime role changing account email" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email WHERE false;'
+  expect_denied "runtime role changing account display name" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET display_name = display_name WHERE false;'
+  expect_denied "runtime role changing account id" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET id = id WHERE false;'
   expect_denied  "runtime role rewriting reset-capability expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.password_reset_tokens SET expires_at = expires_at WHERE false;'
   expect_denied  "runtime role extending refresh-session lifetime" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_sessions SET expires_at = expires_at, user_id = user_id WHERE false;'
   expect_denied  "runtime role rewriting refresh-token digests or expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_tokens SET token_digest = token_digest, expires_at = expires_at WHERE false;'
   expect_denied  "runtime role re-owning a Course" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET instructor_id = instructor_id WHERE false;'
-  expect_denied  "runtime role rewriting Course adaptive settings" 42501 "${app}" "${app_pw}" <<<'UPDATE public.courses SET adaptive_enabled = adaptive_enabled, adaptive_settings = adaptive_settings WHERE false;'
+  expect_allowed "runtime role writing Course adaptive settings" "${app}" "${app_pw}" <<<'UPDATE public.courses SET adaptive_enabled = adaptive_enabled, adaptive_settings = adaptive_settings WHERE false;'
   expect_denied  "runtime role deleting Course structure" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.lessons WHERE false;'
   expect_denied  "runtime role moving Chapters or Lessons" 42501 "${app}" "${app_pw}" <<<'UPDATE public.lessons SET chapter_id = chapter_id WHERE false;'
   expect_denied  "runtime role deleting memberships" 42501 "${app}" "${app_pw}" <<<'DELETE FROM public.enrollments WHERE false;'

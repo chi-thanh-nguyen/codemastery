@@ -90,16 +90,17 @@ public class AttemptRepositoryImpl implements AttemptRepository {
     @Override
     public Outcome readQuizOutcome(UUID courseId, Set<UUID> learnerIds) {
         if (learnerIds.isEmpty()) return new Outcome(0, null);
+        // One typed array preserves the complete population without pgjdbc parameter expansion.
         Object[] row = (Object[]) entityManager.createNativeQuery("""
                 WITH ranked AS (
                   SELECT a.score_percentage, row_number() OVER (
                     PARTITION BY a.user_id,a.quiz_id ORDER BY a.submitted_at DESC,a.started_at DESC,
                       CAST(a.quiz_id AS text) COLLATE "C" DESC,a.attempt_number DESC) AS rank
                   FROM public.attempts a JOIN public.quizzes q ON q.id=a.quiz_id
-                  WHERE q.course_id=:course AND a.user_id IN (:learners) AND a.submitted_at IS NOT NULL
+                  WHERE q.course_id=:course AND a.user_id = ANY(CAST(:learners AS uuid[])) AND a.submitted_at IS NOT NULL
                     AND q.kind IN ('practice','test'))
                 SELECT count(*), round(avg(score_percentage),2) FROM ranked WHERE rank=1
-                """, Object[].class).setParameter("course", courseId).setParameter("learners", learnerIds)
+                """, Object[].class).setParameter("course", courseId).setParameter("learners", learnerIds.toArray(UUID[]::new))
                 .getSingleResult();
         return new Outcome(((Number) row[0]).longValue(), (BigDecimal) row[1]);
     }

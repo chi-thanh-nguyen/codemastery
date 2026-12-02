@@ -113,6 +113,29 @@ public class ContentReportService {
         }));
     }
 
+    /**
+     * CT32-REPORT-LOOKUP-2026-11-29-r1: exact, non-locking admission/dispatch read for Admin.
+     * Target identity is immutable; lifecycle is advisory and must be re-read by the locked mutation.
+     * REQUIRED joins Admin's transaction without acquiring any lock before a Course root or post.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public java.util.Optional<ModerationTarget> findReportForModeration(UUID reportId) {
+        requireAdmin();
+        Objects.requireNonNull(reportId, "reportId");
+        return reports.findById(reportId).map(report -> {
+            UUID postId = report.getDiscussionPostId();
+            if ((postId == null) == (report.getLessonId() == null))
+                throw new IllegalStateException("Invalid report target");
+            UUID lessonId = postId == null ? report.getLessonId() : posts.findById(postId)
+                    .orElseThrow(() -> new IllegalStateException("Report target disappeared")).getLessonId();
+            if (lessonId == null) throw new IllegalStateException("Invalid report ancestry");
+            return new ModerationTarget(report.getId(), report.getStatus().getCode(),
+                    postId == null ? "lesson" : "discussion_post", postId, lessonId);
+        });
+    }
+
+    public record ModerationTarget(UUID reportId, String status, String targetType, UUID postId, UUID lessonId) {}
+
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
     public ModerationDecision hidePostForReport(UUID reportId) {
         requireAdmin();
@@ -161,10 +184,12 @@ public class ContentReportService {
             throw new org.springframework.security.access.AccessDeniedException("Administrator required");
     }
 
-    private static void requireDecisionTransaction() {
+    private void requireDecisionTransaction() {
         var isolation = org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED)
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED
+                || !reports.isReadCommittedWriteTransaction())
             throw new IllegalStateException("Moderation requires the caller's read-write READ COMMITTED transaction");
     }
 

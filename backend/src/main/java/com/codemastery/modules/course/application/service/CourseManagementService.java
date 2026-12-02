@@ -35,6 +35,7 @@ import java.time.temporal.ChronoUnit;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import com.codemastery.modules.course.application.event.ContentPublishedEvent;
 import java.util.ArrayList;
@@ -64,7 +65,7 @@ import java.util.function.Supplier;
  * Entities loaded before entry are detached after the lock: re-read them inside the callback.
  * Contract violations are internal errors (500). Any failure rolls the
  * whole unit back; an outer caller must still commit before reporting success. There is no
- * REQUIRES_NEW, retry, sleep, SKIP LOCKED or timeout selection here.
+ * REQUIRES_NEW, retry, sleep or SKIP LOCKED. Settings-only deadlines follow ADR005 §17.
  *
  * <p>Course stores and returns its own two fields only; Adaptive owns policy validation,
  * readiness, ETags and HTTP conditions.
@@ -87,6 +88,8 @@ public class CourseManagementService {
     @PersistenceContext private EntityManager publicationPersistence;
     private final TransactionTemplate writeUnit;
     private final TransactionTemplate snapshotRead;
+    @Value("${app.adaptive.settings.statement-timeout-ms}") private int settingsStatementMillis;
+    @Value("${app.adaptive.settings.transaction-timeout-ms}") private int settingsTransactionMillis;
 
     @Autowired
     public CourseManagementService(CourseRepository courses, CourseAccessService access, UserAccountService identities,
@@ -338,6 +341,16 @@ public class CourseManagementService {
                 courses.findForAdministration(title, status, PageRequest.of(page, size)).map(AdminCourseView::of)));
     }
 
+    /**
+     * CT12.rest stage-3 admission, before body validation. Plain Course-owned existence read only:
+     * no mutation or row lock. The hide operation still re-reads authoritative state under the root.
+     */
+    public void requireCourseForAdministration(UUID courseId) {
+        requireId(courseId);
+        actor(IdentityRole.ADMINISTRATOR);
+        snapshotRead.executeWithoutResult(status -> courses.findById(courseId).orElseThrow(CourseManagementService::unavailable));
+    }
+
     /** Idempotent; a real change reconciles joined completion exactly as the Instructor hidden change does. */
     public CourseChange hideCourseAsAdministrator(UUID courseId) {
         requireId(courseId);
@@ -464,10 +477,67 @@ public class CourseManagementService {
             throw new IllegalArgumentException("Configuration work must not be null");
         }
         try {
-            return writeUnit.execute(status -> enter(courseId, work, failFast));
+            return writeUnit.execute(status -> {
+                SettingsBudget budget = failFast ? settingsBudget() : null;
+                T result = enter(courseId, work, failFast);
+                if (budget != null) budget.check();
+                return result;
+            });
         } catch (RootLockUnavailable unavailable) {
             throw new ConfigurationBusy();
         }
+    }
+
+    /** Settings only, on the same physical transaction including compatible outer completion. */
+    private SettingsBudget settingsBudget() {
+        for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+            if (sync instanceof SettingsBudget existing) {
+                existing.check();
+                return existing;
+            }
+        }
+        if (settingsStatementMillis <= 0 || settingsTransactionMillis <= settingsStatementMillis) {
+            throw new IllegalStateException("Settings require finite statement and larger transaction budgets");
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("Settings transaction cancelled or deadline exceeded");
+        }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(settingsTransactionMillis);
+        UUID installation = courses.boundSettingsStatements(settingsStatementMillis, settingsTransactionMillis);
+        SettingsBudget budget = new SettingsBudget(installation, settingsStatementMillis, settingsTransactionMillis, deadline);
+        TransactionSynchronizationManager.registerSynchronization(budget);
+        budget.check();
+        return budget;
+    }
+
+    private final class SettingsBudget implements TransactionSynchronization {
+        private final UUID installation;
+        private final int statementMillis;
+        private final int transactionMillis;
+        private final long deadline;
+        private boolean invalid;
+
+        private SettingsBudget(UUID installation, int statementMillis, int transactionMillis, long deadline) {
+            this.installation = installation;
+            this.statementMillis = statementMillis;
+            this.transactionMillis = transactionMillis;
+            this.deadline = deadline;
+        }
+
+        private void check() {
+            if (invalid || Thread.currentThread().isInterrupted() || System.nanoTime() - deadline >= 0) {
+                invalid = true;
+                throw new IllegalStateException("Settings transaction cancelled or deadline exceeded");
+            }
+            // The Spring synchronization survives raw JDBC savepoint rollback; LOCAL settings do not.
+            // Never reinstall a lost timer: that could silently extend the original physical deadline.
+            if (!courses.settingsBoundsHeld(installation, statementMillis, transactionMillis)) {
+                invalid = true;
+                throw new IllegalStateException("Settings database execution bounds were lost");
+            }
+        }
+
+        @Override public void beforeCommit(boolean readOnly) { check(); }
     }
 
     private <T> T enter(UUID courseId, Supplier<T> work, boolean failFast) {

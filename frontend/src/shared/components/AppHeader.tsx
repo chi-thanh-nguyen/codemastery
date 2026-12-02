@@ -253,8 +253,23 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     const denseNavigation = navItems.length >= 4;
     const bar = useRef<HTMLDivElement>(null), header = useRef<HTMLElement>(null);
     const [reach, setReach] = useState<number | null>(null);
+    const [compactBrand, setCompactBrand] = useState(false);
     const measure = useCallback(() => {
         const host = bar.current, frame = header.current, active = host?.querySelector<HTMLElement>('[data-nav-item][aria-current="page"]');
+        // The mobile brand slot receives the space left by the real menu and utility targets.
+        // Measure the full text even while compact, so a resize or text-size change can restore it.
+        const slot = host?.querySelector<HTMLElement>('[data-brand-slot]');
+        const word = slot?.querySelector<HTMLElement>('[data-wordmark]');
+        const mark = slot?.querySelector('img');
+        if (host && slot && word && mark && typeof document.createRange === 'function') {
+            const range = document.createRange(); range.selectNodeContents(word);
+            if (typeof range.getBoundingClientRect === 'function') {
+                const lockup = word.parentElement!;
+                const home = getComputedStyle(lockup.parentElement!);
+                const required = mark.getBoundingClientRect().width + parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + parseFloat(home.paddingLeft) + parseFloat(home.paddingRight);
+                setCompactBrand(getComputedStyle(host).getPropertyValue('--cm-mobile-header').trim() === '1' && required > slot.getBoundingClientRect().width + .5);
+            }
+        }
         if (!host || !frame || !active || active.offsetParent === null) { setReach(null); return; }
         // Relative to the header element, which carries the mask (the bar is centred inside it).
         const a = active.getBoundingClientRect(), h = frame.getBoundingClientRect();
@@ -275,7 +290,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
         // wordmark face swaps in), so observe the bar, every slot in it and the list itself.
         const observer = new ResizeObserver(measure); observer.observe(host);
         if (header.current) observer.observe(header.current);
-        for (const slot of [...host.children, ...host.querySelectorAll('nav ul')]) observer.observe(slot);
+        for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark]')]) observer.observe(slot);
         return () => { observer.disconnect(); fonts?.removeEventListener?.('loadingdone', measure); };
     }, [measure, selectedNavId, navItems, wide]);
     const brand = <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />;
@@ -292,16 +307,24 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     return <Box component="header" ref={header} data-canvas-reach={reach !== null ? '' : undefined} data-reach-for={reach !== null ? selectedNavId : undefined}
         data-reach-x={reach ?? undefined}
         sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: 'common.white', [theme.breakpoints.up('md')]: cut }}>
-        <Box ref={bar} sx={{ position: 'relative', display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },
+        <Box ref={bar} sx={{ position: 'relative', '--cm-mobile-header': { xs: '1', md: '0' }, display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },
             height: { xs: presentationTokens.topBarHeightCompact, sm: presentationTokens.topBarHeight }, px: { xs: 1.5, sm: 2.5, md: denseNavigation ? 1.5 : 3 },
             maxWidth: 1600, mx: 'auto', '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome,
             // A full count can need more space than the circle. Use the existing compact lockup
             // on phones rather than abbreviating the count or shrinking neighbouring hit targets.
             '@media (max-width:599.95px)': { '&:has([data-wide-header-badge])': { gap: .5,
-                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } } }}>
+                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
+            // FE18-HEADER-2026-11-29-r1: the complete signed-in phone header cannot
+            // fit its wordmark, bell and 52px account target at 360px. Reuse the
+            // existing compact lockup instead of shrinking the account hit area.
+            '@media (max-width:389.95px)': { '&:has([data-header-utility]):has([data-account-menu]) [data-wordmark]': {
+                position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)',
+            } } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
                 sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
-            <Box sx={{ flexShrink: 0, minWidth: 0, display: 'flex' }}>
+            <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 0 auto' }, minWidth: 44, display: 'flex',
+                // A clipped wordmark keeps its natural geometry for ResizeObserver and restoration.
+                ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: 'max-content', clipPath: 'inset(50%)' } } : {}) }}>
                 {brandHref ? <ButtonBase component="a" href={brandHref} aria-label="CodeMastery home"
                     onClick={(event: MouseEvent) => { if (!onBrandSelect || !isPlainClick(event)) return; event.preventDefault(); onBrandSelect(); }}
                     sx={{ borderRadius: `${radius.sm}px`, p: .5, minWidth: 44, minHeight: 44 }}>{brand}</ButtonBase> : brand}
@@ -313,7 +336,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
                     </Box>)}
                 </Box>
             </Box>}
-            {navItems.length === 0 && <Box sx={{ flex: 1 }} />}
+            {navItems.length === 0 && <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
             {search && <Box sx={{ flex: '0 1 320px', minWidth: 0, display: { xs: 'none', md: 'block' } }}>{search}</Box>}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 1 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
                 ...(denseNavigation ? { '& [data-account-menu]': { gap: .5, pr: 1 } } : {}) }}>
@@ -358,7 +381,7 @@ export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
+            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 0 }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
                 '&:hover': { bgcolor: roles.chrome.raised } }}>
             <Monogram name={displayName} initial={initial} tone="brand" />
             <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
@@ -400,7 +423,7 @@ export function HeaderIconButton({ label, icon, badge, onClick, href, current = 
         </IconButton>
     </Tooltip>;
     // Keep the anchor's ancestry stable when an asynchronous count crosses the badge threshold.
-    return <Box component="span" data-wide-header-badge={wideBadge ? '' : undefined} sx={{ display: 'inline-grid', gridTemplateAreas: '"utility"', minWidth: 44, height: 44, flexShrink: 0 }}>
+    return <Box component="span" data-header-utility data-wide-header-badge={wideBadge ? '' : undefined} sx={{ display: 'inline-grid', gridTemplateAreas: '"utility"', minWidth: 44, height: 44, flexShrink: 0 }}>
         {button}
         {/* Above the glyph, inside reserved horizontal space and the compact bar's height.
             Pointer transparency supplements containment; it is not the overlap fix. */}
