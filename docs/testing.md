@@ -374,8 +374,8 @@ dependencies, runs lifecycle regressions and all five projects with one worker,
 external target/image/account overrides unset and the owned disposable stack.
 Its separate `always()` recovery step also fails the job when cleanup is incomplete;
 only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
-sum to 128 minutes with 12 minutes of outer margin. It includes source-free
+cleanup. The suite step has a 75-minute budget within the 160-minute job; explicit steps
+sum to 148 minutes with 12 minutes of outer margin. It includes source-free
 Maven dependency-layer preparation and explicitly enables quiz auto-submit.
 The eight-minute always-run recovery and two-minute summary remain bounded.
 The suite budget includes stack setup and the complete single-worker inventory,
