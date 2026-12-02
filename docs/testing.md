@@ -370,16 +370,18 @@ memberships/content: never target production.
 pin regressions and `./mvnw verify` on Java 25. [CI Frontend](../.github/workflows/ci-frontend.yml)
 uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
 [CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24 and the
-[CT34.ci r2 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
+[CT34.ci r3 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
 A planner runs infrastructure regressions once and discovers the complete current
-inventory through lifecycle ownership. Browser-engine partitions cover all five
-configured projects, with at most three independent hosted jobs and one worker
+inventory through lifecycle ownership. Four partitions cover all five configured
+projects: Chromium desktop/mobile together, Firefox desktop, WebKit desktop and
+WebKit mobile. Each additional WebKit project also gets its own partition.
+At most four independent hosted jobs run concurrently, with one worker
 per disposable stack. E2E dependencies are installed with lifecycle scripts
 disabled; each job installs its pinned engine and OS dependencies through the
 locked local Playwright CLI. The CI planner/qualifier uses `/usr/bin/git` and
 `/usr/bin/python3` on the qualified macOS/Ubuntu hosts. External target/image/account
 overrides are cleared. Every partition rediscovers
-the full inventory, matches the plan digest and verifies exact test identities,
+the full inventory, matches the plan digest, admits its engine/project selector and verifies exact test identities,
 parameterizations, authored skips, substantive project execution and completed
 ownership/cleanup. Discovery uses only the disposable fixture's non-secret flags;
 it does not start an application stack.
@@ -392,7 +394,7 @@ the matrix wrapper result alone; only this job additionally needs `actions: read
 Partial reruns retain GitHub's run/attempt provenance and rerun dependent jobs;
 each newly executed partition creates its own fresh discovery snapshot. The existing
 release verifier still authenticates the latest `E2E` job evaluation. No report artifact is shared
-between jobs; plan outputs contain only engines and an inventory digest.
+between jobs; plan outputs contain only partition IDs, engines, project selectors and an inventory digest.
 If retained prerequisites are absent or inconsistent in GitHub's attempt listing,
 the gate refuses them; rerun all jobs instead of combining local evidence from attempts.
 

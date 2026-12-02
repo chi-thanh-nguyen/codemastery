@@ -632,9 +632,10 @@ exercises containment, privileges, image-store, ingress and initializer tooling
 against disposable containers. Release/Deploy workflows add their separately
 scoped tooling and qualification checks; ordinary CI does not deploy.
 
-The E2E workflow discovers all five configured projects and partitions them by
-browser engine across independent disposable stacks, with one worker per job and
-at most three browser jobs in parallel. Each retains a 55-minute suite budget
+The E2E workflow discovers all five configured projects, groups Chromium desktop/mobile,
+and runs Firefox desktop, WebKit desktop and WebKit mobile in separate partitions.
+At most four independent disposable stacks run concurrently, with one worker each.
+Each retains a 55-minute suite budget
 inside a 140-minute job and explicitly enables disposable Quiz expiry.
 [Testing: CI](testing.md#ci) owns planning, completion gates and recovery budgets.
 Committed FE10 E2E uses pinned Playwright Test page/context; no global CLI or Chrome

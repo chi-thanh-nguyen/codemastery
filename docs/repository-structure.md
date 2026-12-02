@@ -1766,19 +1766,19 @@ exactly two files:
 
 | File | Responsibility |
 | --- | --- |
-| `.github/workflows/ci-e2e.yml` | Inventory/regression planning, isolated browser-engine jobs covering five projects with owned recovery, and the sole required `E2E` aggregate |
+| `.github/workflows/ci-e2e.yml` | Inventory/regression planning, four isolated browser partitions covering five projects with owned recovery, and the sole required `E2E` aggregate |
 | `e2e/fixtures/ci-evidence.mjs` | Writes an informational summary from allowed version, execution and ownership facts; distinguishes discovery/unavailable/partial execution and copies no error output, trace, report or log |
 
 The Leader's 2 December 2026 CI E2E performance instruction additionally authorizes
-`e2e/fixtures/ci-partitions.mjs` (lifecycle-owned discovery, engine partition plan,
+`e2e/fixtures/ci-partitions.mjs` (lifecycle-owned discovery, browser partition plan,
 completion qualification and aggregate guard) and `ci-partitions.test.mjs`
 (coverage/failure/provenance regressions). These extend the existing fixture
-subtree under [CT34.ci r2](decisions/verification-and-evaluation.md#adr008-ct34ci);
+subtree under [CT34.ci r3](decisions/verification-and-evaluation.md#adr008-ct34ci);
 no new directory, dependency or independent acceptance is introduced.
 
 The existing `/.github/workflows/` (@chi-thanh-nguyen) and `/e2e/` (@heizseung and
 @chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The original
-addition changed no required checks or permissions. CT34.ci r2 preserves the current
+addition changed no required checks or permissions. CT34.ci r3 preserves the current
 required `E2E` identity and ruleset; only its aggregate adds `actions: read` to verify
 individual job outcomes. No new action, action version, dependency, secret or artifact
 upload is introduced: the workflow reuses `actions/checkout@v7` and

@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { partitionOf, partitionSpec } from './ci-partitions.mjs';
 
 const e2e = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(e2e, 'package.json'));
@@ -19,7 +20,7 @@ const require = createRequire(join(e2e, 'package.json'));
 const code = (text) => `\`${String(text ?? '').replace(/[`|\r\n]/g, ' ').slice(0, 200)}\``;
 const read = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 
-export function evidenceSummary(results, record, engine = null) {
+export function evidenceSummary(results, record, engine = null, partition = null) {
     const out = [];
     const line = (text = '') => out.push(text);
 
@@ -55,7 +56,8 @@ export function evidenceSummary(results, record, engine = null) {
     }
     line();
 
-    const command = engine ? ['test', `--project=${engine}-*`] : ['test'];
+    const selector = partition ? partitionSpec(partition).selector : engine ? `${engine}-*` : null;
+    const command = selector ? ['test', `--project=${selector}`] : ['test'];
     const start = Date.parse(results?.stats?.startTime), admitted = Date.parse(record?.startedAt);
     const discovery = results?.config?.argv?.includes('--list');
     const bound = Array.isArray(results?.suites) && Array.isArray(results.errors)
@@ -68,7 +70,8 @@ export function evidenceSummary(results, record, engine = null) {
         line('Execution report unavailable or unrelated to the current lifecycle record. No execution counts or suite duration are claimed.');
     } else {
         const configured = (results.config?.projects ?? []).map(project => project.name);
-        const selected = engine ? configured.filter(name => name.startsWith(`${engine}-`)) : configured;
+        const selected = partition ? configured.filter(name => partitionOf(name) === partition)
+            : engine ? configured.filter(name => name.startsWith(`${engine}-`)) : configured;
         const tally = Object.fromEntries(selected.map(name => [name, { passed: 0, failed: 0, flaky: 0, skipped: 0, interrupted: 0, notRun: 0, milliseconds: 0 }]));
         const notable = [];
         let unexpectedProjects = 0;
@@ -90,7 +93,7 @@ export function evidenceSummary(results, record, engine = null) {
             for (const child of suite.suites ?? []) walk(child, [...trail, child.title]);
         };
         for (const suite of results.suites) walk(suite, [suite.title]);
-        line(engine ? `Engine partition: ${code(engine)}. This job represents only its selected projects; the required E2E aggregate covers the complete plan.`
+        line(engine ? `Browser partition: ${code(partition ?? engine)}, engine: ${code(engine)}. This job represents only its selected projects; the required E2E aggregate covers the complete plan.`
             : 'Unpartitioned execution.');
         line(`Selected projects: ${selected.map(code).join(', ') || 'none'}.`);
         line('Execution report present; job qualification determines whether coverage and cleanup are complete.');
@@ -121,5 +124,5 @@ export function evidenceSummary(results, record, engine = null) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const inventory = spawnSync('/usr/bin/python3', [join(e2e, 'fixtures', 'lifecycle.py'), 'inspect'], { encoding: 'utf8', cwd: e2e });
     const record = inventory.status === 0 ? (() => { try { return JSON.parse(inventory.stdout).record; } catch { return null; } })() : null;
-    process.stdout.write(evidenceSummary(read(join(e2e, 'test-results', 'results.json')), record, process.env.E2E_ENGINE));
+    process.stdout.write(evidenceSummary(read(join(e2e, 'test-results', 'results.json')), record, process.env.E2E_ENGINE, process.env.E2E_PARTITION));
 }

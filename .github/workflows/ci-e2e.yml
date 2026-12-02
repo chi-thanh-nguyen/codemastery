@@ -1,7 +1,7 @@
 name: CI E2E
 
-# CT34-CI-2026-12-02-r2: discover the complete current inventory, then partition
-# by browser engine on independent runners/stacks with one worker each. The sole
+# CT34-CI-2026-12-02-r3: discover the complete current inventory, then partition
+# Chromium/Firefox by engine and WebKit by project, with one worker per stack. The sole
 # required E2E check fails closed over the plan and every matrix expansion.
 # CT34-FIXTURES-2026-11-10-r2 ownership/recovery and CT19/CT35/CT20.F obligations
 # remain effective; a green infrastructure check is not independent acceptance.
@@ -73,14 +73,16 @@ jobs:
           exit 2
 
   browsers:
-    name: E2E browser (${{ matrix.engine }})
+    name: E2E browser (${{ matrix.partition }})
     needs: plan
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       E2E_ENGINE: ${{ matrix.engine }}
+      E2E_PARTITION: ${{ matrix.partition }}
+      E2E_PROJECT_SELECTOR: ${{ matrix.selector }}
       E2E_EXPECTED_INVENTORY: ${{ needs.plan.outputs.inventory }}
     runs-on: ubuntu-24.04
     # Retain the qualified finite bounds until hosted partition measurements exist.
@@ -144,11 +146,12 @@ jobs:
               --cache-to "type=local,dest=$RUNNER_TEMP/maven-layer,mode=max" backend
           fi
           echo "CODEMASTERY_MAVEN_LAYER_CACHE=$RUNNER_TEMP/maven-layer" >> "$GITHUB_ENV"
-      - name: Run the complete browser-engine partition
+      - name: Run the complete browser partition
         id: e2e
         # One worker per owned stack preserves shared Instructor/catalogue scheduling.
-        # Wildcard selection includes every current project of the admitted engine;
-        # post-run qualification compares exact identities with fresh discovery.
+        # Discovery validates the selector: Chromium/Firefox include their whole
+        # engine; each WebKit partition selects exactly one discovered project.
+        # Qualification compares exact identities with fresh full discovery.
         timeout-minutes: 55
         shell: bash
         run: |
@@ -162,7 +165,7 @@ jobs:
           # shell, and bash (unlike dash, Ubuntu's sh) runs the single script
           # command in place, so the r2 lifecycle coordinator can forward those
           # signals and finalize. Forced termination still needs independent recovery.
-          E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test -- --project="${E2E_ENGINE}-*"
+          E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test -- --project="$E2E_PROJECT_SELECTOR"
       - name: Recover the disposable stack
         id: cleanup
         # Runs after the test process has ended, whatever its outcome, and fails
@@ -222,7 +225,7 @@ jobs:
             echo "| Node, npm, Python | \`$(node --version 2>/dev/null || echo unavailable)\`, \`$(npm --version 2>/dev/null || echo unavailable)\`, \`$(python3 --version 2>/dev/null || echo unavailable)\` |"
             echo "| Docker server | \`$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable)\` |"
             echo "| \`e2e/package-lock.json\` SHA-256 | \`$(sha256sum package-lock.json 2>/dev/null | cut -c1-64 || echo unavailable)\` |"
-            echo "| Command | \`E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test -- --project=${E2E_ENGINE}-*\` (external target and image overrides cleared) |"
+            echo "| Command | \`E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test -- --project=$E2E_PROJECT_SELECTOR\` (external target and image overrides cleared) |"
             echo
             echo '| Step | Outcome |'
             echo '| --- | --- |'

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { aggregate, digest, engineOf, inventory, partitionPlan, qualify, testRows } from './ci-partitions.mjs';
+import { aggregate, digest, inventory, partitionOf, partitionPlan, partitionSpec, qualify, testRows } from './ci-partitions.mjs';
 import { evidenceSummary } from './ci-evidence.mjs';
 
 const copy = value => structuredClone(value);
@@ -15,37 +15,50 @@ function discovery(projects = ['chromium-desktop', 'firefox-desktop', 'webkit-de
             ['case A', 'case B'].map(title => ({ title, file: 'journey.spec.ts', tests: [{ projectName,
                 expectedStatus: 'passed', annotations: [], results: [], status: 'skipped' }] }))) }] }] };
 }
-function world() {
+function world(partition = 'chromium') {
+    const { engine, selector } = partitionSpec(partition);
     const found = inventory(discovery()), context = { sha: 'b'.repeat(40), run: '21', attempt: '2' };
-    const snapshot = { found, context, engine: 'chromium', inventory: digest(found), discoveryRunId: 'discovery-run' };
-    const report = discovery(found.projects.filter(p => engineOf(p) === 'chromium'));
-    // Playwright 1.63 reports full configuration even when execution selects an engine.
+    const snapshot = { found, context, partition, engine, inventory: digest(found), discoveryRunId: 'discovery-run' };
+    const report = discovery(found.projects.filter(p => partitionOf(p) === partition));
+    // Playwright 1.63 reports full configuration even when execution selects a project.
     report.config.projects = discovery().config.projects;
-    report.config.argv = ['node', 'playwright', 'test', '--project=chromium-*'];
+    report.config.argv = ['node', 'playwright', 'test', `--project=${selector}`];
     for (const { test } of testRows(report)) Object.assign(test, { status: 'expected', results: [{ status: 'passed', retry: 0 }] });
-    report.stats = { startTime: '2026-12-02T10:00:01.000Z', duration: 2000, expected: 4, skipped: 0, unexpected: 0, flaky: 0 };
+    report.stats = { startTime: '2026-12-02T10:00:01.000Z', duration: 2000, expected: testRows(report).length, skipped: 0, unexpected: 0, flaky: 0 };
     const record = { runId: 'suite-run', mode: 'disposable', state: 'complete',
-        command: ['playwright', 'test', '--project=chromium-*'], startedAt: '2026-12-02T10:00:00Z',
+        command: ['playwright', 'test', `--project=${selector}`], startedAt: '2026-12-02T10:00:00Z',
         docker: { daemonId: 'daemon' }, temp: { state: 'removed' },
         intents: ['backend', 'postgres', 'minio', 'minio-init'].map(role => ({ kind: 'container', role, state: 'removed' })) };
     return { snapshot, report, record, context };
 }
 const verify = w => qualify(w.snapshot, w.report, w.record, w.context);
-const needs = () => ({ plan: { result: 'success', outputs: { matrix: JSON.stringify({ engine: ['chromium', 'firefox', 'webkit'] }), inventory: 'a'.repeat(64) } }, browsers: { result: 'success' } });
+const partitionNames = ['chromium', 'firefox', 'webkit-desktop', 'webkit-mobile'];
+const needs = () => ({ plan: { result: 'success', outputs: { matrix: JSON.stringify({ include: partitionNames.map(partitionSpec) }), inventory: 'a'.repeat(64) } }, browsers: { result: 'success' } });
+const changeMatrix = (n, mutate) => { const matrix = JSON.parse(n.plan.outputs.matrix); mutate(matrix); n.plan.outputs.matrix = JSON.stringify(matrix); };
 const gateContext = { sha: 'b'.repeat(40), run: '21', attempt: '2' };
-const jobPages = () => [{ total_count: 4, jobs: ['E2E inventory and infrastructure', 'E2E browser (chromium)',
-    'E2E browser (firefox)', 'E2E browser (webkit)'].map((name, id) => ({ id: id + 1, name, run_id: 21,
+const jobPages = () => [{ total_count: 5, jobs: ['E2E inventory and infrastructure', ...partitionNames.map(p => `E2E browser (${p})`)].map((name, id) => ({ id: id + 1, name, run_id: 21,
     run_attempt: 2, head_sha: gateContext.sha, status: 'completed', conclusion: 'success' })) }];
 const gate = n => aggregate(n, jobPages(), gateContext);
 
-test('engine partition union preserves each identity, parameterization and project exactly once as inventory grows', () => {
-    for (const names of [undefined, [...discovery().config.projects.map(p => p.name), 'chromium-new-viewport'].reverse()]) {
+test('four-partition union preserves each identity, parameterization and project exactly once as inventory grows', () => {
+    for (const names of [undefined, [...discovery().config.projects.map(p => p.name), 'chromium-new-viewport', 'webkit-new-viewport'].reverse()]) {
         const found = inventory(discovery(names)), plan = partitionPlan(found);
-        const partitions = plan.matrix.engine.map(engine => found.tests.filter(t => engineOf(t.project) === engine));
+        const partitions = plan.matrix.include.map(entry => found.tests.filter(t => partitionOf(t.project) === entry.partition));
         assert.deepEqual(partitions.flat().map(t => t.key).sort(), found.tests.map(t => t.key).sort());
         assert.equal(new Set(partitions.flat().map(t => t.key)).size, found.tests.length);
         assert.ok(found.tests.some(t => t.key.includes('case A')) && found.tests.some(t => t.key.includes('case B')));
     }
+});
+test('the five mandatory projects map to four explicit engine-bound selectors', () => {
+    assert.deepEqual(partitionPlan(inventory(discovery())).matrix, { include: [
+        { partition: 'chromium', engine: 'chromium', selector: 'chromium-*' },
+        { partition: 'firefox', engine: 'firefox', selector: 'firefox-*' },
+        { partition: 'webkit-desktop', engine: 'webkit', selector: 'webkit-desktop' },
+        { partition: 'webkit-mobile', engine: 'webkit', selector: 'webkit-mobile' },
+    ] });
+    assert.equal(partitionOf('chromium-mobile'), 'chromium');
+    assert.equal(partitionOf('webkit-desktop'), 'webkit-desktop');
+    assert.equal(partitionOf('webkit-mobile'), 'webkit-mobile');
 });
 test('inventory digest ignores source lines and absolute annotation locations but binds skip applicability', () => {
     const a = discovery(), b = copy(a);
@@ -91,6 +104,25 @@ for (const { name } of discovery().config.projects) test(`discovery refuses remo
 
 test('complete source-bound execution and cleanup qualify', () => {
     assert.deepEqual(verify(world()), { passed: 4, skipped: 0, tests: 4, projects: 2, durationMs: 2000 });
+});
+for (const partition of ['webkit-desktop', 'webkit-mobile']) test(`${partition} qualifies only its own project and exact command`, () => {
+    const w = world(partition);
+    assert.deepEqual(verify(w), { passed: 2, skipped: 0, tests: 2, projects: 1, durationMs: 2000 });
+    assert.ok(testRows(w.report).every(row => row.project === partition));
+    const summary = evidenceSummary(w.report, w.record, 'webkit', partition);
+    assert.match(summary, /Total test results: 2\./);
+    const other = partition === 'webkit-desktop' ? 'webkit-mobile' : 'webkit-desktop';
+    assert.ok(!summary.includes(`| \`${other}\` |`));
+    w.record.command[2] = '--project=webkit-*'; w.report.config.argv[3] = '--project=webkit-*';
+    assert.throws(() => verify(w), /completed disposable-suite ownership/);
+    assert.match(evidenceSummary(w.report, w.record, 'webkit', partition), /unavailable or unrelated/);
+});
+test('a WebKit partition cannot conceal execution of its sibling or claim another engine', () => {
+    const w = world('webkit-mobile'); assert.doesNotThrow(() => verify(w));
+    testRows(w.report)[0].test.projectName = 'webkit-desktop';
+    assert.throws(() => verify(w), /Executed inventory differs/);
+    const other = world('webkit-mobile'); other.snapshot.engine = 'chromium';
+    assert.throws(() => verify(other), /Partition engine mismatch/);
 });
 test('authored runtime skip is reported separately and each project still runs substantive tests', () => {
     const w = world(), entry = testRows(w.report)[0].test;
@@ -178,16 +210,20 @@ for (const [name, mutate] of [
     ['missing partitions', n => { delete n.browsers; }],
     ['missing identity', n => { delete n.plan.outputs.inventory; }],
     ['missing plan', n => { delete n.plan.outputs.matrix; }],
-    ['empty plan', n => { n.plan.outputs.matrix = '{"engine":[]}'; }],
-    ['duplicate partition', n => { n.plan.outputs.matrix = '{"engine":["chromium","chromium"]}'; }],
-    ['unassigned engine', n => { n.plan.outputs.matrix = '{"engine":["other"]}'; }],
-    ['missing engine', n => { n.plan.outputs.matrix = '{"engine":["chromium","webkit"]}'; }],
+    ['empty plan', n => changeMatrix(n, m => { m.include = []; })],
+    ['duplicate partition', n => changeMatrix(n, m => { m.include.push(copy(m.include[0])); })],
+    ['wrong installation engine', n => changeMatrix(n, m => { m.include[2].engine = 'chromium'; })],
+    ['broadened WebKit selector', n => changeMatrix(n, m => { m.include[3].selector = 'webkit-*'; })],
+    ['missing WebKit mobile', n => changeMatrix(n, m => { m.include.pop(); })],
+    ['unexpected selector field', n => changeMatrix(n, m => { m.include[0].grep = 'smoke'; })],
+    ['legacy engine-only matrix', n => { n.plan.outputs.matrix = '{"engine":["chromium","firefox","webkit"]}'; }],
     ['malformed JSON', n => { n.plan.outputs.matrix = '{'; }],
 ]) test(`aggregate refuses ${name}`, () => {
     const n = needs(); assert.doesNotThrow(() => gate(n)); mutate(n);
     assert.throws(() => gate(n), name === 'malformed JSON' ? SyntaxError
         : ['missing prerequisite', 'missing partitions'].includes(name) ? /Every prerequisite/
-        : name === 'missing identity' ? /Missing inventory/ : /Missing or invalid partition plan/);
+        : name === 'missing identity' ? /Missing inventory/
+        : ['wrong installation engine', 'broadened WebKit selector'].includes(name) ? /Partition engine or selector differs/ : /Missing or invalid partition plan/);
 });
 
 test('the workflow gate CLI propagates failure without printing malformed private input', () => {
@@ -209,6 +245,20 @@ for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out', null])
     pages[0].jobs[2].conclusion = conclusion;
     assert.throws(() => aggregate(needs(), pages, gateContext), /Every planned GitHub job/);
 });
+for (const name of partitionNames) test(`aggregate refuses the unsuccessful ${name} partition even with a successful matrix wrapper`, () => {
+    const pages = jobPages(); assert.doesNotThrow(() => aggregate(needs(), pages, gateContext));
+    pages[0].jobs.find(job => job.name === `E2E browser (${name})`).conclusion = 'failure';
+    assert.throws(() => aggregate(needs(), pages, gateContext), /Every planned GitHub job/);
+});
+test('a newly configured WebKit project is planned and must also finish successfully', () => {
+    const found = inventory(discovery([...discovery().config.projects.map(p => p.name), 'webkit-new-viewport']));
+    const plan = partitionPlan(found), n = needs(), pages = jobPages();
+    assert.ok(plan.matrix.include.some(entry => entry.partition === 'webkit-new-viewport' && entry.selector === 'webkit-new-viewport'));
+    n.plan.outputs.matrix = JSON.stringify(plan.matrix);
+    assert.throws(() => aggregate(n, pages, gateContext), /Every planned GitHub job/);
+    pages[0].jobs.push({ ...pages[0].jobs[0], id: 6, name: 'E2E browser (webkit-new-viewport)' }); pages[0].total_count++;
+    assert.doesNotThrow(() => aggregate(n, pages, gateContext));
+});
 for (const [name, mutate, reason] of [
     ['missing leg', p => { p[0].jobs.pop(); p[0].total_count--; }, /Every planned GitHub job/],
     ['truncated page', p => p[0].jobs.pop(), /Incomplete or unrelated/],
@@ -227,7 +277,7 @@ test('attempt listing accepts GitHub-retained successful prerequisites but never
     const pages = jobPages();
     pages[0].jobs[0].started_at = '2026-12-01T10:00:00Z';
     assert.doesNotThrow(() => aggregate(needs(), pages, gateContext));
-    pages[0].jobs[3].conclusion = 'failure';
+    pages[0].jobs[4].conclusion = 'failure';
     assert.throws(() => aggregate(needs(), pages, gateContext), /Every planned GitHub job/);
 });
 test('paginated attempt evidence requires the complete listing', () => {

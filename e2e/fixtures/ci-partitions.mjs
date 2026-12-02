@@ -1,5 +1,5 @@
 // CI-only inventory and completion guards. No reports or credentials cross jobs:
-// the plan exports only browser engines and a digest of lifecycle-owned discovery.
+// the plan exports only partition IDs, engines/selectors and an owned-inventory digest.
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { spawn, spawnSync } from 'node:child_process';
@@ -21,6 +21,32 @@ export const engineOf = name => {
         || !ENGINES.includes(name.split('-')[0])) fail('Project has no supported browser-engine partition');
     return name.split('-')[0];
 };
+
+/** Keep Chromium/Firefox grouped; each WebKit project owns an independent stack. */
+export const partitionOf = project => engineOf(project) === 'webkit' ? project : engineOf(project);
+export function partitionSpec(partition) {
+    if (partition === 'chromium' || partition === 'firefox')
+        return { partition, engine: partition, selector: `${partition}-*` };
+    if (engineOf(partition) === 'webkit') return { partition, engine: 'webkit', selector: partition };
+    fail('Unknown browser partition');
+}
+
+function matrixPartitions(matrix) {
+    if (!matrix || !same(Object.keys(matrix), ['include']) || !Array.isArray(matrix.include) || !matrix.include.length)
+        fail('Missing or invalid partition plan');
+    const partitions = matrix.include.map(entry => {
+        if (!entry || !same(Object.keys(entry).sort(compareText), ['engine', 'partition', 'selector']))
+            fail('Missing or invalid partition plan');
+        const expected = partitionSpec(entry.partition);
+        if (entry.engine !== expected.engine || entry.selector !== expected.selector)
+            fail('Partition engine or selector differs from its admitted projects');
+        return entry.partition;
+    });
+    if (new Set(partitions).size !== partitions.length
+        || REQUIRED_PROJECTS.some(project => !partitions.includes(partitionOf(project))))
+        fail('Missing or invalid partition plan');
+    return partitions;
+}
 
 /** Full title includes describe/parameterization; source lines and checkout paths are not identity. */
 export function testRows(report) {
@@ -68,9 +94,9 @@ export function inventory(report) {
 
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function partitionPlan(found) {
-    const engine = [...new Set(found.projects.map(engineOf))].sort(compareText);
-    if (!engine.length) fail('Empty partition plan');
-    return { matrix: { engine }, inventory: digest(found) };
+    const include = [...new Set(found.projects.map(partitionOf))].sort(compareText).map(partitionSpec);
+    matrixPartitions({ include });
+    return { matrix: { include }, inventory: digest(found) };
 }
 
 /** Also require GitHub's job records: a matrix wrapper can conceal an unacquired/cancelled leg. */
@@ -81,8 +107,7 @@ export function aggregate(needs, pages, context) {
     const output = needs.plan.outputs;
     if (!/^[a-f0-9]{64}$/.test(output?.inventory ?? '')) fail('Missing inventory identity');
     const matrix = JSON.parse(output.matrix ?? 'null');
-    if (!matrix || !same(Object.keys(matrix), ['engine']) || !Array.isArray(matrix.engine)
-        || !same([...matrix.engine].sort(compareText), ENGINES)) fail('Missing or invalid partition plan');
+    const partitions = matrixPartitions(matrix);
     if (!context || !/^[a-f0-9]{40}$/.test(context.sha ?? '')
         || !/^[1-9][0-9]*$/.test(context.run ?? '') || !/^[1-9][0-9]*$/.test(context.attempt ?? '')
         || !Array.isArray(pages) || !pages.length) fail('Missing GitHub job evidence');
@@ -97,7 +122,7 @@ export function aggregate(needs, pages, context) {
             || String(job.run_id) !== context.run || String(job.run_attempt) !== context.attempt
             || job.head_sha !== context.sha)
         || new Set(jobs.map(job => job.id)).size !== jobs.length) fail('Incomplete or unrelated GitHub job listing');
-    const expected = ['E2E inventory and infrastructure', ...matrix.engine.map(engine => `E2E browser (${engine})`)];
+    const expected = ['E2E inventory and infrastructure', ...partitions.map(partition => `E2E browser (${partition})`)];
     for (const name of expected) {
         const named = jobs.filter(job => job.name === name);
         if (named.length !== 1 || named[0].status !== 'completed' || named[0].conclusion !== 'success')
@@ -111,14 +136,14 @@ export function qualify(snapshot, report, record, context) {
     if (!snapshot || !same(snapshot.context, context) || typeof snapshot.discoveryRunId !== 'string'
         || !snapshot.discoveryRunId || snapshot.inventory !== digest(snapshot.found))
         fail('Stale or malformed discovery identity');
-    const engine = snapshot.engine;
-    if (!ENGINES.includes(engine)) fail('Unknown engine');
-    const expected = snapshot.found.tests.filter(t => engineOf(t.project) === engine);
-    const projects = snapshot.found.projects.filter(p => engineOf(p) === engine);
+    const { engine, selector } = partitionSpec(snapshot.partition);
+    if (snapshot.engine !== engine) fail('Partition engine mismatch');
+    const expected = snapshot.found.tests.filter(t => partitionOf(t.project) === snapshot.partition);
+    const projects = snapshot.found.projects.filter(p => partitionOf(p) === snapshot.partition);
     const rows = testRows(report);
     if (!expected.length || !same(rows.map(r => r.key), expected.map(r => r.key)))
         fail('Executed inventory differs from the complete partition');
-    const command = ['test', `--project=${engine}-*`];
+    const command = ['test', `--project=${selector}`];
     if (!record || record.runId === snapshot.discoveryRunId || record.mode !== 'disposable'
         || record.state !== 'complete' || !same(record.command?.slice(1), command)
         || !same(report.config?.argv?.slice(2), command)
@@ -217,16 +242,17 @@ async function main() {
     const context = contextAt(e2e);
     if (command === 'plan' || command === 'discover') {
         const { found, discoveryRunId } = await discover(e2e), plan = partitionPlan(found);
-        console.log(`Discovered ${found.tests.length} executions across ${found.projects.length} projects (${plan.matrix.engine.length} engine partitions).`);
+        console.log(`Discovered ${found.tests.length} executions across ${found.projects.length} projects (${plan.matrix.include.length} browser partitions).`);
         if (command === 'plan') {
             if (!process.env.GITHUB_OUTPUT) fail('GITHUB_OUTPUT is required');
             appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(plan.matrix)}\ninventory=${plan.inventory}\n`);
         } else {
-            const engine = process.env.E2E_ENGINE;
-            if (!snapshotFile || !plan.matrix.engine.includes(engine) || plan.inventory !== process.env.E2E_EXPECTED_INVENTORY)
+            const selected = plan.matrix.include.find(entry => entry.partition === process.env.E2E_PARTITION);
+            if (!snapshotFile || !selected || selected.engine !== process.env.E2E_ENGINE
+                || selected.selector !== process.env.E2E_PROJECT_SELECTOR || plan.inventory !== process.env.E2E_EXPECTED_INVENTORY)
                 fail('Partition does not match the source plan');
-            writeFileSync(snapshotFile, JSON.stringify({ context, found, engine, inventory: plan.inventory,
-                discoveryRunId }), { mode: 0o600 });
+            writeFileSync(snapshotFile, JSON.stringify({ context, found, partition: selected.partition, engine: selected.engine,
+                inventory: plan.inventory, discoveryRunId }), { mode: 0o600 });
         }
         return;
     }
