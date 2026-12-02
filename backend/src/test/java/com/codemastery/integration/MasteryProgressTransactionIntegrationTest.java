@@ -937,6 +937,39 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             wrong.result().get(WAIT_SECONDS, TimeUnit.SECONDS);
         }
 
+        @Test void v08RootBarrierRejectsTwoLessonWaitersThatSatisfyTheOldGlobalCount() throws Exception {
+            Connection root = holdRootElsewhere(COURSE);
+            Connection lessonHolder = holdRootElsewhere(SECOND);
+            try (var lock = lessonHolder.prepareStatement("SELECT id FROM public.lessons WHERE id IN (?,?) FOR UPDATE")) {
+                lock.setObject(1, l1); lock.setObject(2, l2); lock.executeQuery().close();
+            }
+            var a = databaseWorker(() -> jdbc.queryForList("SELECT id FROM public.lessons WHERE id = ? FOR UPDATE", UUID.class, l1));
+            var b = databaseWorker(() -> jdbc.queryForList("SELECT id FROM public.lessons WHERE id = ? FOR UPDATE", UUID.class, l2));
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+                while (true) {
+                    var snapshot = lockWaits();
+                    boolean both = true;
+                    for (var worker : List.of(a, b)) {
+                        LockWait wait = snapshot.get(worker.pid());
+                        both &= wait != null && wait.waiting()
+                                && wait.query().equals("SELECT id FROM public.lessons WHERE id = $1 FOR UPDATE")
+                                && wait.blockers().equals(List.of(backendPid(lessonHolder)));
+                        assertFalse(worker.result().isDone());
+                    }
+                    if (both) break;
+                    if (System.nanoTime() > deadline) fail("both control workers must really wait on their Lesson rows");
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                }
+                assertTrue(jdbc.queryForObject("SELECT count(*)>=2 FROM pg_stat_activity WHERE datname=current_database() "
+                        + "AND wait_event_type='Lock'", Boolean.class), "the original database-wide barrier would accept this schedule");
+                assertFalse(waitingOn(backendPid(root), ROOT_LOCK_SQL, a, b),
+                        "two real Lesson waits cannot qualify as Course-root submission contention");
+            } finally { root.rollback(); lessonHolder.rollback(); }
+            a.result().get(WAIT_SECONDS, TimeUnit.SECONDS);
+            b.result().get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
         // Existing QA03 AD08 tests own both history/configuration guard orders. This real chain
         // additionally proves the winning policy changes classification and resulting routing.
         @ParameterizedTest @ValueSource(booleans = {true, false})
