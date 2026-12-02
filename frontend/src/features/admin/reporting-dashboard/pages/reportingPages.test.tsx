@@ -41,20 +41,20 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
         expect(table.textContent).toContain('Hidden'); expect(table.textContent).toContain('— · No joined learners'); expect(table.textContent).toContain('— · No scored quizzes'); expect(table.textContent).toContain('87.45%'); expect(table.textContent).toContain('placement diagnostics are excluded');
         expect(table.querySelectorAll('thead [tabindex="0"]')).toHaveLength(8);
         expect(host.textContent).toContain('Joined learners by course'); expect(host.textContent).not.toContain('Average quiz score by course'); expect(host.textContent).toContain('No joined learners');
-        expect(listCourseMetrics).toHaveBeenCalledTimes(1); expect(readCourseMetrics).toHaveBeenCalledTimes(1);
+        expect(listCourseMetrics).toHaveBeenCalledTimes(1); expect(readCourseMetrics).not.toHaveBeenCalled();
     });
     it('offers equivalent numbers for both charts and four-state mastery', async () => {
-        await render(); const toggles = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Show as table'); expect(toggles).toHaveLength(3);
+        await render(); await press('A hidden course'); const toggles = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Show as table'); expect(toggles).toHaveLength(3);
         await act(async () => { for (const toggle of toggles) toggle.click(); });
         expect([...host.querySelectorAll('caption')].map(el => el.textContent)).toEqual(expect.arrayContaining(['Joined learners by course', 'Completion rate by course', 'Mastery distribution by skill']));
         expect(host.textContent).toContain('Unknown'); expect(host.textContent).toContain('Learning'); expect(host.textContent).toContain('Mastered'); expect(host.textContent).toContain('Weak');
     });
     it('shows detail-specific failure and retries only detail', async () => {
-        vi.mocked(readCourseMetrics).mockRejectedValueOnce(new ApiError('network', 'offline')); await render(); expect(host.textContent).toContain("Couldn't load course mastery"); expect(host.textContent).toContain('A hidden course');
-        await press('Try again'); expect(readCourseMetrics).toHaveBeenCalledTimes(2); expect(listCourseMetrics).toHaveBeenCalledTimes(1);
+        vi.mocked(readCourseMetrics).mockRejectedValueOnce(new ApiError('network', 'offline')); await render(); await press('A hidden course'); expect(host.textContent).toContain("Couldn't load course mastery"); expect(host.textContent).toContain('A hidden course');
+        await press('Try again'); expect(document.activeElement?.getAttribute('aria-label')).toBe('Selected course mastery'); expect(readCourseMetrics).toHaveBeenCalledTimes(2); expect(listCourseMetrics).toHaveBeenCalledTimes(1);
     });
     it('reports no skills and no courses as separate empty states', async () => {
-        vi.mocked(readCourseMetrics).mockResolvedValue({ ...row, masteryDistribution: [] }); await render(); expect(host.textContent).toContain('No skills in this course.');
+        vi.mocked(readCourseMetrics).mockResolvedValue({ ...row, masteryDistribution: [] }); await render(); await press('A hidden course'); expect(host.textContent).toContain('No skills in this course.');
         vi.mocked(listCourseMetrics).mockResolvedValue({ ...page, content: [], totalPages: 0, totalElements: 0 }); await press('Refresh'); expect(host.textContent).toContain('No courses yet'); expect(host.textContent).not.toContain('Course for mastery distribution');
     });
     it('preserves full audit precision, the approved fallback, labels and code typography', async () => {
@@ -65,7 +65,7 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
     it('keeps all correction controls after validation errors and request failures', async () => {
         await render('audit'); await fill('Target UUID', 'invalid'); await submit('Audit filters'); expect(host.textContent).toContain('Enter a valid Target UUID.'); expect(document.activeElement).toBe(host.querySelector('[role="alert"]')); expect(input('Target UUID').getAttribute('aria-describedby')).toBe(document.activeElement?.id); expect(listAuditLogs).toHaveBeenCalledTimes(1);
         await fill('Target UUID', id); vi.mocked(listAuditLogs).mockRejectedValueOnce(new ApiError('network', 'offline')); await submit('Audit filters'); expect(host.textContent).toContain("Couldn't load audit log"); expect(input('Target UUID').value).toBe(id); expect(input('From (UTC)')).toBeTruthy();
-        await press('Try again'); expect(vi.mocked(listAuditLogs).mock.calls.at(-1)?.[0]?.targetReference).toBe(id); expect(host.textContent).toContain('Unknown user');
+        await press('Try again'); expect(document.activeElement?.getAttribute('aria-label')).toBe('Audit results'); expect(vi.mocked(listAuditLogs).mock.calls.at(-1)?.[0]?.targetReference).toBe(id); expect(host.textContent).toContain('Unknown user');
     });
     it('selects Actors by UUID, disambiguates equal names and applies the selected user', async () => {
         const user = { userId: id, displayName: 'Same name', email: 'one@example.test', role: 'Administrator' as const, accountStatus: 'active' as const };
@@ -90,4 +90,19 @@ describe('FE23 UTC calendar boundary decision', () => {
     ])('includes the final UTC day %s–%s independently of DST', (from, to, occurredFrom, occurredTo) => expect(auditDateBounds(from, to)).toEqual({ occurredFrom, occurredTo }));
     it('supports one-sided and empty ranges', () => { expect(auditDateBounds('', '')).toEqual({ occurredFrom: undefined, occurredTo: undefined }); expect(auditDateBounds('', '2026-12-03').occurredTo).toBe('2026-12-04T00:00:00.000Z'); });
     it.each([['2026-12-04', '2026-12-03'], ['2026-02-29', ''], ['invalid', ''], ['', '9999-12-31']])('rejects malformed/reversed/unrepresentable range %s %s', (from, to) => expect(() => auditDateBounds(from, to)).toThrow());
+});
+
+it.each(['metrics', 'actors'] as const)('keeps retry focus on a stable named region for %s', async kind => {
+    if (kind === 'metrics') {
+        vi.mocked(listCourseMetrics).mockRejectedValueOnce(new ApiError('network', 'offline'));
+        await render(); await press('Try again');
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Per-course metrics');
+        expect(listCourseMetrics).toHaveBeenCalledTimes(2);
+    } else {
+        vi.mocked(searchAdminUsers).mockRejectedValueOnce(new ApiError('network', 'offline'));
+        await render('audit'); await fill('Search users for Actor', 'Current draft'); await submit('Actor search'); await press('Try again');
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Actor filter');
+        expect(input('Search users for Actor').value).toBe('Current draft');
+        expect(searchAdminUsers).toHaveBeenCalledTimes(2);
+    }
 });

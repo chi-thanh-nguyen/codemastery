@@ -22,6 +22,8 @@ export interface RequestOptions<T> {
     signal?: AbortSignal;
     /** Owning feature rejects superseded operations even within one session. */
     isCurrent?: () => boolean;
+    /** Session-owned refusal at delivered 403 headers; the consumer also checks its mounted screen owner. */
+    onForbidden?: () => void;
     /** Default JSON mode: exact status, JSON media, a nonempty body and successful decoding. */
     responseMode?: 'json';
 }
@@ -195,8 +197,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
         const cookieOperation = options.auth === 'public' && options.method === 'POST' && cookieOperations.has(path);
         const signals = [options.signal, session?.signal].filter((signal): signal is AbortSignal => !!signal);
         const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-        const current = () => {
-            if (signal?.aborted || options.isCurrent?.() === false) return false;
+        const sessionCurrent = () => {
             if (!session) return true;
             // Same-session renewal retains ownership after the captured bearer's expiry.
             // Consult the live expiry while still rejecting logout, replacement and session end.
@@ -204,6 +205,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             return !!live && live.generation === session.generation && !live.signal?.aborted
                 && Date.now() < live.expiresAt && !!access?.isCurrent(session.generation);
         };
+        const current = () => !signal?.aborted && options.isCurrent?.() !== false && sessionCurrent();
         const requireCurrent = () => { if (!current()) throw cancelled(); };
         requireCurrent();
         if (options.auth === 'authenticated' && !session) throw new ApiError('http', 'Please sign in to continue.', 401);
@@ -228,6 +230,7 @@ export function createHttpClient(apiBase: string, access?: AuthSessionAccess, br
             requireCurrent();
             throw multipart ? unknownUpload() : new ApiError('network', 'Unable to connect. Please try again.');
         }
+        if (response.status === 403 && session && sessionCurrent()) options.onForbidden?.();
         requireCurrent();
         // Do not await an untrusted error stream before invalidating current 401.
         if (response.status === 401 && session) {

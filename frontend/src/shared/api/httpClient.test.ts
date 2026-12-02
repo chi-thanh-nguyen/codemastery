@@ -469,3 +469,34 @@ it.each([200,201])('explicit json-with-status returns validated actual status %s
     expect(await client('/courses',{method:'POST',auth:'public',expectedStatus:[200,201],responseMode:'json-with-status',decode:value=>value})).toEqual({body:{id:'received'},status});
     expect(fetcher).toHaveBeenCalledOnce();
 });
+
+// FE23: delivered authorization refusals belong to the session/screen, not a resource's body.
+describe('reporting refusal observer', () => {
+    it.each(['pending-body', 'superseded', 'aborted'] as const)('observes a delivered same-session 403 at headers when %s', async scenario => {
+        const { access } = sessionAccess(), onForbidden = vi.fn();
+        let deliver!: (response: Response) => void, current = true;
+        const controller = new AbortController();
+        fetcher.mockImplementation(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        const result = createHttpClient('https://api.test', access)('/admin/audit-logs', operation({ auth: 'authenticated', signal: controller.signal, isCurrent: () => current, onForbidden })).catch(error => error);
+        if (scenario === 'superseded') current = false;
+        if (scenario === 'aborted') controller.abort();
+        let finish!: () => void;
+        const body = new ReadableStream({ start(stream) { finish = () => { stream.enqueue(new TextEncoder().encode('{}')); stream.close(); }; } });
+        deliver(new Response(body, { status: 403, headers: { 'Content-Type': 'application/problem+json' } }));
+        // Header observation happens even while the body remains unresolved.
+        await Promise.resolve(); expect(onForbidden).toHaveBeenCalledOnce();
+        finish(); const error = await result;
+        expect(error.kind).toBe(scenario === 'pending-body' ? 'http' : 'cancelled');
+        expect(access.invalidate).not.toHaveBeenCalled();
+    });
+    it.each(['replacement', 'logout', 'public'] as const)('does not observe an unrelated %s refusal', async scenario => {
+        const session = sessionAccess(), onForbidden = vi.fn();
+        let deliver!: (response: Response) => void;
+        fetcher.mockImplementation(() => new Promise<Response>(resolve => { deliver = resolve; }));
+        const pending = createHttpClient('https://api.test', session.access)('/admin/users', operation({ auth: scenario === 'public' ? 'public' : 'authenticated', onForbidden })).catch(error => error);
+        if (scenario === 'replacement') session.replace();
+        if (scenario === 'logout') session.logout();
+        deliver(json({}, 403, 'application/problem+json')); await pending;
+        expect(onForbidden).not.toHaveBeenCalled();
+    });
+});

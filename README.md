@@ -241,7 +241,9 @@ regressions and the author audit
 ([PR #333](https://github.com/chi-thanh-nguyen/codemastery/pull/333)); the original
 metrics implementation disclosed Claude assistance. FE23 completion used Codex for
 production reporting routes, API integration, request ownership, regression tests
-and same-agent self-audit ([PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328)).
+and same-agent self-audit ([PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328));
+a separate Codex session assisted full-scope review, reviewer-authored corrections
+and focused verification. Reviewer-authored security changes require separate delta closure.
 
 **Anthropic Claude Code** assisted with DP01 HTTPS ingress, MinIO initialization,
 qualification and artifact review; the [UI/UX specification](DESIGN.md) (r1–r6,

@@ -1,5 +1,5 @@
 /**
- * Group A learner journey through the real frontend, REST API and PostgreSQL.
+ * Group A authentication, learner and Administrator reporting journeys through the real frontend, REST API and PostgreSQL.
  * Runs against the disposable stack from fixtures/local-stack.ts (or E2E_BASE_URL).
  * No request is mocked. The session-ordering tests (ADR014 §§15–16) only delay one real
  * refresh request until a chosen moment; its request and response are never altered.
@@ -1296,3 +1296,70 @@ function journeyPdf(tag: string) {
         + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1'));
     return Buffer.concat(parts);
 }
+
+// FE23: real frontend/HTTP/PostgreSQL; no intercepted or fabricated producer responses.
+test('FE23 reporting integrates production routes, CT13, CT31 and CT12 with PostgreSQL', { tag: '@catalogue-writer' }, async ({ page, request, catalogue }) => {
+    test.skip(!target.fixture, 'Requires the synthetic reporting Administrator in this run’s disposable database.');
+    test.setTimeout(120_000);
+    const admin = { email: process.env.E2E_ADMIN_USERNAME!, password: process.env.E2E_ADMIN_PASSWORD!, displayName: 'E2E User Administrator' };
+    const url = (path: string) => new URL('/api' + path, target.api).href;
+    const login = async (account: Account) => {
+        const isolated = await playwrightRequest.newContext();
+        try {
+            const response = await isolated.post(url('/auth/login'), { data: { email: account.email, password: account.password } });
+            expect(response.status()).toBe(200); return await response.json();
+        } finally { await isolated.dispose(); }
+    };
+    const identity = await login(admin), headers = { Authorization: `Bearer ${identity.accessToken}` };
+    const learner = newAccount('FE23Learner'); await registerThroughApi(request, learner);
+    const learnerIdentity = await login(learner), learnerHeaders = { Authorization: `Bearer ${learnerIdentity.accessToken}` };
+    for (const path of ['/admin/metrics/courses', `/admin/metrics/courses/${fixture.hidden}`, '/admin/audit-logs', '/admin/users'])
+        expect((await request.get(url(path), { headers: learnerHeaders })).status()).toBe(403);
+    const instructor = await login(target.instructor!), teacher = { Authorization: `Bearer ${instructor.accessToken}` };
+    const courseTitle = `FE23 reporting ${randomUUID()}`;
+    const created = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: courseTitle, description: 'Owned reporting journey.', prerequisiteDescription: null } });
+    expect(created.status()).toBe(201); const courseId = (await created.json()).id; catalogue.track(courseId, teacher);
+    expect((await request.put(url(`/instructor/courses/${courseId}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    expect((await request.put(url(`/courses/${courseId}/membership`), { headers: learnerHeaders })).status()).toBe(200);
+    const skill = await request.post(url(`/courses/${courseId}/skills`), { headers: teacher, data: { name: 'FE23 evidence skill', description: 'Synthetic reporting integration skill.' } });
+    expect(skill.status()).toBe(201);
+    const detail = await request.get(url(`/admin/metrics/courses/${courseId}`), { headers });
+    expect(detail.status()).toBe(200); expect(await detail.json()).toMatchObject({ joinedLearners: 1, completedLearners: 0, completionRatePercent: 0, averageQuizScore: null, masteryDistribution: [{ skillName: 'FE23 evidence skill', unknown: 1, learning: 0, mastered: 0, weak: 0 }] });
+    for (let i = 0; i < 21; i++) {
+        const response = await request.put(url(`/admin/users/${learnerIdentity.user.id}/account-status`), { headers, data: { accountStatus: i % 2 === 0 ? 'locked' : 'active' } });
+        expect(response.status()).toBe(200); expect((await response.json()).changed).toBe(true);
+    }
+    await signIn(page, admin, 'admin');
+    await expect(page.getByRole('heading', { name: 'Platform overview', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'E2E Hidden Course', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mastery distribution by skill', exact: true })).toBeVisible();
+    await expect(page.getByText('No skills in this course.', { exact: true })).toBeVisible();
+    await expect(page.getByText('— · No joined learners', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await page.getByRole('button', { name: courseTitle, exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mastery distribution by skill', exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem', { name: 'FE23 evidence skill: Unknown 1, Learning 0, Mastered 0, Weak 0', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Audit log', exact: true }).filter({ visible: true }).first().click();
+    await expect(page.getByRole('table', { name: 'Audit log', exact: true })).toBeVisible();
+    await page.getByLabel('Search users for Actor', { exact: true }).fill(learner.email);
+    await page.getByRole('button', { name: 'Search users', exact: true }).click();
+    await expect(page.getByRole('button', { name: `${learner.displayName} · ${learner.email} · ${learnerIdentity.user.id}`, exact: true })).toBeVisible();
+    await page.getByLabel('Search users for Actor', { exact: true }).fill(admin.email);
+    await page.getByRole('button', { name: 'Search users', exact: true }).click();
+    await page.getByRole('button', { name: `${admin.displayName} · ${admin.email} · ${identity.user.id}`, exact: true }).click();
+    await page.getByLabel('Target type', { exact: true }).click(); await page.getByRole('option', { name: 'User', exact: true }).click();
+    await page.getByLabel('Target UUID', { exact: true }).fill(learnerIdentity.user.id);
+    const day = new Date().toISOString().slice(0, 10);
+    await page.getByLabel('From (UTC)', { exact: true }).fill(day); await page.getByLabel('To (UTC, inclusive)', { exact: true }).fill(day);
+    await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
+    await expect(page.getByText('Showing 1–20 of 21 entries', { exact: true })).toBeVisible();
+    await page.getByRole('region', { name: 'Audit results', exact: true }).getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await expect(page.getByText('Showing 21 of 21 entries', { exact: true })).toBeVisible();
+    await page.getByLabel('Action', { exact: true }).click(); await page.getByRole('option', { name: 'User locked', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
+    await expect(page.getByText('Showing 1–11 of 11 entries', { exact: true })).toBeVisible();
+    const table = page.getByRole('table', { name: 'Audit log', exact: true });
+    await expect(table.getByText('user_locked', { exact: true })).toHaveCount(11);
+    await expect(table.getByText(identity.user.id, { exact: true })).toHaveCount(11);
+    await expect(table.locator('td:last-child code')).toHaveText(Array(11).fill(`User${learnerIdentity.user.id}`));
+});

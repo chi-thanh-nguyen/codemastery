@@ -2,8 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
-import { PaginationBar, TableToolbar } from '../../../../shared/components/DataTable';
-import { AuditLogTable } from '../components/AuditLogTable';
+import { TableToolbar } from '../../../../shared/components/DataTable';
+import { AuditLogTable, ReportingPagination } from '../components/AuditLogTable';
 import { isUuid } from '../../../../shared/api/decodePage';
 import { isApiTimestamp } from '../../../../shared/types/apiTypes';
 import { auditActions, auditTargets } from '../api/reportingApi';
@@ -54,6 +54,7 @@ export function LiveAuditLogPage() {
 function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
     const [draft, setDraft] = useState(emptyDraft), [validation, setValidation] = useState('');
     const [actorQuery, setActorQuery] = useState('');
+    const auditRegion = useRef<HTMLDivElement>(null), actorRegion = useRef<HTMLDivElement>(null);
     const filterError = useRef<HTMLDivElement>(null), filterErrorId = useId();
     useLayoutEffect(() => { if (validation) filterError.current?.focus(); }, [validation]);
     const [pickedActor, setPickedActor] = useState<AdminUser | null>(null);
@@ -84,7 +85,7 @@ function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
                 <Button onClick={() => { setDraft(emptyDraft); setPickedActor(null); setValidation(''); audit.search({}); }}>Clear filters</Button>
             </TableToolbar>
         </Box>
-        <Box component="section" aria-label="Actor filter" sx={{ mb: 3, display: 'grid', gap: 1.5 }}>
+        <Box ref={actorRegion} tabIndex={-1} component="section" aria-label="Actor filter" sx={{ mb: 3, display: 'grid', gap: 1.5 }}>
             <Box component="form" role="search" aria-label="Actor search" onSubmit={event => { event.preventDefault(); audit.searchActors(actorQuery); }} sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
                 <TextField label="Search users for Actor" value={actorQuery} onChange={event => setActorQuery(event.target.value)} helperText="Search by email or display name. Choose a user, then apply filters." sx={{ flex: '0 1 420px', minWidth: 0 }} />
                 <Button type="submit" variant="outlined">Search users</Button>
@@ -92,14 +93,16 @@ function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
             <Typography sx={{ overflowWrap: 'anywhere' }}>Actor: {pickedActor ? `${pickedActor.displayName} · ${pickedActor.email} · ${pickedActor.userId}` : 'All actors'}</Typography>
             {pickedActor && <Button sx={{ justifySelf: 'start' }} onClick={() => { setPickedActor(null); update('actorId', ''); }}>Clear Actor</Button>}
             {audit.actors.loading && <LoadingView message="Searching users…" />}
-            {audit.actors.error && <ErrorView title="Couldn't search users" message={audit.actors.error.message} onRetry={() => audit.searchActors(audit.actorCriteria?.query ?? '', audit.actorCriteria?.page ?? 0)} />}
+            {audit.actors.error && <ErrorView title="Couldn't search users" message={audit.actors.error.message} onRetry={() => { actorRegion.current?.focus(); audit.searchActors(audit.actorCriteria?.query ?? '', audit.actorCriteria?.page ?? 0); }} />}
             {actors && <Box>
                 {actors.content.length === 0 ? <Typography>No users match this search.</Typography> : <Box component="ul" aria-label="Actor search results" sx={{ listStyle: 'none', p: 0, display: 'grid', gap: .5 }}>{actors.content.map(user => <Box component="li" key={user.userId}><Button sx={{ textAlign: 'left', overflowWrap: 'anywhere', whiteSpace: 'normal', maxWidth: '100%' }} aria-pressed={draft.actorId === user.userId} onClick={() => { setPickedActor(user); update('actorId', user.userId); }}>{user.displayName} · {user.email} · {user.userId}</Button></Box>)}</Box>}
-                {actors.totalPages > 1 && <PaginationBar page={actors.page} totalPages={actors.totalPages} totalItems={actors.totalElements} pageSize={actors.size} itemsOnPage={actors.content.length} onChange={page => audit.searchActors(audit.actorCriteria?.query ?? '', page)} noun="users" />}
             </Box>}
+            <ReportingPagination data={actors} page={audit.actorCriteria?.page ?? 0} onPage={page => audit.searchActors(audit.actorCriteria?.query ?? '', page)} noun="users" />
         </Box>
         <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Filters combine with AND. Apply filters to update the log; page changes and retries keep the applied filters. To includes the entire selected UTC day.</Typography>
         {validation && <Alert ref={filterError} id={filterErrorId} tabIndex={-1} severity="error" sx={{ mb: 2 }}>{validation}</Alert>}
-        {audit.error ? <ErrorView title="Couldn't load audit log" message={audit.error.message} onRetry={audit.refresh} /> : audit.loading ? <LoadingView message="Loading audit log…" /> : <AuditLogTable rows={rows} page={data?.page ?? 0} pageSize={data?.size ?? 20} total={data?.totalElements ?? 0} totalPages={data?.totalPages ?? 0} onPage={audit.loadPage} />}
+        <Box ref={auditRegion} tabIndex={-1} component="section" aria-label="Audit results"><AuditLogTable rows={rows} page={audit.criteria.page} pageSize={data?.size ?? 20} total={data?.totalElements ?? 0} onPage={audit.loadPage}
+            footer={<ReportingPagination data={data} page={audit.criteria.page} onPage={audit.loadPage} noun="entries" />}
+            pending={audit.error ? <ErrorView title="Couldn't load audit log" message={audit.error.message} onRetry={() => { auditRegion.current?.focus(); audit.refresh(); }} /> : audit.loading ? <LoadingView message="Loading audit log…" /> : undefined} /></Box>
     </Page>;
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from 'react';
+import { act, StrictMode, Suspense, startTransition } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { listCourseMetrics, readCourseMetrics, listAuditLogs } from '../api/repo
 import { searchAdminUsers } from '../../user-management/api/adminUserApi';
 import { useReportingMetrics } from './useReportingMetrics';
 import { useAuditLog } from './useAuditLog';
+import { useReportingAccess, useReportingRead } from './useReportingRead';
 import type { CourseMetrics, CourseMetricsDetail, CourseMetricsPage, B7AuditLogPage } from '../types/reportingTypes';
 vi.mock('../api/reportingApi', () => ({ listCourseMetrics: vi.fn(), readCourseMetrics: vi.fn(), listAuditLogs: vi.fn() }));
 vi.mock('../../user-management/api/adminUserApi', () => ({ searchAdminUsers: vi.fn() }));
@@ -41,8 +42,9 @@ describe('FE23 independent read ownership and render-time privileged isolation',
         auth = { ...auth, isAuthenticated: !!role, user: role ? { id, displayName: 'Other', role } : null }; await render();
         expect(listCourseMetrics).not.toHaveBeenCalled(); expect(listAuditLogs).not.toHaveBeenCalled(); expect(readCourseMetrics).not.toHaveBeenCalled(); expect(searchAdminUsers).not.toHaveBeenCalled();
     });
-    it('starts one list/audit/detail read and never loops on ordinary renders or completion', async () => {
-        await render(); await render(); expect(listCourseMetrics).toHaveBeenCalledTimes(1); expect(listAuditLogs).toHaveBeenCalledTimes(1); expect(readCourseMetrics).toHaveBeenCalledTimes(1);
+    it('starts one list/audit read, loads only explicit detail and never loops on ordinary renders', async () => {
+        await render(); await render(); expect(listCourseMetrics).toHaveBeenCalledTimes(1); expect(listAuditLogs).toHaveBeenCalledTimes(1); expect(readCourseMetrics).not.toHaveBeenCalled();
+        await act(async () => metrics.selectCourseDetail(id));
         await act(async () => metrics.selectCourseDetail(other)); await render(); expect(readCourseMetrics).toHaveBeenCalledTimes(2); expect(metrics.detail.data?.courseId).toBe(other);
     });
     it('keeps every applied audit filter across pagination, refresh and retry', async () => {
@@ -56,13 +58,13 @@ describe('FE23 independent read ownership and render-time privileged isolation',
     });
     it('loads later course pages and recovers after the collection shrinks', async () => {
         await render(); vi.mocked(listCourseMetrics).mockResolvedValueOnce({ ...page([row(other)], 2), totalPages: 3, totalElements: 41 });
-        await act(async () => metrics.loadPage(2)); expect(listCourseMetrics).toHaveBeenLastCalledWith(2, 20, expect.anything()); expect(metrics.selectedCourseId).toBe(other);
+        await act(async () => metrics.loadPage(2)); expect(listCourseMetrics).toHaveBeenLastCalledWith(2, 20, expect.anything()); expect(metrics.selectedCourseId).toBe('');
         vi.mocked(listCourseMetrics).mockResolvedValueOnce({ ...page([], 2), totalElements: 0, totalPages: 0 }).mockResolvedValueOnce(page([]));
         await act(async () => metrics.refresh()); expect(metrics.data?.page).toBe(0); expect(metrics.selectedCourseId).toBe(''); expect(metrics.detail.data).toBeUndefined();
     });
     it('ignores older detail success/error and keeps newer loading independent', async () => {
         const a = deferred<CourseMetricsDetail>(), b = deferred<CourseMetricsDetail>(); vi.mocked(readCourseMetrics).mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
-        await render(); const first = vi.mocked(readCourseMetrics).mock.calls[0][1]!; await act(async () => metrics.selectCourseDetail(other));
+        await render(); await act(async () => metrics.selectCourseDetail(id)); const first = vi.mocked(readCourseMetrics).mock.calls[0][1]!; await act(async () => metrics.selectCourseDetail(other));
         expect(first.signal?.aborted).toBe(true); expect(first.isCurrent?.()).toBe(false); expect(metrics.detail.data).toBeUndefined();
         await act(async () => a.resolve(detail(id))); expect(metrics.detail.loading).toBe(true); expect(metrics.detail.data).toBeUndefined();
         await act(async () => b.resolve(detail(other))); expect(metrics.detail.data?.courseId).toBe(other);
@@ -108,9 +110,82 @@ describe('FE23 independent read ownership and render-time privileged isolation',
         await act(async () => first.reject(new ApiError('network', 'old'))); expect(audit.error).toBeUndefined(); expect(audit.data?.content).toHaveLength(1);
     });
     it('aborts StrictMode rehearsal and unmounted work without uncontrolled loops', async () => {
-        await render(true); expect(listCourseMetrics).toHaveBeenCalledTimes(2); expect(listAuditLogs).toHaveBeenCalledTimes(2);
-        expect(vi.mocked(listCourseMetrics).mock.calls[0][2]?.signal?.aborted).toBe(true); await render(true); expect(listCourseMetrics).toHaveBeenCalledTimes(2);
+        await render(true); await act(async () => metrics.selectCourseDetail(id)); expect(listCourseMetrics).toHaveBeenCalledTimes(2); expect(listAuditLogs).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(listCourseMetrics).mock.calls[0][2]?.signal?.aborted).toBe(true); await render(true); await act(async () => metrics.selectCourseDetail(id)); expect(listCourseMetrics).toHaveBeenCalledTimes(2);
         await act(async () => root.unmount()); expect(vi.mocked(readCourseMetrics).mock.calls.at(-1)?.[1]?.signal?.aborted).toBe(true);
         root = createRoot(host);
     });
+});
+
+
+describe('FE23 committed ownership under interrupted React work', () => {
+    it.each(['resource', 'admission'] as const)('keeps a committed read live after a speculative %s render suspends', async kind => {
+        const pending = deferred<string>(), abandoned = new Promise<never>(() => {});
+        const read = vi.fn(() => pending.promise), attempts: string[] = [];
+        function ConcurrentProbe({ resource, suspend }: { resource: string; suspend: boolean }) {
+            const access = useReportingAccess();
+            const result = useReportingRead(access, resource, read);
+            attempts.push(resource);
+            if (suspend) throw abandoned;
+            return <div>{resource}:{result.loading ? 'loading' : result.data ?? 'empty'}</div>;
+        }
+        const tree = (resource: string, suspend = false, role: 'Learner' | 'Administrator' = 'Administrator') =>
+            <Suspense fallback="Suspended"><AuthContext.Provider value={{ ...auth, user: { id, displayName: 'Admin', role } }}><ConcurrentProbe resource={resource} suspend={suspend} /></AuthContext.Provider></Suspense>;
+        await act(async () => root.render(tree('A')));
+        await act(async () => startTransition(() => root.render(tree(kind === 'resource' ? 'B' : 'A', true, kind === 'admission' ? 'Learner' : 'Administrator'))));
+        expect(attempts.length).toBeGreaterThan(1); // The speculative hook invocation really happened.
+        expect(host.textContent).toBe('A:loading'); // It did not commit or replace the live UI.
+        await act(async () => pending.resolve('committed result'));
+        expect(host.textContent).toBe('A:committed result');
+        expect(read).toHaveBeenCalledTimes(1); // No replacement request hides a dropped completion.
+        await act(async () => root.render(tree('B')));
+        expect(read).toHaveBeenCalledTimes(2); // A real commit does start a new owner.
+    });
+});
+
+
+it('never fetches mastery without explicit selection, including paging, refresh and disappearance', async () => {
+    await render(); expect(readCourseMetrics).not.toHaveBeenCalled();
+    await act(async () => metrics.loadPage(0)); await act(async () => metrics.refresh());
+    expect(readCourseMetrics).not.toHaveBeenCalled();
+    await act(async () => metrics.selectCourseDetail(id)); expect(readCourseMetrics).toHaveBeenCalledTimes(1);
+    vi.mocked(listCourseMetrics).mockResolvedValue(page([row(other)]));
+    await act(async () => metrics.refresh()); expect(metrics.selectedCourseId).toBe('');
+    expect(readCourseMetrics).toHaveBeenCalledTimes(1);
+    await act(async () => metrics.selectCourseDetail(other)); expect(readCourseMetrics).toHaveBeenCalledTimes(2);
+});
+
+it('withdraws a screen on delivered refusal from a superseded resource, but never from a departed owner', async () => {
+    await render(); await act(async () => metrics.selectCourseDetail(id));
+    const old = vi.mocked(readCourseMetrics).mock.calls.at(-1)![1]!;
+    await act(async () => metrics.selectCourseDetail(other));
+    expect(old.signal?.aborted).toBe(true);
+    await act(async () => old.onForbidden?.());
+    expect(metrics.denied).toBe(true); expect(metrics.courses).toEqual([]); expect(metrics.detail.data).toBeUndefined();
+    // A committed role transition starts a new owner and cannot inherit the old refusal.
+    auth = { ...auth, user: { id, displayName: 'Learner', role: 'Learner' } }; await render();
+    auth = { ...auth, user: { id, displayName: 'Admin', role: 'Administrator' } }; await render();
+    await act(async () => old.onForbidden?.()); expect(metrics.denied).toBe(false); expect(metrics.courses).toHaveLength(2);
+});
+
+it('keeps Actor-search results independently owned across out-of-order success and failure', async () => {
+    const first = deferred<Awaited<ReturnType<typeof searchAdminUsers>>>(), second = deferred<Awaited<ReturnType<typeof searchAdminUsers>>>();
+    vi.mocked(searchAdminUsers).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await render(); await act(async () => audit.searchActors('old')); const old = vi.mocked(searchAdminUsers).mock.calls[0][1]!;
+    await act(async () => audit.searchActors('current')); expect(old.signal?.aborted).toBe(true);
+    await act(async () => second.resolve({ content: [{ userId: id, displayName: 'Current Actor', email: 'current@example.test', role: 'Learner', accountStatus: 'locked' }], page: 0, size: 20, totalElements: 1, totalPages: 1 }));
+    await act(async () => first.reject(new ApiError('network', 'Old search failure')));
+    expect(audit.actors.data?.content[0].displayName).toBe('Current Actor'); expect(audit.actors.error).toBeUndefined(); expect(audit.data).toEqual(logs);
+});
+
+it('does not resurrect the first A detail after a committed A → B → A transition', async () => {
+    const first = deferred<CourseMetricsDetail>(), b = deferred<CourseMetricsDetail>(), last = deferred<CourseMetricsDetail>();
+    vi.mocked(readCourseMetrics).mockReturnValueOnce(first.promise).mockReturnValueOnce(b.promise).mockReturnValueOnce(last.promise);
+    await render(); await act(async () => metrics.selectCourseDetail(id));
+    await act(async () => metrics.selectCourseDetail(other)); await act(async () => metrics.selectCourseDetail(id));
+    await act(async () => first.resolve({ ...detail(id), title: 'Obsolete first A' }));
+    expect(metrics.detail.data).toBeUndefined(); expect(metrics.detail.loading).toBe(true);
+    await act(async () => b.resolve(detail(other))); expect(metrics.detail.data).toBeUndefined();
+    await act(async () => last.resolve({ ...detail(id), title: 'Current A' }));
+    expect(metrics.detail.data?.title).toBe('Current A'); expect(metrics.detail.loading).toBe(false);
 });

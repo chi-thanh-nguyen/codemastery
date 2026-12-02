@@ -70,3 +70,35 @@ describe('FE23 CT13/CT31/CT12 read boundaries', () => {
         await expect(listAuditLogs()).rejects.toMatchObject({ status: 401 }); expect(fetcher).toHaveBeenCalledTimes(1);
     });
 });
+
+it.each([{ completionRatePercent: 34 }, { averageQuizScore: 76.451 }])('rejects contradictory metric precision/population %j', patch => {
+    expect(() => decodeCourseMetrics(metric(patch))).toThrow();
+});
+it.each(['Renée', 'Rene\u0301e', '𠮷😀', '\u00a0', '\u2007', '\u202f'])('accepts producer-valid searchable names and Unicode without normalization: %s', async displayName => {
+    fetcher.mockResolvedValue(json(page({ userId: id, email: 'synthetic@example.test', displayName, role: 'Learner', accountStatus: 'locked' })));
+    expect((await searchAdminUsers({ query: displayName })).content[0].displayName).toBe(displayName);
+});
+it.each(['\0', '\ud800', '\udfff'])('rejects producer-invalid user search %j before fetching', query => {
+    expect(() => searchAdminUsers({ query })).toThrow(); expect(fetcher).not.toHaveBeenCalled();
+});
+
+
+it('accepts producer non-breaking whitespace in titles and skill names without normalization', () => {
+    expect(decodeCourseMetrics(metric({ title: '\u00a0' })).title).toBe('\u00a0');
+    expect(decodeCourseMetricsDetail(detail({ masteryDistribution: [{ skillId: other, skillName: '\u2007', unknown: 3, learning: 0, mastered: 0, weak: 0 }] })).masteryDistribution[0].skillName).toBe('\u2007');
+});
+it.each(['time', 'tie'] as const)('rejects an audit page contradicting server-owned %s order', async kind => {
+    fetcher.mockResolvedValue(json({ content: [audit(), audit({ id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', occurredAt: kind === 'time' ? '2026-12-03T12:34:56.123457Z' : audit().occurredAt })], page: 0, size: 20, totalElements: 2, totalPages: 1 }));
+    await expect(listAuditLogs()).rejects.toMatchObject({ kind: 'protocol' });
+});
+
+
+it('uses the CT01 producer limit in Unicode code points for CT12 display names', async () => {
+    const user = { userId: id, email: 'synthetic@example.test', displayName: '😀'.repeat(100), role: 'Learner', accountStatus: 'active' };
+    fetcher.mockResolvedValueOnce(json(page(user)));
+    expect((await searchAdminUsers()).content[0].displayName).toBe(user.displayName);
+    for (const displayName of ['😀'.repeat(101), 'Invalid\u0085name', 'Invalid\nname']) {
+        fetcher.mockResolvedValueOnce(json(page({ ...user, displayName })));
+        await expect(searchAdminUsers()).rejects.toMatchObject({ kind: 'protocol' });
+    }
+});

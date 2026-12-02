@@ -1,12 +1,14 @@
+import { stripInput } from '../../../auth/types/authTypes';
 import { request } from '../../../../shared/api/httpClient';
 import { decodePage, exactObject, isUuid, validatePage } from '../../../../shared/api/decodePage';
 import { ApiError, protocolError } from '../../../../shared/types/apiTypes';
 import type { AdminUser, AdminUserPage, AdminUserSearch } from '../types/userManagementTypes';
 
-export interface AdminUserRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean }
+export interface AdminUserRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean; onForbidden?: () => void }
 export function decodeAdminUser(value: unknown): AdminUser {
     const row = exactObject(value, ['userId', 'email', 'displayName', 'role', 'accountStatus']);
-    if (!isUuid(row.userId) || typeof row.email !== 'string' || !row.email || typeof row.displayName !== 'string' || !/\S/.test(row.displayName)
+    if (!isUuid(row.userId) || typeof row.email !== 'string' || !row.email || typeof row.displayName !== 'string' || !stripInput(row.displayName)
+        || [...row.displayName].length > 100 || /[\u0000-\u001f\u007f-\u009f]/.test(row.displayName)
         || !['Learner', 'Instructor', 'Administrator'].includes(row.role as string) || !['active', 'locked'].includes(row.accountStatus as string)) throw protocolError();
     return row as unknown as AdminUser;
 }

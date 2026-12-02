@@ -1,9 +1,10 @@
+import { stripInput } from '../../../auth/types/authTypes';
 import { request } from '../../../../shared/api/httpClient';
 import { decodePage, exactObject, isNatural, isUuid, validatePage } from '../../../../shared/api/decodePage';
 import { ApiError, isApiTimestamp, protocolError } from '../../../../shared/types/apiTypes';
 import type { AuditActionCode, AuditLogSearchParams, B7AuditLogEntry, B7AuditLogPage, CourseMetrics, CourseMetricsDetail, CourseMetricsPage, SkillMasteryCount } from '../types/reportingTypes';
 
-export interface ReportingRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean }
+export interface ReportingRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean; onForbidden?: () => void }
 export const auditActions: Record<AuditActionCode, string> = {
     user_role_set_learner: 'Role changed to Learner', user_role_set_instructor: 'Role changed to Instructor', user_role_set_admin: 'Role changed to Administrator',
     user_locked: 'User locked', user_unlocked: 'User unlocked', course_hidden: 'Course hidden',
@@ -13,7 +14,7 @@ export const auditTargets = { user: 'User', course: 'Course', content_report: 'C
 const metricKeys = ['courseId', 'title', 'publicationStatus', 'activeEnrollments', 'completedEnrollments', 'leftEnrollments', 'joinedLearners', 'completedLearners', 'completionRatePercent', 'averageQuizScore', 'scoredLearnerQuizPairs'];
 export function decodeCourseMetrics(value: unknown): CourseMetrics {
     const row = exactObject(value, metricKeys);
-    if (!isUuid(row.courseId) || typeof row.title !== 'string' || !/\S/.test(row.title) || !['hidden', 'published'].includes(row.publicationStatus as string)
+    if (!isUuid(row.courseId) || typeof row.title !== 'string' || !stripInput(row.title) || !['hidden', 'published'].includes(row.publicationStatus as string)
         || !isNatural(row.activeEnrollments) || !isNatural(row.completedEnrollments) || !isNatural(row.leftEnrollments)
         || !isNatural(row.joinedLearners) || !isNatural(row.completedLearners) || !isNatural(row.scoredLearnerQuizPairs)
         || row.joinedLearners !== row.activeEnrollments + row.completedEnrollments || row.completedLearners > row.joinedLearners
@@ -21,12 +22,14 @@ export function decodeCourseMetrics(value: unknown): CourseMetrics {
         || (row.joinedLearners === 0) !== (row.completionRatePercent === null)
         || (row.averageQuizScore !== null && (typeof row.averageQuizScore !== 'number' || !Number.isFinite(row.averageQuizScore) || row.averageQuizScore < 0 || row.averageQuizScore > 100))
         || (row.scoredLearnerQuizPairs === 0) !== (row.averageQuizScore === null) || row.joinedLearners === 0 && row.scoredLearnerQuizPairs !== 0) throw protocolError();
+    if (row.joinedLearners > 0 && row.completionRatePercent !== Number(100n * BigInt(row.completedLearners) / BigInt(row.joinedLearners))) throw protocolError();
+    if (typeof row.averageQuizScore === 'number' && row.averageQuizScore !== Number(row.averageQuizScore.toFixed(2))) throw protocolError();
     // Consume backend-owned metrics verbatim. No business-metric recomputation in the UI.
     return row as unknown as CourseMetrics;
 }
 function decodeSkill(value: unknown): SkillMasteryCount {
     const row = exactObject(value, ['skillId', 'skillName', 'unknown', 'learning', 'mastered', 'weak']);
-    if (!isUuid(row.skillId) || typeof row.skillName !== 'string' || !/\S/.test(row.skillName)
+    if (!isUuid(row.skillId) || typeof row.skillName !== 'string' || !stripInput(row.skillName)
         || ![row.unknown, row.learning, row.mastered, row.weak].every(isNatural)) throw protocolError();
     return row as unknown as SkillMasteryCount;
 }
@@ -90,6 +93,11 @@ export function listAuditLogs(params: AuditLogSearchParams = {}, options: Report
                 || params.targetReference !== undefined && row.targetReference.toLowerCase() !== params.targetReference.toLowerCase()
                 || params.occurredFrom !== undefined && auditInstant(row.occurredAt) < auditInstant(params.occurredFrom)
                 || params.occurredTo !== undefined && auditInstant(row.occurredAt) >= auditInstant(params.occurredTo))) throw protocolError();
+            if (result.content.some((row, index, rows) => {
+                if (index === 0) return false;
+                const previous = rows[index - 1], time = auditInstant(previous.occurredAt) - auditInstant(row.occurredAt);
+                return time < 0n || time === 0n && previous.id.toLowerCase() < row.id.toLowerCase();
+            })) throw protocolError();
             return result;
         } });
 }

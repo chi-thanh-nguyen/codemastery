@@ -518,6 +518,12 @@ export default async function globalSetup() {
             "UPDATE users SET role = 'instructor' WHERE email = :'email' RETURNING id;\n");
         if (!/^[0-9a-f-]{36}$/.test(instructorId)) throw new Error('Instructor promotion failed');
         await timePhase('catalogue-load', async () => docker([...psql, '-v', `instructor_id=${instructorId}`], pg, await readFile(join(here, 'catalogue-fixture.sql'), 'utf8')));
+        // FE20/FE23 synthetic Administrator exists only in this lifecycle-owned disposable database.
+        const administrator = { email: `e2e-admin-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E User Administrator' };
+        await api(apiUrl, '/api/auth/register', administrator);
+        const administratorId = await docker([...psql, '-v', `email=${administrator.email}`], pg,
+            "UPDATE users SET role = 'admin' WHERE email = :'email' RETURNING id;\n");
+        if (!/^[0-9a-f-]{36}$/.test(administratorId)) throw new Error('Administrator promotion failed');
         // The preview started before the backend wait: confirm it is still alive and still serving this run's build.
         await waitForPreview(preview, baseUrl, buildToken, () => previewError, { timeoutMs: 10_000 });
 
@@ -525,6 +531,7 @@ export default async function globalSetup() {
             E2E_STACK: 'disposable', E2E_BASE_URL: baseUrl, E2E_API_URL: apiUrl,
             E2E_USERNAME: instructor.email, E2E_PASSWORD: instructor.password, E2E_FIXTURE: 'catalogue-fixture.sql',
             E2E_MATERIAL_FILES: '1',
+            E2E_ADMIN_USERNAME: administrator.email, E2E_ADMIN_PASSWORD: administrator.password,
             E2E_CATALOGUE_LOCK: join(work, 'catalogue.lock'),
         });
         updateInventory(inventoryFile, (record) => observe(record, 'disposable stack ready; fixtures applied'));

@@ -10,14 +10,15 @@ export function useReportingMetrics(pageSize = 20) {
     const list = useReportingRead(access, JSON.stringify([criteria.page, criteria.revision, pageSize]), options => listCourseMetrics(criteria.page, pageSize, options));
     const courses = list.data?.content ?? [];
     // A page/refresh hides the old selection synchronously; only a current row can own detail.
-    const selectedCourseId = criteria.courseId === null ? '' : courses.some(row => row.courseId === criteria.courseId) ? criteria.courseId : courses[0]?.courseId ?? '';
+    const selectedCourseId = criteria.courseId === null ? '' : courses.some(row => row.courseId === criteria.courseId) ? criteria.courseId : '';
     const detail = useReportingRead(access, JSON.stringify([selectedCourseId, criteria.revision, detailRevision]), options => readCourseMetrics(selectedCourseId, options), !!selectedCourseId);
     const change = (patch: Partial<typeof criteria>) => { if (access.isCurrent()) setSelection({ ...criteria, ...patch }); };
     useEffect(() => {
+        if (list.data && criteria.courseId && !courses.some(row => row.courseId === criteria.courseId)) change({ courseId: null });
         if (list.data && criteria.page > 0 && criteria.page >= list.data.totalPages) change({ page: Math.max(0, list.data.totalPages - 1) });
     }, [list.data]);
-    return { ...list, courses, detail, selectedCourseId, denied: access.denied, admitted: access.admitted,
-        loadPage: (page: number) => change({ page }),
+    return { ...list, owner: access.owner, page: criteria.page, courses, detail, selectedCourseId, denied: access.denied, admitted: access.admitted,
+        loadPage: (page: number) => change({ page, courseId: null }),
         selectCourseDetail: (courseId: string) => { if (courses.some(row => row.courseId === courseId)) change({ courseId }); },
         clearDetail: () => change({ courseId: null }),
         refresh: () => change({ revision: criteria.revision + 1 }),
