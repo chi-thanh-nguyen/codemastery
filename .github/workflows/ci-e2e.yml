@@ -85,7 +85,7 @@ jobs:
       E2E_PROJECT_SELECTOR: ${{ matrix.selector }}
       E2E_EXPECTED_INVENTORY: ${{ needs.plan.outputs.inventory }}
     runs-on: ubuntu-24.04
-    # Retain the qualified finite bounds until hosted partition measurements exist.
+    # Retain r3's partition bounds; main's 75/160-minute bounds cover a serial suite.
     # Explicit steps sum to 128 minutes (discovery 3 + verification 2 replace the
     # former 5-minute regression step); 12 minutes remain for outer overhead.
     timeout-minutes: 140
@@ -250,15 +250,14 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Require every prerequisite and browser partition
+      - name: Read current-attempt job evidence
         env:
           GH_TOKEN: ${{ github.token }}
-          E2E_NEEDS: ${{ toJSON(needs) }}
-          # Job API head_sha is the PR head; checkout/GITHUB_SHA is its merge ref.
-          E2E_JOB_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -267,4 +266,11 @@ jobs:
           gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             > "$RUNNER_TEMP/e2e-jobs.json"
-          node e2e/fixtures/ci-partitions.mjs gate "$RUNNER_TEMP/e2e-jobs.json"
+      - name: Require every prerequisite and browser partition
+        env:
+          E2E_NEEDS: ${{ toJSON(needs) }}
+          # Job API head_sha is the PR head; checkout/GITHUB_SHA is its merge ref.
+          E2E_JOB_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        # The verifier consumes only job metadata, without a token in its environment
+        # or persisted checkout credentials. The job's Actions permission is repository-wide.
+        run: node e2e/fixtures/ci-partitions.mjs gate "$RUNNER_TEMP/e2e-jobs.json"

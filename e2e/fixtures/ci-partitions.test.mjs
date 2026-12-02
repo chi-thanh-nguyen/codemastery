@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,23 @@ const gateContext = { sha: 'b'.repeat(40), run: '21', attempt: '2' };
 const jobPages = () => [{ total_count: 5, jobs: ['E2E inventory and infrastructure', ...partitionNames.map(p => `E2E browser (${p})`)].map((name, id) => ({ id: id + 1, name, run_id: 21,
     run_attempt: 2, head_sha: gateContext.sha, status: 'completed', conclusion: 'success' })) }];
 const gate = n => aggregate(n, jobPages(), gateContext);
+
+test('the aggregate API credential is not passed to checkout code or persisted by checkout', () => {
+    const workflow = readFileSync(new URL('../../.github/workflows/ci-e2e.yml', import.meta.url), 'utf8');
+    const aggregateJob = workflow.split('\n  e2e:\n')[1];
+    assert.ok(aggregateJob, 'the required aggregate job exists');
+    assert.doesNotMatch(aggregateJob.split('\n    steps:')[0], /\n    env:/, 'no job-wide credential environment');
+    const steps = aggregateJob.split(/(?=^      - )/m);
+    const checkout = steps.find(step => step.includes('uses: actions/checkout@'));
+    const api = steps.find(step => step.includes('gh api --paginate --slurp'));
+    const verifier = steps.find(step => step.includes('node e2e/fixtures/ci-partitions.mjs gate'));
+    assert.ok(api && verifier, 'both authoritative API retrieval and local verification remain required');
+    assert.notEqual(api, verifier, 'the token-bearing API step must not execute the checkout verifier');
+    assert.match(checkout, /persist-credentials: false/, 'checkout must not persist the Actions-read credential');
+    assert.match(api, /GH_TOKEN: \$\{\{ github.token \}\}/);
+    assert.doesNotMatch(verifier, /GH_TOKEN|GITHUB_TOKEN|github\.token/, 'the verifier must not inherit an API credential');
+    assert.doesNotMatch(api, /\b(?:node|npm|python3?)\b/, 'the credential-bearing step runs only the trusted API client');
+});
 
 test('four-partition union preserves each identity, parameterization and project exactly once as inventory grows', () => {
     for (const names of [undefined, [...discovery().config.projects.map(p => p.name), 'chromium-new-viewport', 'webkit-new-viewport'].reverse()]) {
