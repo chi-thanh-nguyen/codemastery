@@ -83,7 +83,10 @@ function startControlChannel() {
                 return;
             }
             if (request.command === 'ping') {
-                socket.end(JSON.stringify({ ok: true, runId, pid: process.pid, birth }));
+                const address = server?.httpServer?.address();
+                const baseUrl = address && typeof address === 'object' && address.address === '127.0.0.1'
+                    ? `http://127.0.0.1:${address.port}` : null;
+                socket.end(JSON.stringify({ ok: true, runId, pid: process.pid, birth, baseUrl }));
                 return;
             }
             if (request.command !== 'shutdown') {

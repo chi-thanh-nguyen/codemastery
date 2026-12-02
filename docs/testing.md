@@ -263,6 +263,22 @@ Completion settlement before the next render must leave advice recoverable.
 Controlled transport cases remain distinct from producer-backed
 integration; warning dismissal must be checked in the rendered browser, not only
 by the presence of a `hidden` attribute.
+The same spec implements CT35 r2 A-1–A-4 using per-test Journey Courses and the
+explicit `weak 1/2`, `mastered 4/5`, `minimumQuestionsPerSkill 2` policy. Fixture
+readback checks the five-skill topology, ten-question bank and eleven published
+Quizzes. Oracles bind mastery, Test-out completion, guidance and practice to the
+authored identities and fixed contract reasons, including the absent-Medium fallback.
+Skip checks distinguish API projections from direct counts in a read-only PostgreSQL
+transaction after canonical checkout/registry, live coordinator/runner/worker, fence,
+pinned local daemon and immutable container checks. Browser and REST targets must
+match the live preview control channel and owned backend port, with the backend and
+PostgreSQL on the recorded network; PostgreSQL mounts must match owned volumes.
+Initial browser request URLs outside the admitted origins are refused.
+The Leader-authorized exception in [PR #298](https://github.com/chi-thanh-nguyen/codemastery/pull/298)
+to CT19's direct-SQL restriction is
+limited to CT35 A-3's read-only counts on this disposable PostgreSQL; it permits no
+learner-state provisioning or writes. Profiles use
+Playwright-owned contexts and the production sign-out/sign-in flow.
 Do not infer full CT19/CT35 or QA08 acceptance from the configured project matrix.
 
 `npm test` and `test:chromium` enter [lifecycle.py](../e2e/fixtures/lifecycle.py)
