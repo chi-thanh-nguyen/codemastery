@@ -1,6 +1,6 @@
 import { request } from '../../../shared/api/httpClient';
-import { isRecord, protocolError } from '../../../shared/types/apiTypes';
-import type { AdaptiveGuidanceResponse, MasteryMapResponse, MasterySkillResponse } from '../types/masteryTypes';
+import { ApiError, isApiTimestamp, isRecord, protocolError } from '../../../shared/types/apiTypes';
+import type { AdaptiveGuidanceResponse, Ct33Page, CurrentRecommendationResponse, MasteryMapResponse, MasterySkillResponse, MyRecommendationResponse } from '../types/masteryTypes';
 
 interface ReadOptions { signal?: AbortSignal; isCurrent?: () => boolean }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,4 +64,36 @@ export function b6ReadAdaptiveGuidance(courseId: string, options: ReadOptions = 
         if (!r.adaptiveEnabled && (r.placementOffered || currentRecommendation || lessons.some(l => l.unmasteredPrerequisiteSkillIds.length))) throw protocolError();
         return {courseId:r.courseId,adaptiveEnabled:r.adaptiveEnabled,placementOffered:r.placementOffered,placementQuizId:r.placementQuizId as string|null,currentRecommendation,lessons};
     } });
+}
+
+/** CT33.rest: one server-ordered page; null rows are retained until presentation. */
+export function b6ListMyRecommendations(page = 0, size = 20, options: ReadOptions = {}): Promise<Ct33Page<MyRecommendationResponse>> {
+    const integer = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min;
+    if (!integer(page, 0) || !integer(size, 1) || size > 100) return Promise.reject(new ApiError('validation', 'Please check the requested page.'));
+    return request('/me/recommendations', {
+        ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: new URLSearchParams({ page: String(page), size: String(size) }), decode: value => {
+            const r = object(value, ['content', 'page', 'size', 'totalElements', 'totalPages']);
+            if (!Array.isArray(r.content) || r.page !== page || r.size !== size || !integer(r.totalElements, 0) || !integer(r.totalPages, 0)
+                || r.totalPages !== Math.ceil(r.totalElements / size)
+                || r.content.length !== Math.max(0, Math.min(size, r.totalElements - page * size))) throw protocolError();
+            const content = r.content.map((value): MyRecommendationResponse => {
+                const row = object(value, ['courseId', 'courseTitle', 'recommendation', 'targetLessonTitle']);
+                if (!id(row.courseId) || !text(row.courseTitle)) throw protocolError();
+                let recommendation: CurrentRecommendationResponse | null = null;
+                if (row.recommendation !== null) {
+                    const c = object(row.recommendation, ['type', 'targetLessonId', 'reason', 'recommendedAt', 'targetCompleted']);
+                    if (c.type !== 'continue' && c.type !== 'remedial' || !id(c.targetLessonId) || !text(c.reason)
+                        || !isApiTimestamp(c.recommendedAt) || typeof c.targetCompleted !== 'boolean'
+                        || c.targetCompleted && c.type !== 'remedial') throw protocolError();
+                    recommendation = c as unknown as CurrentRecommendationResponse;
+                }
+                if (recommendation === null ? row.targetLessonTitle !== null : !text(row.targetLessonTitle)) throw protocolError();
+                return { courseId: row.courseId, courseTitle: row.courseTitle, recommendation, targetLessonTitle: row.targetLessonTitle as string | null };
+            });
+            if (!ids(content.map(row => row.courseId))
+                || !ids(content.flatMap(row => row.recommendation ? [row.recommendation.targetLessonId] : []))) throw protocolError();
+            return { content, page, size, totalElements: r.totalElements, totalPages: r.totalPages };
+        },
+    });
 }
