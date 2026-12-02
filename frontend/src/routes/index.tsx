@@ -1,3 +1,4 @@
+import { ProductionUserManagementPage } from '../features/admin/user-management/pages/UserManagementPage';
 import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
 import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
@@ -379,6 +380,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-quiz-result': <QuizRoute screen="result" />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
         'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
+        'admin-users': <ProductionUserManagementPage key={auth.generation} />,
         profile: <ProfilePage />,
         'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,

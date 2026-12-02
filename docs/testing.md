@@ -612,6 +612,29 @@ previously captured token. Preserve that limit and backend conflict handling.
 
 ### Frontend owner reads and mutations
 
+FE20's colocated API tests exercise all three CT12 user operations through the
+actual shared HTTP transport, including exact decoding, target correspondence and
+the two allowlisted protection details. Hook and page tests cover independent
+read/write ownership, session replacement, synchronous confirmation admission,
+directory reconciliation and uncertainty retained through failed reads. A lost
+write response requires a successful read and explicit review before new writes;
+the read never proves the earlier write committed. The local 30-second liveness
+budget does not cancel a server transaction. Same-session route departures retain
+only a memory-only recovery receipt, with no account data. The colocated transport
+witnesses use the real feature client and shared HTTP client to distinguish
+session-owned refusal from obsolete data, stalled error bodies and pre-deadline
+snapshots. Deferred commits demonstrate that acknowledgment proves no server
+termination or ordering; full reload and session replacement lose the receipt.
+
+From `frontend/`, `npm run test:browser -- --fe20` uses controlled REST responses
+for S24 responsive, theme, keyboard and recovery checks. From `e2e/`,
+`npm test -- tests/admin-users.spec.ts --project=chromium-desktop --workers=1`
+exercises the production UI and IN11 on the lifecycle-owned disposable stack,
+including next-request role authority and lock/unlock session behavior. It skips
+external targets. Generated Administrator credentials stay in the runner's
+environment; they are never configuration for a shared deployment. Execution
+results and limitations belong in PR #325, not this coverage inventory.
+
 Keep last same-key/session data and drafts on unknown background-read failure;
 clear them on definitive refusal or identity/session replacement. Sent writes
 belong to the surviving Course owner, across child remounts. Pending and unknown
