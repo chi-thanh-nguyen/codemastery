@@ -149,7 +149,15 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     page.on('request', r => { if (['POST','PUT','DELETE'].includes(r.method()) && new URL(r.url()).pathname.startsWith('/api/courses/')) mutations.push(`${r.method()} ${new URL(r.url()).pathname}`); });
     const mapRead = async () => { const r = await request.get(url(`${course}/mastery-map`), { headers: own }); expect(r.status()).toBe(200); return r.json(); };
     expect((await mapRead()).skills.map((s: { state: string }) => s.state)).toEqual(['unknown','unknown']);
-    await signIn(page, learner);
+    const signInAndWaitForHomeProgress = async (currentPage: Page, account: Account) => {
+        await signIn(currentPage, account);
+        // Home starts progress after memberships arrive. Consume this Course's
+        // decoded progress before a hard navigation can replace its document.
+        await expect(currentPage.getByRole('list', { name: 'Your active courses', exact: true })
+            .getByRole('listitem').filter({ has: currentPage.locator(`a[href="${course}"]`) })
+            .getByRole('progressbar')).toBeVisible();
+    };
+    await signInAndWaitForHomeProgress(page, learner);
     await page.goto(new URL(mapPath, target.base).href);
     await expect(page.getByRole('heading', { name: 'Mastery Map', exact: true })).toBeVisible();
     const beforeSkip = mutations.length;
@@ -430,7 +438,7 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
         let hold=true;
         await race.route(`**/api${course}/lessons/${lessonIds[0]}/practice-recommendation`,async route=>{if(hold){hold=false;started();await held;}await route.continue();});
         try {
-            await signIn(race,concurrent);
+            await signInAndWaitForHomeProgress(race,concurrent);
             await race.goto(new URL(`${course}/lessons/${lessonIds[1]}`,target.base).href);
             const warning=race.getByRole('alert').filter({hasText:"You haven't mastered Values"});await expect(warning).toBeVisible();
             await expect(warning.getByRole('link',{name:'Values',exact:true})).toHaveAttribute('href',`${mapPath}?skill=${skillIds[0]}`);
