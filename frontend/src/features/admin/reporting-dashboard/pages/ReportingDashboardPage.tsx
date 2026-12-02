@@ -1,129 +1,75 @@
-import { Box, MenuItem, TextField } from '@mui/material';
+import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
+import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { StatusPill } from '../../../../shared/components/StatusPill';
 import { EnrolmentChart } from '../components/EnrolmentChart';
 import { MasteryDistributionChart } from '../components/MasteryDistributionChart';
-import { useEffect, useState } from 'react';
-import { Button } from '@mui/material';
-import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
-import { useAuth } from '../../../auth/hooks/useAuth';
 import { useReportingMetrics } from '../hooks/useReportingMetrics';
-import { readCourseMetrics } from '../api/reportingApi';
-import type { CourseMetricRow, SkillDistributionRow } from '../types/reportingTypes';
+import type { CourseMetricRow, CourseMetrics, SkillDistributionRow } from '../types/reportingTypes';
 
-export interface ReportingDashboardPageProps { courses: CourseMetricRow[]; selectedCourseId: string; onCourseChange: (courseId: string) => void; distribution: SkillDistributionRow[]; notice?: ReactNode }
-
-/** S23 Platform overview: enrolments, completion, average quiz score and mastery distribution (US-17). No KPI cards or trends. */
-export function ReportingDashboardPage({ courses, selectedCourseId, onCourseChange, distribution, notice }: ReportingDashboardPageProps) {
-    const percent = (value: number) => `${Math.round(value)}%`;
+const definitions = {
+    joined: 'Joined learners: active plus completed enrolments.',
+    completion: 'Completion rate: joined learners who completed every published lesson, rounded down.',
+    score: "Average quiz score: mean of each joined learner's latest practice or test attempt per quiz; placement diagnostics are excluded.",
+};
+export interface ReportingDashboardPageProps {
+    courses: CourseMetricRow[]; selectedCourseId: string; onCourseChange: (courseId: string) => void; distribution: SkillDistributionRow[];
+    notice?: ReactNode; metrics?: CourseMetrics[]; footer?: ReactNode; detailState?: ReactNode;
+}
+/** S23 presentation. Only the live adapter below owns fetching; previews supply isolated view models. */
+export function ReportingDashboardPage({ courses, selectedCourseId, onCourseChange, distribution, notice, metrics, footer, detailState }: ReportingDashboardPageProps) {
     return <Page>
-        <PageHeader title="Platform overview" subtitle="Learning outcomes across published courses. Each metric states its definition." />
-        {notice}
-        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: '1fr 1fr' } }}>
-            <EnrolmentChart headingId="metric-enrolments" title="Enrolments by course" definition="Learners with an active or completed membership in each published course." valueHeader="Enrolments"
-                data={courses.map((course) => ({ id: course.courseId, label: course.courseTitle, value: course.enrolments }))} format={(value) => String(value)} />
-            <EnrolmentChart headingId="metric-completion" title="Completion rate by course" definition="Share of enrolled learners whose course status is Completed." valueHeader="Completion rate" max={100}
-                data={courses.map((course) => ({ id: course.courseId, label: course.courseTitle, value: course.completionRate }))} format={percent} />
-            <EnrolmentChart headingId="metric-score" title="Average quiz score by course" definition="Mean score of submitted quiz attempts in each course." valueHeader="Average score" max={100}
-                data={courses.filter((course) => course.averageQuizScore !== null).map((course) => ({ id: course.courseId, label: course.courseTitle, value: course.averageQuizScore! }))} format={percent} />
-            <Box sx={{ display: 'grid', gap: 2, alignContent: 'start' }}>
-                <TextField select label="Course for mastery distribution" value={selectedCourseId} onChange={(event) => onCourseChange(event.target.value)} sx={{ maxWidth: 360 }}>
-                    {courses.map((course) => <MenuItem key={course.courseId} value={course.courseId}>{course.courseTitle}</MenuItem>)}
-                </TextField>
-                <MasteryDistributionChart rows={distribution} definition="Number of enrolled learners in each skill state for the selected course." />
+        <PageHeader title="Platform overview" subtitle="Per-course snapshots, including hidden courses. Left learners are excluded from rates."
+            actions={notice} />
+        <Box sx={{ display: 'grid', gap: 3, minWidth: 0, gridTemplateColumns: 'minmax(0,1fr)' }}>
+            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0,1fr)', xl: 'minmax(0,1fr) minmax(0,1fr)' } }}>
+                <EnrolmentChart headingId="metric-enrolments" title="Joined learners by course" definition={definitions.joined} valueHeader="Joined learners"
+                    data={courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.enrolments }))} format={String} />
+                <EnrolmentChart headingId="metric-completion" title="Completion rate by course" definition={definitions.completion} valueHeader="Completion rate" max={100}
+                    data={courses.map(row => ({ id: row.courseId, label: row.courseTitle, value: row.completionRate }))} format={value => `${value}%`} />
             </Box>
+            {metrics && <Box component="section" aria-label="Per-course metrics" sx={{ minWidth: 0 }}>
+                <DataTable label="Per-course metrics" rows={metrics} getRowId={row => row.courseId} selectedId={selectedCourseId} footer={footer}
+                    empty={<EmptyView icon="chart" title="No courses yet" message="Course metrics will appear here when courses are available." />}
+                    columns={[
+                        { key: 'course', header: 'Course', description: 'All courses, including hidden courses.', primary: true, render: row => <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}><Button aria-pressed={row.courseId === selectedCourseId} onClick={() => onCourseChange(row.courseId)} sx={{ textAlign: 'left', overflowWrap: 'anywhere', whiteSpace: 'normal', maxWidth: '100%' }}>{row.title}</Button>{row.publicationStatus === 'hidden' && <StatusPill size="tag">Hidden</StatusPill>}</Box> },
+                        { key: 'joined', header: 'Joined learners', description: definitions.joined, align: 'right', render: row => row.joinedLearners },
+                        { key: 'active', header: 'Active', description: 'Count of stored active enrolments.', align: 'right', render: row => row.activeEnrollments },
+                        { key: 'completed', header: 'Completed', description: 'Count of stored completed enrolments; distinct from completion based on current lessons.', align: 'right', render: row => row.completedEnrollments },
+                        { key: 'left', header: 'Left', description: 'Count of stored left enrolments, excluded from joined learners.', align: 'right', render: row => row.leftEnrollments },
+                        { key: 'completion', header: 'Completion rate', description: definitions.completion, align: 'right', render: row => row.completionRatePercent === null ? '— · No joined learners' : `${row.completionRatePercent}%` },
+                        { key: 'score', header: 'Average quiz score', description: definitions.score, align: 'right', render: row => row.averageQuizScore === null ? '— · No scored quizzes' : `${row.averageQuizScore.toFixed(2)}%` },
+                        { key: 'pairs', header: 'Scored learner–quiz pairs', description: 'Joined learner–quiz pairs with a submitted practice or test attempt, including hidden quizzes; diagnostics excluded.', align: 'right', render: row => row.scoredLearnerQuizPairs },
+                    ]} />
+                <Box sx={{ mt: 2, display: 'grid', gap: .75 }}>
+                    {Object.values(definitions).map(text => <Typography key={text} variant="body2" sx={{ color: 'text.secondary' }}>{text}</Typography>)}
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>Active, Completed and Left count stored enrolment statuses. Completion uses currently published lessons; a course with no published lessons completes nobody. Scored pairs include hidden practice and test quizzes. Scores are rounded half-up to two decimal places by the server.</Typography>
+                </Box>
+            </Box>}
+            {courses.length > 0 && <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                <TextField select label="Course for mastery distribution" value={selectedCourseId} onChange={event => onCourseChange(event.target.value)} sx={{ maxWidth: 420, width: '100%', minWidth: 0 }}>
+                    {!selectedCourseId && <MenuItem value="">Select a course</MenuItem>}
+                    {courses.map(row => <MenuItem key={row.courseId} value={row.courseId} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{row.courseTitle}</MenuItem>)}
+                </TextField>
+                {detailState ?? <MasteryDistributionChart key={selectedCourseId} rows={distribution} definition="Counts of joined learners in each skill state for the selected course. Missing mastery records count as Unknown." />}
+            </Box>}
         </Box>
     </Page>;
 }
-
-/** Live S23 Platform Overview Dashboard: connects CT13 course metrics and skill mastery distributions. */
 export function LiveReportingDashboardPage() {
-    const auth = useAuth();
-    const {
-        courses,
-        loading,
-        errorStatus,
-        errorMessage,
-        selectedDetail,
-        selectCourseDetail,
-        refresh,
-    } = useReportingMetrics(50);
-
-    const [courseDist, setCourseDist] = useState<SkillDistributionRow[]>([]);
-
-    // Default to first course
-    const firstCourseId = courses[0]?.courseId;
-    const [selectedId, setSelectedId] = useState<string>('');
-
-    useEffect(() => {
-        if (!selectedId && firstCourseId) {
-            setSelectedId(firstCourseId);
-        }
-    }, [selectedId, firstCourseId]);
-
-    useEffect(() => {
-        if (selectedId) {
-            void selectCourseDetail(selectedId);
-        }
-    }, [selectedId, selectCourseDetail]);
-
-    useEffect(() => {
-        if (selectedDetail && selectedDetail.masteryDistribution) {
-            const distRows: SkillDistributionRow[] = selectedDetail.masteryDistribution.map((m) => ({
-                skillId: m.skillId,
-                skillName: m.skillName,
-                counts: {
-                    unknown: m.unknown,
-                    learning: m.learning,
-                    mastered: m.mastered,
-                    weak: m.weak,
-                },
-            }));
-            setCourseDist(distRows);
-        } else {
-            setCourseDist([]);
-        }
-    }, [selectedDetail]);
-
-    if (loading) {
-        return <Page><LoadingView message="Loading metrics dashboard…" /></Page>;
-    }
-
-    if (errorStatus === 403) {
-        return (
-            <Page>
-                <SystemStateView
-                    icon="lock"
-                    title="Access denied"
-                    message="Administrator privileges are required to view reporting metrics."
-                />
-            </Page>
-        );
-    }
-
-    if (errorMessage) {
-        return (
-            <Page>
-                <ErrorView title="Couldn't load metrics" message={errorMessage} onRetry={refresh} />
-            </Page>
-        );
-    }
-
-    const metricRows: CourseMetricRow[] = courses.map((c) => ({
-        courseId: c.courseId,
-        courseTitle: c.title,
-        enrolments: c.joinedLearners,
-        completionRate: c.completionRatePercent ?? 0,
-        averageQuizScore: c.averageQuizScore,
-    }));
-
-    return (
-        <ReportingDashboardPage
-            courses={metricRows}
-            selectedCourseId={selectedId || firstCourseId || ''}
-            onCourseChange={(id) => setSelectedId(id)}
-            distribution={courseDist}
-        />
-    );
+    const metrics = useReportingMetrics();
+    if (metrics.denied || !metrics.admitted) return <Page><SystemStateView icon="lock" title="You don't have access to this page" message="Administrator privileges are required. Reload CodeMastery or sign in again to update your menus." /></Page>;
+    if (metrics.loading) return <Page><PageHeader title="Platform overview" /><LoadingView message="Loading course metrics…" /></Page>;
+    if (metrics.error) return <Page><PageHeader title="Platform overview" /><ErrorView title="Couldn't load metrics" message={metrics.error.message} onRetry={metrics.refresh} /></Page>;
+    const detail = metrics.detail.data;
+    const distribution: SkillDistributionRow[] = detail?.masteryDistribution.map(row => ({ skillId: row.skillId, skillName: row.skillName, counts: { unknown: row.unknown, learning: row.learning, mastered: row.mastered, weak: row.weak } })) ?? [];
+    const data = metrics.data;
+    return <ReportingDashboardPage courses={metrics.courses.map(row => ({ courseId: row.courseId, courseTitle: `${row.title}${row.publicationStatus === 'hidden' ? ' · Hidden' : ''}`, enrolments: row.joinedLearners, completionRate: row.completionRatePercent, averageQuizScore: row.averageQuizScore }))}
+        metrics={metrics.courses} selectedCourseId={metrics.selectedCourseId} onCourseChange={metrics.selectCourseDetail} distribution={distribution}
+        notice={<Button variant="outlined" onClick={metrics.refresh}>Refresh</Button>}
+        footer={data && <PaginationBar page={data.page} totalPages={data.totalPages} totalItems={data.totalElements} pageSize={data.size} itemsOnPage={data.content.length} onChange={metrics.loadPage} noun="courses" nounOne="course" />}
+        detailState={metrics.detail.loading ? <LoadingView message="Loading selected course mastery…" /> : metrics.detail.error ? <ErrorView title="Couldn't load course mastery" message={metrics.detail.error.status === 404 ? 'This course is no longer available. Refresh the course list or choose another course.' : metrics.detail.error.message} onRetry={metrics.retryDetail} /> : !metrics.selectedCourseId ? <Typography>Select a course to view mastery.</Typography> : undefined} />;
 }

@@ -1,0 +1,111 @@
+'use strict';
+// Synthetic HTTP doubles, executed by the existing owned-build browser harness.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+module.exports = async function ({ playwright, engine, baseUrl, out }) {
+    const result = { engine, version: null, passed: [], failed: [], pageErrors: [], measurements: [], notExercised: ['Real backend integration', 'Screen reader and physical device acceptance'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const login = role => {
+        const iat = Math.floor(Date.now() / 1000);
+        return { accessToken: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id(99), sid: id(99), iss: 'codemastery', aud: 'codemastery-api', iat, exp: iat + 900 })}.${'A'.repeat(43)}`, tokenType: 'Bearer', expiresIn: 900, user: { id: id(99), displayName: 'Synthetic Administrator', role } };
+    };
+    const metric = n => ({ courseId: id(n), title: n === 1 ? 'Hidden course ' + 'W'.repeat(90) : `Course ${String(n).padStart(2, '0')}`, publicationStatus: n === 1 ? 'hidden' : 'published', activeEnrollments: n === 1 ? 0 : 3, completedEnrollments: 0, leftEnrollments: 1, joinedLearners: n === 1 ? 0 : 3, completedLearners: n === 1 ? 0 : 1, completionRatePercent: n === 1 ? null : 33, averageQuizScore: n === 1 ? null : 87.45, scoredLearnerQuizPairs: n === 1 ? 0 : 2 });
+    const check = async (name, run) => { try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); } };
+    const open = async (routePath, width = 1280, preference = 'light', role = 'Administrator') => {
+        const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: 'dark', timezoneId: 'America/Los_Angeles', reducedMotion: 'reduce' });
+        await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
+        const page = await context.newPage(); page.setDefaultTimeout(6000);
+        page.on('pageerror', error => result.pageErrors.push(String(error)));
+        const state = { requests: [], failLogs: false, detailFailure: false };
+        await page.route('**/api/**', async route => {
+            const req = route.request(), url = new URL(req.url()), pathname = url.pathname;
+            state.requests.push({ method: req.method(), pathname, query: Object.fromEntries(url.searchParams) });
+            const ok = body => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+            const failure = status => route.fulfill({ status, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Refused', status, detail: 'Synthetic refusal', instance: pathname }) });
+            if (pathname === '/api/auth/refresh') return role ? ok(login(role)) : failure(401);
+            if (pathname === '/api/me/notifications/unread-count') return ok({ unreadCount: 0 });
+            assert.equal(req.method(), 'GET', 'FE23 is read-only'); assert(req.headers().authorization?.startsWith('Bearer '));
+            const p = +(url.searchParams.get('page') || 0), size = +(url.searchParams.get('size') || 20);
+            const paged = rows => ({ content: rows.slice(p * size, (p + 1) * size), page: p, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) });
+            if (pathname === '/api/admin/metrics/courses') return ok(paged(Array.from({ length: 21 }, (_, i) => metric(i + 1))));
+            if (pathname.startsWith('/api/admin/metrics/courses/')) {
+                if (state.detailFailure) return failure(500);
+                const n = +pathname.split('/').at(-1).slice(-12), row = metric(n);
+                return ok({ ...row, masteryDistribution: [{ skillId: id(50), skillName: 'Programming foundations', unknown: n === 1 ? 0 : 1, learning: n === 1 ? 0 : 1, mastered: n === 1 ? 0 : 1, weak: 0 }] });
+            }
+            if (pathname === '/api/admin/audit-logs') {
+                if (state.failLogs) return failure(500);
+                const query = url.searchParams;
+                return ok(paged(Array.from({ length: 21 }, (_, i) => ({ id: id(i + 100), actorId: query.get('actorId') || id(99), actorDisplayName: i === 0 ? null : 'Synthetic Administrator', action: query.get('action') || 'user_locked', targetType: query.get('targetType') || 'user', targetReference: query.get('targetReference') || id(3), occurredAt: '2026-12-03T12:34:56.123456Z' }))));
+            }
+            if (pathname === '/api/admin/users') return ok(paged([{ userId: id(3), displayName: 'Same name', email: 'one@example.test', role: 'Administrator', accountStatus: 'active' }, { userId: id(4), displayName: 'Same name', email: 'two@example.test', role: 'Learner', accountStatus: 'active' }]));
+            throw new Error(`Unexpected operation ${pathname}`);
+        });
+        await page.goto(new URL(routePath, baseUrl).href);
+        return { context, page, state };
+    };
+    const ready = (page, kind) => kind === '/admin' ? page.getByRole('region', { name: 'Per-course metrics' }).waitFor() : page.getByText('Unknown user', { exact: true }).waitFor();
+    try {
+        for (const width of [360, 768, 1024, 1280, 1440]) for (const theme of ['light', 'dark', 'system']) await check(`S23/S24 ${width}px ${theme}`, async () => {
+            const x = await open('/admin', width, theme);
+            try {
+                for (const routePath of ['/admin', '/admin/audit']) {
+                    if (routePath !== '/admin') {
+                        if (width < 1024) await x.page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+                        await x.page.getByRole('link', { name: 'Audit log', exact: true }).filter({ visible: true }).first().click();
+                    }
+                    await ready(x.page, routePath); await x.page.evaluate(() => document.fonts.ready);
+                    const measure = await x.page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth, clipped: [...document.querySelectorAll('main section, main form, main input, main h1')].filter(n => n.getClientRects().length).map(n => ({ name: n.getAttribute('aria-label') || n.tagName, left: n.getBoundingClientRect().left, right: n.getBoundingClientRect().right })).filter(r => r.left < -1 || r.right > innerWidth + 1), scheme: document.documentElement.dataset.colorScheme, h1: document.querySelector('main h1').textContent }));
+                    result.measurements.push({ ...measure, theme }); assert(measure.scrollWidth <= width + 1, 'no page overflow'); assert.deepEqual(measure.clipped, [], 'sections and controls fit without shell clipping'); assert.equal(measure.scheme, theme === 'system' ? 'dark' : theme);
+                    if (width === 360 || width === 1280) await x.page.screenshot({ path: path.join(dir, `${routePath === '/admin' ? 'metrics' : 'audit'}-${width}-${theme}.png`), fullPage: true });
+                    if (width === 360 || width === 1280) await x.page.screenshot({ path: path.join(dir, `${routePath === '/admin' ? 'metrics' : 'audit'}-${width}-${theme}-viewport.png`) });
+                }
+            } finally { await x.context.close(); }
+        });
+        await check('Course pagination, nulls, decimal precision, table alternatives and detail retry', async () => {
+            const x = await open('/admin');
+            try {
+                await ready(x.page, '/admin'); assert(await x.page.getByText('— · No joined learners', { exact: true }).count()); assert(await x.page.getByText('87.45%', { exact: true }).count());
+                await x.page.getByRole('button', { name: 'Show as table', exact: true }).first().click(); assert(await x.page.getByRole('table', { name: 'Joined learners by course' }).count());
+                await x.page.getByRole('button', { name: 'Go to page 2', exact: true }).click(); await x.page.getByRole('button', { name: 'Course 21', exact: true }).waitFor();
+                assert(x.state.requests.some(req => req.pathname === '/api/admin/metrics/courses' && req.query.page === '1'));
+                x.state.detailFailure = true; await x.page.getByRole('button', { name: 'Refresh', exact: true }).click(); await x.page.getByText("Couldn't load course mastery", { exact: true }).waitFor();
+                const before = x.state.requests.filter(req => req.pathname === '/api/admin/metrics/courses').length;
+                x.state.detailFailure = false; await x.page.getByRole('button', { name: 'Try again', exact: true }).click(); await x.page.getByRole('heading', { name: 'Mastery distribution by skill' }).waitFor();
+                assert.equal(x.state.requests.filter(req => req.pathname === '/api/admin/metrics/courses').length, before);
+            } finally { await x.context.close(); }
+        });
+        await check('All audit filters, same-day UTC boundaries, Actor identity, retry and pagination', async () => {
+            const x = await open('/admin/audit');
+            try {
+                await ready(x.page, '/admin/audit');
+                await x.page.getByLabel('Action', { exact: true }).click(); await x.page.getByRole('option', { name: 'User locked', exact: true }).click();
+                await x.page.getByLabel('Target type', { exact: true }).click(); await x.page.getByRole('option', { name: 'User', exact: true }).click();
+                await x.page.getByLabel('Target UUID', { exact: true }).fill(id(3));
+                await x.page.getByLabel('From (UTC)', { exact: true }).fill('2026-12-03'); await x.page.getByLabel('To (UTC, inclusive)', { exact: true }).fill('2026-12-03');
+                await x.page.getByLabel('Search users for Actor', { exact: true }).fill('Same name'); await x.page.getByRole('button', { name: 'Search users', exact: true }).click();
+                await x.page.getByRole('button', { name: `Same name · two@example.test · ${id(4)}`, exact: true }).click();
+                x.state.failLogs = true; await x.page.getByRole('button', { name: 'Apply filters', exact: true }).click(); await x.page.getByText("Couldn't load audit log", { exact: true }).waitFor();
+                assert(await x.page.getByLabel('Target UUID', { exact: true }).isVisible()); x.state.failLogs = false; await x.page.getByRole('button', { name: 'Try again', exact: true }).click(); await ready(x.page, '/admin/audit');
+                await x.page.getByRole('button', { name: 'Go to page 2', exact: true }).click(); await x.page.getByText('Showing 21 of 21 entries', { exact: true }).waitFor();
+                const req = x.state.requests.filter(req => req.pathname === '/api/admin/audit-logs').at(-1);
+                assert.deepEqual(req.query, { page: '1', size: '20', actorId: id(4), action: 'user_locked', targetType: 'user', targetReference: id(3), occurredFrom: '2026-12-03T00:00:00.000Z', occurredTo: '2026-12-04T00:00:00.000Z' });
+                await x.page.getByRole('button', { name: 'Apply filters', exact: true }).focus(); await x.page.keyboard.press('Tab'); assert.equal(await x.page.evaluate(() => document.activeElement.textContent), 'Clear filters');
+            } finally { await x.context.close(); }
+        });
+        for (const role of [null, 'Learner', 'Instructor']) await check(`No reporting requests for ${role || 'anonymous'}`, async () => {
+            const x = await open('/admin', 1280, 'light', role);
+            try { await x.page.getByRole('heading', { name: role ? "You don't have access to this page" : 'Sign in', exact: true }).waitFor(); assert(!x.state.requests.some(req => req.pathname.startsWith('/api/admin/'))); } finally { await x.context.close(); }
+        });
+        await check('Preview document never restores a session or fetches reporting', async () => {
+            const x = await open('/preview'); try { await x.page.getByRole('heading', { level: 1 }).first().waitFor(); assert.equal(x.state.requests.length, 0); } finally { await x.context.close(); }
+        });
+    } finally { await browser.close(); }
+    return result;
+};

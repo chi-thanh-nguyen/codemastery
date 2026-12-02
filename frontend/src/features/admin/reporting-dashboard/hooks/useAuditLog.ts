@@ -1,98 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../../../auth/hooks/useAuth';
-import { ApiError } from '../../../../shared/types/apiTypes';
+import { useEffect, useState } from 'react';
 import { listAuditLogs } from '../api/reportingApi';
-import type { AuditLogSearchParams, B7AuditLogEntry } from '../types/reportingTypes';
+import { searchAdminUsers } from '../../user-management/api/adminUserApi';
+import type { AuditLogSearchParams } from '../types/reportingTypes';
+import { useReportingAccess, useReportingRead } from './useReportingRead';
 
+type Filters = Omit<AuditLogSearchParams, 'page' | 'size'>;
 export function useAuditLog(pageSize = 20) {
-    const auth = useAuth();
-    const [entries, setEntries] = useState<B7AuditLogEntry[]>([]);
-    const [page, setPage] = useState(0);
-    const [totalPages, setTotalPages] = useState(0);
-    const [totalElements, setTotalElements] = useState(0);
-    const [loading, setLoading] = useState(true);
-    const [errorStatus, setErrorStatus] = useState<number | null>(null);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-    const alive = useRef(true);
-    const work = useRef<AbortController | null>(null);
-    const currentParams = useRef<AuditLogSearchParams>({});
-
+    const access = useReportingAccess();
+    const first = { owner: access.owner, filters: {} as Filters, page: 0, revision: 0 };
+    const [selection, setSelection] = useState(first);
+    const criteria = selection.owner === access.owner ? selection : first;
+    const logs = useReportingRead(access, JSON.stringify([criteria, pageSize]), options => listAuditLogs({ ...criteria.filters, page: criteria.page, size: pageSize }, options));
+    const [actorSearch, setActorSearch] = useState<{ owner: string; query: string; page: number; revision: number } | null>(null);
+    const actorCriteria = actorSearch?.owner === access.owner ? actorSearch : null;
+    const actors = useReportingRead(access, `actors|${JSON.stringify(actorCriteria)}`, options => searchAdminUsers({ query: actorCriteria?.query, page: actorCriteria?.page }, options), !!actorCriteria);
+    const change = (patch: Partial<typeof criteria>) => { if (access.isCurrent()) setSelection({ ...criteria, ...patch }); };
     useEffect(() => {
-        alive.current = true;
-        return () => {
-            alive.current = false;
-            work.current?.abort();
-        };
-    }, []);
-
-    const loadLogs = useCallback(
-        async (params: AuditLogSearchParams = {}) => {
-            if (!auth.isAuthenticated || auth.user?.role !== 'Administrator') {
-                setEntries([]);
-                setLoading(false);
-                return;
-            }
-
-            currentParams.current = params;
-            const targetPage = params.page ?? 0;
-            const controller = new AbortController();
-            work.current?.abort();
-            work.current = controller;
-            const gen = auth.generation;
-
-            setLoading(true);
-            setErrorStatus(null);
-            setErrorMessage(null);
-
-            try {
-                const res = await listAuditLogs(
-                    { ...params, page: targetPage, size: pageSize },
-                    { signal: controller.signal, isCurrent: () => alive.current && auth.generation === gen }
-                );
-                if (!alive.current || work.current !== controller || controller.signal.aborted) return;
-
-                setEntries(res.content);
-                setPage(res.page);
-                setTotalPages(res.totalPages);
-                setTotalElements(res.totalElements);
-            } catch (err: unknown) {
-                if (
-                    !alive.current ||
-                    work.current !== controller ||
-                    controller.signal.aborted ||
-                    (err instanceof ApiError && err.kind === 'cancelled')
-                ) {
-                    return;
-                }
-                if (err instanceof ApiError) {
-                    setErrorStatus(err.status ?? null);
-                    setErrorMessage(err.message);
-                } else {
-                    setErrorMessage("Couldn't load audit log.");
-                }
-            } finally {
-                if (alive.current && work.current === controller) {
-                    setLoading(false);
-                }
-            }
-        },
-        [auth.isAuthenticated, auth.user?.role, auth.generation, pageSize]
-    );
-
+        if (logs.data && criteria.page > 0 && criteria.page >= logs.data.totalPages) change({ page: Math.max(0, logs.data.totalPages - 1) });
+    }, [logs.data]);
     useEffect(() => {
-        void loadLogs({ page: 0 });
-    }, [loadLogs]);
-
-    return {
-        entries,
-        page,
-        totalPages,
-        totalElements,
-        loading,
-        errorStatus,
-        errorMessage,
-        search: (params: AuditLogSearchParams) => void loadLogs(params),
-        refresh: () => void loadLogs({ ...currentParams.current, page }),
+        if (actorCriteria && actors.data && actorCriteria.page > 0 && actorCriteria.page >= actors.data.totalPages)
+            setActorSearch({ ...actorCriteria, page: Math.max(0, actors.data.totalPages - 1) });
+    }, [actors.data]);
+    return { ...logs, owner: access.owner, admitted: access.admitted, denied: access.denied, criteria, actors, actorCriteria,
+        search: (filters: Filters) => change({ filters, page: 0, revision: criteria.revision + 1 }),
+        loadPage: (page: number) => change({ page }), refresh: () => change({ revision: criteria.revision + 1 }),
+        searchActors: (query: string, page = 0) => { if (access.isCurrent()) setActorSearch({ owner: access.owner, query, page, revision: (actorCriteria?.revision ?? 0) + 1 }); },
     };
 }

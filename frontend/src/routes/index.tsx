@@ -1,3 +1,5 @@
+import { LiveReportingDashboardPage } from '../features/admin/reporting-dashboard/pages/ReportingDashboardPage';
+import { LiveAuditLogPage } from '../features/admin/reporting-dashboard/pages/AuditLogPage';
 import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
 import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
@@ -378,6 +380,8 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-quiz-history': <QuizRoute screen="history" />,
         'learner-quiz-result': <QuizRoute screen="result" />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
+        'admin-overview': <LiveReportingDashboardPage key={auth.generation} />,
+        'admin-audit': <LiveAuditLogPage key={auth.generation} />,
         'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
         profile: <ProfilePage />,
         'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,

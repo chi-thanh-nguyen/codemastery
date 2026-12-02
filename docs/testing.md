@@ -205,6 +205,18 @@ work, then restore globals even on failure. Avoid concurrent scenarios that shar
 DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
 
+### FE23 reporting verification
+
+The colocated [API](../frontend/src/features/admin/reporting-dashboard/api/reportingApi.test.ts),
+[hook](../frontend/src/features/admin/reporting-dashboard/hooks/reportingHooks.test.tsx)
+and [screen](../frontend/src/features/admin/reporting-dashboard/pages/reportingPages.test.tsx)
+regressions cover strict CT13/CT31/CT12 reads, nullable metrics, request ownership,
+role/session loss, applied filters, paging, UTC dates and preview isolation. Existing
+route/AuthProvider tests cover Administrator activation and role start behavior.
+The optional browser harness accepts `--fe23 --engine chromium` for production
+screens with controlled HTTP responses at the DESIGN widths and theme variants.
+These checks do not establish real-backend persistence, independent QA or release acceptance.
+
 ### Browser harness and E2E suite
 
 Install the pinned Playwright package and browsers from `e2e/`. `npm ci` does not

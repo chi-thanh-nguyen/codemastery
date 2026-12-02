@@ -1,6 +1,6 @@
 /*
  * CT13 metrics wire contracts are separate from the S23-S24 preview view models below.
- * FE23 production fetching, decoding and dashboard integration remain a separate handoff.
+ * Production consumes these canonical wire contracts; previews retain separate view models.
  */
 import type { MasteryState } from '../../../../shared/components/StatusPill';
 
@@ -31,46 +31,9 @@ export interface CourseMetricsDetail extends CourseMetrics {
 }
 export type CourseMetricsPage = import('../../../../shared/types/apiTypes').PageResponse<CourseMetrics>;
 
-export interface CourseMetricRow { courseId: string; courseTitle: string; enrolments: number; completionRate: number; averageQuizScore: number | null }
+export interface CourseMetricRow { courseId: string; courseTitle: string; enrolments: number; completionRate: number | null; averageQuizScore: number | null }
 export interface SkillDistributionRow { skillId: string; skillName: string; counts: Record<MasteryState, number> }
-export interface AuditEntry { id: string; atLabel: string; atSort: string; actor: string; action: string; target: string }
-
-// --- Approved CT13 & CT31 REST Contracts (Batch 7 / ADR012 / OpenAPI) ---
-
-export interface B7CourseMetrics {
-    courseId: string;
-    title: string;
-    publicationStatus: 'hidden' | 'published';
-    activeEnrollments: number;
-    completedEnrollments: number;
-    leftEnrollments: number;
-    joinedLearners: number;
-    completedLearners: number;
-    completionRatePercent: number | null;
-    averageQuizScore: number | null;
-    scoredLearnerQuizPairs: number;
-}
-
-export interface B7CourseMetricsPage {
-    content: B7CourseMetrics[];
-    page: number;
-    size: number;
-    totalElements: number;
-    totalPages: number;
-}
-
-export interface B7SkillMasteryCount {
-    skillId: string;
-    skillName: string;
-    unknown: number;
-    learning: number;
-    mastered: number;
-    weak: number;
-}
-
-export interface B7CourseMetricsDetail extends B7CourseMetrics {
-    masteryDistribution: B7SkillMasteryCount[];
-}
+export interface AuditEntry { id: string; atLabel: string; atSort: string; actor: string; action: string; target: string; actorId?: string; targetType?: string; targetReference?: string }
 
 export type AuditActionCode =
     | 'user_role_set_learner'
@@ -95,13 +58,7 @@ export interface B7AuditLogEntry {
     occurredAt: string;
 }
 
-export interface B7AuditLogPage {
-    content: B7AuditLogEntry[];
-    page: number;
-    size: number;
-    totalElements: number;
-    totalPages: number;
-}
+export type B7AuditLogPage = import('../../../../shared/types/apiTypes').PageResponse<B7AuditLogEntry>;
 
 export interface AuditLogSearchParams {
     actorId?: string;

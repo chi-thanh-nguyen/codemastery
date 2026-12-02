@@ -112,8 +112,8 @@ describe('real declarative routing and Profile', () => {
         await formLogin(); expect(location.pathname).toBe('/profile'); expect(location.search + location.hash).toBe(''); // Consumed once: a second read falls back to the Learner's start page, never /profile again.
         expect(auth.consumeReturn()).toBe('/home'); expect(host.querySelector('dl')?.textContent).toContain('Person A');
     });
-    // CT16.routes: Learner starts at /home, Instructor at /teach once Teaching home is routed, Administrator at /courses.
-    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('login sends a %s to %s for arbitrary supplied return targets', async (role, start) => {
+    // CT16.routes: Learner starts at /home, Instructor at /teach once Teaching home is routed, Administrator at /admin.
+    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('login sends a %s to %s for arbitrary supplied return targets', async (role, start) => {
         await mount('/login?returnTo=/api/secrets'); await formLogin('Person A', role); expect(location.pathname).toBe(start); expect(location.search + location.hash).toBe('');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('shows exactly the validated three fields for %s without any Profile request', async (role) => {
@@ -222,7 +222,7 @@ it('serves the public landing page at / with public navigation and no request', 
     await click('Catalogue'); expect(location.pathname).toBe('/courses');
     expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/');
 });
-it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('sends a signed-in %s from / to %s and points the logo there', async (role, start) => {
+it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('sends a signed-in %s from / to %s and points the logo there', async (role, start) => {
     fetcher.mockImplementation((url: string) => {
         const pathname = new URL(url).pathname;
         if (pathname === '/api/me/courses') return Promise.resolve(json(membershipPage()));
@@ -395,7 +395,7 @@ describe('FE34 theme preference across routes and the session', () => {
         expect(createAccount(after)).toHaveLength(1);
         expect(after.querySelector('[role="radiogroup"]')).not.toBeNull();
     });
-    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']])('sends a restored %s from the landing restore view to %s with the theme unchanged', async (role, start) => {
+    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']])('sends a restored %s from the landing restore view to %s with the theme unchanged', async (role, start) => {
         vi.stubGlobal('matchMedia', desktopMedia);
         localStorage.setItem('codemastery.theme', 'dark');
         let resolve!: (response: Response) => void;
@@ -893,7 +893,7 @@ describe('FE32 complete model and actual route activation', () => {
         expect(items.some(({ href }) => href === '/notifications')).toBe(false);
     });
     it.each([
-        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Courses', 'Reports', 'Catalogue']],
+        ['Learner', ['Home', 'Catalogue', 'My courses']], ['Instructor', ['Teaching', 'Grading', 'Learners', 'Catalogue']], ['Administrator', ['Overview', 'Courses', 'Reports', 'Audit log', 'Catalogue']],
     ] as const)('filters %s against the actual delivered route tree', (role, labels) => {
         expect(roleNavigation(role).map(({ label }) => label)).toEqual(labels);
         expect(notificationsAvailable(role)).toBe(role !== 'Administrator');
@@ -901,12 +901,12 @@ describe('FE32 complete model and actual route activation', () => {
     });
     it('activates future start pages by registration alone, while constants and preview do not activate them', () => {
         expect(roleStartPath('Instructor', [])).toBe('/courses');
-        expect(roleStartPath('Administrator')).toBe('/courses');
+        expect(roleStartPath('Administrator')).toBe('/admin');
         expect(roleStartPath('Instructor', activatedRoutes)).toBe('/teach');
         expect(roleStartPath('Administrator', activatedRoutes)).toBe('/admin');
         expect(roleStartPath('Learner', [])).toBe('/home');
         expect(ROUTE_PATHS.ADMIN).toBe('/admin');
-        expect(isDestinationLive('/admin', 'Administrator')).toBe(false);
+        expect(isDestinationLive('/admin', 'Administrator')).toBe(true);
         expect(roleStartPath('Administrator', [{ path: '/admin', handle: { roles: ['Instructor'] } }])).toBe('/courses');
         expect(roleNavigation('Administrator', [{ path: '/admin/users', handle: { roles: ['Administrator'] } }]).map(({ label }) => label)).toEqual(['Users']);
     });
@@ -940,11 +940,11 @@ describe('FE32 complete model and actual route activation', () => {
         expect(currentSection('/courses/one/learn', 'Learner')).toBe('/my-courses');
         expect(currentSection('/teach/grading', 'Instructor')).toBe('/teach/grading');
         expect(currentSection('/teach/grading/one', 'Instructor')).toBe('/teach/grading');
-        expect(currentSection('/admin', 'Administrator')).toBeUndefined();
+        expect(currentSection('/admin', 'Administrator')).toBe('/admin');
         expect(currentSection('/courses/one')).toBe('/courses');
         expect(currentSection('/home')).toBeUndefined();
     });
-    it.each(['/admin', '/admin/users', '/admin/audit'])
+    it.each(['/admin/users'])
     ('leaves inactive %s unregistered for anonymous visitors and every authenticated role', async (path) => {
         await mount(path);
         expect(location.pathname).toBe(path); expect(host.querySelector('main h1')?.textContent).toBe('Page not found');
@@ -962,8 +962,8 @@ describe('FE32 complete model and actual route activation', () => {
         expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Teaching', 'Grading', 'Learners', 'Catalogue']);
         expect(host.querySelector('header nav [aria-current]')).toBeNull();
         await login('C', 'Administrator');
-        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Courses', 'Reports', 'Catalogue']);
-        expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/courses');
+        expect([...host.querySelectorAll('header nav a')].map((n) => n.textContent)).toEqual(['Overview', 'Courses', 'Reports', 'Audit log', 'Catalogue']);
+        expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
     });
     it.each(['Learner', 'Instructor', 'Administrator'])('a pending Profile return wins once for %s sign-in', async (role) => {
         await mount('/PROFILE/?returnTo=https://outside.test#ignored'); await formLogin('A', role);
@@ -998,7 +998,7 @@ describe('FE32 registered role guard composition (test-only Administrator screen
     }
     it('redirects an anonymous registered visit with replace and captures no return', async () => {
         await mountRegistered(); expect(location.pathname).toBe('/login'); expect(mounted).not.toHaveBeenCalled();
-        await login('A', 'Administrator'); expect(auth.consumeReturn()).toBe('/courses');
+        await login('A', 'Administrator'); expect(auth.consumeReturn()).toBe('/admin');
     });
     it.each(['Learner', 'Instructor'])('denies %s without mounting personal content or starting its effects', async (role) => {
         await mountRegistered(); await login('Wrong role', role); fetcher.mockClear(); await go('/admin');
@@ -1210,7 +1210,7 @@ describe('FE22 production Administrator moderation activation', () => {
         await go('/admin/reports');
         expect(host.querySelector('main h1')?.textContent).toBe('Content reports');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Reports');
-        expect(roleStartPath('Administrator')).toBe('/courses');
+        expect(roleStartPath('Administrator')).toBe('/admin');
         expect(WORKSPACE_ROUTES.filter(route => route.id === 'administrator')).toHaveLength(1);
         expect(currentSection('/ADMIN/REPORTS/?status=open', 'Administrator')).toBe('/admin/reports');
         expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname === '/api/admin/content-reports')).toBe(true);
@@ -1243,12 +1243,12 @@ describe('FE21 production Administrator Courses route', () => {
         expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
         expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
     });
-    it('loads server rows, highlights Courses and keeps Administrator start at catalogue', async () => {
+    it('loads server rows, highlights Courses and keeps Administrator start at the reporting overview', async () => {
         await mount('/login'); await login('Administrator', 'Administrator'); coursesResponse(); fetcher.mockClear(); await go('/admin/courses');
         expect(host.textContent).toContain('Server administration row'); expect(host.textContent).toContain('Name unavailable'); expect(host.textContent).not.toContain('Enrolments');
         expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe('Courses'); expect(document.activeElement).toBe(host.querySelector('main h1'));
-        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']); expect(roleStartPath('Administrator')).toBe('/courses');
-        for (const path of ['/admin', '/admin/users', '/admin/audit']) expect(isDestinationLive(path, 'Administrator')).toBe(false);
+        expect(roleNavigation('Administrator').map(r => r.href)).toEqual(['/admin', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']); expect(roleStartPath('Administrator')).toBe('/admin');
+        for (const path of ['/admin/users']) expect(isDestinationLive(path, 'Administrator')).toBe(false);
         expect(currentSection('/ADMIN/COURSES/?page=1#top', 'Administrator')).toBe('/admin/courses');
         expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/admin/courses']);
     });
@@ -1277,7 +1277,7 @@ it('FE21/FE22 composition keeps the delivered sibling unique without another rol
     const adminChildren = routes.find(route => route.id === 'administrator')!.children!;
     expect(adminChildren.filter(route => route.id === 'admin-reports')).toHaveLength(1);
     expect(new Set(adminChildren.map(route => route.id)).size).toBe(adminChildren.length);
-    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin/courses', '/admin/reports', '/courses']);
+    expect(roleNavigation('Administrator', routes).map(route => route.href)).toEqual(['/admin', '/admin/courses', '/admin/reports', '/admin/audit', '/courses']);
     expect(currentSection('/admin/reports', 'Administrator', routes)).toBe('/admin/reports');
     for (const role of ['Learner', 'Instructor'] as const) expect(isDestinationLive('/admin/reports', role, routes)).toBe(false);
     expect(isDestinationLive('/admin/reports', 'Administrator')).toBe(true);
@@ -1474,5 +1474,26 @@ describe('FE09 live route composition',()=>{
     it('mixed adaptive flags fail advisory composition without preventing canonical course access',async()=>{
         await mount('/courses');await login();mapEnabled=false;install();await go(`/courses/${id}/learn`);
         expect(host.textContent).toContain('First canonical');expect(host.textContent).toContain("Couldn't load course skills");expect(host.textContent).not.toContain('Server guidance verbatim');expect(host.textContent).not.toContain('Server practice');
+    });
+});
+
+
+describe('FE23 real reporting route registration', () => {
+    const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+    it.each(['/admin', '/admin/audit'])('guards %s before fetching and activates the real Administrator screen', async path => {
+        await mount(path); expect(location.pathname).toBe('/login'); expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+        await login('Administrator', 'Administrator'); fetcher.mockResolvedValue(json(emptyPage)); fetcher.mockClear(); await go(path);
+        expect(host.querySelector('main h1')?.textContent).toBe(path === '/admin' ? 'Platform overview' : 'Audit log');
+        expect(host.querySelector('header nav [aria-current="page"]')?.textContent).toBe(path === '/admin' ? 'Overview' : 'Audit log');
+        expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([path === '/admin' ? '/api/admin/metrics/courses' : '/api/admin/audit-logs']);
+    });
+    it.each(['Learner', 'Instructor'])('never admits %s or fetches reporting data', async role => {
+        await mount('/login'); await login('Other role', role); fetcher.mockClear();
+        for (const path of ['/admin', '/admin/audit']) { await go(path); expect(host.textContent).toContain("You don't have access"); }
+        expect(fetcher.mock.calls.some(([url]) => new URL(url).pathname.startsWith('/api/admin/'))).toBe(false);
+    });
+    it('uses /admin for Administrator root and logo destinations', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); fetcher.mockResolvedValue(json(emptyPage)); await go('/');
+        expect(location.pathname).toBe('/admin'); expect(host.querySelector('header a[aria-label="CodeMastery home"]')?.getAttribute('href')).toBe('/admin');
     });
 });

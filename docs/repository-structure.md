@@ -1881,3 +1881,19 @@ retain the dated authority and exact coverage limits.
 The original governance-recording gap is corrected only under the present Leader
 documentation authorization. No test contents, directory, dependency, CODEOWNERS,
 runtime grant, QA or acceptance condition changes.
+
+
+### FE23 reporting support and test placement — 3 December 2026
+
+The Leader's PR #328 completion instruction authorizes these bounded additions:
+
+- `frontend/src/shared/api/decodePage.ts`: exact page-envelope validation shared by reporting and the read-only Users client.
+- `frontend/src/features/admin/reporting-dashboard/hooks/useReportingRead.ts`: reporting admission and independent request ownership.
+- `frontend/src/features/admin/reporting-dashboard/api/reportingApi.test.ts`: CT13, CT31 and the CT12 Actor-search read boundary.
+- `frontend/src/features/admin/reporting-dashboard/hooks/reportingHooks.test.tsx`: session/role isolation, pagination and asynchronous request ownership.
+- `frontend/src/features/admin/reporting-dashboard/pages/reportingPages.test.tsx`: S23/S24 presentation, filter recovery, preview isolation and UTC date boundaries.
+- `frontend/src/features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs`: focused production rendering and interaction through the existing optional browser harness.
+
+Existing route, AuthProvider and presentation suites retain shared integration
+coverage. The existing `user-management/api/adminUserApi.ts` owns
+`searchAdminUsers`; FE23 adds no user mutations or new dependencies.

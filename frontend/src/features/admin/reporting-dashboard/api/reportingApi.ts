@@ -1,278 +1,95 @@
 import { request } from '../../../../shared/api/httpClient';
-import { ApiError, isRecord, protocolError } from '../../../../shared/types/apiTypes';
-import type {
-    AuditLogSearchParams,
-    B7AuditLogEntry,
-    B7AuditLogPage,
-    B7CourseMetrics,
-    B7CourseMetricsDetail,
-    B7CourseMetricsPage,
-    B7SkillMasteryCount,
-} from '../types/reportingTypes';
+import { decodePage, exactObject, isNatural, isUuid, validatePage } from '../../../../shared/api/decodePage';
+import { ApiError, isApiTimestamp, protocolError } from '../../../../shared/types/apiTypes';
+import type { AuditActionCode, AuditLogSearchParams, B7AuditLogEntry, B7AuditLogPage, CourseMetrics, CourseMetricsDetail, CourseMetricsPage, SkillMasteryCount } from '../types/reportingTypes';
 
-export interface ReportingRequestOptions {
-    signal?: AbortSignal;
-    isCurrent?: () => boolean;
+export interface ReportingRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean }
+export const auditActions: Record<AuditActionCode, string> = {
+    user_role_set_learner: 'Role changed to Learner', user_role_set_instructor: 'Role changed to Instructor', user_role_set_admin: 'Role changed to Administrator',
+    user_locked: 'User locked', user_unlocked: 'User unlocked', course_hidden: 'Course hidden',
+    report_post_hidden: 'Reported post hidden', report_lesson_hidden: 'Reported lesson hidden', report_dismissed: 'Report dismissed',
+};
+export const auditTargets = { user: 'User', course: 'Course', content_report: 'Content report' };
+const metricKeys = ['courseId', 'title', 'publicationStatus', 'activeEnrollments', 'completedEnrollments', 'leftEnrollments', 'joinedLearners', 'completedLearners', 'completionRatePercent', 'averageQuizScore', 'scoredLearnerQuizPairs'];
+export function decodeCourseMetrics(value: unknown): CourseMetrics {
+    const row = exactObject(value, metricKeys);
+    if (!isUuid(row.courseId) || typeof row.title !== 'string' || !/\S/.test(row.title) || !['hidden', 'published'].includes(row.publicationStatus as string)
+        || !isNatural(row.activeEnrollments) || !isNatural(row.completedEnrollments) || !isNatural(row.leftEnrollments)
+        || !isNatural(row.joinedLearners) || !isNatural(row.completedLearners) || !isNatural(row.scoredLearnerQuizPairs)
+        || row.joinedLearners !== row.activeEnrollments + row.completedEnrollments || row.completedLearners > row.joinedLearners
+        || (row.completionRatePercent !== null && (!isNatural(row.completionRatePercent) || row.completionRatePercent > 100))
+        || (row.joinedLearners === 0) !== (row.completionRatePercent === null)
+        || (row.averageQuizScore !== null && (typeof row.averageQuizScore !== 'number' || !Number.isFinite(row.averageQuizScore) || row.averageQuizScore < 0 || row.averageQuizScore > 100))
+        || (row.scoredLearnerQuizPairs === 0) !== (row.averageQuizScore === null) || row.joinedLearners === 0 && row.scoredLearnerQuizPairs !== 0) throw protocolError();
+    // Consume backend-owned metrics verbatim. No business-metric recomputation in the UI.
+    return row as unknown as CourseMetrics;
 }
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const integer = (value: unknown, minimum: number): value is number =>
-    Number.isSafeInteger(value) && (value as number) >= minimum;
-
-const validActions = new Set([
-    'user_role_set_learner',
-    'user_role_set_instructor',
-    'user_role_set_admin',
-    'user_locked',
-    'user_unlocked',
-    'course_hidden',
-    'report_post_hidden',
-    'report_lesson_hidden',
-    'report_dismissed',
-]);
-const validTargetTypes = new Set(['user', 'course', 'content_report']);
-
-function object(value: unknown, keys: string[]): Record<string, unknown> {
-    if (
-        !isRecord(value) ||
-        Object.keys(value).length !== keys.length ||
-        !keys.every((key) => Object.hasOwn(value, key))
-    ) {
-        throw protocolError();
-    }
-    return value;
+function decodeSkill(value: unknown): SkillMasteryCount {
+    const row = exactObject(value, ['skillId', 'skillName', 'unknown', 'learning', 'mastered', 'weak']);
+    if (!isUuid(row.skillId) || typeof row.skillName !== 'string' || !/\S/.test(row.skillName)
+        || ![row.unknown, row.learning, row.mastered, row.weak].every(isNatural)) throw protocolError();
+    return row as unknown as SkillMasteryCount;
 }
-
-function decodeCourseMetrics(value: unknown): B7CourseMetrics {
-    const row = object(value, [
-        'courseId',
-        'title',
-        'publicationStatus',
-        'activeEnrollments',
-        'completedEnrollments',
-        'leftEnrollments',
-        'joinedLearners',
-        'completedLearners',
-        'completionRatePercent',
-        'averageQuizScore',
-        'scoredLearnerQuizPairs',
-    ]);
-    if (
-        typeof row.courseId !== 'string' ||
-        !uuid.test(row.courseId) ||
-        typeof row.title !== 'string' ||
-        (row.publicationStatus !== 'hidden' && row.publicationStatus !== 'published') ||
-        !integer(row.activeEnrollments, 0) ||
-        !integer(row.completedEnrollments, 0) ||
-        !integer(row.leftEnrollments, 0) ||
-        !integer(row.joinedLearners, 0) ||
-        !integer(row.completedLearners, 0) ||
-        (row.completionRatePercent !== null &&
-            (!integer(row.completionRatePercent, 0) || row.completionRatePercent > 100)) ||
-        (row.averageQuizScore !== null &&
-            (typeof row.averageQuizScore !== 'number' || row.averageQuizScore < 0 || row.averageQuizScore > 100)) ||
-        !integer(row.scoredLearnerQuizPairs, 0)
-    ) {
-        throw protocolError();
-    }
-    return {
-        courseId: row.courseId,
-        title: row.title,
-        publicationStatus: row.publicationStatus,
-        activeEnrollments: row.activeEnrollments,
-        completedEnrollments: row.completedEnrollments,
-        leftEnrollments: row.leftEnrollments,
-        joinedLearners: row.joinedLearners,
-        completedLearners: row.completedLearners,
-        completionRatePercent: row.completionRatePercent as number | null,
-        averageQuizScore: row.averageQuizScore as number | null,
-        scoredLearnerQuizPairs: row.scoredLearnerQuizPairs,
-    };
+export function decodeCourseMetricsDetail(value: unknown): CourseMetricsDetail {
+    const row = exactObject(value, [...metricKeys, 'masteryDistribution']);
+    const { masteryDistribution, ...summary } = row;
+    const base = decodeCourseMetrics(summary);
+    if (!Array.isArray(masteryDistribution)) throw protocolError();
+    const skills = masteryDistribution.map(decodeSkill);
+    if (new Set(skills.map(skill => skill.skillId.toLowerCase())).size !== skills.length
+        || skills.some(skill => skill.unknown + skill.learning + skill.mastered + skill.weak !== base.joinedLearners)) throw protocolError();
+    return { ...base, masteryDistribution: skills };
 }
-
-function decodeCourseMetricsPage(value: unknown): B7CourseMetricsPage {
-    const row = object(value, ['content', 'page', 'size', 'totalElements', 'totalPages']);
-    if (
-        !Array.isArray(row.content) ||
-        !integer(row.page, 0) ||
-        !integer(row.size, 1) ||
-        row.size > 100 ||
-        !integer(row.totalElements, 0) ||
-        !integer(row.totalPages, 0)
-    ) {
-        throw protocolError();
-    }
-    return {
-        content: row.content.map(decodeCourseMetrics),
-        page: row.page,
-        size: row.size,
-        totalElements: row.totalElements,
-        totalPages: row.totalPages,
-    };
+/** CT31 uses RFC 3339 instants with at most microsecond precision. */
+export function isAuditTimestamp(value: unknown): value is string {
+    return isApiTimestamp(value) && !/\.\d{7}/.test(value);
 }
-
-function decodeSkillMasteryCount(value: unknown): B7SkillMasteryCount {
-    const row = object(value, ['skillId', 'skillName', 'unknown', 'learning', 'mastered', 'weak']);
-    if (
-        typeof row.skillId !== 'string' ||
-        !uuid.test(row.skillId) ||
-        typeof row.skillName !== 'string' ||
-        !integer(row.unknown, 0) ||
-        !integer(row.learning, 0) ||
-        !integer(row.mastered, 0) ||
-        !integer(row.weak, 0)
-    ) {
-        throw protocolError();
-    }
-    return {
-        skillId: row.skillId,
-        skillName: row.skillName,
-        unknown: row.unknown,
-        learning: row.learning,
-        mastered: row.mastered,
-        weak: row.weak,
-    };
+/** Compare CT31 instants without truncating their microseconds through Date. */
+function auditInstant(value: string): bigint {
+    const fraction = /\.(\d+)/.exec(value)?.[1] ?? '';
+    return BigInt(Date.parse(value.replace(/\.\d+/, ''))) * 1000n + BigInt(fraction.padEnd(6, '0'));
 }
-
-function decodeCourseMetricsDetail(value: unknown): B7CourseMetricsDetail {
-    const row = object(value, [
-        'courseId',
-        'title',
-        'publicationStatus',
-        'activeEnrollments',
-        'completedEnrollments',
-        'leftEnrollments',
-        'joinedLearners',
-        'completedLearners',
-        'completionRatePercent',
-        'averageQuizScore',
-        'masteryDistribution',
-        'scoredLearnerQuizPairs',
-    ]);
-    const base = decodeCourseMetrics(row);
-    if (!Array.isArray(row.masteryDistribution)) throw protocolError();
-    return {
-        ...base,
-        masteryDistribution: row.masteryDistribution.map(decodeSkillMasteryCount),
-    };
+export function decodeAuditLogEntry(value: unknown): B7AuditLogEntry {
+    const row = exactObject(value, ['id', 'actorId', 'actorDisplayName', 'action', 'targetType', 'targetReference', 'occurredAt']);
+    if (!isUuid(row.id) || !isUuid(row.actorId) || !(row.actorDisplayName === null || typeof row.actorDisplayName === 'string')
+        || typeof row.action !== 'string' || !Object.hasOwn(auditActions, row.action)
+        || typeof row.targetType !== 'string' || !Object.hasOwn(auditTargets, row.targetType)
+        || !isUuid(row.targetReference) || !isAuditTimestamp(row.occurredAt)) throw protocolError();
+    const target = row.action.startsWith('user_') ? 'user' : row.action === 'course_hidden' ? 'course' : 'content_report';
+    if (row.targetType !== target) throw protocolError();
+    return row as unknown as B7AuditLogEntry;
 }
-
-function decodeAuditLogEntry(value: unknown): B7AuditLogEntry {
-    const row = object(value, [
-        'id',
-        'actorId',
-        'actorDisplayName',
-        'action',
-        'targetType',
-        'targetReference',
-        'occurredAt',
-    ]);
-    if (
-        typeof row.id !== 'string' ||
-        !uuid.test(row.id) ||
-        typeof row.actorId !== 'string' ||
-        !uuid.test(row.actorId) ||
-        (row.actorDisplayName !== null && typeof row.actorDisplayName !== 'string') ||
-        typeof row.action !== 'string' ||
-        !validActions.has(row.action) ||
-        typeof row.targetType !== 'string' ||
-        !validTargetTypes.has(row.targetType) ||
-        typeof row.targetReference !== 'string' ||
-        typeof row.occurredAt !== 'string'
-    ) {
-        throw protocolError();
-    }
-    return {
-        id: row.id,
-        actorId: row.actorId,
-        actorDisplayName: row.actorDisplayName as string | null,
-        action: row.action as B7AuditLogEntry['action'],
-        targetType: row.targetType as B7AuditLogEntry['targetType'],
-        targetReference: row.targetReference,
-        occurredAt: row.occurredAt,
-    };
+export function listCourseMetrics(page = 0, size = 20, options: ReportingRequestOptions = {}): Promise<CourseMetricsPage> {
+    validatePage(page, size);
+    return request('/admin/metrics/courses', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: new URLSearchParams({ page: String(page), size: String(size) }),
+        decode: value => decodePage(value, page, size, decodeCourseMetrics, row => row.courseId) });
 }
-
-function decodeAuditLogPage(value: unknown): B7AuditLogPage {
-    const row = object(value, ['content', 'page', 'size', 'totalElements', 'totalPages']);
-    if (
-        !Array.isArray(row.content) ||
-        !integer(row.page, 0) ||
-        !integer(row.size, 1) ||
-        row.size > 100 ||
-        !integer(row.totalElements, 0) ||
-        !integer(row.totalPages, 0)
-    ) {
-        throw protocolError();
-    }
-    return {
-        content: row.content.map(decodeAuditLogEntry),
-        page: row.page,
-        size: row.size,
-        totalElements: row.totalElements,
-        totalPages: row.totalPages,
-    };
+export function readCourseMetrics(courseId: string, options: ReportingRequestOptions = {}): Promise<CourseMetricsDetail> {
+    if (!isUuid(courseId)) throw new ApiError('validation', 'Choose a valid course.');
+    return request(`/admin/metrics/courses/${encodeURIComponent(courseId)}`, { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, decode: value => {
+        const detail = decodeCourseMetricsDetail(value);
+        if (detail.courseId.toLowerCase() !== courseId.toLowerCase()) throw protocolError();
+        return detail;
+    } });
 }
-
-/** CT13 (b7ListCourseMetrics): Read platform metrics for all courses. */
-export function listCourseMetrics(
-    page = 0,
-    size = 20,
-    options: ReportingRequestOptions = {}
-): Promise<B7CourseMetricsPage> {
-    if (!integer(page, 0) || !integer(size, 1) || size > 100) {
-        return Promise.reject(new ApiError('validation', 'Please check the requested page.'));
-    }
+export function listAuditLogs(params: AuditLogSearchParams = {}, options: ReportingRequestOptions = {}): Promise<B7AuditLogPage> {
+    const { page = 0, size = 20 } = params;
+    validatePage(page, size);
+    if (params.actorId !== undefined && !isUuid(params.actorId) || params.targetReference !== undefined && !isUuid(params.targetReference)
+        || params.action !== undefined && !Object.hasOwn(auditActions, params.action) || params.targetType !== undefined && !Object.hasOwn(auditTargets, params.targetType)
+        || params.occurredFrom !== undefined && !isAuditTimestamp(params.occurredFrom) || params.occurredTo !== undefined && !isAuditTimestamp(params.occurredTo)
+        || params.occurredFrom && params.occurredTo && auditInstant(params.occurredFrom) >= auditInstant(params.occurredTo)) throw new ApiError('validation', 'Check the audit filters and date range.');
     const query = new URLSearchParams({ page: String(page), size: String(size) });
-    return request('/admin/metrics/courses', {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeCourseMetricsPage,
-        query,
-    });
-}
-
-/** CT13 (b7ReadCourseMetrics): Read detailed metrics and skill mastery distribution for one course. */
-export function readCourseMetrics(
-    courseId: string,
-    options: ReportingRequestOptions = {}
-): Promise<B7CourseMetricsDetail> {
-    return request(`/admin/metrics/courses/${encodeURIComponent(courseId)}`, {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeCourseMetricsDetail,
-    });
-}
-
-/** CT31 (b7ListAuditLogs): Search and filter audit log entries. */
-export function listAuditLogs(
-    params: AuditLogSearchParams = {},
-    options: ReportingRequestOptions = {}
-): Promise<B7AuditLogPage> {
-    const page = params.page ?? 0;
-    const size = params.size ?? 20;
-    if (!integer(page, 0) || !integer(size, 1) || size > 100) {
-        return Promise.reject(new ApiError('validation', 'Please check the requested page.'));
-    }
-
-    const query = new URLSearchParams({ page: String(page), size: String(size) });
-    if (params.actorId) query.set('actorId', params.actorId);
-    if (params.action) query.set('action', params.action);
-    if (params.targetType) query.set('targetType', params.targetType);
-    if (params.targetReference) query.set('targetReference', params.targetReference);
-    if (params.occurredFrom) query.set('occurredFrom', params.occurredFrom);
-    if (params.occurredTo) query.set('occurredTo', params.occurredTo);
-
-    return request('/admin/audit-logs', {
-        ...options,
-        method: 'GET',
-        auth: 'authenticated',
-        expectedStatus: 200,
-        decode: decodeAuditLogPage,
-        query,
-    });
+    for (const key of ['actorId', 'action', 'targetType', 'targetReference', 'occurredFrom', 'occurredTo'] as const) if (params[key] !== undefined) query.set(key, params[key]);
+    return request('/admin/audit-logs', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200, query,
+        decode: value => {
+            const result = decodePage(value, page, size, decodeAuditLogEntry, row => row.id);
+            if (result.content.some(row => params.actorId !== undefined && row.actorId.toLowerCase() !== params.actorId.toLowerCase()
+                || params.action !== undefined && row.action !== params.action || params.targetType !== undefined && row.targetType !== params.targetType
+                || params.targetReference !== undefined && row.targetReference.toLowerCase() !== params.targetReference.toLowerCase()
+                || params.occurredFrom !== undefined && auditInstant(row.occurredAt) < auditInstant(params.occurredFrom)
+                || params.occurredTo !== undefined && auditInstant(row.occurredAt) >= auditInstant(params.occurredTo))) throw protocolError();
+            return result;
+        } });
 }
