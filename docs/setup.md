@@ -361,12 +361,25 @@ The actual [route registry](../frontend/src/routes/routePaths.ts) and
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments, course Mastery Map, placement diagnostic and protected Profile;
 Instructor authoring, Q&A, Skills/mapping/
-adaptive settings, grading and learner insights; and one Administrator group with Courses and
-Reports. The default Administrator start remains `/courses` while the `/admin`
-Overview is unregistered; `/admin/courses` and `/admin/reports` are available
-through their delivered navigation entries. Users and Audit are unregistered.
+adaptive settings, grading and learner insights; and one Administrator group with Users,
+Courses and Reports. The default Administrator start remains `/courses` while the `/admin`
+Overview is unregistered; `/admin/users`, `/admin/courses` and `/admin/reports` are
+available through their delivered navigation entries. Audit is unregistered.
 Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
+
+FE20 consumes IN11's CT12 search, role and account-status operations. Filters and
+pagination are server-owned; details use the decoded directory row. Every mutation
+rereads the directory. An unconfirmed outcome survives read failures and requires
+explicit review of refreshed users before another change; PUTs are never replayed.
+A refresh, acknowledgment or elapsed client deadline does not prove the previous
+transaction ended: it may commit after a later confirmed change. Departure receipts
+are limited to this document and session; reload or session replacement loses them.
+Their recovery floor uses monotonic elapsed time. Access withdrawal preserves the
+uncertainty of a different pending write whose response has not been received.
+A current 403 withdraws directory data/actions without rewriting session identity.
+[PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325) records upstream
+integration and review gates.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
