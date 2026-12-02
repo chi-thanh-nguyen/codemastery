@@ -1515,6 +1515,16 @@ describe('FE20 production Administrator Users route', () => {
         expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(true);
         await login('Learner replacement', 'Learner'); expect(host.textContent).not.toContain(adminUser.email); expect([...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent?.includes(adminUser.email))).toBe(false);
     });
+    it('withdraws Users immediately at 403 headers even when its error body never completes', async () => {
+        await mount('/login'); await login('Administrator', 'Administrator'); await go('/admin/users');
+        expect(host.textContent).toContain(adminUser.email);
+        const refused = new Response('{}', { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        const body = vi.spyOn(refused, 'json').mockReturnValue(new Promise(() => {})); fetcher.mockResolvedValueOnce(refused);
+        await click('Refresh users');
+        expect(host.querySelector('main h1')?.textContent).toBe("You don't have access to this page");
+        expect(host.textContent).not.toContain(adminUser.email); expect(host.querySelector('main form')).toBeNull();
+        expect(auth.isAuthenticated).toBe(true); expect(body).not.toHaveBeenCalled();
+    });
     it('uses the canonical current-401 session-ended path', async () => {
         await mount('/login'); await login('Administrator', 'Administrator');
         fetcher.mockResolvedValueOnce(json({}, 401)); await go('/admin/users');

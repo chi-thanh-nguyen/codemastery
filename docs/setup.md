@@ -372,6 +372,9 @@ FE20 consumes IN11's CT12 search, role and account-status operations. Filters an
 pagination are server-owned; details use the decoded directory row. Every mutation
 rereads the directory. An unconfirmed outcome survives read failures and requires
 explicit review of refreshed users before another change; PUTs are never replayed.
+A refresh, acknowledgment or elapsed client deadline does not prove the previous
+transaction ended: it may commit after a later confirmed change. Departure receipts
+are limited to this document and session; reload or session replacement loses them.
 A current 403 withdraws directory data/actions without rewriting session identity.
 [PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325) records upstream
 integration and review gates.

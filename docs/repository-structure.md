@@ -908,6 +908,7 @@ introduced. The two CI-consumed Deployment references retain their original path
 
 The Leader's FE20 full-scope instruction for [PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325)
 authorizes colocated `api/adminUserApi.test.ts`, `hooks/useUserManagement.test.tsx`,
+`hooks/useUserManagement.transport.test.tsx`,
 `pages/UserManagementPage.test.tsx` and `pages/UserManagementPage.browser.cjs` under
 `frontend/src/features/admin/user-management/`. The browser module enters through
 the existing owned-build runner's `--fe20` option. `e2e/tests/admin-users.spec.ts`

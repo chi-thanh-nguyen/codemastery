@@ -42,8 +42,8 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
                 return ok({ content: rows.slice(number * size, (number + 1) * size), page: number, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) });
             }
             if (/^\/api\/admin\/users\/[^/]+\/(role|account-status)$/.test(p)) {
-                assert.equal(req.method(), 'PUT'); state.writes.push(req.postDataJSON()); if (state.hold) await state.hold;
-                const row = state.rows.find(r => r.userId === p.split('/')[4]); Object.assign(row, req.postDataJSON());
+                assert.equal(req.method(), 'PUT'); state.writes.push(req.postDataJSON()); state.onDispatch?.(); if (state.hold) await state.hold;
+                const row = state.rows.find(r => r.userId === p.split('/')[4]); Object.assign(row, req.postDataJSON()); state.onCommit?.();
                 if (state.unknown) return route.abort(); return ok({ user: row, changed: !state.noOp });
             }
             throw new Error(`Unexpected operation ${req.method()} ${p}`);
@@ -114,9 +114,10 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
         await check('Pending confirmation rejects duplicate clicks, Escape and replacement', async () => {
             const { page, context, state } = await open(); let release;
             try {
-                await ready(page); state.hold = new Promise(r => { release = r; }); await action(page, 'Lock account');
+                await ready(page); state.hold = new Promise(r => { release = r; });
+                const dispatched = new Promise(resolve => { state.onDispatch = resolve; }); await action(page, 'Lock account');
                 await page.getByRole('dialog').getByRole('button', { name: 'Lock account', exact: true }).click();
-                await page.waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]'));
+                await dispatched; await page.waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]'));
                 await page.keyboard.press('Escape'); assert.equal(await page.getByRole('dialog').count(), 1); assert.equal(await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).isDisabled(), true);
                 release(); await page.getByText('Account locked.', { exact: true }).waitFor(); assert.equal(state.writes.length, 1);
             } finally { release?.(); await context.close(); }
@@ -131,6 +132,43 @@ module.exports = async function ({ playwright, engine, baseUrl, out, caseFilter 
                 await page.getByRole('button', { name: "I've reviewed current users" }).click(); assert.equal(state.writes.length, 1);
                 assert((await page.locator('main').innerText()).includes('earlier change outcome remains unconfirmed'));
             } finally { await context.close(); }
+        });
+        await check('Late server settlement can follow explicit review and a new confirmation', async () => {
+            const { page, context, state } = await open(); let release;
+            try {
+                await ready(page); await page.clock.install(); state.hold = new Promise(r => { release = r; });
+                const dispatched = new Promise(resolve => { state.onDispatch = resolve; });
+                await action(page, 'Change role'); await page.getByRole('dialog').getByRole('radio', { name: 'Instructor', exact: true }).check();
+                await page.getByRole('dialog').getByRole('button', { name: 'Change role', exact: true }).click();
+                await page.waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]'));
+                await dispatched; await page.clock.runFor(30001);
+                await page.getByRole('button', { name: "I've reviewed current users" }).waitFor();
+                assert((await page.locator('main').innerText()).includes('may still complete later, including after another change'));
+                await page.getByRole('button', { name: "I've reviewed current users" }).click();
+                state.hold = null; await action(page, 'Change role');
+                await page.getByRole('dialog').getByRole('radio', { name: 'Administrator', exact: true }).check();
+                await page.getByRole('dialog').getByRole('button', { name: 'Change role', exact: true }).click();
+                await page.getByText('Role changed.', { exact: true }).waitFor();
+                assert.equal(state.rows.find(r => r.userId === id(3)).role, 'Administrator');
+                const committed = new Promise(resolve => { state.onCommit = resolve; }); release(); await committed; state.onCommit = null;
+                // No automatic GET is promised for an obsolete response: explicitly inspect again.
+                await page.getByRole('button', { name: 'Refresh users', exact: true }).click();
+                await page.getByRole('row').filter({ has: page.getByRole('button', { name: 'View user: User 03', exact: true }) }).getByText('Instructor', { exact: true }).waitFor();
+                assert.equal(state.writes.length, 2);
+            } finally { release?.(); await context.close(); }
+        });
+        await check('Reload loses document-memory uncertainty without fabricating transaction settlement', async () => {
+            const { page, context, state } = await open(); let release;
+            try {
+                await ready(page); state.hold = new Promise(r => { release = r; });
+                const dispatched = new Promise(resolve => { state.onDispatch = resolve; }); await action(page, 'Lock account');
+                await page.getByRole('dialog').getByRole('button', { name: 'Lock account', exact: true }).click();
+                await dispatched; await page.waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]'));
+                await page.reload(); await ready(page);
+                assert.equal(await page.getByRole('button', { name: "I've reviewed current users" }).count(), 0);
+                assert.equal(await page.getByRole('button', { name: 'Actions for User 03', exact: true }).isEnabled(), true);
+                assert.equal(state.writes.length, 1); release();
+            } finally { release?.(); await context.close(); }
         });
         await check('Authoritative 403 removes directory and actions', async () => {
             const { page, context, state } = await open();

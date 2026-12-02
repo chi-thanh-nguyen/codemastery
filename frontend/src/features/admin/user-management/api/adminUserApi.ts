@@ -1,8 +1,9 @@
 import { request } from '../../../../shared/api/httpClient';
 import { ApiError, isRecord, protocolError } from '../../../../shared/types/apiTypes';
+import { stripInput } from '../../../auth/types/authTypes';
 import type { AdminUser, AdminUserChange, AdminUserPage, AdminUserSearch, AdminRoleWrite, AdminAccountStatusWrite } from '../types/userManagementTypes';
 
-export interface AdminUserRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean }
+export interface AdminUserRequestOptions { signal?: AbortSignal; isCurrent?: () => boolean; onForbidden?: () => void }
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const natural = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const roles = ['Learner', 'Instructor', 'Administrator'];
@@ -13,7 +14,7 @@ function exact(value: unknown, keys: string[]): Record<string, unknown> {
 }
 export function decodeAdminUser(value: unknown): AdminUser {
     const row = exact(value, ['userId', 'email', 'displayName', 'role', 'accountStatus']);
-    if (!uuid(row.userId) || typeof row.email !== 'string' || row.email.length === 0 || typeof row.displayName !== 'string' || !/\S/.test(row.displayName)
+    if (!uuid(row.userId) || typeof row.email !== 'string' || row.email.length === 0 || typeof row.displayName !== 'string' || !stripInput(row.displayName)
         || !roles.includes(row.role as string) || !statuses.includes(row.accountStatus as string)) throw protocolError();
     return { ...row } as unknown as AdminUser;
 }

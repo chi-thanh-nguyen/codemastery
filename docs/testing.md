@@ -620,7 +620,11 @@ directory reconciliation and uncertainty retained through failed reads. A lost
 write response requires a successful read and explicit review before new writes;
 the read never proves the earlier write committed. The local 30-second liveness
 budget does not cancel a server transaction. Same-session route departures retain
-only a memory-only recovery receipt, with no account data.
+only a memory-only recovery receipt, with no account data. The colocated transport
+witnesses use the real feature client and shared HTTP client to distinguish
+session-owned refusal from obsolete data, stalled error bodies and pre-deadline
+snapshots. Deferred commits demonstrate that acknowledgment proves no server
+termination or ordering; full reload and session replacement lose the receipt.
 
 From `frontend/`, `npm run test:browser -- --fe20` uses controlled REST responses
 for S24 responsive, theme, keyboard and recovery checks. From `e2e/`,

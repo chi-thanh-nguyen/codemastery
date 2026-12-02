@@ -92,3 +92,34 @@ describe('FE20 CT12 operations through the actual shared transport', () => {
         await expect(changeAdminUserRole(id, 'Learner', { isCurrent: () => false })).rejects.toMatchObject({ kind: 'cancelled' }); expect(fetcher).not.toHaveBeenCalled();
     });
 });
+
+it.each(['\u00a0', '\u2007', '\u202f', '\ufeff'])('admits producer-valid Unicode display name %j without normalization', displayName => {
+    expect(decodeAdminUser(row({ displayName })).displayName).toBe(displayName);
+});
+
+const protectionPath = `/admin/users/${id}/role`;
+it.each([
+    { media: 'application/problem+json; broken' }, { media: 'application/problem+json; charset="unterminated' }, { media: 'application/problem+json; charset=iso-8859-1' },
+    { media: 'text/html' }, { media: 'application/problem+jsonx' }, { media: '' },
+    { patch: { type: 'https://untrusted.test/problem' } }, { patch: { title: null } },
+    { patch: { status: '409' } }, { patch: { instance: `/api/admin/users/${other}/role` } },
+    { patch: { errors: [{ field: 'email', code: 1, message: 'PRIVATE_SENTINEL' }] } },
+    { path: '/admin/users/not-a-uuid/role' }, { path: `/admin/users/${id}/role/extra` },
+    { path: `/admin/users/${id}/account-status-extra` }, { method: 'GET' as const }, { auth: 'public' as const }, { status: 400 },
+])('keeps an untrusted protection envelope generic %#', async input => {
+    const path = input.path ?? protectionPath, status = input.status ?? 409;
+    fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409,
+        detail: 'Cannot change your own account', instance: `/api${path}`, ...input.patch }, status, input.media ?? 'application/problem+json'));
+    const error = await request(path, { method: input.method ?? 'PUT', auth: input.auth ?? 'authenticated', expectedStatus: 200, decode: v => v }).catch(e => e);
+    expect(error).not.toMatchObject({ message: "You can't change your own role or status." }); expect(JSON.stringify(error)).not.toContain('PRIVATE_SENTINEL');
+});
+it('isolates arbitrary protection-envelope extensions and private field diagnostics', async () => {
+    fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'Cannot change your own account', instance: `/api${protectionPath}`,
+        debug: 'PRIVATE_SENTINEL', errors: [{ field: 'email', code: 'Email', message: 'PRIVATE_SENTINEL', debug: 'PRIVATE_SENTINEL' }] }, 409, 'application/problem+json'));
+    const error = await changeAdminUserRole(id, 'Learner').catch(e => e);
+    expect(error.message).toBe("You can't change your own role or status."); expect(JSON.stringify(error)).not.toContain('PRIVATE_SENTINEL');
+});
+it.each(['application/problem+json; charset=UTF-8', 'APPLICATION/PROBLEM+JSON; charset="utf-8"'])('admits the backend UTF-8 protection media %s', async media => {
+    fetcher.mockResolvedValue(json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'Cannot change your own account', instance: `/api${protectionPath}` }, 409, media));
+    await expect(changeAdminUserRole(id, 'Learner')).rejects.toMatchObject({ message: "You can't change your own role or status." });
+});

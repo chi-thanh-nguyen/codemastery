@@ -10,7 +10,7 @@ interface Criteria { query: string; role: RoleFilter; accountStatus: StatusFilte
 interface Notice { severity: 'success' | 'info' | 'warning' | 'error'; message: string }
 interface Confirmation { user: AdminUser; action: 'role' | 'status'; snapshot: AdminUserPage; generation: number }
 const initial: Criteria = { query: '', role: 'all', accountStatus: 'all', page: 0 };
-const unknownNotice: Notice = { severity: 'warning', message: 'The change outcome could not be confirmed. It may have completed. Refresh users and review their current state before making another change. A refreshed or missing row does not prove this change committed. The request will not be replayed.' };
+const unknownNotice: Notice = { severity: 'warning', message: 'The change outcome could not be confirmed. It may have completed or may still complete later, including after another change. Refresh users and review their current state before making another change. A refreshed or missing row does not prove this change committed or ended. The request will not be replayed.' };
 // A departure receipt contains no user records, target IDs, email addresses or credentials.
 const departed = new WeakMap<(generation: number) => boolean, { generation: number; until: number }>();
 export const USER_REQUEST_DEADLINE_MS = 30_000;
@@ -40,7 +40,7 @@ export function useUserManagement() {
     const [revision, setRevision] = useState(0);
     const key = JSON.stringify([generation, criteria, revision]);
     const activeKey = useRef(key); activeKey.current = key;
-    const [read, setRead] = useState<{ key: string; data?: AdminUserPage; error?: ApiError } | null>(null);
+    const [read, setRead] = useState<{ key: string; startedAt: number; data?: AdminUserPage; error?: ApiError } | null>(null);
     const snapshot = useRef<AdminUserPage | null>(null), snapshotKey = useRef<string | null>(null);
     const [confirmation, setConfirmation] = useState<Confirmation | null>(null), confirmationRef = useRef<Confirmation | null>(null);
     const [detail, setDetail] = useState<{ generation: number; user: AdminUser } | null>(null);
@@ -61,8 +61,9 @@ export function useUserManagement() {
     }
     function withdraw() {
         deniedRef.current = generation; setDeniedAt(generation); invalidateRead(); setRead(null);
-        clearConfirmation(); setDetail(null); notice(null);
+        write.current?.abort(); setPending(null); clearConfirmation(); setDetail(null); notice(null);
     }
+    function onForbidden() { if (current()) withdraw(); }
     useLayoutEffect(() => {
         mounted.current = true; deniedRef.current = null; uncertain.current = false; recoveryUntil.current = 0;
         confirmationRef.current = null; snapshot.current = null; snapshotKey.current = null;
@@ -98,19 +99,19 @@ export function useUserManagement() {
     }
     useEffect(() => {
         if (!admitted || write.current) return;
-        const controller = new AbortController(), sequence = ++readSequence.current;
+        const controller = new AbortController(), sequence = ++readSequence.current, startedAt = Date.now();
         readController.current = controller;
         const valid = () => current() && !controller.signal.aborted && sequence === readSequence.current && key === activeKey.current;
         void bounded(controller, signal => searchAdminUsers({ query: criteria.query, role: criteria.role === 'all' ? undefined : criteria.role,
-            accountStatus: criteria.accountStatus === 'all' ? undefined : criteria.accountStatus, page: criteria.page }, { signal, isCurrent: valid })).then(data => {
+            accountStatus: criteria.accountStatus === 'all' ? undefined : criteria.accountStatus, page: criteria.page }, { signal, isCurrent: valid, onForbidden })).then(data => {
             if (!valid()) return;
             if (criteria.page > 0 && criteria.page >= data.totalPages) { changeCriteria({ ...criteria, page: Math.max(0, data.totalPages - 1) }); return; }
-            snapshot.current = data; snapshotKey.current = key; setRead({ key, data });
+            snapshot.current = data; snapshotKey.current = key; setRead({ key, startedAt, data });
         }, value => {
             if (!valid()) return;
             const error = failure(value);
             if (error.status === 403) withdraw();
-            else { snapshot.current = null; setRead({ key, error }); }
+            else { snapshot.current = null; setRead({ key, startedAt, error }); }
         });
         return () => controller.abort();
     }, [key, admitted]);
@@ -144,7 +145,7 @@ export function useUserManagement() {
             const result = await bounded(controller, signal => {
                 if (!valid()) throw new ApiError('cancelled', 'Request cancelled.');
                 dispatched.current = controller;
-                const options = { signal, isCurrent: valid };
+                const options = { signal, isCurrent: valid, onForbidden };
                 return choice.action === 'role' ? changeAdminUserRole(choice.user.userId, role!, options)
                     : changeAdminUserAccountStatus(choice.user.userId, choice.user.accountStatus === 'active' ? 'locked' : 'active', options);
             });
@@ -174,7 +175,7 @@ export function useUserManagement() {
         loading: admitted && !data && !error, notice: feedback?.generation === generation ? feedback : null,
         target: admitted && confirmation?.generation === generation ? confirmation : null,
         detail: admitted && detail?.generation === generation && data?.content.includes(detail.user) ? detail.user : null,
-        unknown: unknownAt === generation, canAcknowledge: unknownAt === generation && !!data && Date.now() >= recoveryUntil.current,
+        unknown: unknownAt === generation, canAcknowledge: unknownAt === generation && !!data && !!read && read.startedAt >= recoveryUntil.current,
         roleFilter: (role: RoleFilter) => changeCriteria({ ...criteriaRef.current, role, page: 0 }),
         statusFilter: (accountStatus: StatusFilter) => changeCriteria({ ...criteriaRef.current, accountStatus, page: 0 }),
         setPage: (page: number) => changeCriteria({ ...criteriaRef.current, page }),
@@ -182,7 +183,7 @@ export function useUserManagement() {
         openDetail: (userId: string) => { if (ownedSnapshot() && !write.current) { const user = data!.content.find(row => row.userId === userId); if (user) setDetail({ generation, user }); } },
         closeDetail: () => { if (current()) setDetail(null); },
         acknowledge: () => {
-            if (!ownedSnapshot() || write.current || Date.now() < recoveryUntil.current) return;
+            if (!ownedSnapshot() || write.current || !read || read.startedAt < recoveryUntil.current) return;
             uncertain.current = false; setUnknownAt(null); departed.delete(auth.isCurrent);
             notice({ severity: 'info', message: 'Current users reviewed. The earlier change outcome remains unconfirmed. Any new change requires a new confirmation.' });
         },
