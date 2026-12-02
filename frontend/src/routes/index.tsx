@@ -1,3 +1,6 @@
+import { LiveReportingDashboardPage } from '../features/admin/reporting-dashboard/pages/ReportingDashboardPage';
+import { LiveAuditLogPage } from '../features/admin/reporting-dashboard/pages/AuditLogPage';
+import { ProductionUserManagementPage } from '../features/admin/user-management/pages/UserManagementPage';
 import { LiveLearnerInsightsPage, CourseLearnersPage } from '../features/instructor/learner-insights/pages/LearnerInsightsPage';
 import { LiveLearnerDetailPage } from '../features/instructor/learner-insights/pages/LearnerDetailPage';
 import { LiveDiagnosticPage, LiveQuizIntroPage, LiveQuizAttemptPage } from '../features/assessment/pages/QuizAttemptPage';
@@ -16,7 +19,7 @@ import { getPublishedCourseById } from '../features/catalogue/api/catalogueApi';
 import { getCourseProgress } from '../features/learning/api/learningApi';
 import { PlacementPrompt } from '../features/mastery/components/PlacementPrompt';
 import { LiveMasteryMapPage } from '../features/mastery/pages/MasteryMapPage';
-import { observeMasteryAssessmentResult } from '../features/mastery/hooks/useMasteryMap';
+import { observeMasteryAssessmentResult, useMyRecommendations } from '../features/mastery/hooks/useMasteryMap';
 import type { MasteryMapReaders } from '../features/mastery/types/masteryTypes';
 import { protocolError } from '../shared/types/apiTypes';
 import { LiveAssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
@@ -340,6 +343,24 @@ function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'resu
     return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance}
         onResultRead={() => { if (auth.user && auth.isCurrent(auth.generation)) observeMasteryAssessmentResult(auth.generation, auth.user.id, courseId); }} />;
 }
+/** CT16 F1: only the route composes Mastery's learner read into Learning. */
+export function LearnerHomeRoute() {
+    const recommendations = useMyRecommendations(), navigate = useNavigate();
+    const guidance = recommendations.data?.content.flatMap(row => {
+        const rec = row.recommendation;
+        if (!rec) return [];
+        const href = `/courses/${encodeURIComponent(row.courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}`;
+        return [{ id: row.courseId, tone: 'lilac' as const, icon: 'route' as const, type: rec.type === 'remedial' ? 'Remedial' : 'Continue', meta: row.courseTitle,
+            body: <Box sx={{ display: 'grid', gap: .75 }}><Box component="p" sx={{ fontWeight: 600 }}>{row.targetLessonTitle}</Box><p>{rec.reason}</p>
+                {rec.targetCompleted && <p>You've completed this lesson. Reviewing it again is still recommended.</p>}
+                <Box component="time" dateTime={rec.recommendedAt} sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{new Date(rec.recommendedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Box></Box>,
+            action: { label: 'Open lesson', href, onClick: () => navigate(href) } }];
+    });
+    return <LearnerHome guidance={guidance} guidanceState={{ loading: recommendations.loading,
+        error: recommendations.error ? 'Recommendations could not be loaded. Please try again.' : null, onRetry: recommendations.retry }}
+        guidancePaging={recommendations.paging} />;
+}
+
 /** Public catalogue routes share the current Auth/Profile workspace. */
 export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; preview?: ReactNode }) {
     const auth = useAuth();
@@ -348,7 +369,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         catalogue: catalogue ?? <Outlet />,
         'catalogue-index': <Catalogue />,
         'course-detail': <CourseDetail />,
-        'learner-home': <LearnerHome key={auth.generation} />,
+        'learner-home': <LearnerHomeRoute key={`${auth.generation}|${auth.user?.id}`} />,
         'my-courses': <MyCoursesPage key={auth.generation} />,
         'learner-course': <LearningRoute />,
         'learner-lesson': <LearningRoute lesson />,
@@ -360,7 +381,10 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         'learner-quiz-history': <QuizRoute screen="history" />,
         'learner-quiz-result': <QuizRoute screen="result" />,
         'learner-assignment': <LiveAssignmentDetailPage key={auth.generation} />,
+        'admin-overview': <LiveReportingDashboardPage key={auth.generation} />,
+        'admin-audit': <LiveAuditLogPage key={auth.generation} />,
         'admin-reports': <ProductionContentReportQueuePage key={auth.generation} />,
+        'admin-users': <ProductionUserManagementPage key={auth.generation} />,
         profile: <ProfilePage />,
         'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,

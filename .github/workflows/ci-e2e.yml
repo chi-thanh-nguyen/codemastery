@@ -1,11 +1,10 @@
 name: CI E2E
 
-# SH07: executable E2E job under ADR008 CT34-CI-2026-11-09-r1 (§7), consuming
-# CT34-FIXTURES-2026-11-10-r2 (§4 as amended by §10). It runs the existing suite
-# on all five projects against a disposable stack owned by this run. Its `E2E`
-# check is required by the `main-quality-gates` ruleset (as observed on
-# 19 November 2026), so an intermittent failure blocks merging. A green run is
-# not CT19/CT35/CT20.F Final coverage acceptance.
+# CT34-CI-2026-12-02-r3: discover the complete current inventory, then partition
+# Chromium/Firefox by engine and WebKit by project, with one worker per stack. The sole
+# required E2E check fails closed over the plan and every matrix expansion.
+# CT34-FIXTURES-2026-11-10-r2 ownership/recovery and CT19/CT35/CT20.F obligations
+# remain effective; a green infrastructure check is not independent acceptance.
 
 on:
   pull_request:
@@ -18,12 +17,77 @@ permissions:
   contents: read
 
 jobs:
-  e2e:
-    name: E2E
+  plan:
+    name: E2E inventory and infrastructure
     runs-on: ubuntu-24.04
-    # Outer budget (ADR008 §10.5). The step budgets below sum to 128 minutes and
-    # leave 12 for checkout, Node setup, post steps and termination grace, so
-    # recovery and the summary keep their own time after a timed-out suite.
+    # Explicit steps total 18 minutes, retaining the 12-minute outer margin.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: e2e
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      inventory: ${{ steps.plan.outputs.inventory }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install E2E dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts
+      - name: Run E2E infrastructure regression tests
+        timeout-minutes: 5
+        run: node --test fixtures/*.test.mjs
+      - name: Discover the complete lifecycle-owned inventory
+        id: plan
+        timeout-minutes: 2
+        run: exec node fixtures/ci-partitions.mjs plan
+      - name: Recover lifecycle-owned discovery
+        id: cleanup
+        # Runs after the test process has ended, whatever its outcome, and fails
+        # the job on its own when recovery is incomplete. It never prunes Docker
+        # and never removes a resource its run inventory does not prove it owns.
+        # Its budget covers bounded Docker retries against a slow daemon; the
+        # inventory is persisted after each resource, so a timeout keeps the
+        # partial results and still fails the job.
+        if: ${{ always() }}
+        timeout-minutes: 8
+        shell: bash
+        # Exit 2 means the run's coordinator still owns this checkout and nothing
+        # was touched: after a timeout or cancellation it can outlive the suite
+        # step while it finishes its own teardown. Only that result is retried,
+        # until the owner has exited (about 5 minutes at most); every other
+        # result, including incomplete recovery, is final.
+        run: |
+          for attempt in $(seq 1 48); do
+            status=0
+            npm run stack:down || status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            echo "The run's coordinator still owns this checkout; waiting for it to finish (attempt $attempt of 48)."
+            sleep 5
+          done
+          echo "::error::The run's coordinator did not release this checkout in time; recovery did not run."
+          exit 2
+
+  browsers:
+    name: E2E browser (${{ matrix.partition }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      E2E_ENGINE: ${{ matrix.engine }}
+      E2E_PARTITION: ${{ matrix.partition }}
+      E2E_PROJECT_SELECTOR: ${{ matrix.selector }}
+      E2E_EXPECTED_INVENTORY: ${{ needs.plan.outputs.inventory }}
+    runs-on: ubuntu-24.04
+    # Retain r3's partition bounds; main's 75/160-minute bounds cover a serial suite.
+    # Explicit steps sum to 128 minutes (discovery 3 + verification 2 replace the
+    # former 5-minute regression step); 12 minutes remain for outer overhead.
     timeout-minutes: 140
     defaults:
       run:
@@ -47,20 +111,16 @@ jobs:
       - name: Install E2E dependencies
         id: install-e2e
         timeout-minutes: 3
-        run: npm ci
-      - name: Install pinned Playwright browsers and OS dependencies
+        run: npm ci --ignore-scripts
+      - name: Verify the complete inventory before selecting this engine
+        timeout-minutes: 3
+        run: exec node fixtures/ci-partitions.mjs discover "$RUNNER_TEMP/e2e-inventory.json"
+      - name: Install pinned Playwright browser and OS dependencies
         id: browsers
-        # The OS dependencies are 125 MB of Ubuntu packages (181 new) from the
-        # runner's apt mirror. Successful runs took 37-97 s, but on 18 November
-        # 2026 five attempts on a throttled mirror fetched only 0.07-0.13 MB/s,
-        # projecting 16-31 minutes, and timed out at 10. This budget covers the
-        # slowest observed rate with margin and still bounds a stalled install.
+        # Keep the bounded OS-package installation allowance. Browser binaries
+        # alone do not supply OS dependencies; use the locked engine's installer.
         timeout-minutes: 40
-        run: npx playwright install --with-deps chromium firefox webkit
-      - name: Run E2E lifecycle regression tests
-        id: lifecycle
-        timeout-minutes: 5
-        run: node --test fixtures/*.test.mjs
+        run: node node_modules/@playwright/test/cli.js install --with-deps "$E2E_ENGINE"
       # Source-free BuildKit layers only; PR cache writes remain scoped to the PR.
       - name: Restore Maven dependency layers
         id: maven-layer
@@ -86,25 +146,26 @@ jobs:
               --cache-to "type=local,dest=$RUNNER_TEMP/maven-layer,mode=max" backend
           fi
           echo "CODEMASTERY_MAVEN_LAYER_CACHE=$RUNNER_TEMP/maven-layer" >> "$GITHUB_ENV"
-      - name: Run the E2E suite on all five projects
+      - name: Run the complete browser partition
         id: e2e
-        # The single-worker inventory includes five browser projects and stack setup.
-        # Allow bounded runner/build variance within 55 minutes; retain the existing
-        # per-test limits, zero retries, failure propagation and independent recovery.
+        # One worker per owned stack preserves shared Instructor/catalogue scheduling.
+        # Discovery validates the selector: Chromium/Firefox include their whole
+        # engine; each WebKit partition selects exactly one discovered project.
+        # Qualification compares exact identities with fresh full discovery.
         timeout-minutes: 55
         shell: bash
         run: |
           set -euo pipefail
           # The default owned disposable stack only: no external target and no
           # image override may reach setup.
-          unset E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD
-          # On a timeout or cancellation the runner signals only this step's root
-          # process (SIGINT, then SIGTERM, then a kill of that process alone).
+          unset E2E_BASE_URL E2E_API_URL E2E_BACKEND_IMAGE E2E_POSTGRES_IMAGE E2E_USERNAME E2E_PASSWORD E2E_STACK E2E_MATERIAL_FILES
+          # On cancellation the runner signals the step's entry process (SIGINT,
+          # then SIGTERM); forced escalation can kill the process tree.
           # `exec` makes npm that process, npm forwards the signal to its script
           # shell, and bash (unlike dash, Ubuntu's sh) runs the single script
-          # command in place, so the r2 lifecycle coordinator receives it,
-          # forwards it to its runner and finalizes the run.
-          E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test
+          # command in place, so the r2 lifecycle coordinator can forward those
+          # signals and finalize. Forced termination still needs independent recovery.
+          E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm_config_script_shell=bash exec npm test -- --project="$E2E_PROJECT_SELECTOR"
       - name: Recover the disposable stack
         id: cleanup
         # Runs after the test process has ended, whatever its outcome, and fails
@@ -131,13 +192,20 @@ jobs:
           done
           echo "::error::The run's coordinator did not release this checkout in time; recovery did not run."
           exit 2
+      - name: Qualify inventory, outcomes and completed ownership
+        if: ${{ always() }}
+        timeout-minutes: 2
+        env:
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: node fixtures/ci-partitions.mjs verify "$RUNNER_TEMP/e2e-inventory.json"
       - name: Summarize E2E evidence
         if: ${{ always() }}
         timeout-minutes: 2
         shell: bash
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          LIFECYCLE_OUTCOME: ${{ steps.lifecycle.outcome }}
+          LIFECYCLE_OUTCOME: ${{ needs.plan.result }}
           E2E_OUTCOME: ${{ steps.e2e.outcome }}
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
           BROWSERS_OUTCOME: ${{ steps.browsers.outcome }}
@@ -157,7 +225,7 @@ jobs:
             echo "| Node, npm, Python | \`$(node --version 2>/dev/null || echo unavailable)\`, \`$(npm --version 2>/dev/null || echo unavailable)\`, \`$(python3 --version 2>/dev/null || echo unavailable)\` |"
             echo "| Docker server | \`$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable)\` |"
             echo "| \`e2e/package-lock.json\` SHA-256 | \`$(sha256sum package-lock.json 2>/dev/null | cut -c1-64 || echo unavailable)\` |"
-            echo "| Command | \`E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test\` (external target and image overrides cleared) |"
+            echo "| Command | \`E2E_WORKERS=1 E2E_QUIZ_AUTO_SUBMIT_ENABLED=true npm test -- --project=$E2E_PROJECT_SELECTOR\` (external target and image overrides cleared) |"
             echo
             echo '| Step | Outcome |'
             echo '| --- | --- |'
@@ -168,3 +236,41 @@ jobs:
             echo
             node fixtures/ci-evidence.mjs || echo 'The E2E evidence summary could not be generated.'
           } >> "$GITHUB_STEP_SUMMARY" || echo "::warning::E2E evidence summary could not be written."
+
+  e2e:
+    name: E2E
+    needs: [plan, browsers]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Native matrix needs.result can conceal a cancelled/unacquired leg or a
+    # previous failure on a single-leg rerun. Read GitHub's individual job records.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Read current-attempt job evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The attempt endpoint includes GitHub-retained prerequisite results.
+          # Missing, duplicate, incomplete or unsuccessful jobs fail qualification.
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            > "$RUNNER_TEMP/e2e-jobs.json"
+      - name: Require every prerequisite and browser partition
+        env:
+          E2E_NEEDS: ${{ toJSON(needs) }}
+          # Job API head_sha is the PR head; checkout/GITHUB_SHA is its merge ref.
+          E2E_JOB_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        # The verifier consumes only job metadata, without a token in its environment
+        # or persisted checkout credentials. The job's Actions permission is repository-wide.
+        run: node e2e/fixtures/ci-partitions.mjs gate "$RUNNER_TEMP/e2e-jobs.json"

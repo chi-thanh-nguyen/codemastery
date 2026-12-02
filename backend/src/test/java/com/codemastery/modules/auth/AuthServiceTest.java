@@ -1728,6 +1728,25 @@ class AuthServiceTest {
             verifyNoInteractions(courses, context.getBean(UserRepository.class));
         }
 
+        @Test void originatingSessionUsesOnlyTheSameAuthenticatedPrincipalAndFailsClosed() {
+            var sessions = context.getBean(UserAccountService.OriginatingSession.class);
+            assertThrows(AuthenticationCredentialsNotFoundException.class, () -> sessions.requireSessionId(USER_ID));
+            UUID sid = UUID.randomUUID();
+            var principal = new AuthenticatedUser(USER_ID, Role.ADMIN, sid);
+            for (var authentication : List.of(
+                    new UsernamePasswordAuthenticationToken(principal, null),
+                    new UsernamePasswordAuthenticationToken("untrusted-session-id", null, List.of()),
+                    new UsernamePasswordAuthenticationToken(new AuthenticatedUser(USER_ID, Role.ADMIN), null, List.of()),
+                    new UsernamePasswordAuthenticationToken(new AuthenticatedUser(UUID.randomUUID(), Role.ADMIN, sid), null, List.of()))) {
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+                assertThrows(AuthenticationCredentialsNotFoundException.class, () -> sessions.requireSessionId(USER_ID));
+            }
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            assertEquals(sid, sessions.requireSessionId(USER_ID));
+            verifyNoInteractions(courses, context.getBean(UserRepository.class));
+        }
+
         @Test void producerFailureAndInvalidResultsAreServerFailuresRatherThanAuthenticationDenials() {
             var failure = new DataAccessResourceFailureException("Synthetic provider failure");
             var facade = new UserAccountService(users, () -> { throw failure; });

@@ -1,6 +1,6 @@
 /*
  * CT13 metrics wire contracts are separate from the S23-S24 preview view models below.
- * FE23 production fetching, decoding and dashboard integration remain a separate handoff.
+ * Production consumes these canonical wire contracts; previews retain separate view models.
  */
 import type { MasteryState } from '../../../../shared/components/StatusPill';
 
@@ -31,6 +31,42 @@ export interface CourseMetricsDetail extends CourseMetrics {
 }
 export type CourseMetricsPage = import('../../../../shared/types/apiTypes').PageResponse<CourseMetrics>;
 
-export interface CourseMetricRow { courseId: string; courseTitle: string; enrolments: number; completionRate: number; averageQuizScore: number | null }
+export interface CourseMetricRow { courseId: string; courseTitle: string; enrolments: number; completionRate: number | null; averageQuizScore: number | null }
 export interface SkillDistributionRow { skillId: string; skillName: string; counts: Record<MasteryState, number> }
-export interface AuditEntry { id: string; atLabel: string; atSort: string; actor: string; action: string; target: string }
+export interface AuditEntry { id: string; atLabel: string; atSort: string; actor: string; action: string; target: string; actorId?: string; targetType?: string; targetReference?: string }
+
+export type AuditActionCode =
+    | 'user_role_set_learner'
+    | 'user_role_set_instructor'
+    | 'user_role_set_admin'
+    | 'user_locked'
+    | 'user_unlocked'
+    | 'course_hidden'
+    | 'report_post_hidden'
+    | 'report_lesson_hidden'
+    | 'report_dismissed';
+
+export type AuditTargetType = 'user' | 'course' | 'content_report';
+
+export interface B7AuditLogEntry {
+    id: string;
+    actorId: string;
+    actorDisplayName: string | null;
+    action: AuditActionCode;
+    targetType: AuditTargetType;
+    targetReference: string;
+    occurredAt: string;
+}
+
+export type B7AuditLogPage = import('../../../../shared/types/apiTypes').PageResponse<B7AuditLogEntry>;
+
+export interface AuditLogSearchParams {
+    actorId?: string;
+    action?: AuditActionCode;
+    targetType?: AuditTargetType;
+    targetReference?: string;
+    occurredFrom?: string;
+    occurredTo?: string;
+    page?: number;
+    size?: number;
+}

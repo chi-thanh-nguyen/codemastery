@@ -21,17 +21,19 @@ export interface GuidanceStackProps {
     title?: string;
     entries: GuidanceEntryData[];
     emptyText?: string;
+    /** Home shows a slot only for an empty successful read; other surfaces keep their filler. */
+    emptyOnly?: boolean;
     headingLevel?: 'h2' | 'h3';
     titleId?: string;
 }
 
 /** Stacked, colour-coded guidance entries for the contextual aside (DESIGN.md › Guidance Stack). */
-export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs your attention.', headingLevel = 'h2', titleId }: GuidanceStackProps) {
+export function GuidanceStack({ title, entries, emptyText = 'Nothing else needs your attention.', emptyOnly = false, headingLevel = 'h2', titleId }: GuidanceStackProps) {
     return <Box>
         {title && <Typography component={headingLevel} variant="h2" id={titleId} sx={{ mb: 3 }}>{title}</Typography>}
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
             {entries.map((entry) => <GuidanceEntry key={entry.id} entry={entry} />)}
-            {entries.length < 3 && <Box component="li" sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' }}>
+            {(emptyOnly ? entries.length === 0 : entries.length < 3) && <Box component="li" sx={{ border: `1.5px dashed ${roles.line.strong}`, borderRadius: `${radius.lg}px`, px: 2.5, py: 2.5, textAlign: 'center', color: 'text.secondary' }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>{emptyText}</Typography>
             </Box>}
         </Box>

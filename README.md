@@ -29,7 +29,7 @@ and remaining delivery boundaries are listed below.
   remain separate; operational-risk acceptance is pending.
 - Lesson Q&A, content reporting, in-app notifications and deadline reminders have
   backend implementations. Production screens support Q&A, notifications,
-  Administrator Course hiding and report moderation.
+  Administrator Course hiding, report moderation, per-course metrics and filterable audit.
 
 Adaptive learning runs inside the Java backend without an ML model, external AI
 inference or separate Python service. Python Fundamentals is sample course content.
@@ -47,7 +47,7 @@ The status and evidence below distinguish implementation from acceptance.
 
 ## Current project status
 
-Implementation snapshot: 2 December 2026, including the PR #333 candidate.
+Implementation snapshot: 3 December 2026, including the PR #328 candidate.
 The table describes repository source, not protected integration or runtime exposure;
 [Testing](docs/testing.md) identifies execution revisions and remaining obligations.
 Contract approval, implementation, passing tests, independent acceptance, release
@@ -58,9 +58,9 @@ publication and deployment are separate states.
 | Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; remaining FE09 guidance/practice composition. |
-| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Adaptive Home; comparative evaluation and operational-risk acceptance. |
-| Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, Course hiding, moderation, transactional audit and platform metrics reporting | User administration; timely notification delivery and pool-capacity qualification. |
-| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home currently lists active courses. |
+| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | FE33 protected integration; comparative evaluation and operational-risk acceptance. |
+| Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, User administration, Course hiding, moderation, transactional audit and platform metrics reporting | Timely notification delivery and pool-capacity qualification. |
+| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Overview/Users/Course/report/audit routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home adds progress, resume and recommendation composition in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330), pending protected integration and independent acceptance. |
 | Data and storage | Flyway V001–V009, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
 [OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
@@ -229,6 +229,9 @@ regressions, runtime privileges and the author audit ([PR #297](https://github.c
 For Instructor insights it assisted main integration, production routes, runtime
 decoding, request ownership, shared-graph integration, regressions and author audit
 ([PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)).
+For Administrator user management it assisted Auth/Admin implementation, runtime
+privileges, PostgreSQL/session regressions and author audit
+([PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)).
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor
@@ -236,7 +239,11 @@ disclosed Claude assistance for the original listener/unit-test work. For report
 Codex assisted IN12 remediation, bounded owner-query binding, PostgreSQL/security
 regressions and the author audit
 ([PR #333](https://github.com/chi-thanh-nguyen/codemastery/pull/333)); the original
-metrics implementation disclosed Claude assistance.
+metrics implementation disclosed Claude assistance. FE23 completion used Codex for
+production reporting routes, API integration, request ownership, regression tests
+and same-agent self-audit ([PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328));
+a separate Codex session assisted full-scope review, reviewer-authored corrections
+and focused verification. Reviewer-authored security changes require separate delta closure.
 
 **Anthropic Claude Code** assisted with DP01 HTTPS ingress, MinIO initialization,
 qualification and artifact review; the [UI/UX specification](DESIGN.md) (r1–r6,

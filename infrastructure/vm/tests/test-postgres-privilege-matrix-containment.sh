@@ -219,10 +219,10 @@ SELECT * FROM public.assignments WHERE course_id = '00000000-0000-0000-0000-0000
 select s1_0.assignment_id, count(s1_0.id), count(s1_0.graded_at) from submissions s1_0 where s1_0.assignment_id in ('00000000-0000-0000-0000-0000000012a1', '00000000-0000-0000-0000-0000000012a2') group by s1_0.assignment_id;
 DO \$\$ BEGIN IF (SELECT count(s.id) || '/' || count(s.graded_at) FROM public.submissions s WHERE s.assignment_id = '00000000-0000-0000-0000-0000000012a2') IS DISTINCT FROM '2/1' THEN RAISE EXCEPTION 'AS09 submission counts failed'; END IF; END \$\$;"
 probe "assignments: a Lesson that does not exist (FK)"          23503 "insert into assignments (course_id, deadline_at, instructions, lesson_id, publication_status, title, id) values ('00000000-0000-0000-0000-0000000000c1', now(), 'I', gen_random_uuid(), 'hidden', 'A', gen_random_uuid());"
-echo "== everything else is denied"
-probe "users: change role"                                   42501 "UPDATE public.users SET role='admin';"
+echo "== remaining allowed mutations and prohibited operations"
+probe "users: change role"                                   ok "UPDATE public.users SET role='admin';"
 probe "users: change email"                                  42501 "UPDATE public.users SET email='x@example.test';"
-probe "users: change account status"                         42501 "UPDATE public.users SET account_status='active';"
+probe "users: change account status"                         ok "UPDATE public.users SET account_status='active';"
 probe "users: change display name"                           42501 "UPDATE public.users SET display_name='x';"
 probe "password_reset_tokens: rewrite expiry or digest"      42501 "UPDATE public.password_reset_tokens SET expires_at=expires_at;"
 probe "password_reset_tokens: row lock (no UPDATE granted)"  42501 "SELECT id FROM public.password_reset_tokens FOR UPDATE;"

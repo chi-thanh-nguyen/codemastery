@@ -1077,11 +1077,11 @@ CODEOWNER review, protected integration and a separately authorized deployment.
 
 | Record | Authority and scope |
 | --- | --- |
-| Decision / revision | `CT17-P6-PRIVILEGES-2026-10-28-r1` and r2–r19 below; `CT17-P6-PLAN-2026-11-15-r2` is a ceiling, not a matrix revision. |
+| Decision / revision | `CT17-P6-PRIVILEGES-2026-10-28-r1` and r2–r20; `CT17-P6-PLAN-2026-11-15-r2` is a ceiling, not a matrix revision. |
 | Status | r1 `DELEGATED_TECHNICAL_APPROVAL; LEADER_APPROVED`; later grants retain each revision's recorded authority. The effective matrix composes r1 with only the named replacement/addition rows. r9 changes only the predecessor predicate. |
 | Authority | Leader @chi-thanh-nguyen's **“CodeMastery — PR #110: Delegated Technical Authority, Contract Approval & Complete Remediation”**, 28 October 2026, for `CT17.I-runtime-privileges` and `CT17.I-operation-gates`; each consumer extension has its own authority below. |
 | Scope | technical PostgreSQL grants, fail-closed reconciliation and required evidence. Actual role names, secrets/custody and execution on shared/deployed databases remain separately authorized. |
-- Matrix owner and compatibility: the [deployment matrix](../deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026) retains r1's 24-row history and r2–r19 delta tables because the required contract test reads that exact path/headings. It is the single table owner; this record owns authority, rationale and constraints.
+- Matrix owner and compatibility: the [deployment matrix](../deployment.md#ct17-runtime-database-privileges-and-operation-gates--28-october-2026) retains r1's 24-row history and r2–r20 delta tables because the required contract test reads that exact path/headings. It is the single table owner; this record owns authority, rationale and constraints. [IN11 r20](../deployment.md#ct17-p6-privileges-2026-12-02-r20--in11-user-administration-2-december-2026) records the Leader-delegated CT12.user extension within the existing ceiling; it authorizes no live provisioning.
 - Original record: [Original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/deployment.md#L1199-L2259); late r15/r17–r19 and IN08 are pinned individually below.
 
 ### Baseline policy and dated amendments

@@ -919,7 +919,7 @@ describe('CT02 password-reset REST client (FE06 part 1)', () => {
 
 
 describe('FE32 one shared start decision and one-use Profile memory', () => {
-    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/courses']] as const)
+    it.each([['Learner', '/home'], ['Instructor', '/teach'], ['Administrator', '/admin']] as const)
     ('uses the delivered start for %s, gives Profile precedence once and clears it on explicit logout', async (role, start) => {
         await mount(); await signIn('Role fixture', role);
         expect(auth.startPath).toBe(start); expect(auth.consumeReturn()).toBe(start);

@@ -184,10 +184,12 @@ public class ContentReportService {
             throw new org.springframework.security.access.AccessDeniedException("Administrator required");
     }
 
-    private static void requireDecisionTransaction() {
+    private void requireDecisionTransaction() {
         var isolation = org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED)
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || isolation != null && isolation != java.sql.Connection.TRANSACTION_READ_COMMITTED
+                || !reports.isReadCommittedWriteTransaction())
             throw new IllegalStateException("Moderation requires the caller's read-write READ COMMITTED transaction");
     }
 

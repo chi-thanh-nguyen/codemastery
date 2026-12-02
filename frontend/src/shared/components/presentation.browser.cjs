@@ -12,6 +12,9 @@
 // Usage (from frontend/):
 //   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
 //   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
+//   npm run test:browser -- --fe20                 # production user management, controlled REST
+//   npm run test:browser -- --fe23                 # production metrics/audit, controlled REST
+//   npm run test:browser -- --fe33                 # production Learner home, controlled REST
 //   npm run test:browser                          # builds, serves on a free 127.0.0.1 port, Chromium
 //   npm run test:browser -- --engine all          # chromium, webkit and firefox in turn
 //   npm run test:browser -- --url http://127.0.0.1:4173/ --out /tmp/evidence --engine webkit
@@ -154,6 +157,16 @@ function createApi() {
                 .filter((c) => filter === 'all' || (filter === 'joined' ? c.status !== 'left' : c.status === filter));
             return route.fulfill(ok({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: rows.length ? 1 : 0 }));
         }
+        if (p === '/me/resume') return route.fulfill(ok({ position: null }));
+        if (p === '/me/course-progress' || p === '/me/recommendations') {
+            const visible = courses.filter(c => state.memberships.get(c.id) === 'active');
+            const rows = p === '/me/recommendations'
+                ? visible.map(c => ({ courseId: c.id, courseTitle: c.title, recommendation: null, targetLessonTitle: null }))
+                : visible.filter(c => !url.searchParams.has('courseId') || url.searchParams.getAll('courseId').includes(c.id))
+                    .map(c => ({ courseId: c.id, title: c.title, membershipStatus: 'active', completedLessons: 0, totalLessons: 3, progressPercentage: 0, isComplete: false, nextLessonId: '00000000-0000-4000-8003-000000000001' }));
+            const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20);
+            return route.fulfill(ok({ content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }));
+        }
         return route.fulfill(problem(404, 'Not found.', url.pathname));
     }
     return { state, handle };
@@ -276,7 +289,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -833,6 +846,8 @@ async function themeChecks({ engine, check, notExercised, newPage, ready, overfl
             await contrastContext.close();
         });
         if (engine === 'chromium') await check('forced colours: tinted states get a real border and keyboard focus keeps a visible outline (Chromium emulation)', async () => {
+            // S6 has no status pills or KPI tiles. Exercise a screen that actually owns tinted states.
+            await page.goto(url('/preview?screen=mastery')); await ready(page);
             await page.emulateMedia({ forcedColors: 'active' });
             const borders = await page.evaluate(() => [...document.querySelectorAll('[data-tone]')].slice(0, 5).map((node) => getComputedStyle(node).borderStyle));
             assert(borders.length > 0 && borders.every((style) => style !== 'none'), JSON.stringify(borders));
@@ -1120,8 +1135,11 @@ async function runEngine(playwright, engine, baseUrl) {
                 for (let i = 0; i < 14; i++) {
                     await page.keyboard.press('Tab');
                     const info = await page.evaluate(() => { const el = document.activeElement; if (!el || el === document.body) return null; const s = getComputedStyle(el); const tile = el.closest('article'); const ts = tile ? getComputedStyle(tile) : null;
-                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', input: el.tagName === 'INPUT' }; });
-                    if (info && !(info.outline || info.shadow || info.tileShadow || info.input)) missing.push(info.name);
+                        const field = el.closest('.MuiOutlinedInput-root'), edge = field?.querySelector('fieldset'), fs = edge ? getComputedStyle(edge) : null;
+                        const fieldOutline = !!field?.classList.contains('Mui-focused') && !!fs && fs.borderTopStyle !== 'none' && parseFloat(fs.borderTopWidth) >= 2 && fs.borderTopColor !== 'transparent' && fs.borderTopColor !== 'rgba(0, 0, 0, 0)';
+                        const before = getComputedStyle(el, '::before'), insetOutline = before.content !== 'none' && before.outlineStyle !== 'none' && parseFloat(before.outlineWidth) >= 2;
+                        return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40), outline: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2, shadow: s.boxShadow !== 'none', tileShadow: !!ts && ts.boxShadow !== 'none', fieldOutline, insetOutline }; });
+                    if (info && !(info.outline || info.shadow || info.tileShadow || info.fieldOutline || info.insetOutline)) missing.push(info.name);
                 }
                 assert.deepEqual(missing, []);
             });
@@ -1275,13 +1293,16 @@ async function runEngine(playwright, engine, baseUrl) {
             await page.locator('#login-email').fill('learner@example.test'); await page.locator('#login-password').fill('correct-password-123');
             // A Learner signs in to Learner home (Leader instruction, 7 November 2026; other roles keep /courses).
             await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.waitForURL(/\/home$/);
-            await check(`sign-in lands a Learner on Learner home, which lists active memberships only, without pending sections (${width} px)`, async () => {
+            await check(`sign-in lands a Learner on Learner home with active memberships and authoritative FE33 empty states (${width} px)`, async () => {
                 await page.getByRole('heading', { level: 1, name: 'Welcome back, Harness Learner' }).waitFor();
                 if (width >= 900) assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
                 const list = page.getByRole('list', { name: 'Your active courses' }); await list.waitFor();
                 assert.equal(await list.getByRole('listitem').count(), 1);
                 assert(api.state.requests.some((r) => r.startsWith('GET /api/me/courses') && r.includes('status=active')));
-                assert.equal(await page.getByText(/Continue learning|Up next/).count(), 0);
+                await page.getByText('Nothing needs your attention right now.', { exact: true }).waitFor();
+                await page.locator('[aria-labelledby="home-continue"]').waitFor({ state: 'detached' });
+                assert.equal(await page.getByRole('heading', { name: 'Up next', exact: true }).count(), 1);
+                await page.getByRole('link', { name: 'Next lesson in Introduction to Programming', exact: true }).waitFor();
                 const size = await overflow(page); assert(size.scroll <= size.client);
                 await page.screenshot({ path: path.join(dir, `home-${width}.png`), fullPage: true });
             });

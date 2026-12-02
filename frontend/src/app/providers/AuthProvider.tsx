@@ -29,7 +29,7 @@ export interface AuthContextValue {
     /**
      * Post-sign-in destination: the one-use `/profile` return when one was captured (CT16-PROFILE P1),
      * otherwise the role's start page — `/home` for a Learner, `/teach` for an Instructor (CT16.routes),
-     * `/courses` for an Administrator until `/admin` is routed.
+     * `/admin` for an Administrator when the reporting overview is routed.
      */
     consumeReturn(): '/profile' | RoleStartPath;
     /** Current approved start target, including a pending one-use Profile return; reading never consumes it. */

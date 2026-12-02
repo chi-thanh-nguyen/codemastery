@@ -920,6 +920,31 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 
 **Exclusions.** Cross-course adaptive learning remains a non-goal; no CT22/CT33 shape is approved. **Owners for review.** Course (CT22), Adaptive (CT33/CT07), frontend lane, Leader. **Unlocks.** FE33 (still gated on the CT22/CT33 reads).
 
+### FE33 composition binding — 2 December 2026
+
+Under the Leader's explicit PR #330 completion and bounded upstream delegation,
+Home uses the existing CT22 filtered progress operation once for the visible
+membership IDs (page 0, size 100). Join by Course ID; a missing row or changed title
+is a retryable snapshot mismatch, never completion. Keep the membership list usable
+and offer a fresh membership read. Traversing every progress page or assuming
+independent snapshots share offsets would add requests or silently misjoin rows.
+
+The mastery client and `useMyRecommendations` in `useMasteryMap.ts` own the CT33
+learner page; the route passes its presentation into Learning. Up next pages keep
+the returned order and null semantics, without intersecting, ranking or reconciling
+them against another endpoint's snapshot. Deliberate paging reads one page at a
+time; no endpoint promises a shared version across requests. This bounded missing
+FE09/FE12 binding leaves course guidance, diagnostic and Map behavior unchanged.
+Learning owns its single public syllabus read for resume titles. Each owner read
+and enrichment has independent cancellation, session ownership and retry.
+
+This applies the existing CT16, CT22 and CT33 contracts; it amends no payload,
+adaptive rule, approval or exposure policy. Alternatives rejected: per-Course
+fan-out, client-selected resume/recommendations and a new aggregate Home endpoint.
+Implementation-side verification and pending integration are recorded in
+[PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330); independent
+review, operational-risk acceptance and deployment remain separate.
+
 ### `CT37.markdown` — CT37-MARKDOWN-2026-11-08-r1 — DELEGATED_APPROVED
 
 Delegated technical approval by Claude Code under the Project Leader's explicit authorization for this task, “CodeMastery — Design Alignment Standardization, Contract Reconciliation & Issue Publication” (8 November 2026). It is not personal Leader review, CODEOWNER approval, implementation authorization, protected integration or runtime verification; those gates stay independent. No owner was consulted during this run; the owners named below review the record afterwards.
@@ -2270,3 +2295,23 @@ admission and no-mutation-replay rules are unchanged.
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
+
+
+<a id="fe23-audit-calendar-days"></a>
+
+## FE23 audit calendar days
+
+**`FE23-AUDIT-DATES-2026-12-03-r1` — delegated technical decision.** Authority:
+the Project Leader's FE23 full-scope completion instruction for
+[PR #328](https://github.com/chi-thanh-nguyen/codemastery/pull/328), §7.
+CT31 defines inclusive/exclusive RFC 3339 instants but no browser calendar timezone;
+CT37 formatting leaves timezone selection to the caller. For S24 audit only, label
+and interpret From/To as UTC calendar dates. Send From at UTC midnight and To at
+the following UTC midnight, so a same-day range includes that whole day. Validate
+calendar dates and ordering before sending. Render the returned timestamp verbatim
+with its offset and microseconds. UTC avoids browser-zone/DST-dependent searches;
+browser-local days were considered but would give the same visible dates different
+boundaries across Administrators. This selects frontend presentation only:
+CT31 filters, precision, ordering, paging and server authorization are unchanged;
+no prior contract clause is superseded. Date-boundary regressions live in
+`reportingPages.test.tsx`; independent acceptance remains separate.

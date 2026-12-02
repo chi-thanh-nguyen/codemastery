@@ -75,11 +75,14 @@ class ContentModerationServiceTest {
     @Mock
     private AuditLogService audit;
 
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
     private ContentModerationService service;
 
     @BeforeEach
     void setUp() {
-        service = new ContentModerationService(reports, courses, catalogue, identities, audit);
+        service = new ContentModerationService(reports, courses, catalogue, identities, audit, transactions);
     }
 
     private void signedInAs(IdentityRole role) {

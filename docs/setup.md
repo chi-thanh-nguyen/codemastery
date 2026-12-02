@@ -361,18 +361,39 @@ The actual [route registry](../frontend/src/routes/routePaths.ts) and
 They register Learner learning/Lessons, Quiz intro/exact attempt/history/result,
 Assignments, course Mastery Map, placement diagnostic and protected Profile;
 Instructor authoring, Q&A, Skills/mapping/
-adaptive settings, grading and learner insights; and one Administrator group with Courses and
-Reports. The default Administrator start remains `/courses` while the `/admin`
-Overview is unregistered; `/admin/courses` and `/admin/reports` are available
-through their delivered navigation entries. Users and Audit are unregistered.
+adaptive settings, grading and learner insights; and one Administrator group with
+Overview (`/admin`), Users (`/admin/users`), Courses, Reports and Audit log
+(`/admin/audit`). The Administrator start and logo destination are `/admin`. Reporting uses
+CT13 metrics, CT31 audit reads and the read-only CT12 Users search for Actor selection.
+Course and audit results use server pagination; audit dates are inclusive UTC days
+as defined in [the FE23 date decision](decisions/frontend.md#fe23-audit-calendar-days).
 Notifications admit Learners/Instructors. Preview remains a
 separate fixture document. Source presence does not complete independent QA.
+
+FE20 consumes IN11's CT12 search, role and account-status operations. Filters and
+pagination are server-owned; details use the decoded directory row. Every mutation
+rereads the directory. An unconfirmed outcome survives read failures and requires
+explicit review of refreshed users before another change; PUTs are never replayed.
+A refresh, acknowledgment or elapsed client deadline does not prove the previous
+transaction ended: it may commit after a later confirmed change. Departure receipts
+are limited to this document and session; reload or session replacement loses them.
+Their recovery floor uses monotonic elapsed time. Access withdrawal preserves the
+uncertainty of a different pending write whose response has not been received.
+A current 403 withdraws directory data/actions without rewriting session identity.
+[PR #325](https://github.com/chi-thanh-nguyen/codemastery/pull/325) records upstream
+integration and review gates.
 
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
 The Learner Map and bounded S9 diagnostic entry are implemented
-([PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)); other FE09
-guidance and recommended-practice composition remain separate.
+([PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)); course guidance
+and recommended practice are delivered by [PR #326](https://github.com/chi-thanh-nguyen/codemastery/pull/326).
+[PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330) completes the FE33
+Home composition: filtered Course progress and canonical Next lesson links,
+authoritative most-recent resume with one public syllabus enrichment, and
+Mastery-owned learner recommendation pages composed by the route. These reads
+fail and retry independently. See [the composition binding](decisions/frontend.md#fe33-composition-binding--2-december-2026).
+PR delivery does not establish protected integration or independent acceptance.
 See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
 for lifecycle rules and the unchanged exposure gate. No additional environment
 variable is required. The [release ingress limitation](deployment.md#limitations-and-related-references)
@@ -632,8 +653,12 @@ exercises containment, privileges, image-store, ingress and initializer tooling
 against disposable containers. Release/Deploy workflows add their separately
 scoped tooling and qualification checks; ordinary CI does not deploy.
 
-The E2E workflow uses a 125-minute outer job and 40-minute suite budget,
-retaining five configured projects and explicitly enabling disposable Quiz expiry.
+The E2E workflow discovers all five configured projects, groups Chromium desktop/mobile,
+and runs Firefox desktop, WebKit desktop and WebKit mobile in separate partitions.
+At most four independent disposable stacks run concurrently, with one worker each.
+Each retains a 55-minute suite budget
+inside a 140-minute job and explicitly enables disposable Quiz expiry.
+[Testing: CI](testing.md#ci) owns planning, completion gates and recovery budgets.
 Committed FE10 E2E uses pinned Playwright Test page/context; no global CLI or Chrome
 installation is required. Firefox local profile-startup failures remain historical
 limits, not permission to remove that CI project.
