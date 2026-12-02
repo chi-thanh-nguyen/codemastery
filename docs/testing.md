@@ -729,6 +729,23 @@ Native E2E imports the pinned five-project Playwright Test registry; test-side A
 waiting for expiry is separate from a browser that does not poll. Explicitly
 disabling the disposable scheduler must fail the expiry case, not skip its oracle.
 
+FE33 regressions belong in `learning/pages/LearnerHomePage.test.tsx`,
+`learning/api/learningApi.test.ts` and `mastery/api/masteryApi.test.ts`.
+Exercise the production route and real runtime decoders: bounded request counts,
+ID-based progress joins, snapshot mismatch recovery, completed Remedial guidance,
+strict identities/paging/instants, null responses, isolated retries and aborted or
+late reads across navigation and session changes. Enrichment failure must retain
+the real resume link and the approved fallback without invented titles or ordinals.
+Recommendation pagination must retain keyboard focus, expose Previous on read
+failure, reject late replaced pages and recover after population shrinkage. An
+all-null page must not claim later pages contain no recommendations. Browser
+empty-state checks must await each independently owned read's settled state.
+`npm run test:browser -- --fe33` uses controlled REST responses against an owned
+production build for S6 widths (including 1199/1200), Light/Dark/System, long
+content, keyboard links/focus and failure recovery. It needs local loopback and
+browser permission. It is not real-backend or screen-reader evidence; executed
+receipts and limitations remain in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330).
+
 FE12/S9 regressions belong in `masteryApi.test.ts` and `quiz.test.tsx`; shared
 navigation behavior belongs in `presentation.test.tsx`. Preserve coherent
 cross-read identities, D8-14 marker lifetime, graph/list parity and combined

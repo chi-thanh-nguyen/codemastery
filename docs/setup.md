@@ -371,8 +371,14 @@ separate fixture document. Source presence does not complete independent QA.
 Detailed feature state, conditional writes, private-data purge, unknown outcomes,
 route identity and generation ownership are specified in [frontend decisions](decisions/frontend.md).
 The Learner Map and bounded S9 diagnostic entry are implemented
-([PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)); other FE09
-guidance and recommended-practice composition remain separate.
+([PR #308](https://github.com/chi-thanh-nguyen/codemastery/pull/308)); course guidance
+and recommended practice are delivered by [PR #326](https://github.com/chi-thanh-nguyen/codemastery/pull/326).
+[PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330) completes the FE33
+Home composition: filtered Course progress and canonical Next lesson links,
+authoritative most-recent resume with one public syllabus enrichment, and
+Mastery-owned learner recommendation pages composed by the route. These reads
+fail and retry independently. See [the composition binding](decisions/frontend.md#fe33-composition-binding--2-december-2026).
+PR delivery does not establish protected integration or independent acceptance.
 See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
 for lifecycle rules and the unchanged exposure gate. No additional environment
 variable is required. The [release ingress limitation](deployment.md#limitations-and-related-references)

@@ -27,6 +27,7 @@ export const target = {
 export const fixture = {
     primary: '00000000-0000-4000-8000-000000000002',
     primaryTitle: 'E2E Programming Foundations',
+    primaryFirstLesson: '00000000-0000-4000-8000-000000000004',
     hidden: '00000000-0000-4000-8000-000000000099',
     longTitle: 'W'.repeat(100),
     longDescription: 'D'.repeat(500),

@@ -190,21 +190,46 @@ test.describe('public landing and Learner start', () => {
         // From another page the logo returns to Home and route focus moves to its heading.
         await page.getByRole('link', { name: 'Browse the catalogue' }).click();
         await expect(page).toHaveURL(/\/courses$/);
+        // Observe both independent Home reads from this navigation, without replacing backend responses.
+        const resumeRead = page.waitForResponse(response => response.request().method() === 'GET'
+            && new URL(response.url()).pathname === '/api/me/resume');
+        const recommendationsRead = page.waitForResponse(response => response.request().method() === 'GET'
+            && new URL(response.url()).pathname === '/api/me/recommendations');
         await page.getByRole('link', { name: 'CodeMastery home' }).click();
         await expect(page).toHaveURL(/\/home$/);
         await expect(page.getByRole('heading', { level: 1, name: `Welcome back, ${learner.displayName}` })).toBeFocused();
         await expect(page.getByRole('heading', { name: "You haven't joined a course yet" })).toBeVisible();
-        await expect(page.getByText(/Continue learning|Up next/)).toHaveCount(0);
+        const [resumeResponse, recommendationsResponse] = await Promise.all([resumeRead, recommendationsRead]);
+        expect(resumeResponse.status()).toBe(200);
+        expect(await resumeResponse.json()).toEqual({ position: null });
+        expect(recommendationsResponse.status()).toBe(200);
+        expect(await recommendationsResponse.json()).toMatchObject({ content: [], totalElements: 0 });
+        // CT22 null resume hides Continue only after settlement; CT33 successful empty keeps Up next.
+        await expect(page.getByRole('heading', { name: 'Continue learning', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Up next', exact: true })).toBeVisible();
+        await expect(page.getByText('Nothing needs your attention right now.', { exact: true })).toBeVisible();
         await page.getByRole('link', { name: 'Browse the catalogue' }).click();
         await page.getByRole('link', { name: fixture.primaryTitle }).click();
         await page.getByRole('button', { name: 'Enroll in course' }).click();
         await expect(page.getByText('Membership: Active')).toBeVisible();
+        const progressRead = page.waitForResponse(response => response.request().method() === 'GET'
+            && new URL(response.url()).pathname === '/api/me/course-progress');
         await page.getByRole('link', { name: 'CodeMastery home' }).click();
+        const progressResponse = await progressRead;
+        expect(progressResponse.status()).toBe(200);
+        expect(await progressResponse.json()).toMatchObject({ content: [expect.objectContaining({
+            courseId: fixture.primary, totalLessons: 2, completedLessons: 0, progressPercentage: 0,
+            nextLessonId: fixture.primaryFirstLesson,
+        })] });
         const list = page.getByRole('list', { name: 'Your active courses' });
-        await expect(list.getByRole('link', { name: fixture.primaryTitle })).toHaveAttribute('href', `/courses/${fixture.primary}`);
-        await expect(list.getByText('Instructor · E2E Course Instructor')).toBeVisible();
+        await expect(list.getByRole('link', { name: fixture.primaryTitle, exact: true })).toHaveAttribute('href', `/courses/${fixture.primary}`);
+        // FE33 replaces the loading-time instructor detail with authoritative progress and a canonical action.
+        await expect(list.getByRole('progressbar', { name: `${fixture.primaryTitle} progress`, exact: true })).toHaveAttribute('aria-valuenow', '0');
+        await expect(list.getByText('0 of 2 lessons · 0%', { exact: true })).toBeVisible();
+        await expect(list.getByRole('link', { name: `Next lesson in ${fixture.primaryTitle}`, exact: true }))
+            .toHaveAttribute('href', `/courses/${fixture.primary}/lessons/${fixture.primaryFirstLesson}`);
         await expectNoPageOverflow(page);
-        await list.getByRole('link', { name: fixture.primaryTitle }).click();
+        await list.getByRole('link', { name: fixture.primaryTitle, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/courses/${fixture.primary}$`));
         await expect(page.getByText('Membership: Active')).toBeVisible();
     });
