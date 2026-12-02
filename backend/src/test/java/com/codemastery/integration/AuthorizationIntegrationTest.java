@@ -169,13 +169,18 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    private void settleRecoveryWork() {
-        if (isolationLoss() != null) return; // The quarantined context and its mocks must not be reused/reset.
-        Object service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(context.getBean(
-                com.codemastery.modules.auth.application.service.PasswordResetService.class));
-        var worker = (java.util.concurrent.ExecutorService)
+    // Retain ownership while the context is open: quarantine may close it before another cleanup.
+    private java.util.concurrent.ExecutorService recoveryWorker;
+
+    @Autowired
+    void retainRecoveryWorker(com.codemastery.modules.auth.application.service.PasswordResetService bean) {
+        Object service = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(bean);
+        recoveryWorker = (java.util.concurrent.ExecutorService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "executor");
-        settleRecoveryWorker(worker, java.time.Duration.ofSeconds(20),
+    }
+
+    private void settleRecoveryWork() {
+        settleRecoveryWorker(recoveryWorker, java.time.Duration.ofSeconds(20),
                 () -> ((org.springframework.context.ConfigurableApplicationContext) context).close());
     }
 
@@ -183,6 +188,21 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     private static void settleRecoveryWorker(java.util.concurrent.ExecutorService worker,
                                              java.time.Duration budget, Runnable quarantine) {
         boolean interrupted = Thread.interrupted();
+        try {
+            if (isolationLoss() != null) {
+                // Release even an already quarantined context; never submit more work or reset mocks.
+                releaseResources(quarantine, () -> shutdownWorkers(worker));
+                return;
+            }
+            settleReusableRecoveryWorker(worker, budget, quarantine);
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void settleReusableRecoveryWorker(java.util.concurrent.ExecutorService worker,
+                                                      java.time.Duration budget, Runnable quarantine) {
+        boolean interrupted = false;
         try {
             var marker = worker.submit(() -> { });
             long deadline = System.nanoTime() + budget.toNanos();
@@ -3212,7 +3232,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             var active = new CountDownLatch(1); var release = new CountDownLatch(1);
             var quarantined = new java.util.concurrent.atomic.AtomicBoolean();
             var primary = new AssertionError("controlled test-body failure");
-            Throwable simulated = null;
+            var simulated = new AtomicReference<Throwable>();
             worker.submit(() -> {
                 active.countDown();
                 while (release.getCount() != 0) {
@@ -3223,14 +3243,22 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertTrue(active.await(5, TimeUnit.SECONDS));
                 Thread.currentThread().interrupt();
                 assertSame(primary, assertThrows(AssertionError.class, () -> {
-                    try (AutoCloseable scope = () -> settleRecoveryWorker(worker, java.time.Duration.ZERO, () -> {
-                        quarantined.set(true); release.countDown();
-                    })) { throw primary; }
+                    try (AutoCloseable scope = () -> {
+                        try {
+                            settleRecoveryWorker(worker, java.time.Duration.ZERO, () -> {
+                                quarantined.set(true); release.countDown();
+                            });
+                        } catch (IllegalStateException loss) {
+                            // Only this blocked worker's controlled timeout is a simulated loss.
+                            if (loss.getCause() instanceof java.util.concurrent.TimeoutException) simulated.set(loss);
+                            throw loss;
+                        }
+                    }) { throw primary; }
                 }));
                 assertTrue(Thread.currentThread().isInterrupted());
                 assertTrue(quarantined.get()); assertTrue(worker.isTerminated());
-                simulated = primary.getSuppressed()[0];
-                assertSame(simulated, isolationLoss());
+                assertSame(simulated.get(), primary.getSuppressed()[0]);
+                assertSame(simulated.get(), isolationLoss());
                 var deleted = new java.util.concurrent.atomic.AtomicBoolean();
                 assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(() -> deleted.set(true)));
                 assertFalse(deleted.get());
@@ -3241,8 +3269,87 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                                 org.springframework.test.context.bean.override.mockito.MockitoSpyBean.class).reset());
             } finally {
                 Thread.interrupted(); release.countDown(); shutdownWorkers(worker);
-                if (simulated != null) assertTrue(clearSimulatedIsolationLoss(simulated));
+                if (worker.isTerminated() && simulated.get() != null)
+                    assertTrue(clearSimulatedIsolationLoss(simulated.get()));
             }
+        }
+
+        @Test
+        void settledRecoveryWorkerRemainsReusableAndPreservesInterruption() {
+            var worker = boundedWorkers(Executors.newSingleThreadExecutor());
+            var completed = new java.util.concurrent.atomic.AtomicInteger();
+            try (worker) {
+                for (int i = 0; i < 2; i++) {
+                    worker.submit(completed::incrementAndGet);
+                    Thread.currentThread().interrupt();
+                    settleRecoveryWorker(worker, java.time.Duration.ofSeconds(5),
+                            () -> { throw new AssertionError("settled worker must remain reusable"); });
+                    assertTrue(Thread.currentThread().isInterrupted());
+                    Thread.interrupted();
+                    assertEquals(i + 1, completed.get()); assertFalse(worker.isShutdown());
+                }
+            } finally { Thread.interrupted(); }
+            assertTrue(worker.isTerminated());
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void earlierIsolationLossStillReleasesRecoveryWorkerWithoutResetOrDeletion(boolean releaseFails) throws Exception {
+            var worker = Executors.newSingleThreadExecutor();
+            var active = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var releases = new java.util.concurrent.atomic.AtomicInteger();
+            var earlier = new IllegalStateException("controlled earlier isolation loss");
+            var secondary = new IllegalStateException("controlled quarantine failure");
+            var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+            var reset = new java.util.concurrent.atomic.AtomicBoolean();
+            worker.submit(() -> {
+                active.countDown();
+                while (release.getCount() != 0) {
+                    try { release.await(); } catch (InterruptedException ignored) { /* still owned */ }
+                }
+            });
+            try {
+                assertTrue(active.await(5, TimeUnit.SECONDS));
+                recordIsolationLoss(earlier);
+                Thread.currentThread().interrupt();
+                Runnable quarantine = () -> {
+                    releases.incrementAndGet(); release.countDown();
+                    if (releaseFails) throw secondary;
+                };
+                if (releaseFails) {
+                    var primary = new AssertionError("controlled test-body failure");
+                    assertSame(primary, assertThrows(AssertionError.class, () -> {
+                        try (AutoCloseable scope = () -> settleRecoveryWorker(worker, java.time.Duration.ZERO, quarantine)) {
+                            throw primary;
+                        }
+                    }));
+                    assertSame(secondary, primary.getSuppressed()[0]);
+                } else {
+                    settleRecoveryWorker(worker, java.time.Duration.ZERO, quarantine);
+                }
+                assertTrue(Thread.currentThread().isInterrupted());
+                Thread.interrupted();
+                assertEquals(1, releases.get()); assertTrue(worker.isTerminated());
+                assertSame(earlier, isolationLoss());
+                var refusal = assertThrows(IllegalStateException.class, () -> cleanupSharedPostgresql(
+                        () -> reset.set(true), () -> deleted.set(true)));
+                assertSame(earlier, refusal.getCause());
+                assertFalse(reset.get()); assertFalse(deleted.get());
+                if (releaseFails) {
+                    assertTrue(java.util.Arrays.stream(refusal.getSuppressed()).anyMatch(loss -> loss == secondary));
+                    assertFalse(clearSimulatedIsolationLoss(earlier), "a second loss must survive single-identity clearing");
+                }
+                // Already-closed context/terminated worker: no bean lookup, submission or unsafe reset.
+                settleRecoveryWorker(worker, java.time.Duration.ZERO, releases::incrementAndGet);
+                assertEquals(2, releases.get()); assertTrue(worker.isTerminated());
+                assertSame(earlier, isolationLoss());
+                assertThrows(IllegalStateException.class,
+                        () -> new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation());
+            } finally {
+                Thread.interrupted(); release.countDown(); shutdownWorkers(worker);
+                if (worker.isTerminated() && isolationLoss() == earlier)
+                    assertTrue(clearSimulatedIsolationLosses(earlier, java.util.Set.of(earlier, secondary)));
+            }
+            new IntegrationTestLifecycle() { }.requireSharedPostgresqlIsolation();
         }
 
         @ParameterizedTest @ValueSource(booleans = {false, true})
