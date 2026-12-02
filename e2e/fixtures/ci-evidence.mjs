@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const e2e = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(e2e, 'package.json'));
-const PROJECTS = ['chromium-desktop', 'firefox-desktop', 'webkit-desktop', 'chromium-mobile', 'webkit-mobile'];
+const engine = process.env.E2E_ENGINE;
 /** A literal code span that no title can break out of: backticks, pipes and newlines are neutralized. */
 const code = (text) => `\`${String(text ?? '').replace(/[`|\r\n]/g, ' ').slice(0, 200)}\``;
 const out = [];
@@ -59,14 +59,17 @@ const results = read(join(e2e, 'test-results', 'results.json'));
 if (!results?.suites) {
     line('No `test-results/results.json` was written, so no test counts are claimed (setup may have failed before any test ran).');
 } else {
-    const tally = Object.fromEntries(PROJECTS.map((name) => [name, { passed: 0, failed: 0, flaky: 0, skipped: 0 }]));
+    const configured = (results.config?.projects ?? []).map(project => project.name);
+    const selected = engine ? configured.filter(name => name.startsWith(`${engine}-`)) : configured;
+    const tally = Object.fromEntries(selected.map(name => [name, { passed: 0, failed: 0, flaky: 0, skipped: 0, milliseconds: 0 }]));
     const notable = [];
     const walk = (suite, trail) => {
         for (const spec of suite.specs ?? []) {
             for (const entry of spec.tests ?? []) {
-                const bucket = tally[entry.projectName] ??= { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+                const bucket = tally[entry.projectName] ??= { passed: 0, failed: 0, flaky: 0, skipped: 0, milliseconds: 0 };
                 const kind = entry.status === 'expected' ? 'passed' : entry.status === 'unexpected' ? 'failed' : entry.status === 'flaky' ? 'flaky' : 'skipped';
                 bucket[kind]++;
+                bucket.milliseconds += (entry.results ?? []).reduce((sum, result) => sum + (Number.isFinite(result.duration) ? result.duration : 0), 0);
                 // A skip's reason is the test's own authored annotation, not runtime output.
                 const reason = kind === 'skipped' ? (entry.annotations ?? []).find((note) => note.type === 'skip')?.description : null;
                 if (kind !== 'passed') notable.push(`| ${code(entry.projectName)} | ${kind}${reason ? ` (${code(reason)})` : ''} | ${code([...trail, spec.title].filter(Boolean).join(' › '))} |`);
@@ -75,12 +78,14 @@ if (!results?.suites) {
         for (const child of suite.suites ?? []) walk(child, [...trail, child.title]);
     };
     for (const suite of results.suites) walk(suite, [suite.title]);
-    const discovered = (results.config?.projects ?? []).map((project) => project.name);
-    line(`Projects configured: ${discovered.map(code).join(', ') || 'unknown'}${PROJECTS.every((name) => discovered.includes(name)) ? '' : ' — **not all five required projects are configured**'}.`);
+    line(engine ? `Engine partition: ${code(engine)}. This job represents only its selected projects; the required E2E aggregate covers the complete plan.`
+        : 'Unpartitioned execution.');
+    line(`Selected projects: ${selected.map(code).join(', ') || 'none'}.`);
+    if (Number.isFinite(results.stats?.duration)) line(`Playwright wall time including setup/teardown: ${Math.round(results.stats.duration)} ms.`);
     line();
-    line('| Project | Passed | Failed | Flaky | Skipped |');
-    line('| --- | --- | --- | --- | --- |');
-    for (const [name, counts] of Object.entries(tally)) line(`| ${code(name)} | ${counts.passed} | ${counts.failed} | ${counts.flaky} | ${counts.skipped} |`);
+    line('| Project | Passed | Failed | Flaky | Skipped | Accumulated test seconds |');
+    line('| --- | --- | --- | --- | --- | --- |');
+    for (const [name, counts] of Object.entries(tally)) line(`| ${code(name)} | ${counts.passed} | ${counts.failed} | ${counts.flaky} | ${counts.skipped} | ${(counts.milliseconds / 1000).toFixed(1)} |`);
     const total = Object.values(tally).reduce((sum, counts) => sum + counts.passed + counts.failed + counts.flaky + counts.skipped, 0);
     line();
     line(`Total test results: ${total}. Run-level errors reported by Playwright: ${(results.errors ?? []).length} (messages are in the test step log, not copied here).`);
@@ -94,5 +99,5 @@ if (!results?.suites) {
 }
 line();
 line('Raw reports, traces and screenshots are not published: they can contain the run\'s synthetic credentials and session material. '
-    + 'This E2E infrastructure check is not CT19/CT35/CT20.F Final main-flow acceptance. This summary is informational; the job result is the gate.');
+    + 'This E2E infrastructure check is not CT19/CT35/CT20.F Final main-flow acceptance. This summary is informational; partition qualification and the required E2E aggregate are the gate.');
 process.stdout.write(`${out.join('\n')}\n`);

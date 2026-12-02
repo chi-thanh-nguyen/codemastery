@@ -118,6 +118,17 @@ export async function waitFor(what: string, probe: () => Promise<boolean>, timeo
     }
 }
 
+/** Numeric phase timings only: never log operation results, inputs or errors. */
+const TIMING_PHASES = ['backend-build', 'postgres-build', 'postgres-ready', 'minio-start', 'initializer-start',
+    'storage-ready', 'frontend-build', 'preview-ready', 'backend-start', 'backend-ready', 'instructor-register',
+    'catalogue-load', 'stack-teardown'] as const;
+export async function timePhase<T>(phase: typeof TIMING_PHASES[number], operation: () => Promise<T>): Promise<T> {
+    if (!TIMING_PHASES.includes(phase)) throw new Error('Unknown E2E timing phase');
+    const start = performance.now();
+    try { return await operation(); }
+    finally { console.log(`[e2e-timing] ${phase}: ${Math.round(performance.now() - start)}ms`); }
+}
+
 /** The marker written into this run's temporary build; no other server on the port can answer with it. */
 export const buildMarker = (token: string) => `<meta name="codemastery-e2e-build" content="${token}">`;
 /** Marks the temporary build's index.html (outside the source tree) with this run's token. */
@@ -334,7 +345,7 @@ export default async function globalSetup() {
     const teardown = async (reason: string, previewHandle?: ChildProcess) => {
         // The runner's own exit is not claimed here: the coordinator verifies it by birth identity
         // after this process ends, and only then can the run become complete.
-        const outcome = await reconcile(inventoryFile, { reason, previewHandle });
+        const outcome = await timePhase('stack-teardown', () => reconcile(inventoryFile, { reason, previewHandle }));
         if (!outcome.complete) {
             throw new Error(`The disposable E2E stack was not fully recovered (${reason}). Its inventory is retained and this `
                 + 'checkout stays blocked until `npm run stack:down` completes; see the stack-down report above.');
@@ -398,9 +409,9 @@ export default async function globalSetup() {
         // a tag shared across checkouts could remove another run's exact image before it is started.)
         const runSecrets = Object.values(secrets);
         const backendImage = process.env.E2E_BACKEND_IMAGE
-            ?? await buildImage(join(repo, 'backend'), cacheTag('backend'), work, runSecrets);
+            ?? await timePhase('backend-build', () => buildImage(join(repo, 'backend'), cacheTag('backend'), work, runSecrets));
         const postgresImage = process.env.E2E_POSTGRES_IMAGE
-            ?? await buildImage(join(repo, 'infrastructure', 'postgres'), cacheTag('postgres'), work, runSecrets);
+            ?? await timePhase('postgres-build', () => buildImage(join(repo, 'infrastructure', 'postgres'), cacheTag('postgres'), work, runSecrets));
 
         const network = runId;
         const networkIntent = intend({ kind: 'network', name: network });
@@ -417,10 +428,10 @@ export default async function globalSetup() {
         // The anonymous data volume this image declares is discovered from the owned container's
         // mounts and recorded now, long before anything removes that container.
         await recordAnonymousVolumes(inventoryFile, postgresIntent, postgresId, postgres);
-        await waitFor('PostgreSQL', async () => {
+        await timePhase('postgres-ready', () => waitFor('PostgreSQL', async () => {
             await docker(['exec', postgres, 'pg_isready', '-q', '-U', secrets.POSTGRES_USER, '-d', secrets.POSTGRES_DB]);
             return true;
-        }, 90_000);
+        }, 90_000));
 
         // Shared storage is part of every disposable stack. Reuse the reviewed local
         // Compose pins and bucket-scoped initializer, without its host ports or volumes.
@@ -438,19 +449,19 @@ export default async function globalSetup() {
         }
         const minio = `${runId}-minio`;
         const minioIntent = intend({ kind: 'container', name: minio, image: storage.image, role: 'minio', volumes: 'pending' });
-        const minioId = await docker(['run', '-d', '--name', minio, ...runLabels(runId), '--network', network, '--network-alias', 'minio',
-            '-e', 'MINIO_ROOT_USER', '-e', 'MINIO_ROOT_PASSWORD', storage.image, ...storage.command], secrets);
+        const minioId = await timePhase('minio-start', () => docker(['run', '-d', '--name', minio, ...runLabels(runId), '--network', network, '--network-alias', 'minio',
+            '-e', 'MINIO_ROOT_USER', '-e', 'MINIO_ROOT_PASSWORD', storage.image, ...storage.command], secrets));
         created(minioIntent, minioId, 'run-owned private storage');
         await recordAnonymousVolumes(inventoryFile, minioIntent, minioId, minio);
         const init = `${runId}-minio-init`;
         const initIntent = intend({ kind: 'container', name: init, image: initializer.image, role: 'minio-init', volumes: 'pending' });
-        const initId = await docker(['run', '-d', '--name', init, ...runLabels(runId), '--network', network,
+        const initId = await timePhase('initializer-start', () => docker(['run', '-d', '--name', init, ...runLabels(runId), '--network', network,
             '-e', 'MINIO_ROOT_USER', '-e', 'MINIO_ROOT_PASSWORD', '-e', 'STORAGE_ACCESS_KEY', '-e', 'STORAGE_SECRET_KEY',
             '-e', `STORAGE_BUCKET=${E2E_STORAGE_BUCKET}`, '-e', 'STORAGE_REGION=us-east-1', '--entrypoint', '/bin/sh', initializer.image,
-            '-ec', initializer.command[0].replaceAll('$$', '$')], secrets);
+            '-ec', initializer.command[0].replaceAll('$$', '$')], secrets));
         created(initIntent, initId, 'run-owned bucket and application identity initializer');
         await recordAnonymousVolumes(inventoryFile, initIntent, initId, init);
-        await waitForStorageInitializer(init, runSecrets);
+        await timePhase('storage-ready', () => waitForStorageInitializer(init, runSecrets));
 
         const backendPort = await freePort(), apiUrl = `http://127.0.0.1:${backendPort}`;
         // Production build pointed at this backend, marked with a per-run token in the temporary copy only.
@@ -458,9 +469,9 @@ export default async function globalSetup() {
         // Vite is started from its resolved entry point rather than through `npx`, so the recorded PID
         // is the real build/preview process and not a wrapper that exits before its child.
         const viteBin = process.env.E2E_VITE_BIN ?? resolveViteBin(frontend);
-        await runRecorded(inventoryFile, 'builder', process.execPath,
+        await timePhase('frontend-build', () => runRecorded(inventoryFile, 'builder', process.execPath,
             [viteBin, 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'],
-            { cwd: frontend, env: { VITE_API_BASE_URL: apiUrl } });
+            { cwd: frontend, env: { VITE_API_BASE_URL: apiUrl } }));
         await markBuild(dist, buildToken);
 
         // The frontend port is chosen immediately before the preview binds it. The backend needs that origin for CORS,
@@ -480,11 +491,11 @@ export default async function globalSetup() {
                 ? 'preview recorded with its OS birth identity and private control channel'
                 : `preview birth identity is unavailable (${previewIdentity.source}): automatic recovery of this process is unsupported`);
         });
-        await waitForPreview(preview, baseUrl, buildToken, () => previewError);
+        await timePhase('preview-ready', () => waitForPreview(preview!, baseUrl, buildToken, () => previewError));
 
         const backend = `${runId}-backend`;
         const backendIntent = intend({ kind: 'container', name: backend, image: backendImage, role: 'backend', volumes: 'pending' });
-        const backendId = await docker(['run', '-d', '--name', backend, ...runLabels(runId), '--network', network, '-p', `127.0.0.1:${backendPort}:8080`,
+        const backendId = await timePhase('backend-start', () => docker(['run', '-d', '--name', backend, ...runLabels(runId), '--network', network, '-p', `127.0.0.1:${backendPort}:8080`,
             '-e', 'DB_HOST=postgres', '-e', 'DB_PORT=5432', '-e', 'DB_NAME', '-e', 'DB_USER', '-e', 'DB_PASSWORD', '-e', 'JWT_SECRET',
             '-e', 'STORAGE_ACCESS_KEY', '-e', 'STORAGE_SECRET_KEY', '-e', 'STORAGE_ENDPOINT=http://minio:9000',
             '-e', `STORAGE_BUCKET=${E2E_STORAGE_BUCKET}`, '-e', 'STORAGE_REGION=us-east-1', '-e', 'STORAGE_PATH_STYLE_ACCESS=true',
@@ -493,20 +504,20 @@ export default async function globalSetup() {
             ...Object.keys(quizExpiryFixture).flatMap((name) => ['-e', name]),
             '-e', `CORS_ALLOWED_ORIGINS=${baseUrl}`, '-e', 'SERVER_PORT=8080', backendImage],
         { ...quizExpiryFixture, DB_NAME: secrets.POSTGRES_DB, DB_USER: secrets.POSTGRES_USER, DB_PASSWORD: secrets.POSTGRES_PASSWORD, JWT_SECRET: secrets.JWT_SECRET,
-            STORAGE_ACCESS_KEY: secrets.STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY: secrets.STORAGE_SECRET_KEY });
+            STORAGE_ACCESS_KEY: secrets.STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY: secrets.STORAGE_SECRET_KEY }));
         created(backendIntent, backendId, 'started by this run');
         await recordAnonymousVolumes(inventoryFile, backendIntent, backendId, backend);
-        await waitForBackend(apiUrl, backend, runSecrets);
+        await timePhase('backend-ready', () => waitForBackend(apiUrl, backend, runSecrets));
 
         // Instructor account through the real registration API, then promoted in the disposable database only.
         const instructor = { email: `e2e-instructor-${randomUUID()}@example.test`, password: `E2e-${randomBytes(12).toString('hex')}!`, displayName: 'E2E Course Instructor' };
-        await api(apiUrl, '/api/auth/register', instructor);
+        await timePhase('instructor-register', () => api(apiUrl, '/api/auth/register', instructor));
         const psql = ['exec', '-i', '-e', 'PGPASSWORD', postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-qtA', '-U', secrets.POSTGRES_USER, '-d', secrets.POSTGRES_DB];
         const pg = { PGPASSWORD: secrets.POSTGRES_PASSWORD };
         const instructorId = await docker([...psql, '-v', `email=${instructor.email}`], pg,
             "UPDATE users SET role = 'instructor' WHERE email = :'email' RETURNING id;\n");
         if (!/^[0-9a-f-]{36}$/.test(instructorId)) throw new Error('Instructor promotion failed');
-        await docker([...psql, '-v', `instructor_id=${instructorId}`], pg, await readFile(join(here, 'catalogue-fixture.sql'), 'utf8'));
+        await timePhase('catalogue-load', async () => docker([...psql, '-v', `instructor_id=${instructorId}`], pg, await readFile(join(here, 'catalogue-fixture.sql'), 'utf8')));
         // The preview started before the backend wait: confirm it is still alive and still serving this run's build.
         await waitForPreview(preview, baseUrl, buildToken, () => previewError, { timeoutMs: 10_000 });
 

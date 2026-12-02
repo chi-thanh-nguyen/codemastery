@@ -1769,6 +1769,13 @@ exactly two files:
 | `.github/workflows/ci-e2e.yml` | The E2E job: locked installs, pinned browsers, lifecycle tests, the five-project suite against the run's own disposable stack, an `always()` recovery step and an informational summary |
 | `e2e/fixtures/ci-evidence.mjs` | Writes that summary from an allowlist of facts (pinned versions, per-project counts, titles and skip reasons of non-passing tests, run ID, inventory state, image IDs, resource outcomes) and copies no error output, trace, report or log |
 
+The Leader's 2 December 2026 CI E2E performance instruction additionally authorizes
+`e2e/fixtures/ci-partitions.mjs` (lifecycle-owned discovery, engine partition plan,
+completion qualification and aggregate guard) and `ci-partitions.test.mjs`
+(coverage/failure/provenance regressions). These extend the existing fixture
+subtree under [CT34.ci r2](decisions/verification-and-evaluation.md#adr008-ct34ci);
+no new directory, dependency or independent acceptance is introduced.
+
 The existing `/.github/workflows/` (@chi-thanh-nguyen) and `/e2e/` (@heizseung and
 @chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The eight existing
 jobs, their names and the `main-quality-gates` ruleset are unchanged; `E2E` is not a

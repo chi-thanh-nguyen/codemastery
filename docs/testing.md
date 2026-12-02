@@ -369,18 +369,36 @@ memberships/content: never target production.
 [CI Backend](../.github/workflows/ci-backend.yml) runs the offline Maven Wrapper
 pin regressions and `./mvnw verify` on Java 25. [CI Frontend](../.github/workflows/ci-frontend.yml)
 uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
-[CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24, installs locked browser/OS
-dependencies, runs lifecycle regressions and all five projects with one worker,
-external target/image/account overrides unset and the owned disposable stack.
-Its separate `always()` recovery step also fails the job when cleanup is incomplete;
-only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
-sum to 128 minutes with 12 minutes of outer margin. It includes source-free
-Maven dependency-layer preparation and explicitly enables quiz auto-submit.
-The eight-minute always-run recovery and two-minute summary remain bounded.
-The suite budget includes stack setup and the complete single-worker inventory,
-with headroom for runner/build variance. Per-test limits and zero retries remain
-unchanged. Configured budgets do not establish performance guarantees or cure assertion failures.
+[CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24 and the
+[CT34.ci r2 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
+A planner runs infrastructure regressions once and discovers the complete current
+inventory through lifecycle ownership. Browser-engine partitions cover all five
+configured projects, with at most three independent hosted jobs and one worker
+per disposable stack. Each installs its pinned engine and OS dependencies;
+external target/image/account overrides are cleared. Every partition rediscovers
+the full inventory, matches the plan digest and verifies exact test identities,
+parameterizations, authored skips, substantive project execution and completed
+ownership/cleanup. Discovery uses only the disposable fixture's non-secret flags;
+it does not start an application stack.
+
+The sole required `E2E` aggregate runs with `always()` and requires both the planner
+and every matrix expansion to succeed. `fail-fast: false` preserves failure
+and cleanup evidence from other partitions. Partial reruns retain GitHub's
+run/attempt provenance and rerun dependent jobs; the existing release verifier
+still authenticates the latest `E2E` job evaluation. No report artifact is shared
+between jobs; plan outputs contain only engines and an inventory digest.
+
+Each browser suite retains its 55-minute budget within a 140-minute job. Explicit
+step budgets sum to 128 minutes, leaving 12 minutes of outer margin. The planner
+has 18 minutes of explicit steps within 30 minutes; the aggregate is bounded at
+five minutes. Both discovery and browser jobs perform independent eight-minute
+`always()` recovery; only ownership-conflict exit 2 is retried. A browser job
+additionally qualifies results after recovery. Runner loss can prevent best-effort
+cleanup. Per-test limits and zero retries remain unchanged. Source-free Maven
+layers retain their existing key and consumers; every stack still builds the
+checked-out application. Fixed-name numeric phase timings and per-project test
+durations support later workload qualification without logging operation inputs,
+results or errors. Budgets and projections are not performance guarantees.
 
 [CI VM](../.github/workflows/ci-vm.yml) has seven jobs: deployment script;
 PostgreSQL and containment; real-backend runtime privileges; containerd image
