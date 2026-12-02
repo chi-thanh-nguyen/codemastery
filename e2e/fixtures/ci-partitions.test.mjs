@@ -50,6 +50,13 @@ test('inventory digest ignores source lines and absolute annotation locations bu
     first.expectedStatus = 'skipped';
     assert.notEqual(digest(inventory(a)), digest(inventory(b)));
 });
+test('inventory identities use UTF-8 order rather than host-language collation', () => {
+    const report = discovery(['chromium-desktop']);
+    const group = report.suites[0].suites[0], template = group.specs[0];
+    group.specs = ['😀', '\uE000', 'Å', 'a', 'Z'].map(title => ({ ...copy(template), title }));
+    assert.deepEqual(inventory(report).tests.map(entry => JSON.parse(entry.key).at(-1)),
+        ['Z', 'a', 'Å', '\uE000', '😀']);
+});
 for (const [name, mutate] of [
     ['empty inventory', r => { r.suites = []; }],
     ['run error', r => { r.errors = [{ message: 'PRIVATE SENTINEL' }]; }],
@@ -116,7 +123,9 @@ test('a source-declared skip cannot turn into a pass or lose its applicability a
     expected.declaredSkip = true; expected.skips = ['platform-specific']; w.snapshot.inventory = digest(w.snapshot.found);
     assert.throws(() => verify(w));
 });
-test('aggregate accepts only complete prerequisites and a nonempty authenticated plan', () => { aggregate(needs()); });
+test('aggregate accepts only complete prerequisites and a nonempty authenticated plan', () => {
+    assert.doesNotThrow(() => aggregate(needs()));
+});
 for (const job of ['plan', 'browsers']) for (const result of ['failure', 'cancelled', 'skipped', 'timed_out', '', null, undefined]) {
     test(`aggregate refuses ${job} ${result}`, () => { const n = needs(); n[job].result = result; assert.throws(() => aggregate(n)); });
 }

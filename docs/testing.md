@@ -374,8 +374,11 @@ uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
 A planner runs infrastructure regressions once and discovers the complete current
 inventory through lifecycle ownership. Browser-engine partitions cover all five
 configured projects, with at most three independent hosted jobs and one worker
-per disposable stack. Each installs its pinned engine and OS dependencies;
-external target/image/account overrides are cleared. Every partition rediscovers
+per disposable stack. E2E dependencies are installed with lifecycle scripts
+disabled; each job installs its pinned engine and OS dependencies through the
+locked local Playwright CLI. The CI planner/qualifier uses `/usr/bin/git` and
+`/usr/bin/python3` on the qualified macOS/Ubuntu hosts. External target/image/account
+overrides are cleared. Every partition rediscovers
 the full inventory, matches the plan digest and verifies exact test identities,
 parameterizations, authored skips, substantive project execution and completed
 ownership/cleanup. Discovery uses only the disposable fixture's non-secret flags;

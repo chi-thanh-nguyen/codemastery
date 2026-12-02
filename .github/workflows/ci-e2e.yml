@@ -37,7 +37,7 @@ jobs:
           cache-dependency-path: e2e/package-lock.json
       - name: Install E2E dependencies
         timeout-minutes: 3
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Run E2E infrastructure regression tests
         timeout-minutes: 5
         run: node --test fixtures/*.test.mjs
@@ -109,7 +109,7 @@ jobs:
       - name: Install E2E dependencies
         id: install-e2e
         timeout-minutes: 3
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Verify the complete inventory before selecting this engine
         timeout-minutes: 3
         run: node fixtures/ci-partitions.mjs discover "$RUNNER_TEMP/e2e-inventory.json"
@@ -118,7 +118,7 @@ jobs:
         # Keep the bounded OS-package installation allowance. Browser binaries
         # alone do not supply OS dependencies; use the locked engine's installer.
         timeout-minutes: 40
-        run: npx playwright install --with-deps "$E2E_ENGINE"
+        run: node node_modules/@playwright/test/cli.js install --with-deps "$E2E_ENGINE"
       # Source-free BuildKit layers only; PR cache writes remain scoped to the PR.
       - name: Restore Maven dependency layers
         id: maven-layer

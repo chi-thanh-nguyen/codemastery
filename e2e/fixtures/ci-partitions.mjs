@@ -1,6 +1,7 @@
 // CI-only inventory and completion guards. No reports or credentials cross jobs:
 // the plan exports only browser engines and a digest of lifecycle-owned discovery.
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,6 +12,8 @@ class QualificationError extends Error {}
 const fail = message => { throw new QualificationError(message); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
+// Fingerprints use canonical UTF-8 order, independent of host locale and ICU.
+const compareText = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 export const engineOf = name => {
     if (typeof name !== 'string' || !/^[a-z]+-[a-z0-9-]+$/.test(name)
         || !ENGINES.includes(name.split('-')[0])) fail('Project has no supported browser-engine partition');
@@ -35,7 +38,7 @@ export function testRows(report) {
     };
     for (const suite of report.suites) visit(suite, [suite.title]);
     if (!rows.length) fail('Empty test inventory');
-    return rows.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    return rows.sort((a, b) => compareText(a.key, b.key));
 }
 
 export function inventory(report) {
@@ -43,11 +46,11 @@ export function inventory(report) {
     if (!Array.isArray(configured) || !configured.length
         || configured.some(p => p.retries !== 0 || p.repeatEach !== 1))
         fail('Missing projects, retries or repeated executions are not admitted');
-    const projects = configured.map(p => p.name).sort();
+    const projects = configured.map(p => p.name).sort(compareText);
     if (new Set(projects).size !== projects.length) fail('Duplicate project');
     projects.forEach(engineOf);
     const rows = testRows(report);
-    if (!same([...new Set(rows.map(r => r.project))].sort(), projects))
+    if (!same([...new Set(rows.map(r => r.project))].sort(compareText), projects))
         fail('Every configured project must have a nonempty inventory');
     const tests = rows.map(({ key, project, test }) => {
         if (!['passed', 'skipped'].includes(test.expectedStatus)) fail('Unexpected test expectation');
@@ -59,14 +62,14 @@ export function inventory(report) {
 
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function partitionPlan(found) {
-    const engine = [...new Set(found.projects.map(engineOf))].sort();
+    const engine = [...new Set(found.projects.map(engineOf))].sort(compareText);
     if (!engine.length) fail('Empty partition plan');
     return { matrix: { engine }, inventory: digest(found) };
 }
 
 /** The native matrix result covers every expansion; fail-fast is disabled in the workflow. */
 export function aggregate(needs) {
-    if (!needs || !same(Object.keys(needs).sort(), ['browsers', 'plan'])
+    if (!needs || !same(Object.keys(needs).sort(compareText), ['browsers', 'plan'])
         || needs.plan?.result !== 'success' || needs.browsers?.result !== 'success')
         fail('Every prerequisite and browser partition must succeed');
     const output = needs.plan.outputs;
@@ -103,7 +106,7 @@ export function qualify(snapshot, report, record, context) {
         || !Number.isFinite(report.stats?.duration) || report.stats.duration <= 0)
         fail('Report does not belong to the admitted suite interval');
     if (report.config?.workers !== 1 || !Array.isArray(report.config.projects)
-        || !same(report.config.projects.map(p => p.name).sort(), snapshot.found.projects)
+        || !same(report.config.projects.map(p => p.name).sort(compareText), snapshot.found.projects)
         || report.config.projects.some(p => p.retries !== 0 || p.repeatEach !== 1))
         fail('Partition must retain one worker and zero retries');
     let passed = 0, skipped = 0;
@@ -127,14 +130,15 @@ export function qualify(snapshot, report, record, context) {
 }
 
 function contextAt(e2e) {
-    const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: e2e, encoding: 'utf8' });
+    // Qualified macOS/Ubuntu system tools must not be selected by checkout PATH entries.
+    const git = spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: e2e, encoding: 'utf8' });
     const sha = git.stdout?.trim();
     if (git.status !== 0 || !/^[a-f0-9]{40}$/.test(sha)
         || process.env.GITHUB_SHA && process.env.GITHUB_SHA !== sha) fail('Checked-out source identity mismatch');
     return { sha, run: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null };
 }
 function inspect(e2e) {
-    const result = spawnSync('python3', ['fixtures/lifecycle.py', 'inspect'], { cwd: e2e, encoding: 'utf8' });
+    const result = spawnSync('/usr/bin/python3', ['fixtures/lifecycle.py', 'inspect'], { cwd: e2e, encoding: 'utf8' });
     if (result.status !== 0) fail('Lifecycle inventory is unavailable');
     const inspected = JSON.parse(result.stdout);
     if (inspected.earlierIdentityRecords?.length) fail('Unresolved earlier checkout identity');
@@ -147,7 +151,7 @@ function discover(e2e) {
     // skip declarations represent the disposable fixture, without starting a stack.
     Object.assign(env, { E2E_STACK: 'disposable', E2E_MATERIAL_FILES: '1', E2E_WORKERS: '1',
         E2E_QUIZ_AUTO_SUBMIT_ENABLED: 'true', PLAYWRIGHT_JSON_OUTPUT_FILE: join(e2e, 'test-results/results.json') });
-    const child = spawnSync('python3', ['fixtures/lifecycle.py', 'run', '--', join(e2e, 'node_modules/.bin/playwright'),
+    const child = spawnSync('/usr/bin/python3', ['fixtures/lifecycle.py', 'run', '--', join(e2e, 'node_modules/.bin/playwright'),
         'test', '--list', '--reporter=json'], { cwd: e2e, env, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 });
     if (child.status !== 0) fail('Lifecycle-owned discovery failed');
     const record = inspect(e2e);
