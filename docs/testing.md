@@ -219,7 +219,12 @@ npm run test:browser
 npm run test:browser -- --engine all
 npm run test:browser -- --url <running-frontend-url> --out <evidence-directory> --engine webkit
 npm run test:browser -- --playwright <path-to-@playwright/test>
+npm run test:browser -- --layout
 ```
+
+`--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
+stacked aside, stacked row height, Form columns, landing section edges) on preview
+screens and static production routes.
 
 Without `--url`, it builds into a temporary directory with `VITE_API_BASE_URL=/api`,
 starts a private Vite preview, checks its per-run readiness marker and removes the

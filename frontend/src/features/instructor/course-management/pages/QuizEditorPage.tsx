@@ -376,8 +376,9 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
         }
     })();
     const status = editor.busy ? 'Saving…' : notice ?? (dirty && !noAccess ? 'Unsaved changes' : null);
-    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px.
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 960 }}>
+    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px. The route's Form
+    // page sets the width (DESIGN.md › Layout › Width policy).
+    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         <PageHeader title={creating ? 'New quiz' : quiz?.title ?? 'Quiz'} back={{ label: 'Back to quizzes', href: listPath, onClick: () => go(listPath) }}
             meta={quiz && <PublicationPill published={published} />}
             actions={quiz && !gone && !noAccess && (published

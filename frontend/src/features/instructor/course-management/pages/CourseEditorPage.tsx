@@ -14,7 +14,7 @@ import { ChapterList } from '../components/ChapterList';
 import type { ChapterListProps } from '../components/ChapterList';
 import { PublicationPill, PublishToggle } from '../components/PublishToggle';
 import type { InstructorCourseView, Publication } from '../types/courseManagementTypes';
-import { radius, roles } from '../../../../app/theme/theme';
+import { presentationTokens, radius, roles } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
 import { CourseEditorContext, useCourseEditorContext, useCourseOperations, useSharedCourseState } from '../hooks/useCourseEditor';
@@ -478,7 +478,8 @@ function CourseSettingsForm({ course, successfulRead, refreshError, acknowledgme
             ? refreshError ? "Settings saved, but the current values couldn't be loaded." : 'Settings saved. Refreshing course…'
             : 'Saved'
         : null;
-    return <Box sx={{ display: 'grid', gap: 2.5, maxWidth: 760 }}>
+    // A single-column form: the Form width, left-aligned under the course tabs (DESIGN.md › Layout › Width policy).
+    return <Box sx={{ display: 'grid', gap: 2.5, maxWidth: presentationTokens.formWidth }}>
         <Typography component="h2" variant="h2">Settings</Typography>
         {alert && <Alert severity="warning">{alert}</Alert>}
         <Tile padding={{ xs: 3, sm: 4 }}>

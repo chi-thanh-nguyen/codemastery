@@ -75,9 +75,12 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                 <Box sx={{ bgcolor: roles.bg.canvas, borderRadius: `${radius.xl}px`, p: { xs: 1.5, sm: 2.5 }, color: roles.text.primary }}>{exampleMap}</Box>
             </Box>
             <Box sx={{ bgcolor: roles.bg.canvas, borderRadius: { xs: `${radius.lg}px ${radius.lg}px 0 0`, sm: `${radius.xl}px ${radius.xl}px 0 0` }, px: { xs: 2, sm: 4 }, py: { xs: 6, md: 10 } }}>
-                <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-                    <Typography component="h2" variant="h2" sx={{ mb: 4, maxWidth: '24ch' }}>How a course works</Typography>
-                    <Box sx={{ maxWidth: 720 }}>
+                {/* Same content edges and column split as the hero (1440 px less its 32 px padding; 5fr / 6fr from
+                    1200 px), so the steps sit under the headline and "For instructors" under the example map. */}
+                <Box sx={{ maxWidth: 1440 - 64, mx: 'auto', display: 'grid', columnGap: 6, rowGap: 8, alignItems: 'start',
+                    gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' } }}>
+                    <Box>
+                        <Typography component="h2" variant="h2" sx={{ mb: 4, maxWidth: '24ch' }}>How a course works</Typography>
                         <PathSpine listLabel={() => 'How a course works'} sections={[{ id: 'steps', items: steps.map((step, index) => ({
                             id: step.title, node: index === 0 ? 'done' as const : index === 1 ? 'current' as const : 'todo' as const,
                             content: <Box sx={{ pb: 4, pt: 1.25 }}>
@@ -86,10 +89,10 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                             </Box>,
                         })) }]} density="rows" />
                     </Box>
-                    <Box component="section" aria-labelledby="landing-instructors" sx={{ mt: 8, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'center' }}>
-                        <Box><Typography id="landing-instructors" component="h2" variant="h2">For instructors</Typography>
-                            <Typography sx={{ mt: 1.5, color: 'text.secondary', maxWidth: '52ch' }}>Define your course's skills and prerequisites, tag questions by skill and difficulty, and see each learner's skill states and recommendation history — not just a total score.</Typography></Box>
-                        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', justifyContent: { md: 'flex-end' } }}><Button component={Link} to="/login" variant="contained">Sign in to teach</Button></Box>
+                    <Box component="section" aria-labelledby="landing-instructors">
+                        <Typography id="landing-instructors" component="h2" variant="h2">For instructors</Typography>
+                        <Typography sx={{ mt: 1.5, color: 'text.secondary', maxWidth: '52ch' }}>Define your course's skills and prerequisites, tag questions by skill and difficulty, and see each learner's skill states and recommendation history — not just a total score.</Typography>
+                        <Box sx={{ mt: 3, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}><Button component={Link} to="/login" variant="contained">Sign in to teach</Button></Box>
                     </Box>
                 </Box>
             </Box>

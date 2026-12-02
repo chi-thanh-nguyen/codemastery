@@ -63,17 +63,6 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
     const [outlineOpen, setOutlineOpen] = useState(false);
     const [warningsDismissed,setWarningsDismissed]=useState(false);
     const reader=useRef<HTMLElement>(null);
-    const actions=useRef<HTMLElement>(null);
-    const [bar,setBar]=useState({left:0,width:0,height:0});
-    const production=!!liveContent;
-    // Reserve the recovery bar's height before paint; also observe later wrapping/font changes.
-    useLayoutEffect(()=>{
-        if(!production)return;
-        const el=reader.current; if(!el)return;
-        const measure=()=>{const r=el.getBoundingClientRect();setBar({left:r.left,width:r.width,height:actions.current?.getBoundingClientRect().height??0});};
-        measure();const observer=new ResizeObserver(measure);observer.observe(el);if(actions.current)observer.observe(actions.current);window.addEventListener('resize',measure);
-        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
-    },[production,completion,completionError]);
     const done = lesson.progress !== 'not-started';
     const completionStatus=useRef<HTMLElement>(null), restoreCompletionFocus=useRef(false);
     useEffect(()=>{
@@ -98,12 +87,13 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
             <MaterialList materials={lesson.materials??[]} onDownload={onDownload} />
         </Box>}
-        {reportAction}
+        {reportAction && <Box sx={{ justifySelf: 'start' }}>{reportAction}</Box>}
     </Box>;
-    return <Page aside={aside} asideLabel="Lesson details" stickyAside>
+    // The reader is centred in its track; the stacked aside (< 1200 px) shares the reader's edges.
+    return <Page aside={aside} asideLabel="Lesson details" stickyAside stackedAsideMaxWidth={presentationTokens.readingWidth}>
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
             {wide && <Box sx={{ position: 'sticky', top: 104, maxHeight: 'calc(100dvh - 140px)', overflowY: 'auto', pr: 1 }}>{outline}</Box>}
-            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720, overflowWrap:'anywhere', pb:production?`${bar.height+48}px`:12 }}>
+            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, width: '100%', maxWidth: presentationTokens.readingWidth, mx: 'auto', overflowWrap:'anywhere' }}>
                 <PageHeader title={lesson.title} titleId="lesson-title" back={back}
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
@@ -136,8 +126,10 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     </Typography>
                 </Box>}
                 {discussion && <Box sx={{ mt: 6 }}>{discussion}</Box>}
-                <Box ref={actions} role="region" aria-label="Lesson actions" sx={{
-                    ...(production?{position:'fixed',left:bar.left,width:bar.width,boxSizing:'border-box',visibility:bar.width?'visible':'hidden'}:{position:'sticky'}), bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, maxWidth: 720, bgcolor: roles.bg.raised, borderRadius: `${completion==='error'?radius.md:radius.pill}px`,
+                {/* Sticky inside the reader: it floats over the reading while the reader scrolls and settles at the
+                    reader's end, so it never covers the stacked aside and needs no reserved clearance. */}
+                <Box role="region" aria-label="Lesson actions" sx={{
+                    position: 'sticky', bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, bgcolor: roles.bg.raised, borderRadius: `${completion==='error'?radius.md:radius.pill}px`,
                     boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}`, p: 1, display: 'grid', gap: 1
                 }}>
                     {completion === 'error' && <Box sx={{ px:1, display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'center', gap:1 }}>

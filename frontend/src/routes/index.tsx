@@ -294,12 +294,12 @@ function CourseAssessmentsTab() {
 function CourseQuizEditor() {
     const { quizId } = useParams();
     const { courseId, skills } = useCourseEditorContext()!;
-    return <Page width="reading"><QuizEditor key={`${courseId}:${quizId}`} courseId={courseId} quizId={quizId!} skills={skills} /></Page>;
+    return <Page width="form"><QuizEditor key={`${courseId}:${quizId}`} courseId={courseId} quizId={quizId!} skills={skills} /></Page>;
 }
 function CourseAssignmentEditor() {
     const { assignmentId } = useParams();
     const { courseId, course } = useCourseEditorContext()!;
-    return <Page width="reading"><CourseRefreshAlert course={course} /><AssignmentEditor key={`${courseId}:${assignmentId}`} courseId={courseId} assignmentId={assignmentId!} courseContext={course} /></Page>;
+    return <Page width="form"><CourseRefreshAlert course={course} /><AssignmentEditor key={`${courseId}:${assignmentId}`} courseId={courseId} assignmentId={assignmentId!} courseContext={course} /></Page>;
 }
 
 function CourseLearnerDetail() {

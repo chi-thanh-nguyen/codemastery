@@ -132,7 +132,7 @@ export function CreateCoursePage() {
         }
     }
 
-    return <Page width="reading">
+    return <Page width="form">
         <PageHeader title="Create course" back={{ label: 'Teaching', href: '/teach', onClick: goBack }} />
         {alert?.kind === 'unknown' && <Alert severity="warning" sx={{ mb: 3 }}
             action={<Button size="small" variant="text" onClick={goBack}>Go to Teaching</Button>}>

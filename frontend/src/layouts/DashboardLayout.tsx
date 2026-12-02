@@ -142,18 +142,33 @@ export interface PageProps {
     width?: 'wide' | 'reading' | 'form';
     /** Keep the aside content in view while a long main column scrolls (>= 1200 px). */
     stickyAside?: boolean;
+    /**
+     * Below 1200 px the aside stacks after the content. A page whose content is a centred column narrower than
+     * the canvas (the Lesson reader) passes that column's width so the stacked aside shares its edges.
+     */
+    stackedAsideMaxWidth?: number;
 }
 
+/** Horizontal page padding in px per breakpoint (`presentationTokens.pagePadding` in 8 px units). */
+const PAGE_PADDING_PX = Object.fromEntries(Object.entries(presentationTokens.pagePadding).map(([key, units]) => [key, units * 8])) as Record<keyof typeof presentationTokens.pagePadding, number>;
+
 /** Page body with the standard padding rhythm and an optional contextual aside. */
-export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = false }: PageProps) {
-    const maxWidth = width === 'reading' ? 960 : width === 'form' ? 760 : presentationTokens.contentMax;
+export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = false, stackedAsideMaxWidth }: PageProps) {
+    const maxWidth = width === 'reading' ? presentationTokens.narrowWidth : width === 'form' ? presentationTokens.formWidth : presentationTokens.contentMax;
     const padding = { px: presentationTokens.pagePadding, pt: { xs: 3, md: 5 }, pb: { xs: 4, md: 6 } };
+    // The padded box is capped at the column width plus that breakpoint's padding, so the content is exactly the
+    // column width at every breakpoint and children that fill it stay centred with the header.
+    const paddedMax = Object.fromEntries(Object.entries(PAGE_PADDING_PX).map(([key, px]) => [key, maxWidth + px * 2]));
     return <Box sx={{ flex: 1, display: 'grid', alignItems: 'stretch',
+        // Stacked (< 1200 px), rows keep their content height: stretching them on a short page opened a gap above
+        // the aside and padded the aside with empty fill. From 1200 px the single row fills the canvas height.
+        alignContent: aside ? { xs: 'start', lg: 'stretch' } : undefined,
         gridTemplateColumns: aside ? { xs: 'minmax(0, 1fr)', lg: `minmax(0, 1fr) ${presentationTokens.asideWidth}px`, xl: `minmax(0, 1fr) ${presentationTokens.asideWidthWide}px` } : 'minmax(0, 1fr)' }}>
-        <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : maxWidth + 80, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
+        <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : paddedMax, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
             ...(aside && width !== 'wide' ? { '& > *': { maxWidth } } : {}) }}>{children}</Box>
         {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box',
             px: { xs: 2, sm: 3 }, py: { xs: 3, lg: 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
+            ...(stackedAsideMaxWidth ? { justifySelf: { xs: 'center', lg: 'stretch' }, width: { xs: `calc(100% - ${PAGE_PADDING_PX.xs * 2}px)`, sm: `calc(100% - ${PAGE_PADDING_PX.sm * 2}px)`, md: `calc(100% - ${PAGE_PADDING_PX.md * 2}px)`, lg: 'auto' }, maxWidth: { xs: stackedAsideMaxWidth, lg: 'none' } } : {}),
             borderRadius: { xs: `${radius.lg}px`, lg: 0 } }}>
             {stickyAside ? <Box sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 } }}>{aside}</Box> : aside}
         </Box>}

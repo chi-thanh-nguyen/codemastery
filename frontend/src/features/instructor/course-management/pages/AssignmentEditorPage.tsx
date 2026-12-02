@@ -521,7 +521,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
 
     const status = editor.busy ? 'Saving…' : notice ?? (dirty ? 'Unsaved changes' : null);
 
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 860 }}>
+    // The route's Form page sets the width (DESIGN.md › Layout › Width policy), as for the quiz editor.
+    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         <PageHeader
             title={creating ? 'New assignment' : assignment?.title ?? 'Assignment'}
             back={{ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) }}

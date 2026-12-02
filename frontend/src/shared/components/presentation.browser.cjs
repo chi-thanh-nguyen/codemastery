@@ -12,6 +12,7 @@
 // Usage (from frontend/):
 //   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
 //   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
+//   npm run test:browser -- --layout [--case <substring>]   # width policy and spatial-balance geometry
 //   npm run test:browser                          # builds, serves on a free 127.0.0.1 port, Chromium
 //   npm run test:browser -- --engine all          # chromium, webkit and firefox in turn
 //   npm run test:browser -- --url http://127.0.0.1:4173/ --out /tmp/evidence --engine webkit
@@ -276,7 +277,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -2429,6 +2430,108 @@ async function runFE17Engine(playwright, engine, baseUrl) {
 }
 
 // FE22-IR-04/05: real text geometry and hit targets in the production shell.
+/**
+ * Width policy and spatial balance (DESIGN.md › Layout › Width policy), measured from rendered rectangles:
+ * the Reader column is centred in its track and the stacked aside shares its edges; the lesson action bar
+ * settles inside the reader and never covers the stacked aside; stacked rows keep their content height on a
+ * short page; a form page's header and form share edges and are centred; the landing sections share the hero's
+ * content edges and columns. Preview screens and static production routes only, with controlled responses.
+ */
+async function runLayoutEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend (see e2e/)', 'Physical devices', 'Screen readers'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    const near = (a, b, label, tolerance = 1) => assert(Math.abs(a - b) <= tolerance, `${label}: ${a} vs ${b}`);
+    const run = async (name, viewport, scheme, body, { restore = true } = {}) => {
+        if (flag('case') && !name.includes(flag('case'))) return;
+        const context = await browser.newContext({ viewport, colorScheme: scheme, reducedMotion: 'reduce' });
+        try {
+            const api = createApi(); api.state.restore = restore;
+            await context.route((u) => new URL(u).pathname.startsWith('/api/'), api.handle);
+            const page = await context.newPage(); page.setDefaultTimeout(8000);
+            page.on('pageerror', (error) => result.pageErrors.push({ name, error: String(error) }));
+            const measured = await body(page);
+            await page.screenshot({ path: path.join(dir, `layout-${name.replace(/[^a-z0-9]+/gi, '-')}.png`), fullPage: true });
+            result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+        } catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`); }
+        finally { await context.close(); }
+    };
+    const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    /** Reader, its track (the grid column it sits in), the aside, the action bar and the aside's controls. */
+    const reader = (page) => page.evaluate(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height }; };
+        const article = document.querySelector('main article'), grid = article.parentElement, aside = document.querySelector('main aside');
+        const style = getComputedStyle(grid), columns = style.gridTemplateColumns.split(' ').map(parseFloat), g = grid.getBoundingClientRect();
+        const trackLeft = columns.length > 1 ? g.left + columns[0] + parseFloat(style.columnGap) : g.left;
+        const asideStyle = getComputedStyle(aside), last = aside.lastElementChild.getBoundingClientRect();
+        return { article: box(article), track: { left: trackLeft, right: g.right }, aside: box(aside), asideContentBottom: last.bottom + scrollY + parseFloat(asideStyle.paddingBottom) };
+    });
+    for (const [width, scheme] of [[360, 'light'], [768, 'dark'], [1024, 'light'], [1199, 'dark'], [1200, 'light'], [1440, 'dark'], [1535, 'light'], [1536, 'light']]) {
+        await run(`reader column and aside ${width}px ${scheme}`, { width, height: 800 }, scheme, async (page) => {
+            await open(page, '/preview?screen=lesson');
+            const m = await reader(page);
+            assert(m.article.right - m.article.left <= 720.5, `reader width ${m.article.right - m.article.left}`);
+            near(m.article.left - m.track.left, m.track.right - m.article.right, 'reader centred in its track');
+            if (width < 1200) { near(m.aside.left, m.article.left, 'stacked aside left edge'); near(m.aside.right, m.article.right, 'stacked aside right edge'); assert(m.aside.top > m.article.bottom, 'aside stacks after the reader'); }
+            else assert(m.aside.left >= m.article.right, 'aside is a right column');
+            // At the end of the document the bar has settled inside the reader and covers nothing in the aside.
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            const end = await page.evaluate(() => {
+                const bar = document.querySelector('[aria-label="Lesson actions"]'), b = bar.getBoundingClientRect(), a = document.querySelector('main article').getBoundingClientRect(), s = document.querySelector('main aside').getBoundingClientRect();
+                const covered = [...document.querySelectorAll('main aside a, main aside button')].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.top >= 0 && r.bottom <= innerHeight)
+                    .filter((r) => bar.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))).length;
+                return { inside: b.top >= a.top - 0.5 && b.bottom <= a.bottom + 0.5, overAside: b.bottom > s.top + 0.5 && b.right > s.left && b.left < s.right && b.top < s.bottom, covered };
+            });
+            assert(end.inside, 'the action bar settles inside the reader'); assert(!end.overAside, 'the action bar does not overlap the aside'); assert.equal(end.covered, 0, 'aside controls covered by the bar');
+            return { ...m, end };
+        });
+    }
+    for (const width of [768, 1024]) {
+        await run(`stacked rows keep content height ${width}px`, { width, height: 4200 }, 'light', async (page) => {
+            await open(page, '/preview?screen=lesson');
+            const m = await reader(page);
+            // Short page on a tall viewport: the aside follows the reader by the page's bottom padding, and the aside
+            // ends at its own content instead of stretching to the canvas.
+            assert(m.aside.top - m.article.bottom <= 64, `gap above the stacked aside ${m.aside.top - m.article.bottom}`);
+            near(m.aside.bottom, m.asideContentBottom, 'stacked aside height follows its content');
+            return m;
+        });
+    }
+    for (const [width, route] of [[900, '/preview?screen=quiz'], [1024, '/preview?screen=quiz'], [1440, '/preview?screen=quiz'], [1024, '/profile'], [1440, '/profile']]) {
+        await run(`form column ${route} ${width}px`, { width, height: 900 }, 'light', async (page) => {
+            await open(page, route);
+            const m = await page.evaluate(() => {
+                const header = document.querySelector('main header'), form = header.nextElementSibling, main = document.querySelector('main');
+                const h = header.getBoundingClientRect(), f = form.getBoundingClientRect(), c = main.getBoundingClientRect();
+                return { header: { left: h.left, right: h.right }, form: { left: f.left, right: f.right }, main: { left: c.left, right: c.right } };
+            });
+            near(m.form.right - m.form.left, 720, 'form column width');
+            near(m.header.left, m.form.left, 'header and form left edges'); near(m.header.right, m.form.right, 'header and form right edges');
+            near(m.header.left - m.main.left, m.main.right - m.header.right, 'form column centred in the canvas');
+            return m;
+        });
+    }
+    for (const width of [1024, 1440]) {
+        await run(`landing sections share hero edges ${width}px`, { width, height: 900 }, 'light', async (page) => {
+            await page.goto(new URL('/', baseUrl).href); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready);
+            const m = await page.evaluate(() => {
+                const r = (el) => el.getBoundingClientRect();
+                const hero = r(document.getElementById('landing-title')), steps = r([...document.querySelectorAll('h2')].find((h) => h.textContent === 'How a course works'));
+                const instructors = r(document.getElementById('landing-instructors')), map = r(document.querySelector('[aria-labelledby="landing-title"]').children[1]);
+                return { hero: hero.left, steps: steps.left, stepsTop: steps.top, instructors: instructors.left, instructorsTop: instructors.top, map: map.left };
+            });
+            near(m.steps, m.hero, 'steps heading shares the hero headline edge');
+            if (width >= 1200) { near(m.instructors, m.map, 'For instructors shares the example map edge'); near(m.instructorsTop, m.stepsTop, 'section headings share a baseline row', 2); }
+            else { near(m.instructors, m.hero, 'For instructors stacks on the same edge'); assert(m.instructorsTop > m.stepsTop, 'For instructors follows the steps'); }
+            return m;
+        }, { restore: false });
+    }
+    await browser.close();
+    return result;
+}
+
 async function runFE22TargetedEngine(playwright, engine, baseUrl) {
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
     let browser;

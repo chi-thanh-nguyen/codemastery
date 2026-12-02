@@ -234,7 +234,12 @@ export const motion = {
 /** Shell geometry. Kept under the historical export name used by layouts. */
 export const presentationTokens = {
     topBarHeight: 80, topBarHeightCompact: 64, canvasInset: 8,
-    asideWidth: 360, asideWidthWide: 400, outlineWidth: 280, readingWidth: 720, contentMax: 1440,
+    /**
+     * Width policy (DESIGN.md › Layout › Width policy): `contentMax` caps the workspace; `narrowWidth` is the
+     * single-column record page (results, history, notifications, assignment, grading); `formWidth` is the Form
+     * archetype; `readingWidth` is the Reader's column (prose inside it keeps its own 70ch measure).
+     */
+    asideWidth: 360, asideWidthWide: 400, outlineWidth: 280, readingWidth: 720, formWidth: 720, narrowWidth: 960, contentMax: 1440,
     drawerWidth: 304, reachWidth: 88, reachHeight: 14,
     /**
      * Logo mark height in the top bars (64 px bar below 600 px, 80 px from 600 px); the wordmark is
