@@ -171,8 +171,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * recommendation-created event of one run commit or roll back with the caller's unit, the event
  * reaches an after-commit subscriber only after commit, a failing subscriber cannot undo the
  * committed history, and de-duplication and the strictly-later clock hold across committed runs.
- * Quiz listener orchestration (AD13) and history reads (AD16) have dedicated cases below; these
- * cases read committed history with SQL as those callers would.
+ * History reads (AD16) have dedicated cases below; these cases read committed history with SQL
+ * as those callers would.
  *
  * <p>AD11 practice recommendation (ADR013 §§19.3, 19.4, 19.8 B8-P01–P09): the production
  * {@code GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation} through the security
