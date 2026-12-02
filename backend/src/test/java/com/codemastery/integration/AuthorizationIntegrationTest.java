@@ -2481,6 +2481,16 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
      */
     @Nested
     class AuditLogReadEndpoint {
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager auditTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(auditTransactions); }
+
+        @Test void acquisitionCannotPreemptAuditRoleAdmission() throws Exception {
+            String auth="Bearer "+sessionToken(insertUser("learner","active"));
+            rejectExplicitAdminTransactions(auditTransactions);
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control","no-store"));
+        }
 
         private static final String PATH = "/api/admin/audit-logs";
         private final List<UUID> actors = new ArrayList<>();
@@ -2995,6 +3005,16 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("DELETE FROM lessons WHERE id=?",lesson);jdbc.update("DELETE FROM chapters WHERE id=?",chapter);jdbc.update("DELETE FROM courses WHERE id=?",course);
         }
     }
+    private void rejectExplicitAdminTransactions(org.springframework.transaction.PlatformTransactionManager manager) {
+        doAnswer(call -> {
+            org.springframework.transaction.TransactionDefinition definition=call.getArgument(0);
+            if (definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED && !definition.isReadOnly()
+                    || definition.getIsolationLevel()==org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ)
+                throw new org.springframework.transaction.CannotCreateTransactionException("Sensitive acquisition failure");
+            return call.callRealMethod();
+        }).when(manager).getTransaction(any(org.springframework.transaction.TransactionDefinition.class));
+    }
+
     @Nested
     class AdminUserEndpoints {
         private static final String PATH="/api/admin/users";
@@ -3321,6 +3341,19 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     /** CT12.rest IN20 authorization, stage order, representation and cache policy. */
     @Nested
     class AdminCourseEndpoints {
+
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager courseTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(courseTransactions); }
+
+        @Test void acquisitionCannotPreemptCourseRoleAdmission() throws Exception {
+            String auth=bearer(owner);
+            rejectExplicitAdminTransactions(courseTransactions);
+            mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isForbidden())
+                    .andExpect(header().string("Cache-Control","no-store"));
+        }
+
+
         private static final String PATH = "/api/admin/courses";
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
         com.codemastery.modules.admin.application.service.AdminCourseService adminCourses;
@@ -3528,6 +3561,31 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     /** IN21 B7-O12 uses the real Security/MVC stack and persisted reports. */
     @Nested
     class ContentModerationEndpoints {
+
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        org.springframework.transaction.PlatformTransactionManager moderationTransactions;
+        @AfterEach void restoreTransactionManager() { org.mockito.Mockito.reset(moderationTransactions); }
+
+        @Test void acquisitionCannotPreemptModerationRoleLookupOrDecisionBody() throws Exception {
+            String administrator=bearer(admin),instructor=bearer(owner);
+            rejectExplicitAdminTransactions(moderationTransactions);
+            mvc.perform(put(path(report)).header("Authorization",administrator).contentType("application/json").content("invalid"))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"));
+            mvc.perform(put(path(UUID.randomUUID())).header("Authorization",administrator).contentType("application/json").content(HIDE))
+                    .andExpect(status().isNotFound());
+            mvc.perform(put(path(report)).header("Authorization",instructor).contentType("application/json").content(HIDE))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(PATH).header("Authorization",instructor)).andExpect(status().isForbidden());
+            var response=mvc.perform(put(path(report)).header("Authorization",administrator).contentType("application/json").content(HIDE))
+                    .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
+                    .andReturn().getResponse();
+            assertFalse(response.getContentAsString().contains("Sensitive"));
+            assertEquals("open",jdbc.queryForObject("SELECT status FROM content_reports WHERE id=?",String.class,report));
+            assertEquals("published",jdbc.queryForObject("SELECT publication_status FROM lessons WHERE id=?",String.class,lesson));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+        }
+
+
         private static final String PATH="/api/admin/content-reports";
         private static final String HIDE="{\"decision\":\"hide\"}";
         @org.springframework.test.context.bean.override.mockito.MockitoSpyBean

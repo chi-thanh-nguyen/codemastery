@@ -1107,6 +1107,38 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
 
     }
 
+    @Nested
+    class AdministrativeReadSnapshots {
+        @Autowired com.codemastery.modules.admin.application.service.AdminCourseService courses;
+        @Autowired com.codemastery.modules.admin.application.service.ContentModerationService moderation;
+
+        @ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({"false,2", "true,2", "false,4"})
+        void incompatibleCallersCannotWeakenEmptyReadSnapshots(boolean readOnly, int isolation) {
+            signIn(admin, Role.ADMIN);
+            var caller = new TransactionTemplate(transactionManager);
+            caller.setReadOnly(readOnly); caller.setIsolationLevel(isolation);
+            caller.executeWithoutResult(tx -> {
+                org.junit.jupiter.api.Assertions.assertAll(
+                        () -> assertThrows(IllegalStateException.class, () -> audit.search(null,null,null,null,null,null,0,20)),
+                        () -> assertThrows(IllegalStateException.class, () -> courses.list(null,null,0,20)),
+                        () -> assertThrows(IllegalStateException.class, () -> moderation.list(null,0,20)));
+            });
+            assertEquals(0,committedAuditRows(admin));
+        }
+
+        @Test void compatibleCallerSharesTheReadOnlyRepeatableReadSnapshot() {
+            signIn(admin, Role.ADMIN);
+            var caller = new TransactionTemplate(transactionManager);
+            caller.setReadOnly(true); caller.setIsolationLevel(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+            caller.executeWithoutResult(tx -> {
+                audit.search(null,null,null,null,null,null,0,20);
+                courses.list(null,null,0,20); moderation.list(null,0,20);
+            });
+            assertEquals(0,committedAuditRows(admin));
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private TransactionTemplate writable() {

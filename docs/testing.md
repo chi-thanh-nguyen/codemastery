@@ -719,6 +719,16 @@ before cleanup, including a timeout after commit. Transaction-start faults must
 preserve query/role/body admission before safe provider failures; account, session
 revocation and audit still share one READ COMMITTED unit.
 
+IN11 originating-session regression (`CT12-SESSION-2026-12-02-r1`) uses the
+production security chain and real PostgreSQL blocking PIDs: reset committed
+while a request waits on r3 must yield 401/no-store with unchanged target and no
+audit; reset waiting behind the mutation's actor lock must follow its commit.
+Cover fresh missing/revoked/expired/mismatched sessions, another valid session
+that cannot substitute, actor demotion/locking 403 precedence, no-ops and safe
+provider failure. Identity-only fixtures cannot authorize these writes. Admission
+validation and role/body decisions must survive mutation-acquisition faults;
+Admin read snapshots must refuse incompatible caller transactions.
+
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one
 read-only REPEATABLE READ physical snapshot, opened after syntax and Administrator
