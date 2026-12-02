@@ -489,6 +489,11 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void concurrentLoggingCaptureIsRebuiltAfterWorkerSettlementInIsolatedJvm() throws Exception {
+        runLoggingProbe(LoggingCapturePublicationProbe.class);
+    }
+
+    @Test
     void loggingProbeReportsOnlyAllowlistedFailureEvidence() throws Exception {
         var failure = assertThrows(AssertionError.class, () -> runLoggingProbe(LoggingProbeFailureControl.class));
         assertEquals("Isolated logging probe failed during OUTPUT_BOUNDARY (exit 1)", failure.getMessage());
@@ -500,6 +505,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     void standaloneLoggingWorkersDoNotInitializeDatabaseInfrastructure() throws Exception {
         runLoggingProbe(LoggingLifecycleProbe.class);
         runLoggingProbe(LoggingConcurrencyProbe.class);
+        runLoggingProbe(LoggingCapturePublicationProbe.class);
     }
 
     private static void runLoggingProbe(Class<?> probe) throws Exception {
@@ -552,7 +558,7 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
     private enum ProbePhase {
         SETUP, LIFECYCLE_REQUESTS, LIFECYCLE_RECONFIGURATION, LIFECYCLE_IN_FLIGHT_IO,
         LIFECYCLE_FINAL_ASSERTIONS, OUTPUT_BOUNDARY, DEFERRED_DEFAULT, DEFERRED_ECS,
-        WORKER_START, CONCURRENT_RESETS, WORKER_SHUTDOWN, CONCURRENT_ASSERTIONS, CLEANUP, PASS
+        WORKER_START, CONCURRENT_RESETS, WORKER_SHUTDOWN, CAPTURE_PUBLICATION, CONCURRENT_ASSERTIONS, CLEANUP, PASS
     }
 
     @FunctionalInterface
@@ -817,6 +823,83 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** Forces the pinned Logback COW snapshot/publication race without changing production logging. */
+    public static final class LoggingCapturePublicationProbe {
+        public static void main(String[] args) throws IOException {
+            ProbeProgress.run(args, LoggingCapturePublicationProbe::verify);
+        }
+
+        private static void verify(ProbeProgress progress) throws Exception {
+            LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+            LoggingSystem logging = LoggingSystem.get(LoggingCapturePublicationProbe.class.getClassLoader());
+            List<ILoggingEvent> events = Collections.synchronizedList(new ArrayList<>());
+            var snapshotTaken = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var reader = new java.util.concurrent.atomic.AtomicReference<Thread>();
+            try {
+                LoggingConcurrencyProbe.initialize(logging, false);
+                context.reset();
+                LoggingLifecycleProbe.captureEvents(context, events);
+                // Logback 1.5.38 caches an array, then sets fresh=true without coordinating with
+                // mutations. Pause only its reader after the real toArray snapshot is taken.
+                Object list = field(field(context.getLogger(Logger.ROOT_LOGGER_NAME), "aai"), "appenderList");
+                Field underlying = list.getClass().getDeclaredField("underlyingList");
+                underlying.setAccessible(true);
+                var original = (java.util.concurrent.CopyOnWriteArrayList<?>) underlying.get(list);
+                var controlled = new java.util.concurrent.CopyOnWriteArrayList<Object>(original) {
+                    @Override public <T> T[] toArray(T[] target) {
+                        T[] snapshot = super.toArray(target);
+                        if (Thread.currentThread() == reader.get()) {
+                            snapshotTaken.countDown();
+                            try { assertTrue(release.await(5, TimeUnit.SECONDS), "release appender snapshot"); }
+                            catch (InterruptedException failure) {
+                                Thread.currentThread().interrupt(); throw new AssertionError(failure);
+                            }
+                        }
+                        return snapshot;
+                    }
+                };
+                underlying.set(list, controlled);
+                progress.phase = ProbePhase.CAPTURE_PUBLICATION;
+                try (var worker = IntegrationTestLifecycle.boundedWorkers(Executors.newSingleThreadExecutor())) {
+                    try {
+                        var event = worker.submit(() -> {
+                            reader.set(Thread.currentThread());
+                            context.getLogger("software.amazon.awssdk.synthetic").debug("SH05 synthetic provider diagnostic");
+                        });
+                        assertTrue(snapshotTaken.await(5, TimeUnit.SECONDS), "reader took old appender snapshot");
+                        context.reset();
+                        LoggingLifecycleProbe.captureEvents(context, events);
+                        release.countDown(); event.get(5, TimeUnit.SECONDS);
+                    } finally { release.countDown(); }
+                }
+                Object[] cached = (Object[]) field(list, "ourCopy");
+                assertEquals(1, cached.length);
+                assertFalse(((ch.qos.logback.core.Appender<?>) cached[0]).isStarted());
+                assertTrue(((java.util.concurrent.atomic.AtomicBoolean) field(list, "fresh")).get());
+                assertEquals(1, controlled.size());
+                assertTrue(((ch.qos.logback.core.Appender<?>) controlled.getFirst()).isStarted());
+                context.getLogger("com.codemastery.sh05-concurrent-control").warn("stale observer control");
+                assertTrue(events.isEmpty(), "stale dispatch must discriminate a missing positive control");
+                progress.phase = ProbePhase.CONCURRENT_ASSERTIONS;
+                LoggingConcurrencyProbe.assertProtectedOutputs(context);
+                // Rebuilding must not erase a structural defect in the configured observer.
+                var replacement = context.getLogger(Logger.ROOT_LOGGER_NAME).iteratorForAppenders().next();
+                replacement.clearAllFilters();
+                var unprotected = assertThrows(AssertionError.class,
+                        () -> LoggingConcurrencyProbe.assertConcurrentResults(logging, context, events));
+                assertTrue(unprotected.getMessage().startsWith("One deny boundary per output"),
+                        "Missing pre-rebuild protection must fail before output replacement");
+                LoggingConcurrencyProbe.protectOutput(replacement);
+                LoggingConcurrencyProbe.assertConcurrentResults(logging, context, events);
+            } finally { release.countDown(); context.stop(); }
+        }
+
+        private static Object field(Object object, String name) throws ReflectiveOperationException {
+            Field field = object.getClass().getDeclaredField(name);
+            field.setAccessible(true); return field.get(object);
+        }
+    }
+
     /** Network-free child: deterministic deferred delivery plus concurrent ordinary logging. */
     public static final class LoggingConcurrencyProbe {
         public static void main(String[] args) throws Exception {
@@ -896,7 +979,9 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                         }
                     }
                 }
-                verifyConcurrentResets(context, progress);
+                verifyConcurrentResets(logging, context, progress);
+                assertTrue(console.toString(StandardCharsets.UTF_8).contains("final application control"),
+                        "Reinitialized production output must emit the final application control");
                 assertFalse(console.toString(StandardCharsets.UTF_8).contains("SH05 synthetic provider"));
                 progress.phase = ProbePhase.CLEANUP;
             } finally {
@@ -951,7 +1036,8 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
             } finally { context.stop(); }
         }
 
-        private static void verifyConcurrentResets(LoggerContext context, ProbeProgress progress) throws Exception {
+        private static void verifyConcurrentResets(LoggingSystem logging, LoggerContext context,
+                                                    ProbeProgress progress) throws Exception {
             List<ILoggingEvent> events = Collections.synchronizedList(new ArrayList<>());
             var running = new java.util.concurrent.atomic.AtomicBoolean(true);
             CountDownLatch active = new CountDownLatch(4);
@@ -989,9 +1075,27 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
                 for (var task : tasks) { task.get(5, TimeUnit.SECONDS); }
             }
             progress.phase = ProbePhase.CONCURRENT_ASSERTIONS;
+            assertConcurrentResults(logging, context, events);
+        }
+
+        private static void assertConcurrentResults(LoggingSystem logging, LoggerContext context,
+                                                     List<ILoggingEvent> events) {
+            // Inspect configured structure before rebuilding can replace it. This iterator
+            // does not use the stale dispatch cache exercised by the publication witness.
+            assertProtectedOutputs(context);
+            // Reset/attachment races may cache a stopped observer in Logback. After writer
+            // termination, rebuild actual Boot output and its observer before the final control.
+            // Keep the complete concurrent history for the confidentiality oracle below.
+            initialize(logging, true);
+            LoggingLifecycleProbe.captureEvents(context, events);
+            var console = (ch.qos.logback.core.OutputStreamAppender<?>)
+                    context.getLogger(Logger.ROOT_LOGGER_NAME).getAppender("CONSOLE");
+            assertInstanceOf(org.springframework.boot.logging.logback.StructuredLogEncoder.class, console.getEncoder(),
+                    "Final rebuilt output must preserve Boot ECS encoding");
             LoggerFactory.getLogger("com.codemastery.sh05-concurrent-control").warn("final application control");
             synchronized (events) {
-                assertTrue(events.stream().anyMatch(event -> "final application control".equals(event.getFormattedMessage())));
+                assertTrue(events.stream().anyMatch(event -> "final application control".equals(event.getFormattedMessage())),
+                        "Final application control must reach the settled observer");
                 assertTrue(events.stream().noneMatch(event -> event.getLoggerName().startsWith("software.amazon.awssdk")
                         || event.getLoggerName().startsWith("org.apache.http")), "Concurrent provider event escaped");
             }

@@ -1372,7 +1372,8 @@ SQL
 # CT17-P6-PRIVILEGES-2026-11-27-r16 AS09 submission row and
 # CT17-P6-PRIVILEGES-2026-11-27-r17 IN06 discussion/report rows and
 # CT17-P6-PRIVILEGES-2026-11-28-r18 AD16 current-guidance history reads and
-# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes
+# CT17-P6-PRIVILEGES-2026-11-29-r19 AD08 settings writes and
+# CT17-P6-PRIVILEGES-2026-12-02-r20 IN11 user administration
 # (all within the ADR012 §19.2 ceiling):
 # the complete runtime privilege matrix for the reviewed V001-V009 schema. Every relation in schema
 # public must be listed, and its reviewed columns are pinned, so a later migration
@@ -1381,7 +1382,7 @@ SQL
 # Fields: relation, table privileges, column privileges (PRIV(col,...) joined by
 # '+'), reviewed columns ('*' = Flyway-managed, not pinned); '-' means none.
 RUNTIME_PRIVILEGE_MATRIX='
-users                    SELECT,INSERT  UPDATE(password_hash)                    id,email,password_hash,display_name,role,account_status
+users                    SELECT,INSERT  UPDATE(password_hash,role,account_status)                    id,email,password_hash,display_name,role,account_status
 courses                  SELECT,INSERT  UPDATE(id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings) id,instructor_id,title,description,prerequisite_description,publication_status,adaptive_enabled,adaptive_settings
 chapters                 SELECT,INSERT  UPDATE(title,position)                   id,course_id,title,position
 lessons                  SELECT,INSERT  UPDATE(title,content_markdown,position,publication_status) id,chapter_id,title,content_markdown,position,publication_status
@@ -1622,10 +1623,10 @@ verify_runtime_privileges() {  # present (before migration) | complete (after mi
     || fail "Could not verify runtime privileges against the approved matrix; ingress remains closed."
   if [[ -n "${violations}" ]]; then
     printf '%s\n' "${violations}" | head -n 25 | sed 's/^/  violation: /' >&2
-    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows); reconcile explicitly. Ingress remains closed."
+    fail "Runtime database privileges or objects differ from the CT17-P6 runtime matrix (r1 plus the r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows); reconcile explicitly. Ingress remains closed."
   fi
   if [[ "${mode}" == "complete" ]]; then
-    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance and r19 settings rows) verified (every public relation reviewed)"
+    DB_GRANTS_RESULT="exact CT17-P6 runtime matrix (r1 plus r2 AU07, r3 refresh-session, r4 progress/resume, r5 skill-graph, r6 question-bank, r7 quiz-composition, r8 mastery/history-write, r10 audit-log, r11 mastery-skip, r12 authoring, r13 notifications, r14 material, r15 timed-attempt, r16 submission, r17 Interaction, r18 guidance, r19 settings and r20 user-administration rows) verified (every public relation reviewed)"
   fi
   log "  ok: runtime privileges equal the approved matrix (${mode} schema)"
 }
@@ -1656,8 +1657,11 @@ ROLLBACK;
 SQL
   expect_denied  "runtime role reading Flyway history" 42501 "${app}" "${app_pw}" <<<'SELECT 1 FROM public.flyway_schema_history LIMIT 1;'
   # Behavioral probes complement the exact ACL comparison below; none touches a row.
-  expect_denied  "runtime role changing account roles" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
-  expect_denied  "runtime role changing account email or status" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email, account_status = account_status WHERE false;'
+  expect_allowed "runtime role changing account roles" "${app}" "${app_pw}" <<<'UPDATE public.users SET role = role WHERE false;'
+  expect_allowed "runtime role changing account status" "${app}" "${app_pw}" <<<'UPDATE public.users SET account_status = account_status WHERE false;'
+  expect_denied "runtime role changing account email" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET email = email WHERE false;'
+  expect_denied "runtime role changing account display name" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET display_name = display_name WHERE false;'
+  expect_denied "runtime role changing account id" 42501 "${app}" "${app_pw}" <<<'UPDATE public.users SET id = id WHERE false;'
   expect_denied  "runtime role rewriting reset-capability expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.password_reset_tokens SET expires_at = expires_at WHERE false;'
   expect_denied  "runtime role extending refresh-session lifetime" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_sessions SET expires_at = expires_at, user_id = user_id WHERE false;'
   expect_denied  "runtime role rewriting refresh-token digests or expiry" 42501 "${app}" "${app_pw}" <<<'UPDATE public.refresh_tokens SET token_digest = token_digest, expires_at = expires_at WHERE false;'

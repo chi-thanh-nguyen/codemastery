@@ -58,9 +58,9 @@ publication and deployment are separate states.
 | Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
 | Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; remaining FE09 guidance/practice composition. |
-| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Adaptive Home; comparative evaluation and operational-risk acceptance. |
+| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | FE33 protected integration; comparative evaluation and operational-risk acceptance. |
 | Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, Course hiding, moderation, transactional audit and platform metrics reporting | User administration; timely notification delivery and pool-capacity qualification. |
-| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home currently lists active courses. |
+| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Course/report routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home adds progress, resume and recommendation composition in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330), pending protected integration and independent acceptance. |
 | Data and storage | Flyway V001–V009, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
 [OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
@@ -229,6 +229,9 @@ regressions, runtime privileges and the author audit ([PR #297](https://github.c
 For Instructor insights it assisted main integration, production routes, runtime
 decoding, request ownership, shared-graph integration, regressions and author audit
 ([PR #324](https://github.com/chi-thanh-nguyen/codemastery/pull/324)).
+For Administrator user management it assisted Auth/Admin implementation, runtime
+privileges, PostgreSQL/session regressions and author audit
+([PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)).
 For notification subscriptions it assisted main integration, caller/subscriber
 guards, PostgreSQL transaction/concurrency tests, documentation and author audit
 ([PR #320](https://github.com/chi-thanh-nguyen/codemastery/pull/320)); the contributor
