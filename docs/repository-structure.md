@@ -1766,8 +1766,8 @@ exactly two files:
 
 | File | Responsibility |
 | --- | --- |
-| `.github/workflows/ci-e2e.yml` | The E2E job: locked installs, pinned browsers, lifecycle tests, the five-project suite against the run's own disposable stack, an `always()` recovery step and an informational summary |
-| `e2e/fixtures/ci-evidence.mjs` | Writes that summary from an allowlist of facts (pinned versions, per-project counts, titles and skip reasons of non-passing tests, run ID, inventory state, image IDs, resource outcomes) and copies no error output, trace, report or log |
+| `.github/workflows/ci-e2e.yml` | Inventory/regression planning, isolated browser-engine jobs covering five projects with owned recovery, and the sole required `E2E` aggregate |
+| `e2e/fixtures/ci-evidence.mjs` | Writes an informational summary from allowed version, execution and ownership facts; distinguishes discovery/unavailable/partial execution and copies no error output, trace, report or log |
 
 The Leader's 2 December 2026 CI E2E performance instruction additionally authorizes
 `e2e/fixtures/ci-partitions.mjs` (lifecycle-owned discovery, engine partition plan,
@@ -1777,10 +1777,11 @@ subtree under [CT34.ci r2](decisions/verification-and-evaluation.md#adr008-ct34c
 no new directory, dependency or independent acceptance is introduced.
 
 The existing `/.github/workflows/` (@chi-thanh-nguyen) and `/e2e/` (@heizseung and
-@chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The eight existing
-jobs, their names and the `main-quality-gates` ruleset are unchanged; `E2E` is not a
-required check. No new action, action version, dependency, secret, permission or
-artifact upload is introduced: the workflow reuses `actions/checkout@v7` and
+@chi-thanh-nguyen) CODEOWNERS rules cover them and are unchanged. The original
+addition changed no required checks or permissions. CT34.ci r2 preserves the current
+required `E2E` identity and ruleset; only its aggregate adds `actions: read` to verify
+individual job outcomes. No new action, action version, dependency, secret or artifact
+upload is introduced: the workflow reuses `actions/checkout@v7` and
 `actions/setup-node@v7`. The immutable canonical tree remains unchanged; this is an
 explicit addition, not a reinterpretation of its original inventory.
 

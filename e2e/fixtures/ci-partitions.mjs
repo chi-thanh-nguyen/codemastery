@@ -2,12 +2,14 @@
 // the plan exports only browser engines and a digest of lifecycle-owned discovery.
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ENGINES = ['chromium', 'firefox', 'webkit'];
+// CT34's minimum browser/device coverage; additional projects remain dynamic.
+const REQUIRED_PROJECTS = ['chromium-desktop', 'chromium-mobile', 'firefox-desktop', 'webkit-desktop', 'webkit-mobile'];
 class QualificationError extends Error {}
 const fail = message => { throw new QualificationError(message); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -26,13 +28,16 @@ export function testRows(report) {
         fail('Missing discovery/report or run-level errors');
     const rows = [], seen = new Set();
     const visit = (suite, trail) => {
-        for (const spec of suite.specs ?? []) for (const test of spec.tests ?? []) {
-            if (!spec.file || typeof spec.title !== 'string' || !spec.title || !test.projectName)
-                fail('Malformed test identity');
-            const key = JSON.stringify([test.projectName, spec.file, ...trail, spec.title]);
-            if (seen.has(key)) fail('Duplicate test identity');
-            seen.add(key);
-            rows.push({ key, project: test.projectName, test });
+        for (const spec of suite.specs ?? []) {
+            if (!Array.isArray(spec.tests) || !spec.tests.length) fail('Malformed or empty test specification');
+            for (const test of spec.tests) {
+                if (!spec.file || typeof spec.title !== 'string' || !spec.title || !test.projectName)
+                    fail('Malformed test identity');
+                const key = JSON.stringify([test.projectName, spec.file, ...trail, spec.title]);
+                if (seen.has(key)) fail('Duplicate test identity');
+                seen.add(key);
+                rows.push({ key, project: test.projectName, test });
+            }
         }
         for (const child of suite.suites ?? []) visit(child, [...trail, child.title]);
     };
@@ -49,6 +54,7 @@ export function inventory(report) {
     const projects = configured.map(p => p.name).sort(compareText);
     if (new Set(projects).size !== projects.length) fail('Duplicate project');
     projects.forEach(engineOf);
+    if (REQUIRED_PROJECTS.some(name => !projects.includes(name))) fail('Missing mandatory browser/device project');
     const rows = testRows(report);
     if (!same([...new Set(rows.map(r => r.project))].sort(compareText), projects))
         fail('Every configured project must have a nonempty inventory');
@@ -67,8 +73,8 @@ export function partitionPlan(found) {
     return { matrix: { engine }, inventory: digest(found) };
 }
 
-/** The native matrix result covers every expansion; fail-fast is disabled in the workflow. */
-export function aggregate(needs) {
+/** Also require GitHub's job records: a matrix wrapper can conceal an unacquired/cancelled leg. */
+export function aggregate(needs, pages, context) {
     if (!needs || !same(Object.keys(needs).sort(compareText), ['browsers', 'plan'])
         || needs.plan?.result !== 'success' || needs.browsers?.result !== 'success')
         fail('Every prerequisite and browser partition must succeed');
@@ -76,8 +82,29 @@ export function aggregate(needs) {
     if (!/^[a-f0-9]{64}$/.test(output?.inventory ?? '')) fail('Missing inventory identity');
     const matrix = JSON.parse(output.matrix ?? 'null');
     if (!matrix || !same(Object.keys(matrix), ['engine']) || !Array.isArray(matrix.engine)
-        || !matrix.engine.length || new Set(matrix.engine).size !== matrix.engine.length
-        || matrix.engine.some(e => !ENGINES.includes(e))) fail('Missing or invalid partition plan');
+        || !same([...matrix.engine].sort(compareText), ENGINES)) fail('Missing or invalid partition plan');
+    if (!context || !/^[a-f0-9]{40}$/.test(context.sha ?? '')
+        || !/^[1-9][0-9]*$/.test(context.run ?? '') || !/^[1-9][0-9]*$/.test(context.attempt ?? '')
+        || !Array.isArray(pages) || !pages.length) fail('Missing GitHub job evidence');
+    const jobs = [];
+    for (const page of pages) {
+        if (!Array.isArray(page?.jobs) || !Number.isSafeInteger(page.total_count) || page.total_count < 1)
+            fail('Malformed GitHub job listing');
+        jobs.push(...page.jobs);
+    }
+    if (pages.some(page => page.total_count !== jobs.length)
+        || jobs.some(job => !Number.isSafeInteger(job?.id) || job.id < 1
+            || String(job.run_id) !== context.run || String(job.run_attempt) !== context.attempt
+            || job.head_sha !== context.sha)
+        || new Set(jobs.map(job => job.id)).size !== jobs.length) fail('Incomplete or unrelated GitHub job listing');
+    const expected = ['E2E inventory and infrastructure', ...matrix.engine.map(engine => `E2E browser (${engine})`)];
+    for (const name of expected) {
+        const named = jobs.filter(job => job.name === name);
+        if (named.length !== 1 || named[0].status !== 'completed' || named[0].conclusion !== 'success')
+            fail('Every planned GitHub job must have one completed successful evaluation');
+    }
+    if (jobs.some(job => job.name?.startsWith('E2E browser (') && !expected.includes(job.name)))
+        fail('Unexpected browser partition');
 }
 
 export function qualify(snapshot, report, record, context) {
@@ -144,16 +171,34 @@ function inspect(e2e) {
     if (inspected.earlierIdentityRecords?.length) fail('Unresolved earlier checkout identity');
     return inspected.record;
 }
-function discover(e2e) {
+export async function discover(e2e) {
     const env = { ...process.env };
     for (const key of ['E2E_BASE_URL', 'E2E_API_URL', 'E2E_USERNAME', 'E2E_PASSWORD', 'E2E_BACKEND_IMAGE', 'E2E_POSTGRES_IMAGE']) delete env[key];
     // --list does not run globalSetup. Match its non-secret feature flags so describe-level
     // skip declarations represent the disposable fixture, without starting a stack.
     Object.assign(env, { E2E_STACK: 'disposable', E2E_MATERIAL_FILES: '1', E2E_WORKERS: '1',
         E2E_QUIZ_AUTO_SUBMIT_ENABLED: 'true', PLAYWRIGHT_JSON_OUTPUT_FILE: join(e2e, 'test-results/results.json') });
-    const child = spawnSync('/usr/bin/python3', ['fixtures/lifecycle.py', 'run', '--', join(e2e, 'node_modules/.bin/playwright'),
-        'test', '--list', '--reporter=json'], { cwd: e2e, env, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 });
-    if (child.status !== 0) fail('Lifecycle-owned discovery failed');
+    // Keep the event loop available to forward runner cancellation to the real owner.
+    // Wait for its finalizer before returning; never print private child diagnostics.
+    const child = spawn('/usr/bin/python3', ['fixtures/lifecycle.py', 'run', '--', join(e2e, 'node_modules/.bin/playwright'),
+        'test', '--list', '--reporter=json'], { cwd: e2e, env, stdio: 'ignore' });
+    let interrupted = false;
+    const forward = signal => { interrupted = true; child.kill(signal); };
+    const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
+        const handler = () => forward(signal);
+        process.on(signal, handler);
+        return [signal, handler];
+    });
+    let status;
+    try {
+        status = await new Promise((done, reject) => {
+            child.once('error', reject);
+            child.once('close', done);
+        });
+    } finally {
+        for (const [signal, handler] of handlers) process.removeListener(signal, handler);
+    }
+    if (status !== 0 || interrupted) fail('Lifecycle-owned discovery failed or was interrupted');
     const record = inspect(e2e);
     if (!record?.runId || record.state !== 'complete'
         || !same(record.command?.slice(1), ['test', '--list', '--reporter=json']))
@@ -164,10 +209,14 @@ function discover(e2e) {
 async function main() {
     const [command, snapshotFile] = process.argv.slice(2);
     const e2e = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-    if (command === 'gate') { aggregate(JSON.parse(process.env.E2E_NEEDS ?? 'null')); return; }
+    if (command === 'gate') {
+        aggregate(JSON.parse(process.env.E2E_NEEDS ?? 'null'), read(snapshotFile), {
+            sha: process.env.E2E_JOB_SOURCE_SHA, run: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT });
+        return;
+    }
     const context = contextAt(e2e);
     if (command === 'plan' || command === 'discover') {
-        const { found, discoveryRunId } = discover(e2e), plan = partitionPlan(found);
+        const { found, discoveryRunId } = await discover(e2e), plan = partitionPlan(found);
         console.log(`Discovered ${found.tests.length} executions across ${found.projects.length} projects (${plan.matrix.engine.length} engine partitions).`);
         if (command === 'plan') {
             if (!process.env.GITHUB_OUTPUT) fail('GITHUB_OUTPUT is required');

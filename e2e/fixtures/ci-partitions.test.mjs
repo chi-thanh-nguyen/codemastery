@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { aggregate, digest, engineOf, inventory, partitionPlan, qualify, testRows } from './ci-partitions.mjs';
+import { evidenceSummary } from './ci-evidence.mjs';
 
 const copy = value => structuredClone(value);
 function discovery(projects = ['chromium-desktop', 'firefox-desktop', 'webkit-desktop', 'chromium-mobile', 'webkit-mobile']) {
@@ -28,9 +32,14 @@ function world() {
 }
 const verify = w => qualify(w.snapshot, w.report, w.record, w.context);
 const needs = () => ({ plan: { result: 'success', outputs: { matrix: JSON.stringify({ engine: ['chromium', 'firefox', 'webkit'] }), inventory: 'a'.repeat(64) } }, browsers: { result: 'success' } });
+const gateContext = { sha: 'b'.repeat(40), run: '21', attempt: '2' };
+const jobPages = () => [{ total_count: 4, jobs: ['E2E inventory and infrastructure', 'E2E browser (chromium)',
+    'E2E browser (firefox)', 'E2E browser (webkit)'].map((name, id) => ({ id: id + 1, name, run_id: 21,
+    run_attempt: 2, head_sha: gateContext.sha, status: 'completed', conclusion: 'success' })) }];
+const gate = n => aggregate(n, jobPages(), gateContext);
 
 test('engine partition union preserves each identity, parameterization and project exactly once as inventory grows', () => {
-    for (const names of [undefined, ['webkit-mobile', 'chromium-new-viewport', 'firefox-desktop', 'chromium-desktop']]) {
+    for (const names of [undefined, [...discovery().config.projects.map(p => p.name), 'chromium-new-viewport'].reverse()]) {
         const found = inventory(discovery(names)), plan = partitionPlan(found);
         const partitions = plan.matrix.engine.map(engine => found.tests.filter(t => engineOf(t.project) === engine));
         assert.deepEqual(partitions.flat().map(t => t.key).sort(), found.tests.map(t => t.key).sort());
@@ -51,22 +60,34 @@ test('inventory digest ignores source lines and absolute annotation locations bu
     assert.notEqual(digest(inventory(a)), digest(inventory(b)));
 });
 test('inventory identities use UTF-8 order rather than host-language collation', () => {
-    const report = discovery(['chromium-desktop']);
+    const report = discovery();
     const group = report.suites[0].suites[0], template = group.specs[0];
-    group.specs = ['😀', '\uE000', 'Å', 'a', 'Z'].map(title => ({ ...copy(template), title }));
-    assert.deepEqual(inventory(report).tests.map(entry => JSON.parse(entry.key).at(-1)),
+    group.specs = report.config.projects.flatMap(({ name }) => ['😀', '\uE000', 'Å', 'a', 'Z'].map(title =>
+        ({ ...copy(template), title, tests: [{ ...copy(template.tests[0]), projectName: name }] })));
+    assert.deepEqual(inventory(report).tests.filter(t => t.project === 'chromium-desktop').map(entry => JSON.parse(entry.key).at(-1)),
         ['Z', 'a', 'Å', '\uE000', '😀']);
 });
 for (const [name, mutate] of [
     ['empty inventory', r => { r.suites = []; }],
     ['run error', r => { r.errors = [{ message: 'PRIVATE SENTINEL' }]; }],
     ['duplicate identity', r => r.suites[0].suites[0].specs.push(copy(r.suites[0].suites[0].specs[0]))],
+    ['empty specification', r => { r.suites[0].suites[0].specs[0].tests = []; }],
     ['empty configured project', r => r.config.projects.push({ name: 'chromium-empty', retries: 0, repeatEach: 1 })],
     ['unassigned project', r => { r.config.projects[0].name = 'newengine-desktop'; }],
     ['duplicate project', r => r.config.projects.push(copy(r.config.projects[0]))],
     ['retry policy', r => { r.config.projects[0].retries = 1; }],
     ['repeat policy', r => { r.config.projects[0].repeatEach = 2; }],
-]) test(`discovery rejects ${name}`, () => { const r = discovery(); mutate(r); assert.throws(() => inventory(r)); });
+]) test(`discovery rejects ${name}`, () => {
+    const r = discovery(); assert.doesNotThrow(() => inventory(r)); mutate(r);
+    const reasons = { 'empty inventory': /Empty test inventory/, 'run error': /run-level errors/, 'duplicate identity': /Duplicate test identity/,
+        'empty configured project': /nonempty inventory/, 'unassigned project': /supported browser-engine/, 'duplicate project': /Duplicate project/,
+        'retry policy': /retries or repeated/, 'repeat policy': /retries or repeated/, 'empty specification': /Malformed or empty test specification/ };
+    assert.throws(() => inventory(r), reasons[name]);
+});
+for (const { name } of discovery().config.projects) test(`discovery refuses removal of mandatory ${name}`, () => {
+    assert.doesNotThrow(() => inventory(discovery()));
+    assert.throws(() => inventory(discovery(discovery().config.projects.map(p => p.name).filter(p => p !== name))), /Missing mandatory browser\/device project/);
+});
 
 test('complete source-bound execution and cleanup qualify', () => {
     assert.deepEqual(verify(world()), { passed: 4, skipped: 0, tests: 4, projects: 2, durationMs: 2000 });
@@ -102,7 +123,7 @@ for (const [name, mutate] of [
     ['incomplete cleanup', w => { w.record.state = 'incomplete'; }],
     ['preserved resource', w => { w.record.intents[0].state = 'preserved'; }],
     ['failed resource removal', w => { w.record.intents[0].state = 'failed'; }],
-    ['missing backend qualification', w => { w.record.intents.pop(); }],
+    ['missing storage initializer qualification', w => { w.record.intents.pop(); }],
     ['live build directory', w => { w.record.temp.state = 'created'; }],
     ['missing daemon', w => { w.record.docker = null; }],
     ['filtered suite command', w => { w.record.command.push('--grep=smoke'); }],
@@ -116,18 +137,41 @@ for (const [name, mutate] of [
     ['runtime retry policy', w => { w.report.config.projects[0].retries = 1; }],
     ['runtime repeat policy', w => { w.report.config.projects[0].repeatEach = 2; }],
     ['inconsistent counts', w => { w.report.stats.expected = 1; }],
-]) test(`completion rejects ${name}`, () => { const w = world(); mutate(w); assert.throws(() => verify(w)); });
+]) test(`completion rejects ${name}`, () => {
+    const w = world(); assert.doesNotThrow(() => verify(w)); mutate(w);
+    const reason = name === 'duplicate test' ? /Duplicate test identity/
+        : ['omitted test', 'changed parameterization', 'wrong project'].includes(name) ? /Executed inventory differs/
+        : name === 'run-level error' ? /run-level errors/
+        : ['missing results', 'retried result', 'duplicate results'].includes(name) ? /Missing, duplicate or retried/
+        : ['unexpected result', 'failure', 'timeout', 'interruption', 'unexplained skip'].includes(name) ? /unexplained test outcome/
+        : name === 'all-skipped project' ? /all-skipped project/
+        : ['stale run', 'stale attempt', 'wrong source', 'corrupt discovery'].includes(name) ? /Stale or malformed discovery/
+        : ['old report', 'invalid duration'].includes(name) ? /admitted suite interval/
+        : ['multiple workers', 'missing project metadata', 'missing inactive project metadata', 'duplicate project metadata', 'runtime retry policy', 'runtime repeat policy'].includes(name) ? /one worker and zero retries/
+        : name === 'inconsistent counts' ? /Inconsistent result totals/ : /completed disposable-suite ownership/;
+    assert.throws(() => verify(w), reason);
+});
 
-test('a source-declared skip cannot turn into a pass or lose its applicability annotation', () => {
+test('a source-declared skip cannot turn into a pass', () => {
     const w = world(), expected = w.snapshot.found.tests[0];
     expected.declaredSkip = true; expected.skips = ['platform-specific']; w.snapshot.inventory = digest(w.snapshot.found);
-    assert.throws(() => verify(w));
+    assert.throws(() => verify(w), /unexplained test outcome/);
+});
+test('source-declared skip applicability has a valid positive control before the annotation is changed', () => {
+    const w = world(), expected = w.snapshot.found.tests[0], t = testRows(w.report)[0].test;
+    expected.declaredSkip = true; expected.skips = ['platform-specific']; w.snapshot.inventory = digest(w.snapshot.found);
+    Object.assign(t, { expectedStatus: 'skipped', status: 'skipped', annotations: [{ type: 'skip', description: 'platform-specific' }],
+        results: [{ status: 'skipped', retry: 0 }] });
+    Object.assign(w.report.stats, { expected: 3, skipped: 1 });
+    assert.equal(verify(w).skipped, 1);
+    t.annotations[0].description = 'different applicability';
+    assert.throws(() => verify(w), /Declared skip applicability changed/);
 });
 test('aggregate accepts only complete prerequisites and a nonempty authenticated plan', () => {
-    assert.doesNotThrow(() => aggregate(needs()));
+    assert.doesNotThrow(() => gate(needs()));
 });
 for (const job of ['plan', 'browsers']) for (const result of ['failure', 'cancelled', 'skipped', 'timed_out', '', null, undefined]) {
-    test(`aggregate refuses ${job} ${result}`, () => { const n = needs(); n[job].result = result; assert.throws(() => aggregate(n)); });
+    test(`aggregate refuses ${job} ${result}`, () => { const n = needs(); assert.doesNotThrow(() => gate(n)); n[job].result = result; assert.throws(() => gate(n), /Every prerequisite/); });
 }
 for (const [name, mutate] of [
     ['missing prerequisite', n => { delete n.plan; }],
@@ -137,13 +181,90 @@ for (const [name, mutate] of [
     ['empty plan', n => { n.plan.outputs.matrix = '{"engine":[]}'; }],
     ['duplicate partition', n => { n.plan.outputs.matrix = '{"engine":["chromium","chromium"]}'; }],
     ['unassigned engine', n => { n.plan.outputs.matrix = '{"engine":["other"]}'; }],
-]) test(`aggregate refuses ${name}`, () => { const n = needs(); mutate(n); assert.throws(() => aggregate(n)); });
+    ['missing engine', n => { n.plan.outputs.matrix = '{"engine":["chromium","webkit"]}'; }],
+    ['malformed JSON', n => { n.plan.outputs.matrix = '{'; }],
+]) test(`aggregate refuses ${name}`, () => {
+    const n = needs(); assert.doesNotThrow(() => gate(n)); mutate(n);
+    assert.throws(() => gate(n), name === 'malformed JSON' ? SyntaxError
+        : ['missing prerequisite', 'missing partitions'].includes(name) ? /Every prerequisite/
+        : name === 'missing identity' ? /Missing inventory/ : /Missing or invalid partition plan/);
+});
 
 test('the workflow gate CLI propagates failure without printing malformed private input', () => {
     const cli = fileURLToPath(new URL('./ci-partitions.mjs', import.meta.url));
+    const root = mkdtempSync(join(tmpdir(), 'cm-gate-cli-')), path = join(root, 'jobs.json');
+    writeFileSync(path, JSON.stringify(jobPages()));
+    try {
     for (const input of [JSON.stringify(needs()), '{"PRIVATE GATE SENTINEL":', JSON.stringify({ ...needs(), browsers: { result: 'failure' } })]) {
-        const result = spawnSync(process.execPath, [cli, 'gate'], { env: { ...process.env, E2E_NEEDS: input }, encoding: 'utf8' });
+        const result = spawnSync(process.execPath, [cli, 'gate', path], { env: { ...process.env, E2E_NEEDS: input,
+            E2E_JOB_SOURCE_SHA: gateContext.sha, GITHUB_RUN_ID: gateContext.run, GITHUB_RUN_ATTEMPT: gateContext.attempt }, encoding: 'utf8' });
         assert.equal(result.status, input === JSON.stringify(needs()) ? 0 : 1);
         assert.ok(!`${result.stdout}${result.stderr}`.includes('PRIVATE GATE SENTINEL'));
     }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out', null]) test(`GitHub job evidence refuses concealed ${conclusion}`, () => {
+    const pages = jobPages(); assert.doesNotThrow(() => aggregate(needs(), pages, gateContext));
+    pages[0].jobs[2].conclusion = conclusion;
+    assert.throws(() => aggregate(needs(), pages, gateContext), /Every planned GitHub job/);
+});
+for (const [name, mutate, reason] of [
+    ['missing leg', p => { p[0].jobs.pop(); p[0].total_count--; }, /Every planned GitHub job/],
+    ['truncated page', p => p[0].jobs.pop(), /Incomplete or unrelated/],
+    ['duplicate id', p => { p[0].jobs[1].id = p[0].jobs[0].id; }, /Incomplete or unrelated/],
+    ['duplicate name', p => { p[0].jobs[1].name = p[0].jobs[0].name; }, /Every planned GitHub job/],
+    ['wrong source', p => { p[0].jobs[0].head_sha = 'c'.repeat(40); }, /Incomplete or unrelated/],
+    ['wrong run', p => { p[0].jobs[0].run_id++; }, /Incomplete or unrelated/],
+    ['stale local attempt', p => { p[0].jobs[0].run_attempt--; }, /Incomplete or unrelated/],
+    ['pending leg', p => { p[0].jobs[2].status = 'in_progress'; }, /Every planned GitHub job/],
+    ['extra engine', p => { p[0].jobs.push({ ...p[0].jobs[0], id: 10, name: 'E2E browser (other)' }); p[0].total_count++; }, /Unexpected browser partition/],
+]) test(`GitHub job evidence rejects ${name}`, () => {
+    const pages = jobPages(); assert.doesNotThrow(() => aggregate(needs(), pages, gateContext)); mutate(pages);
+    assert.throws(() => aggregate(needs(), pages, gateContext), reason);
+});
+test('attempt listing accepts GitHub-retained successful prerequisites but never a retained failure', () => {
+    const pages = jobPages();
+    pages[0].jobs[0].started_at = '2026-12-01T10:00:00Z';
+    assert.doesNotThrow(() => aggregate(needs(), pages, gateContext));
+    pages[0].jobs[3].conclusion = 'failure';
+    assert.throws(() => aggregate(needs(), pages, gateContext), /Every planned GitHub job/);
+});
+test('paginated attempt evidence requires the complete listing', () => {
+    const all = jobPages()[0];
+    assert.doesNotThrow(() => aggregate(needs(), [{ ...all, jobs: all.jobs.slice(0, 2) }, { ...all, jobs: all.jobs.slice(2) }], gateContext));
+});
+test('a skip annotation alone cannot excuse an unexecuted expected-pass case', () => {
+    const w = world(), t = testRows(w.report)[0].test;
+    assert.doesNotThrow(() => verify(w));
+    Object.assign(t, { status: 'skipped', annotations: [{ type: 'skip', description: 'authored metadata' }], results: [{ status: 'skipped', retry: 0 }] });
+    assert.throws(() => verify(w), /unexplained test outcome/);
+});
+test('summary distinguishes discovery, unavailable, partial and completed execution without private data', () => {
+    const w = world();
+    const complete = evidenceSummary(w.report, w.record, 'chromium');
+    assert.match(complete, /Total test results: 4\./);
+    const discoveryReport = discovery(); discoveryReport.config.argv = ['node', 'playwright', 'test', '--list', '--reporter=json'];
+    discoveryReport.stats = { duration: 123, skipped: 10 };
+    const discoveryText = evidenceSummary(discoveryReport, { command: ['playwright', 'test', '--list', '--reporter=json'] }, 'chromium');
+    assert.match(discoveryText, /Discovery inventory only/);
+    assert.doesNotMatch(discoveryText, /Total test results|Playwright wall time|\| `firefox-desktop` \|/);
+    for (const report of [null, {}, { ...w.report, config: discoveryReport.config }]) {
+        assert.doesNotMatch(evidenceSummary(report, w.record, 'chromium'), /Total test results|Playwright wall time/);
+    }
+    w.report.stats.startTime = '2026-12-01T00:00:00Z';
+    assert.match(evidenceSummary(w.report, w.record, 'chromium'), /unavailable or unrelated/);
+    w.report.stats.startTime = '2026-12-02T10:00:01Z';
+    const first = testRows(w.report)[0].test;
+    first.results = [];
+    w.report.errors.push({ message: 'PRIVATE SUMMARY SENTINEL', stack: 'PRIVATE SUMMARY SENTINEL' });
+    const partial = evidenceSummary(w.report, w.record, 'chromium');
+    assert.match(partial, /Partial execution report/);
+    assert.match(partial, /Total test results: 3\./);
+    assert.doesNotMatch(partial, /PRIVATE SUMMARY SENTINEL/);
+    first.results = [{ status: 'interrupted', retry: 0 }];
+    first.status = 'skipped';
+    const interrupted = evidenceSummary(w.report, w.record, 'chromium');
+    assert.match(interrupted, /\| interrupted \|/);
+    assert.doesNotMatch(interrupted, /Partial execution report/);
 });

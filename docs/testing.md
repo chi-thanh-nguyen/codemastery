@@ -385,10 +385,13 @@ ownership/cleanup. Discovery uses only the disposable fixture's non-secret flags
 it does not start an application stack.
 
 The sole required `E2E` aggregate runs with `always()` and requires both the planner
-and every matrix expansion to succeed. `fail-fast: false` preserves failure
-and cleanup evidence from other partitions. Partial reruns retain GitHub's
-run/attempt provenance and rerun dependent jobs; the existing release verifier
-still authenticates the latest `E2E` job evaluation. No report artifact is shared
+and every matrix expansion to succeed. It checks the complete current-attempt
+GitHub job listing, including retained prerequisite outcomes, rather than trusting
+the matrix wrapper result alone; only this job additionally needs `actions: read`.
+`fail-fast: false` preserves failure and cleanup evidence from other partitions.
+Partial reruns retain GitHub's run/attempt provenance and rerun dependent jobs;
+each newly executed partition creates its own fresh discovery snapshot. The existing
+release verifier still authenticates the latest `E2E` job evaluation. No report artifact is shared
 between jobs; plan outputs contain only engines and an inventory digest.
 
 Each browser suite retains its 55-minute budget within a 140-minute job. Explicit
@@ -401,7 +404,11 @@ cleanup. Per-test limits and zero retries remain unchanged. Source-free Maven
 layers retain their existing key and consumers; every stack still builds the
 checked-out application. Fixed-name numeric phase timings and per-project test
 durations support later workload qualification without logging operation inputs,
-results or errors. Budgets and projections are not performance guarantees.
+results or errors. Informational summaries distinguish discovery-only evidence,
+unavailable execution reports and partial execution (including tests that did not run).
+Discovery cancellation is forwarded to its coordinator, and the wrapper waits for
+finalization; independent recovery remains bounded. Budgets and projections are
+not performance guarantees.
 
 [CI VM](../.github/workflows/ci-vm.yml) has seven jobs: deployment script;
 PostgreSQL and containment; real-backend runtime privileges; containerd image

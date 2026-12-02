@@ -44,7 +44,7 @@ jobs:
       - name: Discover the complete lifecycle-owned inventory
         id: plan
         timeout-minutes: 2
-        run: node fixtures/ci-partitions.mjs plan
+        run: exec node fixtures/ci-partitions.mjs plan
       - name: Recover lifecycle-owned discovery
         id: cleanup
         # Runs after the test process has ended, whatever its outcome, and fails
@@ -112,7 +112,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Verify the complete inventory before selecting this engine
         timeout-minutes: 3
-        run: node fixtures/ci-partitions.mjs discover "$RUNNER_TEMP/e2e-inventory.json"
+        run: exec node fixtures/ci-partitions.mjs discover "$RUNNER_TEMP/e2e-inventory.json"
       - name: Install pinned Playwright browser and OS dependencies
         id: browsers
         # Keep the bounded OS-package installation allowance. Browser binaries
@@ -240,6 +240,11 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Native matrix needs.result can conceal a cancelled/unacquired leg or a
+    # previous failure on a single-leg rerun. Read GitHub's individual job records.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -247,5 +252,16 @@ jobs:
           node-version: '24'
       - name: Require every prerequisite and browser partition
         env:
+          GH_TOKEN: ${{ github.token }}
           E2E_NEEDS: ${{ toJSON(needs) }}
-        run: node e2e/fixtures/ci-partitions.mjs gate
+          # Job API head_sha is the PR head; checkout/GITHUB_SHA is its merge ref.
+          E2E_JOB_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The attempt endpoint includes GitHub-retained prerequisite results.
+          # Missing, duplicate, incomplete or unsuccessful jobs fail qualification.
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            > "$RUNNER_TEMP/e2e-jobs.json"
+          node e2e/fixtures/ci-partitions.mjs gate "$RUNNER_TEMP/e2e-jobs.json"
