@@ -99,12 +99,12 @@ Select a suite by the boundary it actually exercises:
 
 | Suite | Principal responsibility |
 | --- | --- |
-| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, role/resource admission, representation and no denied effects. |
+| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, IN11 user administration, role/resource admission, representation and no denied effects. |
 | `CourseCatalogueIntegrationTest`, `EnrollmentIntegrationTest`, `repository/CourseRepositoryIntegrationTest` | Real Course queries/mappings, hidden-content filtering, progress/resume/authoring, root serialization and their distinct API/transaction boundaries. |
 | `repository/AssessmentPersistenceIntegrationTest` | Question/quiz/assignment/attempt/answer persistence, runtime privileges, clock/lock races, finalized evidence and owned worker lifecycle. |
 | `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement, AD16 and real AD13 submitted-quiz atomicity, including nested suites. |
 | `FileStorageIntegrationTest` | Actual pinned MinIO and PostgreSQL, real RANDOM_PORT Tomcat transport, material/submission admission, streaming, compensation and commit uncertainty. |
-| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
+| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin user/Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
 | `SampleDataSeedIntegrationTest` | Real psql/Flyway, independently owned scenario databases, dataset/attestation/credential guards, rule-level evaluation and actual protected PDF consumption. |
 | `SharedRestInfrastructureIntegrationTest` | Real MVC dispatcher/advice with test-only routes; no PostgreSQL or Auth security chain. |
 
@@ -781,6 +781,41 @@ must reject an invalid prefix before consuming the whole body and close the inpu
 materializing the JSON tree still has memory cost and adds no arbitrary body cap.
 Audit writes join/flush the caller unit, propagate failure and remain append-only;
 read metrics, actor projections and no-op action cardinality are distinct tests.
+
+IN11 witnesses require actual PostgreSQL lock waits for both session-issuance
+orders and mutual Administrator removal, plus the r3 membership and foreign-key
+counterexamples. Register concurrent fixtures before submission and settle workers
+before cleanup, including a timeout after commit. Transaction-start faults must
+preserve query/role/body admission before safe provider failures; account, session
+revocation and audit still share one READ COMMITTED unit.
+
+IN11 originating-session regression (`CT12-SESSION-2026-12-02-r1`) uses the
+production security chain and real PostgreSQL blocking PIDs: reset committed
+while a request waits on r3 must yield 401/no-store with unchanged target and no
+audit; reset waiting behind the mutation's actor lock must follow its commit.
+Cover fresh missing/revoked/expired/mismatched sessions, another valid session
+that cannot substitute, actor demotion/locking 403 precedence, no-ops and safe
+provider failure. Identity-only fixtures cannot authorize these writes. Admission
+validation and role/body decisions must survive mutation-acquisition faults;
+Admin read snapshots must refuse incompatible caller transactions.
+Moderation write guards must check physical PostgreSQL isolation and write mode,
+including callers with unspecified Spring isolation metadata; default READ COMMITTED
+callers remain supported, with completion and rollback owned by the outer caller.
+
+Account-lock recovery (`CT02-LOCK-RECOVERY-2026-12-02-r1`) requires real HTTP/
+PostgreSQL witnesses: a valid pre-lock capability is retired with sessions/status/
+audit, stays unusable after unlock and is replaced by a usable single-use new
+capability. Verify another user's row, absent/expired rows, role changes and no-ops.
+Inject retirement, later session/audit and completion failures, observe intended
+pending effects and read committed rollback from another connection. Observe actual
+blocking PIDs for issuance/confirmation versus User locks, including an old digest
+observed before lock and confirmed only after unlock. Complete a marker on the real
+asynchronous FIFO and settle owned workers before resetting mocks or cleanup, even
+after test-body failure. Unproved settlement fences shared fixtures and quarantines
+the context; automatic mock reset must not race a surviving recovery worker.
+Moderation guard witnesses also compare enlisted JDBC/JPA PID/transaction identity,
+retain a dirty entity without flushing, and fail after pending Course hide effects
+to prove caught failures cannot commit those effects.
 
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one

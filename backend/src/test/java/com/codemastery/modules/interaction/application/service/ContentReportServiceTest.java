@@ -309,6 +309,19 @@ class ContentReportServiceTest {
         assertUnauthorizedExactLookupUsage(root, "ContentReportService::findReportForModeration");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"direct", "bound", "unbound"})
+    void exactLookupCallerGuardRejectsUnicodeEscapedUsage(String form, @TempDir java.nio.file.Path root) throws Exception {
+        // Build the Java escape at runtime so this test's own compilation cannot normalize it.
+        String escaped = String.valueOf((char) 92) + "u0066indReportForModeration";
+        String expression = switch (form) {
+            case "direct" -> "service." + escaped + "(id)";
+            case "bound" -> "service::" + escaped;
+            default -> "ContentReportService::" + escaped;
+        };
+        assertUnauthorizedExactLookupUsage(root, expression);
+    }
+
     @Test void exactLookupCallerGuardIgnoresDeclarationsCommentsAndStrings(@TempDir java.nio.file.Path root) throws Exception {
         writeExactLookupFixture(root, "interaction/DeclarationOnly.java", """
                 class DeclarationOnly {
@@ -358,10 +371,8 @@ class ContentReportServiceTest {
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
         var callers = new java.util.HashSet<String>();
         try (var paths = java.nio.file.Files.walk(root); var files = compiler.getStandardFileManager(null, null, null)) {
-            var candidates = paths.filter(path -> path.toString().endsWith(".java")).filter(path -> {
-                try { return java.nio.file.Files.readString(path).contains("findReportForModeration"); }
-                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-            }).toList();
+            // javac normalizes Unicode escapes before parsing; a raw-text prefilter can miss calls.
+            var candidates = paths.filter(path -> path.toString().endsWith(".java")).toList();
             if (candidates.isEmpty()) return callers;
             var task = (com.sun.source.util.JavacTask) compiler.getTask(null, files, null,
                     List.of("-proc:none"), null, files.getJavaFileObjectsFromPaths(candidates));

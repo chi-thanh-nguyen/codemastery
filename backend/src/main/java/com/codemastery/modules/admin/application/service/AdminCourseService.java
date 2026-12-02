@@ -12,8 +12,10 @@ import com.codemastery.modules.course.application.service.CourseManagementServic
 import com.codemastery.modules.course.application.service.CourseManagementService.CourseChange;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -37,11 +39,19 @@ public class AdminCourseService {
     private final CourseManagementService courses;
     private final UserAccountService identities;
     private final AuditLogService audit;
+    private final TransactionTemplate snapshot;
+    private final TransactionTemplate writes;
 
-    public AdminCourseService(CourseManagementService courses, UserAccountService identities, AuditLogService audit) {
+    public AdminCourseService(CourseManagementService courses, UserAccountService identities, AuditLogService audit,
+                              PlatformTransactionManager transactions) {
         this.courses = Objects.requireNonNull(courses);
         this.identities = Objects.requireNonNull(identities);
         this.audit = Objects.requireNonNull(audit);
+        this.snapshot = new TransactionTemplate(Objects.requireNonNull(transactions));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.writes = new TransactionTemplate(transactions);
+        this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     /** One row of the Administrator Course list ({@code B7AdminCourse}); the name is null for a missing account. */
@@ -70,7 +80,6 @@ public class AdminCourseService {
      * 400 (stage 2) before the role 403 (stage 3). One read-only REPEATABLE READ snapshot covers Course's
      * page and the Auth name lookup, which Course's own read joins.
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<AdminCourseItem> list(String query, String publicationStatus, Integer page, Integer size) {
         int pageNumber = page == null ? PageResponse.DEFAULT_PAGE : page;
         int pageSize = size == null ? PageResponse.DEFAULT_SIZE : size;
@@ -81,11 +90,24 @@ public class AdminCourseService {
         }
         requireAdministrator();
 
-        PageResponse<AdminCourseView> result =
-                courses.listCoursesForAdministration(query, publicationStatus, pageNumber, pageSize);
-        Map<UUID, UserSummary> names = instructorNames(result.content());
-        List<AdminCourseItem> items = result.content().stream().map(view -> item(view, names)).toList();
-        return new PageResponse<>(items, result.page(), result.size(), result.totalElements());
+        // Acquire the snapshot only after syntax and Administrator admission.
+        return readSnapshot(() -> {
+            PageResponse<AdminCourseView> result =
+                    courses.listCoursesForAdministration(query, publicationStatus, pageNumber, pageSize);
+            Map<UUID, UserSummary> names = instructorNames(result.content());
+            List<AdminCourseItem> items = result.content().stream().map(view -> item(view, names)).toList();
+            return new PageResponse<>(items, result.page(), result.size(), result.totalElements());
+        });
+    }
+
+    private <T> T readSnapshot(java.util.function.Supplier<T> read) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(
+                            TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Administration reads require a read-only REPEATABLE READ snapshot");
+        }
+        return snapshot.execute(tx -> read.get());
     }
 
     /** Reject only text PostgreSQL cannot represent faithfully, before the stage-3 role decision. */
@@ -109,17 +131,18 @@ public class AdminCourseService {
      * {@code course_hidden} audit row. Any failure rolls back both. Already hidden is a no-op without audit.
      * A missing Course is Course's 404.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminCourseOutcome hideCourse(UUID courseId) {
         Objects.requireNonNull(courseId, "courseId");
         requireAdministrator();
 
-        CourseChange change = courses.hideCourseAsAdministrator(courseId);
-        if (change.changed()) {
-            audit.record(AuditAction.COURSE_HIDDEN, courseId);
-        }
-        Map<UUID, UserSummary> names = instructorNames(List.of(change.course()));
-        return new AdminCourseOutcome(item(change.course(), names), change.changed());
+        return writes.execute(tx -> {
+            CourseChange change = courses.hideCourseAsAdministrator(courseId);
+            if (change.changed()) {
+                audit.record(AuditAction.COURSE_HIDDEN, courseId);
+            }
+            Map<UUID, UserSummary> names = instructorNames(List.of(change.course()));
+            return new AdminCourseOutcome(item(change.course(), names), change.changed());
+        });
     }
 
     /** Only the instructor IDs of the rows being returned (at most 100 per page), in one call. */
