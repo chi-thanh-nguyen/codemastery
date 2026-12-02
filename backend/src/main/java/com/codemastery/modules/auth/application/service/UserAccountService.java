@@ -6,6 +6,8 @@ import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.modules.auth.domain.repository.UserRepository.DirectoryUser;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,10 +35,24 @@ public class UserAccountService {
 
     private final UserRepository users;
     private final Supplier<CurrentIdentity> currentIdentity;
+    private final OriginatingSession originatingSession;
+
+    /** Auth-only request-context adapter; never accepts a client-supplied session identifier. */
+    @FunctionalInterface
+    public interface OriginatingSession {
+        UUID requireSessionId(UUID userId);
+    }
 
     public UserAccountService(UserRepository users, Supplier<CurrentIdentity> currentIdentity) {
+        this(users, currentIdentity, userId -> { throw new BadCredentialsException("Authentication failed."); });
+    }
+
+    @Autowired
+    public UserAccountService(UserRepository users, Supplier<CurrentIdentity> currentIdentity,
+                              OriginatingSession originatingSession) {
         this.users = Objects.requireNonNull(users);
         this.currentIdentity = Objects.requireNonNull(currentIdentity);
+        this.originatingSession = Objects.requireNonNull(originatingSession);
     }
 
     /** Reads the identity already validated by Auth for this request; never caches or revalidates it. */
@@ -153,6 +169,7 @@ public class UserAccountService {
         users.lockAdministrationTarget(userId);
         // Fresh JDBC projections after both lock statements; no first-level entity cache.
         requireActiveAdministrator();
+        requireOriginatingSession(actor.userId());
         DirectoryUser target = target(userId);
         if (value == null || !(roleChange ? Set.of("learner", "instructor", "admin")
                 : Set.of("active", "locked")).contains(value)) throw new BusinessRuleException("Invalid user change");
@@ -170,6 +187,19 @@ public class UserAccountService {
             if (value.equals("locked")) users.revokeRefreshSessionsOfUser(userId, Instant.now().truncatedTo(ChronoUnit.MICROS));
         }
         return new UserChange(view(target(userId)), true);
+    }
+
+    private void requireOriginatingSession(UUID actorId) {
+        UUID sessionId = originatingSession.requireSessionId(actorId);
+        if (sessionId == null) throw new BadCredentialsException("Authentication failed.");
+        // Fresh READ COMMITTED statement under the actor User lock: reset cannot commit past
+        // this decision. Session-only writers remain free to revoke after this statement.
+        var session = users.findRefreshSession(sessionId).orElse(null);
+        if (session == null || !sessionId.equals(session.id()) || !actorId.equals(session.userId())
+                || session.revokedAt() != null || session.expiresAt() == null
+                || !Instant.now().isBefore(session.expiresAt())) {
+            throw new BadCredentialsException("Authentication failed.");
+        }
     }
 
     private void requireActiveAdministrator() {

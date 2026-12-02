@@ -889,6 +889,31 @@ Original record: [3. `AUTH-SESSION-2026-11-16-r1` — access JWT](https://github
 | Per-request check | The filter now loads the account through one join: the user must exist and be active **and** the bound session must be unrevoked and unexpired. A failed read is the existing safe 500. | Keep stateless access tokens (logout would leave a copied token valid up to 15 minutes). |
 | Consequence | Logout, replay detection, password reset and (future) account lock end the session's access JWTs **immediately**, not after up to 15 minutes. This is a stronger revocation mechanism, explicitly approved here; it costs one indexed join per protected request that already performed a primary-key read. | — |
 
+**IN11 credential-recovery amendment — `CT12-SESSION-2026-12-02-r1`.**
+DELEGATED_TECHNICAL_APPROVAL; DELEGATED_APPROVED under the Project Leader's
+explicit ADV-05/all-IN completion instruction for
+[PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334).
+Auth retains the validated JWT `sid` in its internal principal and adapts it only
+inside Auth, requiring the same authenticated user. Identity-only principals
+remain usable by CT01 consumers but cannot authorize IN11 writes. No request
+parameter/header/body may select that session; no raw bearer or refresh token
+crosses into Admin, and the public CT01.identity facade is unchanged.
+
+For the two CT12.user writes only, the fresh actor-account decision under the
+existing r3/User locks is followed by a fresh bound-session read before protections,
+no-op return or mutation. Invalid/missing/revoked/expired sessions yield generic
+401/no-store/Bearer; actor role/status refusal retains 403 precedence and provider
+failure yields safe 500/rollback. Password reset shares the actor User lock:
+reset-first refuses the queued mutation, mutation-first may finish before reset.
+Session-only logout/replay/replacement/purge can still commit after that unlocked
+session read; no commit-time revocation exclusion is claimed. Absolute session
+expiry is sampled at revalidation, access-JWT expiry only at initial admission;
+refresh-token idle expiry adds no access-request rule. Other admitted application
+requests retain their existing completion semantics. The
+[owning CT12.user decision](interaction-and-administration.md#adr012-101-ct12user)
+defines the complete ordering, exclusions and authority; this amendment grants
+no independent acceptance, integration or operational risk acceptance.
+
 <a id="adr014-4-refresh-tokens-sessions-and-schema-v008"></a>
 
 ## Refresh tokens, sessions and schema (V008)

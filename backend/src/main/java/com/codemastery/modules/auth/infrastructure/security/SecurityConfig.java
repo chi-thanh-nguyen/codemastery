@@ -1,6 +1,7 @@
 package com.codemastery.modules.auth.infrastructure.security;
 
 import com.codemastery.common.config.AppConfig;
+import com.codemastery.modules.auth.application.service.UserAccountService;
 import com.codemastery.modules.auth.application.service.UserAccountService.CurrentIdentity;
 import com.codemastery.modules.auth.application.service.UserAccountService.IdentityRole;
 import com.codemastery.modules.auth.domain.repository.UserRepository;
@@ -133,6 +134,20 @@ public class SecurityConfig {
                 case ADMIN -> IdentityRole.ADMINISTRATOR;
             };
             return new CurrentIdentity(principal.userId(), role);
+        };
+    }
+
+    /** ADV-05: only the validated Auth principal supplies the originating session. */
+    @Bean
+    UserAccountService.OriginatingSession originatingSession() {
+        return userId -> {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || !authentication.isAuthenticated()
+                    || !(authentication.getPrincipal() instanceof AuthenticatedUser principal)
+                    || !userId.equals(principal.userId()) || principal.sessionId() == null) {
+                throw new AuthenticationCredentialsNotFoundException("Authentication failed.");
+            }
+            return principal.sessionId();
         };
     }
 

@@ -3009,6 +3009,181 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         private String bearer(UUID id) {return "Bearer "+sessionToken(id);}
         private String path(Object id,String op){return PATH+"/"+id+"/"+op;}
 
+        @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+        com.codemastery.modules.auth.domain.repository.UserRepository sessionUsers;
+
+        private UUID originatingSession(String bearer) {
+            return tokens.parse(bearer.substring("Bearer ".length())).sessionId();
+        }
+
+        private String resetCapability() throws Exception {
+            byte[] raw = new byte[32]; new SecureRandom().nextBytes(raw);
+            String capability = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw);
+            jdbc.update("INSERT INTO password_reset_tokens(id,user_id,token_digest,issued_at,expires_at) "
+                    + "VALUES(?,?,?,now()-interval '1 second',now()+interval '1 hour')", UUID.randomUUID(), admin, digest);
+            return JSON.writeValueAsString(Map.of("token", capability, "password", syntheticPassword()));
+        }
+
+        private org.springframework.test.web.servlet.ResultActions mutation(String operation, String auth) throws Exception {
+            String body = operation.equals("role") ? "{\"role\":\"Instructor\"}" : "{\"accountStatus\":\"locked\"}";
+            return mvc.perform(put(path(target, operation)).header("Authorization", auth)
+                    .contentType("application/json").content(body));
+        }
+
+        private void unchangedAndUnaudited() {
+            assertEquals("learner/active", jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+        }
+
+        private void blockedBy(java.util.concurrent.atomic.AtomicInteger waiter, int holder,
+                               java.util.concurrent.Future<?> worker) throws Exception {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (System.nanoTime() < deadline) {
+                if (worker.isDone()) { worker.get(); throw new AssertionError("Worker finished before its required lock wait"); }
+                if (waiter.get() != 0 && Boolean.TRUE.equals(jdbc.queryForObject(
+                        "SELECT ?=ANY(pg_blocking_pids(?))", Boolean.class, holder, waiter.get()))) return;
+                java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+            }
+            throw new AssertionError("Worker did not block on the owned PostgreSQL lock");
+        }
+
+        @ParameterizedTest @ValueSource(strings={"role", "account-status"})
+        void resetCommittedDuringMutexWaitRefusesOriginatingSession(String operation) throws Exception {
+            String auth = bearer(admin), reset = resetCapability();
+            UUID session = originatingSession(auth);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).lockAdministratorRows();
+            try (var gate = dataSource.getConnection(); var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                gate.setAutoCommit(false);
+                int holder;
+                try (var statement = gate.createStatement(); var row = statement.executeQuery(
+                        "SELECT pg_backend_pid(),pg_advisory_xact_lock(1129136468,12)")) { assertTrue(row.next()); holder = row.getInt(1); }
+                var request = pool.submit(() -> mutation(operation, auth).andReturn());
+                try {
+                    blockedBy(waiter, holder, request);
+                    mvc.perform(post("/api/auth/password-resets").contentType("application/json").content(reset))
+                            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    mvc.perform(get(PATH).header("Authorization", auth)).andExpect(status().isUnauthorized());
+                    unchangedAndUnaudited();
+                } finally { gate.rollback(); }
+                var response = request.get(15, TimeUnit.SECONDS).getResponse();
+                assertEquals(401, response.getStatus()); assertEquals("Bearer", response.getHeader("WWW-Authenticate"));
+                assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertTrue(response.getContentAsString().contains("Authentication failed."));
+                unchangedAndUnaudited();
+            } finally { org.mockito.Mockito.reset(sessionUsers); }
+        }
+
+        @ParameterizedTest @ValueSource(strings={"role", "account-status"})
+        void mutationAuthorizedBeforeResetSerializesAndCommitsFirst(String operation) throws Exception {
+            String auth = bearer(admin), reset = resetCapability(); UUID session = originatingSession(auth);
+            var held = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var holder = new java.util.concurrent.atomic.AtomicInteger(); var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                Object result = call.callRealMethod(); holder.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                held.countDown(); assertTrue(release.await(20, TimeUnit.SECONDS)); return result;
+            }).when(sessionUsers).findRefreshSession(session);
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).findByIdForUpdate(admin);
+            try (var pool = boundedWorkers(java.util.concurrent.Executors.newFixedThreadPool(2))) {
+                var change = pool.submit(() -> mutation(operation, auth).andReturn());
+                try {
+                    assertTrue(held.await(15, TimeUnit.SECONDS));
+                    var recovery = pool.submit(() -> mvc.perform(post("/api/auth/password-resets")
+                            .contentType("application/json").content(reset)).andReturn());
+                    blockedBy(waiter, holder.get(), recovery);
+                    assertFalse(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    unchangedAndUnaudited(); release.countDown();
+                    assertEquals(200, change.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+                    assertEquals(200, recovery.get(15, TimeUnit.SECONDS).getResponse().getStatus());
+                    assertEquals(operation.equals("role") ? "instructor/active" : "learner/locked",
+                            jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?", Boolean.class, session));
+                    mvc.perform(get(PATH).header("Authorization", auth)).andExpect(status().isUnauthorized());
+                } finally { release.countDown(); }
+            } finally { org.mockito.Mockito.reset(sessionUsers); }
+        }
+
+        @ParameterizedTest @ValueSource(strings={"missing", "revoked", "expired", "mismatched", "demoted", "locked", "no-op"})
+        void freshSessionAndAccountStateAfterActualLockWait(String invalidation) throws Exception {
+            String auth = bearer(admin); UUID session = originatingSession(auth);
+            // Another valid session must not substitute for the originating one.
+            bearer(admin);
+            if (invalidation.equals("no-op")) jdbc.update("UPDATE users SET role='instructor' WHERE id=?", target);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> { waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)); return call.callRealMethod(); })
+                    .when(sessionUsers).lockAdministratorRows();
+            try (var gate = dataSource.getConnection(); var pool = boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                gate.setAutoCommit(false); int holder;
+                try (var statement = gate.createStatement(); var row = statement.executeQuery(
+                        "SELECT pg_backend_pid(),pg_advisory_xact_lock(1129136468,12)")) { assertTrue(row.next()); holder = row.getInt(1); }
+                var request = pool.submit(() -> mutation("role", auth).andReturn());
+                try {
+                    blockedBy(waiter, holder, request);
+                    switch (invalidation) {
+                        case "missing" -> jdbc.update("DELETE FROM refresh_sessions WHERE id=?", session);
+                        case "expired" -> jdbc.update("UPDATE refresh_sessions SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=?", session);
+                        case "mismatched" -> jdbc.update("UPDATE refresh_sessions SET user_id=? WHERE id=?", target, session);
+                        case "demoted" -> jdbc.update("UPDATE users SET role='learner' WHERE id=?", admin);
+                        case "locked" -> {
+                            jdbc.update("UPDATE users SET account_status='locked' WHERE id=?", admin);
+                            jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=?", admin);
+                        }
+                        default -> jdbc.update("UPDATE refresh_sessions SET revoked_at=now() WHERE id=?", session);
+                    }
+                } finally { gate.rollback(); }
+                var response = request.get(15, TimeUnit.SECONDS).getResponse();
+                assertEquals(Set.of("demoted", "locked").contains(invalidation) ? 403 : 401, response.getStatus());
+                assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertEquals(invalidation.equals("no-op") ? "instructor/active" : "learner/active",
+                        jdbc.queryForObject("SELECT role||'/'||account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+            } finally { org.mockito.Mockito.reset(sessionUsers); }
+        }
+
+        @Test void logoutAfterProtectedReadDoesNotCancelTheAuthorizedMutation() throws Exception {
+            var issued=refreshSessions.start(userRepository.findById(admin).orElseThrow(), java.util.Optional.empty());
+            String auth="Bearer "+tokens.createToken(admin,issued.sessionId());
+            var held=new CountDownLatch(1);var release=new CountDownLatch(1);
+            doAnswer(call -> {
+                Object result=call.callRealMethod(); held.countDown();
+                assertTrue(release.await(20,TimeUnit.SECONDS));return result;
+            }).when(sessionUsers).findRefreshSession(issued.sessionId());
+            try(var pool=boundedWorkers(java.util.concurrent.Executors.newSingleThreadExecutor())) {
+                var change=pool.submit(()->mutation("account-status",auth).andReturn());
+                try {
+                    assertTrue(held.await(15,TimeUnit.SECONDS));
+                    // Session-only writer completes while the mutation still owns its User locks.
+                    // Restore the discovery read for logout after recording the mutation's snapshot.
+                    org.mockito.Mockito.doCallRealMethod().when(sessionUsers).findRefreshSession(issued.sessionId());
+                    mvc.perform(post("/api/auth/logout").header("Origin","http://localhost:5173")
+                                    .cookie(new jakarta.servlet.http.Cookie("cm_refresh",issued.refreshToken())))
+                            .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control","no-store"));
+                    assertTrue(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id=?",Boolean.class,issued.sessionId()));
+                    unchangedAndUnaudited();
+                } finally {release.countDown();}
+                assertEquals(200,change.get(15,TimeUnit.SECONDS).getResponse().getStatus());
+                assertEquals("locked",jdbc.queryForObject("SELECT account_status FROM users WHERE id=?",String.class,target));
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?",Integer.class,admin));
+                mvc.perform(get(PATH).header("Authorization",auth)).andExpect(status().isUnauthorized());
+            } finally {org.mockito.Mockito.reset(sessionUsers);}
+        }
+
+        @Test void sessionReadFailureFailsClosedAfterAdmissionWithSafe500() throws Exception {
+            String auth = bearer(admin); UUID session = originatingSession(auth);
+            org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("SQL secret=do-not-disclose"))
+                    .when(sessionUsers).findRefreshSession(session);
+            try {
+                String body = mutation("account-status", auth).andExpect(status().isInternalServerError())
+                        .andExpect(header().string("Cache-Control", "no-store")).andReturn().getResponse().getContentAsString();
+                assertFalse(body.contains("do-not-disclose")); unchangedAndUnaudited();
+            } finally { org.mockito.Mockito.reset(sessionUsers); }
+        }
+
         @Test void transactionSetupFailureCannotPreemptValidationOrAdministratorAdmission() throws Exception {
             String administrator=bearer(admin),learner=bearer(target);
             String instructor=bearer(insertUser("instructor","active"));

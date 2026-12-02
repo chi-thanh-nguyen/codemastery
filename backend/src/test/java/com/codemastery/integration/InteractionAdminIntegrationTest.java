@@ -498,12 +498,32 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @Autowired com.codemastery.modules.auth.application.service.UserAccountService accounts;
         @MockitoSpyBean com.codemastery.modules.auth.domain.repository.UserRepository repository;
 
+        /** Real bound sessions for CT12 writes; identity-only fixtures elsewhere retain CT01. */
+        private void signIn(UUID userId, Role role) {
+            UUID sessionId = UUID.randomUUID();
+            jdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at) VALUES(?,?,now(),now()+interval '1 hour')",
+                    sessionId, userId);
+            AuthenticatedUser principal = new AuthenticatedUser(userId, role, sessionId);
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        }
+
         @BeforeEach void administrator() { signIn(admin, Role.ADMIN); }
 
         @Autowired com.codemastery.modules.auth.application.service.RefreshSessionService sessions;
 
         @AfterEach void clearSessionTokens() {
             cleanupSharedPostgresql(()->jdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id=?)",fixtureTarget));
+        }
+
+        @Test void identityOnlyPrincipalCannotAuthorizeUserWrites() {
+            InteractionAdminIntegrationTest.signIn(admin, Role.ADMIN);
+            assertThrows(org.springframework.security.core.AuthenticationException.class,
+                    () -> management.changeRole(fixtureTarget, "Instructor"));
+            assertThrows(org.springframework.security.core.AuthenticationException.class,
+                    () -> management.changeAccountStatus(fixtureTarget, "locked"));
+            assertEquals("learner/active", committedAccount());
+            assertEquals(0, committedAuditRows(admin));
         }
 
         @Test void revokedRefreshCannotReturnAfterUnlockAndLaterFailureRollsBackEverything() {

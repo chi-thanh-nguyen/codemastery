@@ -7740,7 +7740,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Same role is changed=false and not audited. Own role, or removing the last active Administrator, is 409; an actor who is no longer an active Administrator under lock is 403. Audited as user_role_set_* in the same transaction. Takes effect on the user's next request. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1, CT31-ACTIONS/CONSISTENCY-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates.",
+        "description": "Administrator only (any other role 403 before resource lookup). Same role is changed=false and not audited. Own role, or removing the last active Administrator, is 409; an actor who is no longer an active Administrator under lock is 403. Audited as user_role_set_* in the same transaction. Takes effect on the user's next request. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1, CT31-ACTIONS/CONSISTENCY-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates. CT12-SESSION-2026-12-02-r1: after actor role/status revalidation (403), the protected originating-session check returns generic 401 for a missing, mismatched, revoked or expired session, including no-ops. Password reset serializes through the actor User lock; session-only revocation after this check may still race with commit. Access-JWT expiry is checked at admission.",
         "security": [
           {
             "bearerAuth": []
@@ -7815,7 +7815,7 @@
         "tags": [
           "Batch 7 contracts"
         ],
-        "description": "Administrator only (any other role 403 before resource lookup). Lock or unlock. Same status is changed=false and not audited. Own status, or locking the last active Administrator, is 409. Audited as user_locked or user_unlocked in the same transaction; a locked account never authenticates. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates. Locking revokes all refresh sessions atomically; unlocking never revives them.",
+        "description": "Administrator only (any other role 403 before resource lookup). Lock or unlock. Same status is changed=false and not audited. Own status, or locking the last active Administrator, is 409. Audited as user_locked or user_unlocked in the same transaction; a locked account never authenticates. CT12-USER-2026-12-02-r3, CT12-REST-2026-11-15-r1. ADR012 is normative. Implemented by IN11; independent acceptance, protected integration and deployment remain separate gates. Locking revokes all refresh sessions atomically; unlocking never revives them. CT12-SESSION-2026-12-02-r1: after actor role/status revalidation (403), the protected originating-session check returns generic 401 for a missing, mismatched, revoked or expired session, including no-ops. Password reset serializes through the actor User lock; session-only revocation after this check may still race with commit. Access-JWT expiry is checked at admission.",
         "security": [
           {
             "bearerAuth": []

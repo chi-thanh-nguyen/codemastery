@@ -738,6 +738,35 @@ at stage 4. This follows the existing streaming-parser convention without a new
 payload-size policy. Independent acceptance, protected integration and production
 operations remain outside this delegation.
 
+**`CT12-SESSION-2026-12-02-r1` — DELEGATED_TECHNICAL_APPROVAL;
+DELEGATED_APPROVED.** The Project Leader's explicit ADV-05 and all-IN completion
+instruction for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)
+authorizes this narrow credential-recovery amendment. The three IN11 operations
+retain their existing admission. Only `changeRole` and `changeAccountStatus`
+add a protected session decision: after r3's mutex, ordered Administrator rows,
+target lock and fresh actor role/status check, Auth reads the originating session
+in a fresh READ COMMITTED statement. Its ID comes exclusively from the validated
+JWT principal, bound to that actor; CT01.identity's public shape is unchanged.
+Missing context, a missing/mismatched/revoked session or `expires_at <=` the fresh
+application time yields the generic CT18 401 with `WWW-Authenticate: Bearer` and
+`no-store`, before protections, no-op return, writes or audit. Actor demotion or
+locking still takes precedence here as 403; ordinary admission/body precedence
+is unchanged. Provider failures are safe 500 with rollback.
+
+Password reset's User `FOR UPDATE` and the mutation's actor `FOR NO KEY UPDATE`
+serialize: a reset committed before this decision is observed and refuses the
+queued mutation; a mutation holding its actor lock first may finish (including
+audit/commit) before reset revokes the old sessions. No extra session lock, schema,
+privilege, retry or independent transaction is needed. Session-only logout, replay,
+replacement and purge remain concurrent: their changes visible to the session-read
+statement are observed, but a later revocation may commit before this mutation
+commits. This is not a global cancellation guarantee. Session expiry is sampled
+at that protected decision; later expiry does not cancel the unit. Access-JWT
+expiry remains checked at initial admission only; refresh-token idle expiry is
+not a second access-JWT admission rule. Valid no-ops require the same session
+check and never audit. Other business endpoints are unchanged. Independent
+acceptance, protected integration and residual-risk acceptance remain separate.
+
 - **Authorization.** Each method first requires the current identity to be an
   active `admin` through CT01.identity; Admin's controller and service check it too.
 - **Search.** `query` is optional and trimmed; a nonblank value matches a
@@ -923,9 +952,9 @@ operation the first failing stage decides: (1) 401 authentication; (2) 415 reque
 media type and 400 malformed path or query values; (3) 403 role, then CT03 Lesson
 admission or resource lookup (404 concealed or missing); (4) 400 body shape and
 field rules; (5) 409 lifecycle or protection rules under lock; (6) 500 provider,
-integrity, clock or transaction failure with rollback. One explicit exception: the
-403 for an Administrator who lost the role while waiting (§10.1) is decided under
-lock at stage 5.
+integrity, clock or transaction failure with rollback. Under-lock exceptions at stage 5 (§10.1) are the existing actor-role/status 403,
+then the originating-session 401 of `CT12-SESSION-2026-12-02-r1`, before lifecycle
+or protection decisions.
 
 <a id="adr012-ct13-reporting"></a>
 
