@@ -466,14 +466,123 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         if (ad13Fault == point) throw new IllegalStateException("AD13 test-scoped fault at " + point);
     }
 
-    /**
-     * AD13/AD10 B6-V01–V12 and CT25.init cases (ADR011 §16) on real PostgreSQL. Submissions run through the
-     * production HTTP chain or {@code AttemptService} with explicit clocks for expiry, publish the real
-     * {@code QuizSubmittedEvent} and reach Adaptive's in-transaction listener. Outcomes are read on
-     * independent autocommit connections. Faults are test-scoped spy overrides that throw only while a
-     * test selects them; barriers are latches and observed PostgreSQL lock waits, never sleeps.
-     * This is author-side QA04/AD13/AD10 evidence; independent QA acceptance remains separate.
-     */
+    private static List<Object> matchingListeners(org.springframework.context.ApplicationContext application, Object multicaster,
+            org.springframework.context.ApplicationEvent event, org.springframework.core.ResolvableType eventType) {
+        assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster.getClass());
+        assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "taskExecutor"));
+        assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "errorHandler"));
+        java.util.Collection<?> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
+                "getApplicationListeners", event, eventType);
+        var result = new java.util.ArrayList<Object>();
+        for (Object listener : selected) {
+            if (listener.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
+                    && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
+                            .containsValue(listener)) {
+                var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils
+                        .getField(listener, "listeners");
+                assertNotNull(delegates);
+                for (Object delegate : delegates) {
+                    var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
+                    assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(event.getSource().getClass()),
+                            "Security infrastructure must not conceal a matching business subscriber: " + delegate);
+                }
+            } else result.add(listener);
+        }
+        return result;
+    }
+
+    private static void assertApprovedQuizSubscribers(org.springframework.context.ApplicationContext application, Object multicaster,
+            org.springframework.context.ApplicationEvent event, org.springframework.core.ResolvableType type) throws NoSuchMethodException {
+        var selected = matchingListeners(application, multicaster, event, type);
+        assertEquals(2, selected.size(), selected::toString);
+        assertQuizSubscriber(application, selected, "quizSubmittedEventListener",
+                com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class, false);
+        assertQuizSubscriber(application, selected, "notificationEventListener",
+                com.codemastery.modules.interaction.application.listener.NotificationEventListener.class, true);
+    }
+
+    private static void assertQuizSubscriber(org.springframework.context.ApplicationContext application, List<Object> selected, String beanName, Class<?> type,
+            boolean afterCommit) throws NoSuchMethodException {
+        var expected = type.getMethod("onQuizSubmitted",
+                com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
+        var members = selected.stream().filter(listener -> beanName.equals(
+                org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"))).toList();
+        assertEquals(1, members.size(), beanName);
+        Object listener = members.getFirst();
+        assertEquals(afterCommit
+                ? org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class
+                : org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
+        assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
+        assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(application.getBean(beanName)));
+        assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                org.springframework.scheduling.annotation.Async.class));
+        assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(type,
+                org.springframework.scheduling.annotation.Async.class));
+        if (afterCommit) {
+            var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) listener;
+            assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
+            var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(expected,
+                    org.springframework.transaction.event.TransactionalEventListener.class);
+            assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
+            var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                    .getTransactionAttribute(expected, type);
+            assertNotNull(attribute);
+            assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
+            assertFalse(attribute.isReadOnly());
+            assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
+        } else {
+            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
+                    org.springframework.transaction.event.TransactionalEventListener.class));
+            assertNull(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                    .getTransactionAttribute(expected, type), "Adaptive must not introduce a transaction boundary");
+        }
+    }
+
+    /** No test multicaster definition or spy: inspect the application's selected production wiring. */
+    @org.junit.jupiter.api.Nested
+    class ProductionQuizDispatch {
+        private org.springframework.context.PayloadApplicationEvent<?> envelope() {
+            var payload = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(UUID.randomUUID(), LEARNER,
+                    COURSE, UUID.randomUUID(), "practice", 1, Instant.EPOCH, Instant.EPOCH.plusSeconds(60), Instant.EPOCH.plusSeconds(1),
+                    List.of(new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence(
+                            UUID.randomUUID(), 1, UUID.randomUUID(), true)));
+            return new org.springframework.context.PayloadApplicationEvent<>(context, payload);
+        }
+
+        private Object multicaster() {
+            assertEquals(0, context.getBeanNamesForType(QuizDispatchConfiguration.class).length,
+                    "the companion context must not import the test multicaster definition");
+            Object selected = context.getBean(org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME);
+            assertFalse(org.mockito.Mockito.mockingDetails(selected).isMock(), "inspect actual application wiring without a spy");
+            return selected;
+        }
+
+        @Test void applicationSelectedMulticasterHasOnlyTheApprovedSynchronousQuizSubscriptions() throws Exception {
+            var event = envelope();
+            assertApprovedQuizSubscribers(context, multicaster(), event, event.getResolvableType());
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"executor", "errorHandler", "subscriber"})
+        void productionWiringOracleRejectsDispatchConfigurationAndSubscriberMutations(String shape) throws Exception {
+            var event = envelope();
+            var bus = assertInstanceOf(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster());
+            assertApprovedQuizSubscribers(context, bus, event, event.getResolvableType());
+            org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent> extra = ignored -> { };
+            try {
+                switch (shape) {
+                    case "executor" -> bus.setTaskExecutor(Runnable::run);
+                    case "errorHandler" -> bus.setErrorHandler(ignored -> { });
+                    case "subscriber" -> bus.addApplicationListener(extra);
+                    default -> throw new AssertionError(shape);
+                }
+                assertThrows(AssertionError.class, () -> assertApprovedQuizSubscribers(context, bus, event, event.getResolvableType()));
+            } finally {
+                bus.setTaskExecutor(null); bus.setErrorHandler(null); bus.removeApplicationListener(extra);
+            }
+            assertApprovedQuizSubscribers(context, bus, event, event.getResolvableType());
+        }
+    }
+
     @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
     static class QuizDispatchConfiguration {
         @org.springframework.context.annotation.Bean(name = org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
@@ -482,6 +591,14 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         }
     }
 
+    /**
+     * AD13/AD10 B6-V01–V12 and CT25.init cases (ADR011 §16) on real PostgreSQL. Submissions run through the
+     * production HTTP chain or {@code AttemptService} with explicit clocks for expiry, publish the real
+     * {@code QuizSubmittedEvent} and reach Adaptive's in-transaction listener. Outcomes are read on
+     * independent autocommit connections. Faults are test-scoped spy overrides that throw only while a
+     * test selects them; barriers are latches and observed PostgreSQL lock waits, never sleeps.
+     * This is author-side QA04/AD13/AD10 evidence; independent QA acceptance remains separate.
+     */
     @org.junit.jupiter.api.Nested
     @org.springframework.context.annotation.Import(QuizDispatchConfiguration.class)
     class Ad13QuizExecution {
@@ -493,6 +610,16 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         private record QuizPublication(org.springframework.context.PayloadApplicationEvent<?> envelope,
                 org.springframework.core.ResolvableType type, List<Throwable> failures) { }
         private final List<QuizPublication> publications = new CopyOnWriteArrayList<>();
+        // Run after all fixture teardown and worker termination, outside SharedCleanup's
+        // method interceptor: ordinary publication assertions must not invalidate isolation.
+        @org.junit.jupiter.api.extension.RegisterExtension
+        final org.junit.jupiter.api.extension.AfterEachCallback publicationChecks = ignored -> assertPublications();
+
+        @DynamicPropertySource static void settingsBudgetForHeldOrdering(DynamicPropertyRegistry registry) {
+            // Three bounded coordination waits can occur after PUT installs its budget. Keep a
+            // fourth wait interval as commit margin; production configuration remains unchanged.
+            registry.add("app.adaptive.settings.transaction-timeout-ms", () -> TimeUnit.SECONDS.toMillis(4 * WAIT_SECONDS));
+        }
 
         @Autowired WebApplicationContext web;
         @Autowired org.springframework.context.ApplicationContext application;
@@ -653,8 +780,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         }
 
         @AfterEach void ad13Cleanup() {
-            org.junit.jupiter.api.Assertions.assertAll("QA04 cleanup and pre-dispatch witnesses",
-                    this::cleanupAd13Fixtures, this::assertPublications);
+            cleanupAd13Fixtures();
         }
 
         private void assertPublications() {
@@ -663,14 +789,17 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
                     .map(failure -> (org.junit.jupiter.api.function.Executable) () -> { throw failure; }));
         }
 
-        private int quizPublications(UUID attempt) {
-            return (int) publications.stream().filter(publication -> ((com.codemastery.modules.assessment.application.event.QuizSubmittedEvent)
-                    publication.envelope().getPayload()).attemptId().equals(attempt)).count();
+        private int publicationsBeforeRepeat(UUID attempt) {
+            assertFalse(publications.isEmpty(), "the initial producer must publish its quiz event");
+            var payload = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent)
+                    publications.getLast().envelope().getPayload();
+            assertEquals(attempt, payload.attemptId(), "the initial publication must identify the actual Attempt");
+            return publications.size();
         }
 
         private void assertRepeatedState(UUID attempt, String before, int events) {
             assertEquals(before, committedState(attempt), "repeat processing must preserve every committed row and timestamp");
-            assertEquals(events, quizPublications(attempt), "repeat processing must publish no quiz event");
+            assertEquals(events, publications.size(), "repeat processing must publish no quiz event, regardless of Attempt identity");
         }
 
         private void cleanupAd13Fixtures() {
@@ -776,7 +905,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertEquals("Loops=mastered,Variables=mastered", masteries(LEARNER));
             assertEquals("continue@Lesson 3,skip@Lesson 1,skip@Lesson 2|1", recommendations(enrollment));
             String completed = committedState(attempt);
-            int publications = quizPublications(attempt);
+            int publications = publicationsBeforeRepeat(attempt);
             scheduler.runPass();
             assertRepeatedState(attempt, completed, publications);
         }
@@ -788,7 +917,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             String all = answers(practiceQuestions(), true, true, true, true);
             json(submit(practice, attempt, learner, all), 200);
             String before = committedState(attempt);
-            int publications = quizPublications(attempt);
+            int publications = publicationsBeforeRepeat(attempt);
             json(submit(practice, attempt, learner, answers(practiceQuestions(), false, false, false, false)), 200);
             at(expiresAt(attempt).plusSeconds(1)).finalizeExpired(attempt);
             assertRepeatedState(attempt, before, publications);
@@ -799,7 +928,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             UUID expiring = start(practice, learner);
             at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
             String expiredState = committedState(expiring);
-            int expiryPublications = quizPublications(expiring);
+            int expiryPublications = publicationsBeforeRepeat(expiring);
             at(expiresAt(expiring).plusSeconds(1)).finalizeExpired(expiring);
             assertRepeatedState(expiring, expiredState, expiryPublications);
             org.mockito.Mockito.verify(spied(quizListener), org.mockito.Mockito.times(2)).onQuizSubmitted(
@@ -986,6 +1115,8 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
                 producer = databaseWorker(() -> as(OWNER, Role.INSTRUCTOR, () -> courseGuard.tryWithCourseConfigurationWrite(COURSE, () -> {
                     try { json(putSettings(path, owner, settingsBody(true, 1, 4, 1, 2, 2), tag, null), 200); }
                     catch (Exception failure) { throw new AssertionError(failure); }
+                    assertEquals((4 * WAIT_SECONDS) + "s", jdbc.queryForObject(
+                            "SELECT current_setting('transaction_timeout')", String.class));
                     heldRoot.countDown(); await(release); return null;
                 })));
                 await(heldRoot);
@@ -1068,7 +1199,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertEquals(Map.of(s1.toString(), "learning", s2.toString(), "mastered", s3.toString(), "unknown"), states(map));
 
             String before = committedState(attempt);
-            int publications = quizPublications(attempt);
+            int publications = publicationsBeforeRepeat(attempt);
             json(submit(diagnostic, attempt, learner, body), 200);
             assertRepeatedState(attempt, before, publications);
             assertEquals(409, http.perform(request(HttpMethod.POST, java.net.URI.create(attemptsPath(diagnostic)))
@@ -1258,7 +1389,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertEquals("Lesson 1:true/true", progress(enrollment));
             assertEquals("continue@Lesson 2,skip@Lesson 1|1", recommendations(enrollment));
             String completed = committedState(attempt);
-            int publications = quizPublications(attempt);
+            int publications = publicationsBeforeRepeat(attempt);
             finalizer.finalizeExpired(attempt);
             assertRepeatedState(attempt, completed, publications);
             assertExpiryAndCorrectness(attempt, List.of(true, true, false, false));
@@ -1385,12 +1516,44 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
                 assertTrue(violation.getMessage().contains(shape.equals("consumer") ? "expected: <2>" : "Security infrastructure"));
                 var reported = assertThrows(org.opentest4j.MultipleFailuresError.class, this::assertPublications);
                 org.junit.jupiter.api.Assertions.assertSame(violation, reported.getFailures().getFirst());
+                var callbackFailure = assertThrows(org.opentest4j.MultipleFailuresError.class,
+                        () -> publicationChecks.afterEach(null));
+                org.junit.jupiter.api.Assertions.assertSame(violation, callbackFailure.getFailures().getFirst());
+                assertNull(isolationLoss(), "a publication assertion must not claim PostgreSQL isolation loss");
                 assertApprovedQuizSubscribers(publication.envelope(), publication.type()); // registry is now clean
                 if (rollback) assertEquals(before, committedState(attempt));
                 else assertEquals("100.00/true/RRRR/graded", attemptState(attempt));
+                if (rollback) {
+                    ad13Cleanup(); // Fixture teardown succeeds even with the publication violation still pending.
+                    requireSharedPostgresqlIsolation();
+                    assertEquals(0, count("SELECT count(*) FROM public.users WHERE id=?", LEARNER2));
+                    assertThrows(org.opentest4j.MultipleFailuresError.class,
+                            () -> publicationChecks.afterEach(null));
+                }
                 // Consume only this exact, asserted intentional violation. Unexpected failures stay pending.
                 assertTrue(publication.failures().remove(violation));
             } finally { publicationMulticaster.removeApplicationListener(added); delegates.remove(added); }
+        }
+
+        @Test void repeatOracleRejectsARealPublicationWithADifferentAttemptIdentity() throws Exception {
+            UUID attempt = start(practice, learner);
+            json(submit(practice, attempt, learner, answers(practiceQuestions(), true, true, true, true)), 200);
+            String before = committedState(attempt);
+            int count = publicationsBeforeRepeat(attempt);
+            var original = (com.codemastery.modules.assessment.application.event.QuizSubmittedEvent) publications.getLast().envelope().getPayload();
+            var unexpected = new com.codemastery.modules.assessment.application.event.QuizSubmittedEvent(UUID.randomUUID(),
+                    original.learnerId(), original.courseId(), original.quizId(), original.quizKind(), original.attemptNumber(),
+                    original.startedAt(), original.expiresAt(), original.submittedAt(), original.answers());
+            int notifications = count("SELECT count(*) FROM public.notifications WHERE user_id=?", LEARNER);
+            // Simulate the erroneous repeat producer and a permissive Adaptive consumer only for
+            // this exact payload. The real multicaster and Interaction after-commit delivery remain real.
+            org.mockito.Mockito.doNothing().when(spied(quizListener)).onQuizSubmitted(org.mockito.ArgumentMatchers.same(unexpected));
+            json(submit(practice, attempt, learner, answers(practiceQuestions(), false, false, false, false)), 200);
+            outer(TransactionDefinition.ISOLATION_READ_COMMITTED, false).executeWithoutResult(status -> application.publishEvent(unexpected));
+            assertEquals(before, committedState(attempt));
+            assertEquals(notifications + 1, count("SELECT count(*) FROM public.notifications WHERE user_id=?", LEARNER));
+            var rejected = assertThrows(AssertionError.class, () -> assertRepeatedState(attempt, before, count));
+            assertTrue(rejected.getMessage().contains("regardless of Attempt identity"));
         }
 
         @ParameterizedTest @ValueSource(strings = {"attempt", "correctness", "mastery", "progress", "enrollment", "timestamp"})
@@ -1400,7 +1563,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             var finalizer = org.mockito.Mockito.spy(at(expiresAt(attempt).plusSeconds(1)));
             finalizer.finalizeExpired(attempt);
             String before = committedState(attempt);
-            int events = quizPublications(attempt);
+            int events = publicationsBeforeRepeat(attempt);
             String history = recommendations(enrollment);
             org.mockito.Mockito.doAnswer(call -> {
                 call.callRealMethod();
@@ -1728,28 +1891,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         }
 
         private List<Object> matchingListeners(org.springframework.context.ApplicationEvent event, org.springframework.core.ResolvableType eventType) {
-            Object multicaster = publicationMulticaster;
-            assertEquals(org.springframework.context.event.SimpleApplicationEventMulticaster.class, multicaster.getClass());
-            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "taskExecutor"));
-            assertNull(org.springframework.test.util.ReflectionTestUtils.getField(multicaster, "errorHandler"));
-            java.util.Collection<?> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(multicaster,
-                    "getApplicationListeners", event, eventType);
-            var result = new java.util.ArrayList<Object>();
-            for (Object listener : selected) {
-                if (listener.getClass() == org.springframework.security.context.DelegatingApplicationListener.class
-                        && application.getBeansOfType(org.springframework.security.context.DelegatingApplicationListener.class)
-                                .containsValue(listener)) {
-                    var delegates = (java.util.Collection<?>) org.springframework.test.util.ReflectionTestUtils
-                            .getField(listener, "listeners");
-                    assertNotNull(delegates);
-                    for (Object delegate : delegates) {
-                        var smart = (org.springframework.context.event.SmartApplicationListener) delegate;
-                        assertFalse(smart.supportsEventType(event.getClass()) && smart.supportsSourceType(event.getSource().getClass()),
-                                "Security infrastructure must not conceal a matching business subscriber: " + delegate);
-                    }
-                } else result.add(listener);
-            }
-            return result;
+            return MasteryProgressTransactionIntegrationTest.matchingListeners(application, publicationMulticaster, event, eventType);
         }
 
         private void assertApprovedQuizSubscribers(Object payload) throws NoSuchMethodException {
@@ -1759,49 +1901,8 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
 
         private void assertApprovedQuizSubscribers(org.springframework.context.ApplicationEvent event,
                 org.springframework.core.ResolvableType type) throws NoSuchMethodException {
-            var selected = matchingListeners(event, type);
-            assertEquals(2, selected.size(), selected::toString);
-            assertQuizSubscriber(selected, "quizSubmittedEventListener",
-                    com.codemastery.modules.adaptive.application.listener.QuizSubmittedEventListener.class, false);
-            assertQuizSubscriber(selected, "notificationEventListener",
-                    com.codemastery.modules.interaction.application.listener.NotificationEventListener.class, true);
+            MasteryProgressTransactionIntegrationTest.assertApprovedQuizSubscribers(application, publicationMulticaster, event, type);
         }
 
-        private void assertQuizSubscriber(List<Object> selected, String beanName, Class<?> type,
-                boolean afterCommit) throws NoSuchMethodException {
-            var expected = type.getMethod("onQuizSubmitted",
-                    com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.class);
-            var members = selected.stream().filter(listener -> beanName.equals(
-                    org.springframework.test.util.ReflectionTestUtils.getField(listener, "beanName"))).toList();
-            assertEquals(1, members.size(), beanName);
-            Object listener = members.getFirst();
-            assertEquals(afterCommit
-                    ? org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter.class
-                    : org.springframework.context.event.ApplicationListenerMethodAdapter.class, listener.getClass());
-            assertEquals(expected, org.springframework.test.util.ReflectionTestUtils.getField(listener, "targetMethod"));
-            assertEquals(type, org.springframework.aop.support.AopUtils.getTargetClass(application.getBean(beanName)));
-            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
-                    org.springframework.scheduling.annotation.Async.class));
-            assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(type,
-                    org.springframework.scheduling.annotation.Async.class));
-            if (afterCommit) {
-                var adapter = (org.springframework.transaction.event.TransactionalApplicationListenerMethodAdapter) listener;
-                assertEquals(org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT, adapter.getTransactionPhase());
-                var annotation = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(expected,
-                        org.springframework.transaction.event.TransactionalEventListener.class);
-                assertNotNull(annotation); assertFalse(annotation.fallbackExecution());
-                var attribute = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
-                        .getTransactionAttribute(expected, type);
-                assertNotNull(attribute);
-                assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, attribute.getPropagationBehavior());
-                assertFalse(attribute.isReadOnly());
-                assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(application.getBean(beanName)));
-            } else {
-                assertFalse(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(expected,
-                        org.springframework.transaction.event.TransactionalEventListener.class));
-                assertNull(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
-                        .getTransactionAttribute(expected, type), "Adaptive must not introduce a transaction boundary");
-            }
-        }
     }
 }

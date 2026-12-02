@@ -119,8 +119,11 @@ reconciliation, uncommitted invisibility and exact V12 expiry/correctness.
 Concurrency oracles identify the physical workers and Course-root blocking chain,
 rejecting unrelated waits and downstream-first locks. Both threshold ordering cases
 check production classification and resulting progress/routing. Repeated processing
-compares complete committed rows and publication counts; the subscriber allowlist
-observes the actual quiz envelope before dispatch and retains failures across rollback.
+compares complete committed rows and total quiz-publication counts; the subscriber
+allowlist observes the actual quiz envelope before dispatch and retains failures across
+rollback. A context without the recorder configuration verifies the application-selected
+multicaster and subscribers. Report ordinary publication assertions from a result callback
+after fixture teardown, so they do not falsely invalidate PostgreSQL cleanup isolation.
 Run it without unrelated suites from `backend/`:
 
 ```bash
