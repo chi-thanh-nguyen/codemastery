@@ -157,8 +157,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
  * pg_stat_activity lock waits, never sleeps. AD08 adaptive settings and enablement
  * (B1-O04/O05/O08/O09/O10/O12/O13/O15/O17/O18b/O18c, ETags, If-Match/If-None-Match, NOWAIT
  * contention and submitted-attempt/mastery barriers) are exercised over the production security
- * chain and real Course/Adaptive/Assessment providers; CT08 post-history reclassification and
- * AD13 listener orchestration and atomicity are covered by MasteryProgressTransactionIntegrationTest.
+ * chain and real Course/Adaptive/Assessment providers. AD13 listener orchestration and atomicity
+ * are covered by MasteryProgressTransactionIntegrationTest; post-history reclassification remains deferred.
  *
  * <p>AD07 B1-O01/O03/O04/O11 (ADR005 §§3.2, 4, 5, 8): the skill graph through the production
  * security chain, real Course ownership/ancestry, the Course-root guard, PostgreSQL foreign keys

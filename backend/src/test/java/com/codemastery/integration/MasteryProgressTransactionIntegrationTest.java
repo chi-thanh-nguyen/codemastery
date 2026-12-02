@@ -284,30 +284,46 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         Coordination() { this(System::nanoTime); }
         Coordination(java.util.function.LongSupplier clock) { this.clock = clock; started = clock.getAsLong(); }
 
-        private long remaining(long seconds) {
-            long nanos = TimeUnit.SECONDS.toNanos(seconds) - (clock.getAsLong() - started);
+        private long remaining(long seconds, long now) {
+            long nanos = TimeUnit.SECONDS.toNanos(seconds) - (now - started);
             if (nanos <= 0) throw new IllegalStateException("coordination deadline expired");
             return nanos;
         }
 
-        long phaseNanos() { return Math.min(TimeUnit.SECONDS.toNanos(WAIT_SECONDS), remaining(COORDINATION_SECONDS)); }
-        long holderNanos() { return remaining(WORKER_SECONDS); }
-        void pause() { paused.countDown(); await(release, holderNanos()); }
+        long phaseNanos() { return Math.min(TimeUnit.SECONDS.toNanos(WAIT_SECONDS), remaining(COORDINATION_SECONDS, clock.getAsLong())); }
+        long holderNanos() { return remaining(WORKER_SECONDS, clock.getAsLong()); }
+        private long phaseDeadline(long budget) {
+            long now = clock.getAsLong();
+            return now + Math.min(TimeUnit.SECONDS.toNanos(WAIT_SECONDS), remaining(budget, now));
+        }
+        private long phaseRemaining(long deadline, long budget) {
+            long now = clock.getAsLong();
+            return Math.min(deadline - now, remaining(budget, now));
+        }
+        void awaitRelease() {
+            await(release, holderNanos());
+            holderNanos(); // An already released latch cannot admit a holder at/after its deadline.
+        }
+        void pause() { paused.countDown(); awaitRelease(); }
         void complete(Future<?> result) throws Exception {
-            result.get(Math.min(TimeUnit.SECONDS.toNanos(WAIT_SECONDS), remaining(WORKER_SECONDS)), TimeUnit.NANOSECONDS);
+            long deadline = phaseDeadline(WORKER_SECONDS);
+            try { result.get(phaseRemaining(deadline, WORKER_SECONDS), TimeUnit.NANOSECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw interrupted; }
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("completion interrupted");
+            if (phaseRemaining(deadline, WORKER_SECONDS) <= 0) throw new IllegalStateException("coordination completion timed out");
         }
         @Override public void close() { release.countDown(); }
     }
 
     /** Surface failed/finished startup immediately, rather than losing its cause to a latch timeout. */
     private static void awaitSignal(CountDownLatch signal, Future<?> worker, Coordination ordering) throws Exception {
-        long deadline = System.nanoTime() + ordering.phaseNanos();
+        long deadline = ordering.phaseDeadline(COORDINATION_SECONDS);
         while (signal.getCount() != 0) {
             if (worker.isDone()) {
                 worker.get();
                 fail("worker ended before its coordination signal");
             }
-            long remaining = Math.min(deadline - System.nanoTime(), ordering.phaseNanos());
+            long remaining = ordering.phaseRemaining(deadline, COORDINATION_SECONDS);
             if (remaining <= 0) throw new IllegalStateException("coordination signal timed out");
             try { signal.await(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(5)), TimeUnit.NANOSECONDS); }
             catch (InterruptedException interrupted) {
@@ -315,6 +331,10 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
                 throw interrupted;
             }
         }
+        if (worker.isDone()) worker.get(); // Preserve a signaled worker's actual failure as well.
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("coordination signal interrupted");
+        if (ordering.phaseRemaining(deadline, COORDINATION_SECONDS) <= 0)
+            throw new IllegalStateException("coordination signal timed out");
     }
 
     /** Capture the physical session before entering the real producer, in its joined transaction. */
@@ -373,7 +393,37 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         Set<Integer> pids = java.util.Arrays.stream(expected).map(DatabaseWorker::pid).collect(java.util.stream.Collectors.toSet());
         assertEquals(expected.length, pids.size(), "each worker must own a distinct physical session");
         assertFalse(pids.contains(holder));
-        return pids.stream().allMatch(pid -> reachesHolder(pid, holder, pids, snapshot, new java.util.HashSet<>(), lockSql));
+        boolean chain = pids.stream().allMatch(pid -> reachesHolder(pid, holder, pids, snapshot, new java.util.HashSet<>(), lockSql));
+        // Relation locks cannot distinguish earlier locks on another row of courses. The shared
+        // lifecycle owns these fixture rows exclusively; conflicts conservatively reject admission,
+        // without attributing arbitrary database locks to a particular worker.
+        return chain && (!ROOT_LOCK_SQL.equals(lockSql) || controlledCourseRowsAvailable());
+    }
+
+    /** Only the two otherwise-uncontended non-root fixture Courses; never probe the held root. */
+    private boolean controlledCourseRowsAvailable() {
+        try (Connection probe = dataSource.getConnection()) {
+            probe.setAutoCommit(false);
+            try {
+                try (var limits = probe.createStatement()) {
+                    limits.execute("SET LOCAL statement_timeout='1000ms'");
+                    limits.execute("SET LOCAL transaction_timeout='2000ms'");
+                }
+                try (var lock = probe.prepareStatement(
+                        "SELECT id FROM public.courses WHERE id IN (?,?) ORDER BY id FOR UPDATE NOWAIT")) {
+                    lock.setObject(1, SECOND); lock.setObject(2, HIDDEN);
+                    try (var rows = lock.executeQuery()) {
+                        var found = new java.util.HashSet<UUID>();
+                        while (rows.next()) found.add(rows.getObject(1, UUID.class));
+                        assertEquals(Set.of(SECOND, HIDDEN), found, "the controlled probe rows must exist");
+                    }
+                }
+                return true;
+            } catch (SQLException failure) {
+                if ("55P03".equals(failure.getSQLState())) return false;
+                throw failure;
+            } finally { probe.rollback(); }
+        } catch (SQLException failure) { throw new IllegalStateException("Course-row probe failed", failure); }
     }
 
     private static final String ROOT_LOCK_SQL = "SELECT id FROM public.courses WHERE id = $1 FOR UPDATE";
@@ -383,14 +433,15 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
     }
 
     private void awaitWaiters(Coordination ordering, int holder, String lockSql, DatabaseWorker... expected) {
-        long deadline = System.nanoTime() + ordering.phaseNanos();
+        long deadline = ordering.phaseDeadline(COORDINATION_SECONDS);
         while (true) {
             for (var worker : expected) assertFalse(worker.result().isDone(), "worker ended before its lock boundary");
             boolean waiting = waitingOn(holder, lockSql, expected);
-            ordering.phaseNanos();
-            if (System.nanoTime() > deadline) fail("Required physical workers did not reach " + lockSql + ": " + lockWaits());
-            if (waiting) return;
             if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("lock observation interrupted");
+            for (var worker : expected) assertFalse(worker.result().isDone(), "worker ended during lock observation");
+            if (ordering.phaseRemaining(deadline, COORDINATION_SECONDS) <= 0)
+                fail("Required physical workers did not reach " + lockSql + ": " + lockWaits());
+            if (waiting) return;
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
         }
     }
@@ -645,6 +696,37 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         org.springframework.context.event.SimpleApplicationEventMulticaster quizMulticaster(org.springframework.beans.factory.BeanFactory factory) {
             return new org.springframework.context.event.SimpleApplicationEventMulticaster(factory);
         }
+
+        @org.springframework.context.annotation.Bean
+        AssessmentClock assessmentClock() { return new AssessmentClock(); }
+
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        com.codemastery.modules.assessment.application.service.AttemptService controlledAttempts(
+                com.codemastery.modules.assessment.domain.repository.AttemptRepository attempts, QuizRepository quizzes,
+                com.codemastery.modules.assessment.application.service.QuizGradingService grading,
+                com.codemastery.modules.course.application.service.CourseAccessService access,
+                com.codemastery.modules.auth.application.service.UserAccountService identities, CourseManagementService guard,
+                SkillGraphService graph, AssessmentClock clock, org.springframework.context.ApplicationEventPublisher publisher) {
+            return new com.codemastery.modules.assessment.application.service.AttemptService(
+                    attempts, quizzes, grading, access, identities, guard, graph, clock, publisher);
+        }
+    }
+
+    /** Defaults to the real wall clock; only coordinated cases pin assessment time, never deadlines. */
+    static final class AssessmentClock extends Clock {
+        private final Clock system = Clock.systemUTC();
+        private volatile Clock delegate = system;
+        void freeze() { delegate = Clock.fixed(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS), ZoneOffset.UTC); }
+        void advanceTo(Instant instant) {
+            if (instant.isBefore(instant())) throw new IllegalArgumentException("assessment clock cannot regress");
+            delegate = Clock.fixed(instant, ZoneOffset.UTC);
+        }
+        void reset() { delegate = system; }
+        boolean frozen() { return delegate != system; }
+        @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(java.time.ZoneId zone) { return delegate.withZone(zone); }
+        @Override public Instant instant() { return delegate.instant(); }
     }
 
     /**
@@ -680,6 +762,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         @Autowired WebApplicationContext web;
         @Autowired org.springframework.context.ApplicationContext application;
         @Autowired com.codemastery.modules.assessment.application.service.AttemptService liveAttempts;
+        @Autowired AssessmentClock assessmentClock;
         @Autowired com.codemastery.modules.assessment.domain.repository.AttemptRepository attemptRepository;
         @Autowired QuizRepository quizzes;
         @Autowired com.codemastery.modules.assessment.application.service.QuizGradingService grading;
@@ -713,6 +796,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         private UUID l1, l2, l3, hidden, s1, s2, s3, q1a, q1b, q2a, q2b, practice, practiceS1, diagnostic, enrollment;
 
         @BeforeEach void ad13Fixtures() {
+            assertFalse(assessmentClock.frozen(), "a previous test must restore the assessment clock");
             ad13Fault = Ad13Fault.NONE;
             http = webAppContextSetup(web).addFilters(new DelegatingFilterProxy("springSecurityFilterChain", web)).build();
             jdbc.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) "
@@ -862,6 +946,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             // Nested @AfterEach precedes enclosing cleanup: retire all workers and release their
             // outer-owned JDBC blockers before touching any shared fixture, including LEARNER2.
             releaseExecutionResources();
+            assessmentClock.reset(); // Only after worker termination; no other case inherits frozen time.
             requireSharedPostgresqlIsolation();
             String learnerAttempts = "(SELECT id FROM public.attempts WHERE user_id = ?)";
             jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id IN " + learnerAttempts, LEARNER2);
@@ -1064,6 +1149,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
 
         // B6-V08: same-Course submissions serialize on the root; a threshold edit after history is refused.
         @Test void v08ConcurrentSameCourseSubmissionsSerializeOnTheRootAndFreezeThresholds() throws Exception {
+            assessmentClock.freeze();
             UUID second = enroll(LEARNER2, COURSE);
             String learner2 = bearer(LEARNER2);
             UUID first = start(practice, learner), other = start(practice, learner2);
@@ -1160,6 +1246,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         // additionally proves the winning policy changes classification and resulting routing.
         @ParameterizedTest @ValueSource(booleans = {true, false})
         void v08ThresholdWinnerControlsProductionClassificationProgressAndRecommendations(boolean editFirst) throws Exception {
+            assessmentClock.freeze();
             UUID attempt = start(practice, learner);
             progressRow(l3, true); // test-out of L1/L2 now observably completes the Enrollment.
             String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
@@ -1388,6 +1475,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         }
 
         @Test void v11SettingsEntryMeetsNowaitWhileASubmissionHoldsTheRootAndSucceedsWhenRepeated() throws Exception {
+            assessmentClock.freeze();
             UUID attempt = start(practice, learner);
             var all = input(practiceQuestions(), true, true, true, true);
             String path = "/api/courses/" + COURSE + "/adaptive-settings", owner = bearer(OWNER);
@@ -1410,12 +1498,13 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
         // B6-V12: another client's accepted save survives the rolled-back POST and is what expiry grades.
         @ParameterizedTest @ValueSource(booleans = {true, false})
         void v12FinalizationGradesTheLatestCommittedSaveAfterARolledBackSubmit(boolean otherSaveBeforePost) throws Exception {
+            assessmentClock.freeze();
             UUID attempt = start(practice, learner);
             String m = answers(practiceQuestions(), true, true, true, true), n = answers(practiceQuestions(), true, true, false, false);
             save(practice, attempt, learner, m);
             try (var ordering = new Coordination()) {
                 Future<?> otherClient = workers.submit(() -> {
-                    await(ordering.release, ordering.holderNanos());
+                    ordering.awaitRelease();
                     save(practice, attempt, learner, n);
                     return null;
                 });
@@ -1448,7 +1537,8 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
             ad13Fault = Ad13Fault.NONE;
 
-            var finalizer = at(expiresAt(attempt).plusSeconds(1));
+            assessmentClock.advanceTo(expiresAt(attempt).plusSeconds(1));
+            var finalizer = liveAttempts;
             finalizer.finalizeExpired(attempt);
             assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
             assertExpiryAndCorrectness(attempt, List.of(true, true, false, false));
@@ -1493,6 +1583,187 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             } finally {
                 if (!holder.isClosed()) { holder.rollback(); holder.close(); held.remove(holder); }
             }
+        }
+
+        @Test void coordinatedAssessmentClockPreservesPreExpirySavesAndRejectsActualExpiry() throws Exception {
+            assessmentClock.freeze();
+            UUID attempt = start(practice, learner);
+            Instant expiry = expiresAt(attempt);
+            String m = answers(practiceQuestions(), true, true, true, true);
+            // Five seconds of setup plus a permitted 56s controller schedule exceeds the old
+            // 60s fixture. Assessment time stays independent of the monotonic coordination clock.
+            var elapsed = new java.util.concurrent.atomic.AtomicLong();
+            try (var ordering = new Coordination(elapsed::get)) {
+                elapsed.set(TimeUnit.SECONDS.toNanos(56));
+                assertTrue(ordering.phaseNanos() > 0);
+                var lateWallClock = at(expiry.plusSeconds(1));
+                assertThrows(com.codemastery.common.exception.BusinessRuleException.class,
+                        () -> as(LEARNER, Role.LEARNER, () -> lateWallClock.saveAnswers(COURSE, practice, attempt,
+                                input(practiceQuestions(), true, true, true, true))));
+                save(practice, attempt, learner, m);
+            }
+            assessmentClock.advanceTo(expiry.minusNanos(1000));
+            save(practice, attempt, learner, m); // Last representable microsecond before expiry.
+            String before = committedState(attempt);
+            assessmentClock.advanceTo(expiry);
+            MvcResult rejected = http.perform(request(HttpMethod.PUT,
+                    java.net.URI.create(attemptsPath(practice) + "/" + attempt + "/answers"))
+                    .header(HttpHeaders.AUTHORIZATION, learner).contentType(MediaType.APPLICATION_JSON).content(m)).andReturn();
+            assertProblem(rejected, 409, "The request conflicts with an existing resource.");
+            assertEquals(before, committedState(attempt));
+            assertEquals(expiry, expiresAt(attempt), "the stored expiry must never be extended");
+        }
+
+        @ParameterizedTest @ValueSource(longs = {-1, 0, 1})
+        void coordinationSignalAdmissionUsesTheObservedPhaseBoundary(long offset) throws Exception {
+            var elapsed = new java.util.concurrent.atomic.AtomicLong();
+            try (var ordering = new Coordination(elapsed::get)) {
+                var signal = new CountDownLatch(1) {
+                    private int observations;
+                    @Override public long getCount() {
+                        if (observations++ == 0) { countDown(); return 1; }
+                        elapsed.set(TimeUnit.SECONDS.toNanos(WAIT_SECONDS) + offset);
+                        return super.getCount();
+                    }
+                };
+                var worker = new java.util.concurrent.CompletableFuture<>();
+                if (offset < 0) awaitSignal(signal, worker, ordering);
+                else assertEquals("coordination signal timed out", assertThrows(IllegalStateException.class,
+                        () -> awaitSignal(signal, worker, ordering)).getMessage());
+            }
+        }
+
+        @Test void coordinationRejectsAnAlreadySignaledLatchObservedAfterOverallExpiry() {
+            var elapsed = new java.util.concurrent.atomic.AtomicLong();
+            try (var ordering = new Coordination(elapsed::get)) {
+                var signal = new CountDownLatch(0) {
+                    @Override public long getCount() {
+                        elapsed.set(TimeUnit.SECONDS.toNanos(COORDINATION_SECONDS));
+                        return super.getCount();
+                    }
+                };
+                assertThrows(IllegalStateException.class,
+                        () -> awaitSignal(signal, new java.util.concurrent.CompletableFuture<>(), ordering));
+            }
+        }
+
+        @ParameterizedTest @ValueSource(longs = {-1, 0, 1})
+        void coordinationCompletionChecksTheActualAdmissionBoundary(long offset) throws Exception {
+            var elapsed = new java.util.concurrent.atomic.AtomicLong();
+            try (var ordering = new Coordination(elapsed::get)) {
+                var completion = new java.util.concurrent.CompletableFuture<Void>() {
+                    @Override public Void get(long timeout, TimeUnit unit) {
+                        elapsed.set(TimeUnit.SECONDS.toNanos(WAIT_SECONDS) + offset);
+                        return null;
+                    }
+                };
+                if (offset < 0) ordering.complete(completion);
+                else assertEquals("coordination completion timed out", assertThrows(IllegalStateException.class,
+                        () -> ordering.complete(completion)).getMessage());
+            }
+        }
+
+        @Test void coordinationSignaledWorkerFailureAndInterruptionRemainVisible() {
+            var cause = new IllegalStateException("signaled worker failed");
+            try (var ordering = new Coordination()) {
+                var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> awaitSignal(new CountDownLatch(0), java.util.concurrent.CompletableFuture.failedFuture(cause), ordering));
+                org.junit.jupiter.api.Assertions.assertSame(cause, failure.getCause());
+                Thread.currentThread().interrupt();
+                try {
+                    assertThrows(InterruptedException.class, () -> awaitSignal(new CountDownLatch(0),
+                            new java.util.concurrent.CompletableFuture<>(), ordering));
+                    assertTrue(Thread.currentThread().isInterrupted());
+                } finally { Thread.interrupted(); }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(longs = {-1, 0, 1})
+        void coordinationReleaseChecksTheHolderBoundaryAfterItsLatchOpens(long offset) {
+            var reads = new java.util.concurrent.atomic.AtomicInteger();
+            try (var ordering = new Coordination(() -> reads.getAndIncrement() < 2 ? 0
+                    : TimeUnit.SECONDS.toNanos(WORKER_SECONDS) + offset)) {
+                ordering.close();
+                if (offset < 0) ordering.awaitRelease();
+                else assertThrows(IllegalStateException.class, ordering::awaitRelease);
+            }
+        }
+
+        @ParameterizedTest @ValueSource(longs = {-1, 0, 1})
+        void coordinationLockObservationChecksThePostQueryBoundary(long offset) throws Exception {
+            Connection holder = holdRootElsewhere(COURSE);
+            try (var realOrdering = new Coordination()) {
+                var worker = databaseWorker(realOrdering, () -> jdbc.queryForList(
+                        "SELECT id FROM public.courses WHERE id = ? FOR UPDATE", UUID.class, COURSE));
+                try {
+                    awaitWaiters(realOrdering, backendPid(holder), ROOT_LOCK_SQL, worker);
+                    var reads = new java.util.concurrent.atomic.AtomicInteger();
+                    try (var observed = new Coordination(() -> reads.getAndIncrement() < 2 ? 0
+                            : TimeUnit.SECONDS.toNanos(WAIT_SECONDS) + offset)) {
+                        if (offset < 0) awaitWaiters(observed, backendPid(holder), ROOT_LOCK_SQL, worker);
+                        else assertThrows(AssertionError.class,
+                                () -> awaitWaiters(observed, backendPid(holder), ROOT_LOCK_SQL, worker));
+                    }
+                } finally { holder.rollback(); }
+                realOrdering.complete(worker.result());
+            } finally { holder.rollback(); }
+        }
+
+        @Test void v08RootBarrierAcceptsDirectAndIntermediatePostgresqlBlockers() throws Exception {
+            assertTrue(controlledCourseRowsAvailable());
+            Connection holder = holdRootElsewhere(COURSE);
+            try (var ordering = new Coordination()) {
+                var first = databaseWorker(ordering, () -> jdbc.queryForList(
+                        "SELECT id FROM public.courses WHERE id = ? FOR UPDATE", UUID.class, COURSE));
+                try {
+                    awaitWaiters(ordering, backendPid(holder), ROOT_LOCK_SQL, first);
+                    var next = databaseWorker(ordering, () -> jdbc.queryForList(
+                            "SELECT id FROM public.courses WHERE id = ? FOR UPDATE", UUID.class, COURSE));
+                    awaitWaiters(ordering, backendPid(holder), ROOT_LOCK_SQL, first, next);
+                    var snapshot = lockWaits();
+                    assertTrue(snapshot.get(next.pid()).blockers().contains(first.pid()),
+                            "PostgreSQL must actually expose an intermediate hard/soft blocker");
+                    assertTrue(waitingOn(backendPid(holder), ROOT_LOCK_SQL, first, next));
+                    holder.rollback();
+                    ordering.complete(first.result());
+                    ordering.complete(next.result());
+                } finally { holder.rollback(); }
+            } finally { holder.rollback(); }
+            assertTrue(controlledCourseRowsAvailable(), "probe transactions release their locks promptly");
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"second", "hidden"})
+        void v08RootBarrierRejectsAPriorLockOnAnAvailableOtherCourse(String fixture) throws Exception {
+            UUID priorCourse = fixture.equals("second") ? SECOND : HIDDEN;
+            // No SECOND holder here: the prior key-share lock must really be granted.
+            assertTrue(controlledCourseRowsAvailable(), "both non-root fixture rows start uncontended");
+            Connection holder = holdRootElsewhere(COURSE);
+            var granted = new CountDownLatch(1);
+            try (var ordering = new Coordination()) {
+                var wrong = databaseWorker(ordering, () -> {
+                    assertEquals(List.of(priorCourse), jdbc.queryForList(
+                            "SELECT id FROM public.courses WHERE id = ? FOR KEY SHARE", UUID.class, priorCourse));
+                    granted.countDown();
+                    return jdbc.queryForList("SELECT id FROM public.courses WHERE id = ? FOR UPDATE", UUID.class, COURSE);
+                });
+                try {
+                    awaitSignal(granted, wrong.result(), ordering);
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+                    while (!reachesHolder(wrong.pid(), backendPid(holder), Set.of(wrong.pid()), lockWaits(),
+                            new java.util.HashSet<>(), ROOT_LOCK_SQL)) {
+                        assertFalse(wrong.result().isDone());
+                        if (System.nanoTime() >= deadline) fail("prior-Course worker did not reach the real root wait");
+                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                    }
+                    assertEquals(0, granted.getCount());
+                    assertTrue(reachesHolder(wrong.pid(), backendPid(holder), Set.of(wrong.pid()), lockWaits(),
+                            new java.util.HashSet<>(), ROOT_LOCK_SQL), "the previous relation-only oracle accepts this schedule");
+                    assertFalse(waitingOn(backendPid(holder), ROOT_LOCK_SQL, wrong),
+                            "a granted lock on another controlled Course must disqualify root-first admission");
+                } finally { holder.rollback(); }
+                ordering.complete(wrong.result());
+            } finally { holder.rollback(); }
+            assertTrue(controlledCourseRowsAvailable(), "the worker's prior lock must be released");
         }
 
         @Test void coordinationDeadlineCoversComposedPhasesWithoutRestartingTheirBudgets() throws Exception {
