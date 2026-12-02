@@ -1908,7 +1908,7 @@ runtime grant, QA or acceptance condition changes.
 
 The Leader's PR #328 completion instruction authorizes these bounded additions:
 
-- `frontend/src/shared/api/decodePage.ts`: exact page-envelope validation shared by reporting and the read-only Users client.
+- `frontend/src/shared/api/decodePage.ts`: exact page-envelope validation for reporting reads.
 - `frontend/src/features/admin/reporting-dashboard/hooks/useReportingRead.ts`: reporting admission and independent request ownership.
 - `frontend/src/features/admin/reporting-dashboard/api/reportingApi.test.ts`: CT13, CT31 and the CT12 Actor-search read boundary.
 - `frontend/src/features/admin/reporting-dashboard/hooks/reportingHooks.test.tsx`: session/role isolation, pagination and asynchronous request ownership.
@@ -1917,4 +1917,5 @@ The Leader's PR #328 completion instruction authorizes these bounded additions:
 
 Existing route, AuthProvider and presentation suites retain shared integration
 coverage. The existing `user-management/api/adminUserApi.ts` owns
-`searchAdminUsers`; FE23 adds no user mutations or new dependencies.
+`searchAdminUsers` for both Users and Actor selection, alongside FE20's role/status
+mutations; FE23 adds no user mutations or new dependencies.

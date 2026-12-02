@@ -51,7 +51,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
         await page.goto(new URL(routePath, baseUrl).href);
         return { context, page, state };
     };
-    const ready = (page, kind) => kind === '/admin' ? page.getByRole('region', { name: 'Per-course metrics' }).waitFor() : page.getByText('Unknown user', { exact: true }).waitFor();
+    const ready = (page, kind) => kind === '/admin' ? page.getByRole('region', { name: 'Per-course metrics' }).getByRole('button', { name: 'Course 02', exact: true }).waitFor() : page.getByText('Unknown user', { exact: true }).waitFor();
     try {
         for (const width of [360, 768, 1024, 1280, 1440]) for (const theme of ['light', 'dark', 'system']) await check(`S23/S24 ${width}px ${theme}`, async () => {
             const x = await open('/admin', width, theme);

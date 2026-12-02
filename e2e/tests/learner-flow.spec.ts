@@ -1316,10 +1316,19 @@ test('FE23 reporting integrates production routes, CT13, CT31 and CT12 with Post
     for (const path of ['/admin/metrics/courses', `/admin/metrics/courses/${fixture.hidden}`, '/admin/audit-logs', '/admin/users'])
         expect((await request.get(url(path), { headers: learnerHeaders })).status()).toBe(403);
     const instructor = await login(target.instructor!), teacher = { Authorization: `Bearer ${instructor.accessToken}` };
-    const courseTitle = `FE23 reporting ${randomUUID()}`;
-    const created = await request.post(url('/instructor/courses'), { headers: teacher, data: { title: courseTitle, description: 'Owned reporting journey.', prerequisiteDescription: null } });
-    expect(created.status()).toBe(201); const courseId = (await created.json()).id; catalogue.track(courseId, teacher);
-    expect((await request.put(url(`/instructor/courses/${courseId}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+    // This catalogue writer owns/cleans a stable-prefix population. journeyTitle() is
+    // reserved for the excluded CT19/CT35 suffix and cannot supply this witness.
+    const publishOwned = async (title: string) => {
+        const created = await request.post(url('/instructor/courses'), { headers: teacher, data: { title, description: 'Owned reporting journey.', prerequisiteDescription: null } });
+        expect(created.status()).toBe(201); const id = (await created.json()).id; catalogue.track(id, teacher);
+        expect((await request.put(url(`/instructor/courses/${id}/publication`), { headers: teacher, data: { publicationStatus: 'published' } })).status()).toBe(200);
+        await catalogue.recordPopulation();
+        return id;
+    };
+    const courseTitle = `FE23 reporting ${randomUUID()}`, courseId = await publishOwned(courseTitle);
+    // Two additional legitimate Courses move the hidden fixture off its original
+    // first page. Never depend on a fixed global population or delete others' data.
+    for (let i = 0; i < 2; i++) await publishOwned(`Course FE23 pagination ${i} ${randomUUID()}`);
     expect((await request.put(url(`/courses/${courseId}/membership`), { headers: learnerHeaders })).status()).toBe(200);
     const skill = await request.post(url(`/courses/${courseId}/skills`), { headers: teacher, data: { name: 'FE23 evidence skill', description: 'Synthetic reporting integration skill.' } });
     expect(skill.status()).toBe(201);
@@ -1331,11 +1340,38 @@ test('FE23 reporting integrates production routes, CT13, CT31 and CT12 with Post
     }
     await signIn(page, admin, 'admin');
     await expect(page.getByRole('heading', { name: 'Platform overview', exact: true })).toBeVisible();
+    const metrics = page.getByRole('region', { name: 'Per-course metrics', exact: true });
+    let displayedPage = 0;
+    const findCourse = async (title: string) => {
+        // Observe each actual server page before inspecting its rendered rows.
+        // The UI page count and response envelope bound this walk, not fixture positions.
+        let pageIndex = 0;
+        for (;;) {
+            const responsePromise = page.waitForResponse(response => {
+                const u = new URL(response.url());
+                return u.pathname === '/api/admin/metrics/courses' && Number(u.searchParams.get('page') || 0) === pageIndex;
+            });
+            if (pageIndex === displayedPage) await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+            else await metrics.getByRole('button', { name: `Go to page ${pageIndex + 1}`, exact: true }).click();
+            const response = await responsePromise; expect(response.status()).toBe(200);
+            const result = await response.json(); expect(result.page).toBe(pageIndex);
+            await expect(metrics.locator('tbody button[aria-pressed]')).toHaveText(result.content.map((row: { title: string }) => row.title));
+            displayedPage = pageIndex;
+            const found = result.content.find((row: { title: string }) => row.title === title);
+            if (found) {
+                await expect(metrics.getByRole('button', { name: title, exact: true })).toBeVisible();
+                return pageIndex;
+            }
+            expect(pageIndex + 1, `Course ${title} must be reachable through server pagination`).toBeLessThan(result.totalPages);
+            pageIndex++;
+        }
+    };
+    expect(await findCourse('E2E Hidden Course')).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'E2E Hidden Course', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Mastery distribution by skill', exact: true })).toBeVisible();
     await expect(page.getByText('No skills in this course.', { exact: true })).toBeVisible();
     await expect(page.getByText('— · No joined learners', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Go to page 2', exact: true }).click();
+    await findCourse(courseTitle);
     await page.getByRole('button', { name: courseTitle, exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Mastery distribution by skill', exact: true })).toBeVisible();
     await expect(page.getByRole('listitem', { name: 'FE23 evidence skill: Unknown 1, Learning 0, Mastered 0, Weak 0', exact: true })).toBeVisible();

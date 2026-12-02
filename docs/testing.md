@@ -216,8 +216,10 @@ route/AuthProvider tests cover Administrator activation and role start behavior.
 The optional browser harness accepts `--fe23 --engine chromium` for production
 screens with controlled HTTP responses at the DESIGN widths and theme variants.
 The focused FE23 journey in `e2e/tests/learner-flow.spec.ts` uses the existing
-disposable stack, a separately generated Administrator, CT12 status changes and
-PostgreSQL-backed metrics/audit/search reads. Run it from `e2e/` with
+disposable stack and the same generated Administrator as FE20, CT12 status changes
+and PostgreSQL-backed metrics/audit/search reads. Its catalogue-owned Courses record
+population after publication and shift metrics page membership; target Courses are
+located through server pagination. Run it from `e2e/` with
 `npm test -- --project=chromium-desktop --grep "FE23 reporting"`. Controlled-response
 checks alone do not establish real-backend persistence; neither suite establishes
 independent QA or release acceptance.
