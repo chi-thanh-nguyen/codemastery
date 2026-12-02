@@ -34,6 +34,7 @@ Original section numbers inside retained clauses identify the linked original re
 - The 9 November ADR008 CP-033/034 `PENDING_LEADER_INPUT` rows are historical. ADR009 r2 later approves both technical checkpoints under expanded explicit authority; runtime, recovery, financial and exposure execution gates remain separate.
 - CT14's original broad proposal is not effective wholesale. The separately approved Interim, F1/F2, Profile/Auth, Batch 1 and batch-specific placements apply only within their recorded scopes.
 - `CT34-FIXTURES-2026-11-10-r2` amends exclusive checkout/output ownership and persistent recovery only; runner, per-test isolation and other CP revisions remain unchanged. Its historical “current commands are not r2 conformant” language describes the dated selection baseline, not present implementation.
+- `CT34-CI-2026-12-02-r2/r3` supersede only CP-035's named CI topology, installation, regression scheduling and aggregate read-permission selections under the scoped Leader instructions recorded in [CT34.ci](#adr008-ct34ci); coverage, ownership, required-check identity and release obligations remain.
 - The original Batch 1 B1-O10 whole-Course recomputation oracle is superseded by threshold-freeze/no-reclassification obligations. B1-O01–O09/O11 and later O12–O19 remain, with N1 validator-free successful PUT and the full guarded conditional decision.
 - `CT14-SESSION-2026-11-16-r1` supersedes older zero-cookie/signed-out-reload expectations: exactly the HttpOnly refresh cookie, anonymous refresh session check and session restoration are expected. Auth, browser, storage, PostgreSQL and external evidence remain separate.
 - All 100 roadmap checkpoints have technical decision records; dated open-PR/count snapshots below are provenance, not current GitHub readiness. LD-09, LD-11, residual security/operational risks, QA and real runtime/recovery acceptance remain separate.
@@ -514,6 +515,43 @@ This preserves ADR007's explicit regression handling rather than replacing it.
 <a id="adr008-ct34ci"></a>
 
 ## CT34.ci
+
+**Current scoped amendment — `CT34-CI-2026-12-02-r3` (CP-035),
+DELEGATED_APPROVED; protected integration and qualification remain separate.**
+The Project Leader's 2 December 2026 follow-up instruction for PR #339 explicitly
+authorizes topology optimization from hosted logs and a scoped CT34 amendment.
+r3 supersedes only r2's WebKit engine grouping and three-job concurrency cap.
+[r2's original authority and selections](https://github.com/chi-thanh-nguyen/codemastery/blob/fd0c55b3b7fb7bd3bdc96f599a67e0f6d5162cea/docs/decisions/verification-and-evaluation.md#adr008-ct34ci)
+remain effective otherwise, including its bounded supersession of r1:
+
+- Discover the complete current Playwright inventory through the lifecycle
+  coordinator. Group Chromium and Firefox projects by engine; give each WebKit
+  project its own partition. The five required projects form four disjoint
+  partitions, with at most four jobs running concurrently.
+- Each browser job uses one worker, its own hosted runner, checkout, outputs and
+  lifecycle-owned disposable stack; install only its pinned engine and required
+  OS dependencies. Run infrastructure regressions once before matrix admission.
+- Bind each job's fresh full discovery to the plan digest, then require exact
+  partition/engine/selector agreement, exact test identities, one result per test, authored skip applicability,
+  substantive passes per project and completed disposable ownership/cleanup.
+- Retain the workflow identity, events, trusted producer and sole required `E2E`
+  name. Its `always()` aggregate requires successful planning and every matrix
+  expansion; failed, cancelled, skipped, missing or incomplete prerequisites fail
+  closed. No raw report or artifact crosses jobs; only partition IDs, engine/project
+  selectors and an inventory digest are job outputs.
+- Under the Leader's scoped PR #339 safety-review delegation, the aggregate alone
+  additionally uses repository-scoped `actions: read` to authenticate individual job
+  records; this is the sole exception to r1's `contents: read` permission selection.
+  Its API step receives the token; the checkout does not persist credentials and the
+  verifier receives only job metadata. No write or deployment permission is granted.
+
+The existing 55-minute suite and 140-minute browser-job bounds, per-test limits,
+zero retries, source-free cache identity, confidentiality, independent recovery,
+CT34.runner/fixtures r2 and CT19/CT35/CT20.F obligations remain. The planner has
+bounded discovery/recovery before admission. This selects no production change,
+repository-rule change, hosted performance guarantee or independent acceptance.
+The following r1 clauses retain their original provenance; r2/r3 govern only the
+named superseded selections.
 
 Original record: [ADR008 §7 clauses](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/008-batch-04-contract-approvals.md#L291-L344).
 
