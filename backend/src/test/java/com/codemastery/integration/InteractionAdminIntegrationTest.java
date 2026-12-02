@@ -513,7 +513,9 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
         @Autowired com.codemastery.modules.auth.application.service.RefreshSessionService sessions;
 
         @AfterEach void clearSessionTokens() {
-            cleanupSharedPostgresql(()->jdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id=?)",fixtureTarget));
+            cleanupSharedPostgresql(
+                    () -> jdbc.update("DELETE FROM password_reset_tokens WHERE user_id IN (?,?)", admin, fixtureTarget),
+                    () -> jdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM refresh_sessions WHERE user_id=?)",fixtureTarget));
         }
 
         @Test void identityOnlyPrincipalCannotAuthorizeUserWrites() {
@@ -524,6 +526,123 @@ class InteractionAdminIntegrationTest extends AbstractIntegrationTest {
                     () -> management.changeAccountStatus(fixtureTarget, "locked"));
             assertEquals("learner/active", committedAccount());
             assertEquals(0, committedAuditRows(admin));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"retirement", "revocation", "audit", "after-audit", "before-commit", "commit", "outer-rollback"})
+        void accountLockRecoveryEffectsAreAtomicAtEveryFailureBoundary(String boundary) throws Exception {
+            byte[] digest = new byte[32]; new SecureRandom().nextBytes(digest);
+            jdbc.update("INSERT INTO password_reset_tokens VALUES(?,?,?,now()-interval '1 minute',now()+interval '29 minutes')",
+                    UUID.randomUUID(), fixtureTarget, digest);
+            UUID session = UUID.randomUUID();
+            jdbc.update("INSERT INTO refresh_sessions VALUES(?,?,now(),now()+interval '1 day',NULL)", session, fixtureTarget);
+            String fault = "in11_recovery_" + UUID.randomUUID().toString().replace("-", "");
+            String table = switch (boundary) {
+                case "retirement" -> "password_reset_tokens";
+                case "revocation" -> "refresh_sessions";
+                default -> "audit_logs";
+            };
+            boolean sqlFault = Set.of("retirement", "revocation", "audit", "commit").contains(boundary);
+            var injected = new IllegalStateException("Controlled recovery completion failure");
+            try {
+                if (sqlFault) {
+                    String row = boundary.equals("retirement") ? "OLD.user_id" : boundary.equals("revocation") ? "NEW.user_id" : "NEW.actor_id";
+                    UUID selected = table.equals("audit_logs") ? admin : fixtureTarget;
+                    String prior = "EXISTS(SELECT 1 FROM users WHERE id='" + fixtureTarget + "' AND account_status='locked')";
+                    if (!boundary.equals("retirement")) prior += " AND NOT EXISTS(SELECT 1 FROM password_reset_tokens WHERE user_id='" + fixtureTarget + "')";
+                    if (table.equals("audit_logs")) prior += " AND EXISTS(SELECT 1 FROM refresh_sessions WHERE id='" + session + "' AND revoked_at IS NOT NULL)";
+                    if (boundary.equals("commit")) prior += " AND EXISTS(SELECT 1 FROM audit_logs WHERE id=NEW.id)";
+                    jdbc.execute("CREATE FUNCTION public." + fault + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF " + row + "='" + selected
+                            + "' THEN IF NOT (" + prior + ") THEN RAISE EXCEPTION 'missing pending effects' USING ERRCODE='P3400'; END IF; "
+                            + "RAISE EXCEPTION 'controlled recovery fault' USING ERRCODE='P3401'; END IF; RETURN "
+                            + (boundary.equals("retirement") ? "OLD" : "NEW") + "; END $$");
+                    jdbc.execute("CREATE " + (boundary.equals("commit") ? "CONSTRAINT " : "") + "TRIGGER " + fault
+                            + (boundary.equals("commit") ? " AFTER INSERT" : boundary.equals("retirement") ? " BEFORE DELETE" : boundary.equals("revocation") ? " BEFORE UPDATE" : " BEFORE INSERT")
+                            + " ON " + table + (boundary.equals("commit") ? " DEFERRABLE INITIALLY DEFERRED" : "")
+                            + " FOR EACH ROW EXECUTE FUNCTION public." + fault + "()");
+                }
+                Runnable operation = () -> writable().executeWithoutResult(tx -> {
+                    assertTrue(management.changeAccountStatus(fixtureTarget, "locked").changed());
+                    Runnable pending = () -> {
+                        assertEquals("locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, fixtureTarget));
+                        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
+                        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NOT NULL", Integer.class, session));
+                        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+                        // The outer owner has not published any of those pending effects.
+                        assertEquals("learner/active", committedAccount());
+                        assertEquals(List.of("1"), independentRead("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", fixtureTarget));
+                    };
+                    pending.run();
+                    if (boundary.equals("outer-rollback")) tx.setRollbackOnly();
+                    if (boundary.equals("after-audit")) throw injected;
+                    if (boundary.equals("before-commit")) TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                @Override public void beforeCommit(boolean readOnly) { pending.run(); throw injected; }
+                            });
+                });
+                if (boundary.equals("outer-rollback")) operation.run();
+                else {
+                    RuntimeException failure = assertThrows(RuntimeException.class, operation::run);
+                    if (sqlFault) assertEquals("P3401", sqlState(failure));
+                    else assertSame(injected, failure);
+                }
+                assertEquals("learner/active", committedAccount());
+                assertEquals(List.of("1"), independentRead("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", fixtureTarget));
+                assertTrue(java.util.Arrays.equals(digest, jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=?", byte[].class, fixtureTarget)));
+                assertEquals(List.of("1"), independentRead("SELECT count(*) FROM refresh_sessions WHERE id=? AND revoked_at IS NULL", session));
+                assertEquals(0, committedAuditRows(admin));
+            } finally {
+                if (sqlFault) cleanupSharedPostgresql(
+                        () -> jdbc.execute("DROP TRIGGER IF EXISTS " + fault + " ON " + table),
+                        () -> jdbc.execute("DROP FUNCTION IF EXISTS public." + fault + "()"));
+            }
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void recoveryRetirementUsesOnlyExistingCapabilityPrivileges(boolean deleteGranted) {
+            byte[] digest = new byte[32]; new SecureRandom().nextBytes(digest);
+            jdbc.update("INSERT INTO password_reset_tokens VALUES(?,?,?,now(),now()+interval '30 minutes')", UUID.randomUUID(), fixtureTarget, digest);
+            String role = "in11_recovery_" + UUID.randomUUID().toString().replace("-", "");
+            jdbc.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS");
+            try {
+                jdbc.execute("GRANT USAGE ON SCHEMA public TO " + role);
+                jdbc.execute("GRANT SELECT,INSERT" + (deleteGranted ? ",DELETE" : "") + " ON password_reset_tokens TO " + role);
+                Runnable operation = () -> writable().executeWithoutResult(tx -> {
+                    repository.lockAdministrationTarget(fixtureTarget);
+                    jdbc.execute("SET LOCAL ROLE " + role);
+                    assertEquals(role, jdbc.queryForObject("SELECT current_user", String.class));
+                    repository.retirePasswordResetCapability(fixtureTarget);
+                    repository.retirePasswordResetCapability(fixtureTarget); // absent row remains valid
+                    assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
+                    tx.setRollbackOnly();
+                });
+                if (deleteGranted) operation.run();
+                else assertEquals("42501", sqlState(assertThrows(RuntimeException.class, operation::run)));
+                assertEquals(List.of("1"), independentRead("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", fixtureTarget));
+            } finally { cleanupSharedPostgresql(
+                    () -> jdbc.execute("DROP OWNED BY " + role), () -> jdbc.execute("DROP ROLE " + role)); }
+        }
+
+        @ParameterizedTest @ValueSource(strings = {"valid", "expired", "absent"})
+        void recoveryRetirementPreservesScopeRoleAndNoOpSemantics(String capability) {
+            byte[] digest = new byte[32]; new SecureRandom().nextBytes(digest);
+            if (!capability.equals("absent")) jdbc.update(
+                    "INSERT INTO password_reset_tokens VALUES(?,?,?,now()-interval '1 hour',now()+?::interval)",
+                    UUID.randomUUID(), fixtureTarget, digest, capability.equals("expired") ? "-1 minute" : "29 minutes");
+            byte[] other = new byte[32]; new SecureRandom().nextBytes(other);
+            jdbc.update("INSERT INTO password_reset_tokens VALUES(?,?,?,now(),now()+interval '30 minutes')", UUID.randomUUID(), admin, other);
+            assertTrue(management.changeRole(fixtureTarget, "Instructor").changed());
+            assertFalse(management.changeRole(fixtureTarget, "Instructor").changed());
+            assertFalse(management.changeAccountStatus(fixtureTarget, "active").changed());
+            assertEquals(capability.equals("absent") ? 0 : 1, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
+            assertTrue(management.changeAccountStatus(fixtureTarget, "locked").changed());
+            assertFalse(management.changeAccountStatus(fixtureTarget, "locked").changed());
+            assertTrue(management.changeAccountStatus(fixtureTarget, "active").changed());
+            assertFalse(management.changeAccountStatus(fixtureTarget, "active").changed());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens WHERE user_id=?", Integer.class, fixtureTarget));
+            assertTrue(java.util.Arrays.equals(other, jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=?", byte[].class, admin)));
+            assertEquals(List.of("user_role_set_instructor", "user_locked", "user_unlocked"),
+                    independentRead("SELECT action FROM audit_logs WHERE actor_id=? ORDER BY occurred_at,id", admin));
         }
 
         @Test void revokedRefreshCannotReturnAfterUnlockAndLaterFailureRollsBackEverything() {

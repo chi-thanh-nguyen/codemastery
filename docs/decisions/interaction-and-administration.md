@@ -768,6 +768,24 @@ not a second access-JWT admission rule. Valid no-ops require the same session
 check and never audit. Other business endpoints are unchanged. Independent
 acceptance, protected integration and residual-risk acceptance remain separate.
 
+**Account-lock recovery — `CT02-LOCK-RECOVERY-2026-12-02-r1`
+(LEADER_APPROVED).** The Project Leader's combined closure/recovery instruction
+for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334) amends only
+actual `active → locked` effects. After existing admission, r3 mutex, ordered
+Administrator/target locks, fresh actor/session decisions and protections, Auth
+updates status, retires the target's outstanding reset capability, then revokes
+sessions; Admin appends the existing `user_locked` audit in that same physical
+transaction. Any storage/completion failure rolls back the entire unit. Retirement
+uses a bound user-ID DELETE inside Auth, with no extra read/lock/privilege or
+capability data exposed to Admin. Reset User `FOR UPDATE` conflicts with the
+existing `FOR NO KEY UPDATE`, preserving User-first order; no token/session writer
+acquires User afterwards. Valid no-ops, role changes and unlock retain their effects.
+Unlock cannot restore an old capability; newly eligible issuance is allowed.
+The [CT02 owning decision](authentication.md#capability-storage-and-confirmation-transaction)
+defines queued-request/delayed-email and PT1M-history limits. This newly selected
+policy supersedes no other r3/CT12-SESSION rule and claims no independent acceptance,
+operational risk acceptance or protection against arbitrary shared-runtime SQL.
+
 - **Authorization.** Each method first requires the current identity to be an
   active `admin` through CT01.identity; Admin's controller and service check it too.
 - **Search.** `query` is optional and trimmed; a nonblank value matches a

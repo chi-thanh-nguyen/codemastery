@@ -474,6 +474,37 @@ races use the same User-first order; the final matching token must still exist.
 Never unlock an account, change email/role or silently accept a stale token.
 No auto-login, new JWT, refresh token or redirect is returned.
 
+**Account-lock recovery amendment — `CT02-LOCK-RECOVERY-2026-12-02-r1`
+(LEADER_APPROVED).** The Project Leader's explicit combined closure/recovery
+instruction for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)
+selects this stronger containment policy. It supersedes only CT02's capability
+lifetime across an actual CT12.user `active → locked` transition: Auth deletes
+any outstanding capability for that target, including an expired row, in the
+same physical transaction as status change, required session revocation and CT31
+audit. Failure or rollback restores all four effects; absence is valid. No-op,
+role-change and unlock operations do not retire or restore capabilities. No new
+audit action, schema or runtime grant is required; CT17-P6 already grants DELETE.
+This is a new bounded decision, not historical CT02 noncompliance or independent
+acceptance of its implementation.
+
+User-first locking serializes issuance/replacement/confirmation (`FOR UPDATE`)
+with CT12.user (`FOR NO KEY UPDATE`). Issuance committed first is retired; a
+worker acquiring User after lock observes locked status and issues nothing.
+Confirmation committed first remains completed; confirmation waiting behind lock
+must re-read capability state and cannot use the old link, even after unlock.
+Eligible post-unlock issuance creates a new capability. Deletion also removes the
+old row's PT1M issuance timestamp, so post-unlock issuance may be immediate; no
+issuance-history store or stronger abuse-control claim is introduced.
+
+A delayed email may still deliver a retired, unusable link. An acknowledged FIFO
+request without an issued capability can run against current state after unlock;
+this guarantee retires outstanding capabilities, not queued requests or mail.
+No queue scanning, global cancellation, credential epoch or new public response
+policy is selected. Activation, generic 202/400, expiry and single-use rules stay.
+The [owning CT12.user ordering](interaction-and-administration.md#adr012-101-ct12user)
+and ADR014 session boundaries remain effective; production risk acceptance,
+independent acceptance, integration and deployment remain separate.
+
 ### Exact REST and frontend handoff
 
 `POST /api/auth/password-reset-requests` accepts `{email:string}` and returns the

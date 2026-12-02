@@ -184,7 +184,10 @@ public class UserAccountService {
         if (roleChange) users.updateRole(userId, value);
         else {
             users.updateAccountStatus(userId, value);
-            if (value.equals("locked")) users.revokeRefreshSessionsOfUser(userId, Instant.now().truncatedTo(ChronoUnit.MICROS));
+            if (value.equals("locked")) {
+                users.retirePasswordResetCapability(userId);
+                users.revokeRefreshSessionsOfUser(userId, Instant.now().truncatedTo(ChronoUnit.MICROS));
+            }
         }
         return new UserChange(view(target(userId)), true);
     }

@@ -43,6 +43,9 @@ public interface UserRepository {
 
     boolean deleteResetToken(UUID userId, byte[] digest);
 
+    /** Retires any outstanding capability under the caller's target User lock and transaction. */
+    void retirePasswordResetCapability(UUID userId);
+
     // ---- Refresh sessions (AUTH-SESSION-2026-11-16-r1, ADR014 §4). Auth-private. ----
 
     /**

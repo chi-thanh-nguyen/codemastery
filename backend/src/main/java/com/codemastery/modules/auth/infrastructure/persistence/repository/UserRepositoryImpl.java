@@ -166,6 +166,11 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
+    public void retirePasswordResetCapability(UUID userId) {
+        jdbc.update("DELETE FROM public.password_reset_tokens WHERE user_id = ?", userId);
+    }
+
+    @Override
     public Optional<User> findSessionUser(UUID userId, UUID sessionId, Instant now) {
         List<User> rows = jdbc.query("SELECT u.id, u.email, u.password_hash, u.display_name, u.role, "
                         + "u.account_status FROM public.users u JOIN public.refresh_sessions s ON s.user_id = u.id "

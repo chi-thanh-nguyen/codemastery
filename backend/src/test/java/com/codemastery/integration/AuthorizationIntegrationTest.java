@@ -3036,6 +3036,189 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             return tokens.parse(bearer.substring("Bearer ".length())).sessionId();
         }
 
+        private org.springframework.test.web.servlet.ResultActions accountStatus(String auth, String state) throws Exception {
+            return mvc.perform(put(path(target, "account-status")).header("Authorization", auth)
+                    .contentType("application/json").content(JSON.writeValueAsString(Map.of("accountStatus", state))));
+        }
+
+        /** A sentinel delivery drains the real single-worker FIFO before fixtures or spies are removed. */
+        private final class RecoveryMailbox {
+            final List<ResetEmailMessage> messages = java.util.Collections.synchronizedList(new ArrayList<>());
+            final Map<String, CountDownLatch> barriers = new ConcurrentHashMap<>();
+            RecoveryMailbox() {
+                doAnswer(call -> {
+                    ResetEmailMessage message = call.getArgument(0);
+                    messages.add(message);
+                    CountDownLatch barrier = barriers.get(message.recipient());
+                    if (barrier != null) barrier.countDown();
+                    return null;
+                }).when(resetEmailDelivery).send(any(ResetEmailMessage.class));
+            }
+            String issue(String email) throws Exception {
+                CountDownLatch delivered = new CountDownLatch(1); barriers.put(email, delivered);
+                assertEquals(RESET_ACK, requestReset(email));
+                assertTrue(delivered.await(20, TimeUnit.SECONDS), "recovery worker delivery");
+                return capabilityOf(messages.stream().filter(m -> m.recipient().equals(email)).reduce((a,b) -> b).orElseThrow());
+            }
+            void drain() throws Exception {
+                UUID sentinel = insertUser("learner", "active");
+                issue(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, sentinel));
+            }
+        }
+
+        @Test void actualLockPermanentlyRetiresPreLockRecoveryAndAllowsFreshPostUnlockRecovery() throws Exception {
+            String auth = bearer(admin), targetBearer = bearer(target), old = storedCapability(target);
+            String hash = storedHash(target);
+            UUID other = insertUser("learner", "active");
+            String otherCapability = storedCapability(other);
+            var mailbox = new RecoveryMailbox();
+            String email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
+            try {
+                assertEquals(1, resetTokenCount(target));
+                mvc.perform(get("/api/me/notifications").header("Authorization", targetBearer)).andExpect(status().isOk());
+                accountStatus(auth, "locked").andExpect(status().isOk())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(jsonPath("$.changed").value(true));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals("locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM refresh_sessions WHERE user_id=? AND revoked_at IS NULL", Integer.class, target));
+                mvc.perform(get("/api/me/notifications").header("Authorization", targetBearer)).andExpect(status().isUnauthorized());
+                confirmReset(old, syntheticPassword()).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.detail").value("Reset link is invalid or expired."));
+                assertEquals(RESET_ACK, requestReset(email));
+                mailbox.drain();
+                assertTrue(mailbox.messages.stream().noneMatch(m -> m.recipient().equals(email)));
+                accountStatus(auth, "locked").andExpect(status().isOk()).andExpect(jsonPath("$.changed").value(false));
+                accountStatus(auth, "active").andExpect(status().isOk()).andExpect(jsonPath("$.changed").value(true));
+                confirmReset(old, syntheticPassword()).andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andExpect(jsonPath("$.detail").value("Reset link is invalid or expired."));
+                assertEquals(hash, storedHash(target));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals(1, resetTokenCount(other));
+                assertTrue(java.util.Arrays.equals(sha256(java.util.Base64.getUrlDecoder().decode(otherCapability)),
+                        jdbc.queryForObject("SELECT token_digest FROM password_reset_tokens WHERE user_id=?", byte[].class, other)));
+                String fresh = mailbox.issue(email), password = syntheticPassword();
+                assertNotEquals(old, fresh);
+                confirmReset(fresh, password).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.message").value("Password reset. Sign in with your new password."));
+                assertTrue(PASSWORDS.matches(password, storedHash(target)));
+                assertEquals(0, resetTokenCount(target));
+                confirmReset(fresh, syntheticPassword()).andExpect(status().isBadRequest());
+                assertEquals(List.of("user_locked", "user_unlocked"), jdbc.queryForList(
+                        "SELECT action FROM audit_logs WHERE actor_id=? ORDER BY occurred_at,id", String.class, admin));
+            } finally { mailbox.drain(); }
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void recoveryIssuanceAndAccountLockSerializeOnTheUserRow(boolean issuanceFirst) throws Exception {
+            String auth = bearer(admin), email = jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, target);
+            var mailbox = new RecoveryMailbox();
+            var issued = new CountDownLatch(1); var release = new CountDownLatch(1);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            var issuer = new java.util.concurrent.atomic.AtomicInteger();
+            var pool = boundedWorkers(Executors.newFixedThreadPool(1));
+            try {
+                if (issuanceFirst) {
+                    doAnswer(call -> {
+                        Object result = call.callRealMethod();
+                        if (target.equals(call.getArgument(0))) {
+                            issuer.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                            issued.countDown();
+                            assertTrue(release.await(20, TimeUnit.SECONDS), "release issuance");
+                        }
+                        return result;
+                    }).when(sessionUsers).replaceResetToken(any(), any(), any(), any());
+                    doAnswer(call -> {
+                        if (target.equals(call.getArgument(0))) waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        return call.callRealMethod();
+                    }).when(sessionUsers).lockAdministrationTarget(any());
+                    requestReset(email); assertTrue(issued.await(20, TimeUnit.SECONDS));
+                    var locking = pool.submit(() -> accountStatus(auth, "locked").andReturn());
+                    blockedBy(waiter, issuer.get(), locking);
+                    release.countDown();
+                    assertEquals(200, locking.get(20, TimeUnit.SECONDS).getResponse().getStatus());
+                } else {
+                    doAnswer(call -> {
+                        if (email.equals(call.getArgument(0))) waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        return call.callRealMethod();
+                    }).when(sessionUsers).findByEmailForUpdate(any());
+                    var outer = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                    outer.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            accountStatus(auth, "locked").andExpect(status().isOk());
+                            requestReset(email);
+                            // Worker is asynchronous; observe its actual PostgreSQL wait on this owner.
+                            blockedBy(waiter, holder, null);
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                }
+                mailbox.drain();
+                assertEquals("locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(0, resetTokenCount(target));
+                assertEquals(issuanceFirst ? 1 : 0, mailbox.messages.stream().filter(m -> m.recipient().equals(email)).count());
+                accountStatus(auth, "active").andExpect(status().isOk());
+                if (issuanceFirst) {
+                    String retired = capabilityOf(mailbox.messages.stream().filter(m -> m.recipient().equals(email)).findFirst().orElseThrow());
+                    confirmReset(retired, syntheticPassword()).andExpect(status().isBadRequest());
+                }
+            } finally {
+                release.countDown(); shutdownWorkers(pool);
+                try { mailbox.drain(); } finally { org.mockito.Mockito.reset(sessionUsers); }
+            }
+        }
+
+        @ParameterizedTest @ValueSource(booleans = {false, true})
+        void observedOldRecoveryCannotConfirmAfterLockEvenWhenUnlockCommitsBeforeItResumes(boolean unlockFirst) throws Exception {
+            String auth = bearer(admin), old = storedCapability(target), hash = storedHash(target);
+            var observed = new CountDownLatch(1); var proceed = new CountDownLatch(unlockFirst ? 1 : 0);
+            var waiter = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                if (target.equals(call.getArgument(0))) {
+                    observed.countDown(); assertTrue(proceed.await(20, TimeUnit.SECONDS));
+                    waiter.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                }
+                return call.callRealMethod();
+            }).when(sessionUsers).findByIdForUpdate(any());
+            var pool = boundedWorkers(Executors.newFixedThreadPool(1));
+            try {
+                var outer = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                outer.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                Future<MvcResult> confirming;
+                if (unlockFirst) {
+                    confirming = pool.submit(() -> confirmReset(old, syntheticPassword()).andReturn());
+                    assertTrue(observed.await(20, TimeUnit.SECONDS), "confirmation resolved the genuine old digest");
+                    accountStatus(auth, "locked").andExpect(status().isOk());
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            accountStatus(auth, "active").andExpect(status().isOk());
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            proceed.countDown(); blockedBy(waiter, holder, confirming);
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                } else {
+                    var pending = new AtomicReference<Future<MvcResult>>();
+                    outer.executeWithoutResult(tx -> {
+                        try {
+                            accountStatus(auth, "locked").andExpect(status().isOk());
+                            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                            pending.set(pool.submit(() -> confirmReset(old, syntheticPassword()).andReturn()));
+                            blockedBy(waiter, holder, pending.get());
+                        } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    });
+                    confirming = pending.get();
+                }
+                var response = confirming.get(20, TimeUnit.SECONDS).getResponse();
+                assertEquals(400, response.getStatus()); assertEquals("no-store", response.getHeader("Cache-Control"));
+                assertEquals("Reset link is invalid or expired.", JSON.readTree(response.getContentAsString()).get("detail").asString());
+                assertEquals(hash, storedHash(target)); assertEquals(0, resetTokenCount(target));
+                assertEquals(unlockFirst ? "active" : "locked", jdbc.queryForObject("SELECT account_status FROM users WHERE id=?", String.class, target));
+                assertEquals(unlockFirst ? 2 : 1, jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE actor_id=?", Integer.class, admin));
+            } finally { proceed.countDown(); shutdownWorkers(pool); org.mockito.Mockito.reset(sessionUsers); }
+        }
+
         private String resetCapability() throws Exception {
             byte[] raw = new byte[32]; new SecureRandom().nextBytes(raw);
             String capability = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -3060,7 +3243,7 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                                java.util.concurrent.Future<?> worker) throws Exception {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
             while (System.nanoTime() < deadline) {
-                if (worker.isDone()) { worker.get(); throw new AssertionError("Worker finished before its required lock wait"); }
+                if (worker != null && worker.isDone()) { worker.get(); throw new AssertionError("Worker finished before its required lock wait"); }
                 if (waiter.get() != 0 && Boolean.TRUE.equals(jdbc.queryForObject(
                         "SELECT ?=ANY(pg_blocking_pids(?))", Boolean.class, holder, waiter.get()))) return;
                 java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));

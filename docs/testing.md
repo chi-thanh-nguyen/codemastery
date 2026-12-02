@@ -748,6 +748,19 @@ Moderation write guards must check physical PostgreSQL isolation and write mode,
 including callers with unspecified Spring isolation metadata; default READ COMMITTED
 callers remain supported, with completion and rollback owned by the outer caller.
 
+Account-lock recovery (`CT02-LOCK-RECOVERY-2026-12-02-r1`) requires real HTTP/
+PostgreSQL witnesses: a valid pre-lock capability is retired with sessions/status/
+audit, stays unusable after unlock and is replaced by a usable single-use new
+capability. Verify another user's row, absent/expired rows, role changes and no-ops.
+Inject retirement, later session/audit and completion failures, observe intended
+pending effects and read committed rollback from another connection. Observe actual
+blocking PIDs for issuance/confirmation versus User locks, including an old digest
+observed before lock and confirmed only after unlock. Drain the asynchronous FIFO
+with a later sentinel and settle all workers before resetting spies or cleanup.
+Moderation guard witnesses also compare enlisted JDBC/JPA PID/transaction identity,
+retain a dirty entity without flushing, and fail after pending Course hide effects
+to prove caught failures cannot commit those effects.
+
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one
 read-only REPEATABLE READ physical snapshot, opened after syntax and Administrator
