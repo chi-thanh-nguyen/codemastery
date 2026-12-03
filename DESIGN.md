@@ -483,7 +483,7 @@ contract that supplies it and designs only what that contract returns.
 | --- | --- |
 | Revision | `DESIGN-2026-12-01-r14` — r14 records the layout and spatial-balance decisions the Leader delegated on 1 December 2026 (D14-1–D14-7): a named width policy (workspace, narrow page column, Form and Reader widths), the Lesson reader centred in its track with the stacked aside on its edges and the action bar settling at the reader's end, stacked rows that keep their content height, Form-width editors and course forms, and landing sections on the hero's edges and columns. The r13 decisions and subsequent scoped amendments remain effective. r13 (`DESIGN-2026-11-21-r13`) records the FE34 UI refinements the Leader approved on 21 November 2026 for PR #261 (D13-1–D13-5): icons inside buttons and status pills take the label colour, the Theme menu keeps its selected item distinct from a hovered one, the landing and workspace headers group the Theme utility between navigation and the account actions, and the Theme tooltip follows a defined lifecycle. Everything else is unchanged from r12. r12 (`DESIGN-2026-11-19-r12`, **Final Design Candidate**) remediates the five findings (R11-01–R11-05) of the third independent Codex review of PR #252 at `f5dacb3`: attempt entry and resume semantics, data sources for the Instructor selectors and lesson mapping, the Instructor assessment-management workflow, the Mastery Map recommendation marker and the role-change copy, plus five related defects found by its completeness audit. r11 remediated the four findings (N01–N04) of the second independent Codex review of PR #252 at `2fe402c`: the answer-saving state machine, the adaptive-settings snapshot recovery, partial Quiz navigation context and the Focus-bar wireframe. r10: r10 remediates the thirteen findings (F01–F13) of the independent Codex review of PR #252 at `0030d6e`, puts a Theme control in the quiz Focus bar at the Leader's instruction, and refreshes the implementation baseline to `main` `298b1de`. r9 remediated r8: the Theme control is available to every visitor on every page (D9-1 supersedes D8-3), and a completeness audit resolves or dispositions gaps G1–G4 and twelve further omissions. r8 reconciled every screen and flow with the effective technical contracts of Batches 1–8 (ADR005–ADR013) and ADR014 and added the three-theme system (light, dark, system). Earlier revisions are listed in the [revision history](#revision-history). |
 | Repository state audited | r14: `origin/main` at `a9ca68fc487593d73fad002e94d087514bf58b9f` (1 December 2026); the delivered production routes, `layouts/DashboardLayout.tsx`, `theme.ts`, the affected screens and the then-open frontend PRs #324, #325, #326 and #328 inspected; rendered against a disposable backend with the synthetic `final-v1` sample data; rebased on 2 December 2026 onto `main` `b2d2b7d` (PRs #326, #324, #333 and #298), with the Lesson reader reconciled with #326; synchronized on 3 December 2026 with `main` `11117d0`, preserving the S6 pagination amendment and the production Home, Administrator and Instructor route composition. r12: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI operations `b3StartAttempt`, `b3ReadAttempt`, `b3AttemptHistory`, `getOwnedSkillGraph`, `getOwnedCourse`, `deleteCourseSkill`, `b3ListOwnedQuizzes`, `b5ListOwnedAssignments` and schemas `B3Attempt`, `B3AttemptRead`, `B3AttemptResult`, `B3Question`, `B3QuizOwned`, `B5OwnedAssignment`, `SkillGraph`, `LessonSkillMapping`, `OwnedCourse`, `B6CurrentRecommendation`, `B6MasterySkill` re-read; ADR007 §§5–11, ADR010 §12, ADR011 §§5, 11 (CT25.binding), ADR012 §10.1, ADR014 §§6–7 and CT16.routes (`docs/setup.md`) re-read; Issues FE10 (#195), FE15 (#200) and FE16 (#201) checked for owner confirmations (none). r11: `origin/main` re-fetched on 19 November 2026, unchanged at `298b1de`; OpenAPI schemas `B3QuizSummary`, `B3AttemptSummary`, `B3AttemptResult`, `B3Attempt` and `B8RecommendedPractice`, ADR005 §§13, 15, 16.1, ADR007 §§9–11 and ADR011 §5 re-read. r10: `origin/main` at `298b1dea262727d0d7213bdd739875b3a6acee98` (18 November 2026), which adds PRs #248 (CT22 progress and resume, backend), #249 (CT13 Course-side metric reads) and #250 (Interaction discussion and report persistence); OpenAPI now marks 18 of its 108 operations implemented; no frontend file and no `DESIGN.md` change; review history of PRs #228–#246 read with the GitHub API; `frontend/src/app/providers/AuthProvider.tsx` re-read for preview isolation; ADR005 §15, ADR007 §§4–11, ADR010 §§9–13, ADR012 §§8–9 and §19.5, and CT16.shell (`docs/setup.md`) re-read for the findings. r9: `origin/main` re-fetched on 18 November 2026, unchanged at `65d14ca`; `DESIGN.md` on `main` still equals r7, so r8 applies without conflict. r9 additionally inspected the frontend API clients and view-model types (`features/assessment/api/quizApi.ts`, `assignmentApi.ts` and `features/instructor/grading/api/gradingApi.ts` are empty files; `assessmentTypes.ts` and `learningTypes.ts` hold preview view models) and ADR007 §7 (learner Quiz list semantics). r8: `origin/main` at `65d14ca54b1d9c517b0cc72f954ffe89d6a49377` (18 November 2026, Asia/Ho_Chi_Minh), fetched the same day; read from source: decision records ADR001–ADR014 and their index, OpenAPI (108 operations), `docs/setup.md`, `docs/data-model.md`, `docs/adaptive-learning.md`, `docs/testing.md`, `docs/deployment.md`, `docs/requirements.md`, `docs/architecture.md`, `docs/repository-structure.md`, `CONTRIBUTING.md`, and the frontend (`frontend/src/**`, `frontend/index.html`, `frontend/package.json`). The source of this revision is r7 at `5a83a00cd20d263ef0feee4be5618882aeaf3d09`, unchanged on `main` since 8 November 2026. Open PRs #248 (CT22 progress and resume, backend), #249 (CT13 metrics reads, backend) and #250 (Interaction repositories, backend) were not merged on that commit and are treated as unmerged. No browser check was run for r8. Earlier audits are recorded in the revision history. |
-| Design authority | The Leader's instruction of 6 November 2026 delegated UI/UX and frontend-presentation decisions in this file (visual direction, design tokens, component specifications, layouts, interaction patterns and UX copy). The Leader's instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Reconstruction, Full Contract Reconciliation & Three-Theme Design System", renewed that delegation for r8 and expressly authorized revising existing UI/UX decisions for consistency, accessibility, design quality or conformity with effective contracts. A further instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Remediation, Completeness Audit & Dedicated Pull Request", explicitly overrode D8-3 (theme selection must be available to all users throughout the website) and authorized r9. The instruction of 19 November 2026 "CodeMastery — PR #252 \| Second Independent Review Remediation (N01–N04)" authorized r11, and the instruction of 19 November 2026 "CodeMastery — PR #252 \| Final Design Completeness Remediation (R11-01–R11-05)" authorized r12. The instruction of 21 November 2026 "CodeMastery PR #261 — Final UI Refinement, Theme Interaction Fixes & Comprehensive Playwright Verification" authorized r13 (D13-1–D13-5) within PR #261, and the instruction of the same day "CodeMastery PR #261 — Complete Remediation of Independent Codex & Claude Code Review Findings" authorized the amendment of the D13-5 wording recorded in the r13 revision entry. The instruction of 18 November 2026 "CodeMastery — PR #252 Independent Review Findings Verification & Complete Remediation" authorized r10 and decided that the Theme control must also be available during quiz and diagnostic attempts. The instruction of 1 December 2026 "CodeMastery — Comprehensive Responsive Layout, Spatial Balance & Design Fidelity Audit and Remediation" authorized r14, bounded to layout, spacing, alignment, spatial allocation and responsive presentation. The instruction of 3 December 2026 "CodeMastery — PR #332 Main Synchronization, Extended Spatial Audit & Responsive Layout Remediation" extends the same r14 layout scope; it and the instruction of the same day "CodeMastery — Full-Scope Independent Responsive Layout, Spatial Balance & Design Fidelity Review and Remediation — PR #332" authorize implementing that scope, with bounded corrections, on PR #332 only. That is the only implementation authorization recorded here: none of these delegations approves API contracts, route paths, role or permission rules, dependencies, new repository files, business rules, storage policies or security policy, or authorizes implementation start for any other screen, Issue or contract. The session user is identified only by the local Git identity. |
+| Design authority | The Leader's instruction of 6 November 2026 delegated UI/UX and frontend-presentation decisions in this file (visual direction, design tokens, component specifications, layouts, interaction patterns and UX copy). The Leader's instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Reconstruction, Full Contract Reconciliation & Three-Theme Design System", renewed that delegation for r8 and expressly authorized revising existing UI/UX decisions for consistency, accessibility, design quality or conformity with effective contracts. A further instruction of 18 November 2026, "CodeMastery — Final DESIGN.md Remediation, Completeness Audit & Dedicated Pull Request", explicitly overrode D8-3 (theme selection must be available to all users throughout the website) and authorized r9. The instruction of 19 November 2026 "CodeMastery — PR #252 \| Second Independent Review Remediation (N01–N04)" authorized r11, and the instruction of 19 November 2026 "CodeMastery — PR #252 \| Final Design Completeness Remediation (R11-01–R11-05)" authorized r12. The instruction of 21 November 2026 "CodeMastery PR #261 — Final UI Refinement, Theme Interaction Fixes & Comprehensive Playwright Verification" authorized r13 (D13-1–D13-5) within PR #261, and the instruction of the same day "CodeMastery PR #261 — Complete Remediation of Independent Codex & Claude Code Review Findings" authorized the amendment of the D13-5 wording recorded in the r13 revision entry. The instruction of 18 November 2026 "CodeMastery — PR #252 Independent Review Findings Verification & Complete Remediation" authorized r10 and decided that the Theme control must also be available during quiz and diagnostic attempts. The instruction of 1 December 2026 "CodeMastery — Comprehensive Responsive Layout, Spatial Balance & Design Fidelity Audit and Remediation" authorized r14, bounded to layout, spacing, alignment, spatial allocation and responsive presentation. The instruction of 3 December 2026 "CodeMastery — PR #332 Main Synchronization, Extended Spatial Audit & Responsive Layout Remediation" extends the same r14 layout scope; it and the instruction of the same day "CodeMastery — Full-Scope Independent Responsive Layout, Spatial Balance & Design Fidelity Review and Remediation — PR #332" authorize implementing that scope, with bounded corrections, on PR #332 only. Those historical delegations authorize implementation only within their recorded PR scopes. The Leader's 3 December 2026 instruction, "CodeMastery — Full-Scope Frontend Completion, Comprehensive Source & UI/UX Audit, Remediation and Final Closure — PR #338", separately authorizes full effective frontend implementation, scoped supporting files and necessary design corrections on PR #338, excluding QA-owned obligations. That delegation does not change higher-authority contracts, architecture, role or security policies, independent acceptance, protected integration, release or deployment gates. The session user is identified only by the local Git identity. |
 | Prepared by | r14 (1 December 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #332, extended by OpenAI Codex on 3 December 2026 and corrected the same day by Claude Code (Anthropic, Claude Opus 5.5) under the independent review instruction; its rendered checks are developer evidence, not review or acceptance. r13 (21 November 2026) by Claude Code (Anthropic, Claude Opus 5.5) together with its implementation on PR #261; its rendered checks are developer evidence, not acceptance. r12 and r11 (19 November 2026), r10, r9 and r8 by Claude Code (Anthropic, Claude Opus 5.5) under the instructions named above; r10–r12 respond to independent reviews by Codex, which has not reviewed r12. r1–r7 by Claude Code with the installed Impeccable design skill; the 5 November 2026 baseline with OpenAI Codex. No reviewer approval, browser verification or acceptance is claimed for r8–r12. |
 | Version control | Tracked in Git at the repository root from r6; earlier revisions were a local file excluded from Git. |
 | Visual reference | "E-learning Platform — Learning Plan Dashboard" by Bogdan Nikitin for Nixtio, published on Dribbble (shot 23956256). Its visual language was studied. No logo, artwork, illustration, avatar, copy or screen composition from it is reused (see [Reference Analysis](#reference-analysis)). The reference has no dark scheme; the dark scheme of r8 is derived from CodeMastery's own tokens. |
@@ -976,7 +976,8 @@ ever see the effective scheme.
 **Contract authority:** No contract needed. The preference is a client-side
 device setting. It is not a user-profile field, is never sent to the backend and
 needs no endpoint, migration or synchronisation. Any future server-side
-preference would need its own contract. **Delivery:** Specified (r8; global placement r9).
+preference would need its own contract. **Delivery:** integrated in production
+through FE34; its historical selection was Specified in r8 (global placement r9).
 
 ### Theme selector
 
@@ -1633,7 +1634,7 @@ are snapshots (ADR012 §13.1).
 
 - Icons: original outline SVGs in the existing `PresentationIcon` component, 24 px grid, 1.75 px stroke, round caps and joins, `currentColor` (so they follow both schemes). Sizes 16, 20, 24. No icon font or package is added.
 - Implemented glyph set: home, book, catalogue, grid, my-courses, path, map, graph, quiz, assignment, file, text, video, bell, user, users, shield, flag, audit, chart, message, reply, send, code, layers, sliders, search, filter, plus, minus, edit, trash, eye, eye-off, upload, download, external, copy, refresh, more, menu, close, sign-out, lock (account lock only), unlock, play, arrow, arrow-right, arrow-left, chevron-down/up/right/left, move-up, move-down, clock, calendar, check, check-circle, half-circle, dashed-circle, alert-triangle, alert, alert-circle, info, route (recommendation), skip (test-out), star, zoom-in, zoom-out, fit, list, grip, spark, flame. `star`, `spark` and `flame` are defined but unused.
-- **Added in r8 (not built):** `sun`, `moon` and `device` (a monitor outline) for the Theme control, drawn to the same rules.
+- **Added in r8, delivered by FE34:** `sun`, `moon` and `device` (a monitor outline) for the Theme control, drawn to the same rules.
 - **Glyph colour (D13-1):** a glyph that belongs to a control or a label (buttons, icon buttons, status pills and tags) inherits that control's foreground through `currentColor`. Standalone semantic glyphs keep their family accent: the header glyph of guidance and attention entries (for example "Ungraded submissions", "Unanswered question" and "Adaptive mode not ready" in the Teaching home's "Needs attention" panel), inline-alert glyphs, Path Spine nodes, the lesson-tile corner badge, charts, the Mastery Map, course marks and illustrations.
 - **KPI glyphs:** stat tiles (`StatTile`) carry no glyph today, and S22/S23 forbid KPI cards. If a genuine KPI or stat glyph is introduced, it keeps its semantic accent (not the text colour) with at least 3:1 contrast against its actual background in both schemes.
 - Imagery: no stock photos, no 3D avatars, no illustrations of people. The brand graphic is the logo's node-and-link geometry, redrawn as crisp vector shapes from tokens (auth brand panel, landing example map). Course marks are the official language logos or the generic code glyph (see [Tiles](#tiles)); they are the only third-party artwork in the UI.
@@ -1694,8 +1695,8 @@ remain.
 | --- | --- | --- | --- |
 | Public | Anonymous visitors | Landing page at `/` (own ink header); other pages in the frame with "Catalogue" and Sign in / Create account | Landing `/` (Live) |
 | Learner | Learner role | Frame with Learner navigation (Home, Catalogue, My courses, bell) | `/home` (Live): sign-in, `/` and the logo lead there; the one-use `/profile` return still takes precedence after sign-in |
-| Instructor | Instructor role | Frame with Catalogue only in production today; full Instructor navigation in `/preview` | `/courses` (Live) → `/teach` once Teaching home is routed (CT16.routes) |
-| Administrator | Administrator role | Frame with Catalogue only in production today; full Administrator navigation in `/preview` | `/courses` (Live) → `/admin` once Platform overview is routed (CT16.routes) |
+| Instructor | Instructor role | Frame with Instructor navigation (Teaching, Grading, Learners, Catalogue, bell) | `/teach` (Live) |
+| Administrator | Administrator role | Frame with Administrator navigation (Overview, Users, Courses, Reports, Audit log, Catalogue) | `/admin` (Live) |
 
 Roles never inherit each other's navigation or rights. Hiding a navigation item
 is not authorization; backend checks remain authoritative (ADR001 §§11–12).
@@ -1705,11 +1706,11 @@ is not authorization; backend checks remain authoritative (ADR001 §§11–12).
 | Role | Items (label → destination) | Delivery |
 | --- | --- | --- |
 | Anonymous | Catalogue → `/courses` | Live |
-| Learner | Home → `/home` · Catalogue → `/courses` · My courses → `/my-courses` · bell → `/notifications` | Home, Catalogue, My courses Live; bell Preview only |
-| Instructor | Teaching → `/teach` · Grading → `/teach/grading` · Learners → `/teach/learners` · Catalogue → `/courses` · bell → `/notifications` | Catalogue Live; the others Preview only |
-| Administrator | Overview → `/admin` · Users → `/admin/users` · Courses → `/admin/courses` · Reports → `/admin/reports` · Audit log → `/admin/audit` · Catalogue → `/courses` | Catalogue Live; the others Preview only |
+| Learner | Home → `/home` · Catalogue → `/courses` · My courses → `/my-courses` · bell → `/notifications` | Live |
+| Instructor | Teaching → `/teach` · Grading → `/teach/grading` · Learners → `/teach/learners` · Catalogue → `/courses` · bell → `/notifications` | Live |
+| Administrator | Overview → `/admin` · Users → `/admin/users` · Courses → `/admin/courses` · Reports → `/admin/reports` · Audit log → `/admin/audit` · Catalogue → `/courses` | Live |
 | Every signed-in role | Account menu: Profile → `/profile`, Sign out | Live |
-| Everyone, signed in or not | Theme control (System / Light / Dark): top-bar utility ≥ 900 px, drawer footer below; landing header; auth brand panel or header; quiz and diagnostic Focus bar | Specified (r9, Focus bar r10) |
+| Everyone, signed in or not | Theme control (System / Light / Dark): top-bar utility ≥ 900 px, drawer footer below; landing header; auth brand panel or header; quiz and diagnostic Focus bar | Live |
 
 These destinations are approved in CT16.routes (`CT16-ROUTES-2026-11-08-r1`). An
 item appears only when its destination is routed in production; never render a
@@ -2787,25 +2788,30 @@ take the dark canvas and surface roles.
 
 ### S26 Design preview
 
-**Contract:** No contract needed; the CT14 isolation rule applies (no request, no session read, no storage write). **Delivery:** Live, with one recorded isolation defect (below, A13). **Fidelity:** H.
+**Contract:** No contract needed; the CT14 isolation rule applies (no request, no session read, no storage write). **Delivery:** Live; the recorded A13 isolation defect below is historical and corrected in the current implementation. **Fidelity:** H.
 
 `/preview` is the living reference of this system, loaded as a separate chunk
 that production journeys never fetch. **Intended behavior** (CT14, FE07): it
 never reads the session or calls the API, never writes browser storage, and never
 creates membership, progress or authentication data.
 
-**Observed on `main` `298b1de` (implementation defect, A13).** `App.tsx` mounts
+**Historical observation on `main` `298b1de` (implementation defect, A13).** `App.tsx` mounts
 `AuthProvider` with `restoreOnLoad={false}` for a document opened at `/preview`,
 so no request is sent on load. The provider's `BroadcastChannel` handler,
 however, still calls `restore()` when another same-origin tab broadcasts
 `signed-in`, which sends `POST /api/auth/refresh` from the preview document
 (reproduced by the independent review; confirmed here by reading
-`frontend/src/app/providers/AuthProvider.tsx`). The preview therefore is not
-fully network-free today. The fix belongs to the frontend (FE owner of
-`AuthProvider.tsx`) and is out of scope for this documentation change.
+`frontend/src/app/providers/AuthProvider.tsx`). The preview was therefore not
+fully network-free at that revision. The recorded fix belonged to the frontend
+(FE owner of `AuthProvider.tsx`) and was outside that documentation-only change.
 **Acceptance requirement:** with `/preview` open, a sign-in or sign-out in another
 tab produces no request from the preview document and does not install a session
 there; the existing preview suite gains that case.
+
+The current provider rejects unsolicited restores while the document is isolated,
+including cross-tab broadcasts. The production-provider, preview and browser
+regressions cover that boundary. Sample-screen index notes name the effective
+contracts; they do not establish runtime integration or independent acceptance.
 
 - **Index** (`/preview` or `?screen=overview`): "CodeMastery design preview" with a directory of every screen (live routes, then Learner, Instructor, Administrator, Public and account), each with its spec number and a Live (mint), Preview (sky) or Proposed (dashed outline) pill, followed by the design reference: colour tokens in both schemes side by side (role, light value, dark value), semantic families and mastery tags in both schemes, type scale, actions and inputs, states and tags, alerts, stat trio, composition (course tile, course mark samples, Path Spine, Guidance Stack, code block) and tables and feedback.
 - **Screens** open by link: `/preview?screen=<id>` (with `item` and `tab` where a screen needs them). Each renders in the production shell of its role with that role's navigation, sample persona and account menu, so it looks as it would when deployed.
@@ -2967,13 +2973,16 @@ Unknown server errors are replaced by the generic patterns above.
 | `GET`, `PUT`, `DELETE /api/courses/{courseId}/membership` | Course detail membership actions |
 | `GET /api/me/courses` (`page`, `size`, `status`) | My courses, Learner home |
 
-Eight more operations are implemented in the backend but not consumed by the
-frontend yet: the two recovery operations (AU07) and the six CT22 progress,
-completion and resume operations (PR #248: `getCourseProgress`,
-`completeCourseLesson`, `listMyCourseProgress`, `getCourseResume`,
-`recordCourseVisit`, `getMyResume`). Every other operation each screen lists
-under **Data** is `APPROVED_NOT_IMPLEMENTED` in OpenAPI: build against exactly those shapes, never
-against invented endpoints, fixtures or mock services in production code.
+The table lists the foundational operations, not the complete current consumer
+inventory. Production clients also consume the approved recovery, learning and
+resume, assessment, adaptive, protected-file, interaction, Instructor and
+Administrator operations named in each screen's **Data** section. The
+[delivered workflows](docs/setup.md#delivered-production-workflows),
+[route composition](frontend/src/routes/index.tsx) and feature-owned API clients
+record the actual integration. Recovery delivery still needs its deployment
+binding; adaptive exposure and independent acceptance retain their own gates.
+The dated implementation snapshots above remain historical and do not limit
+current frontend scope. Consume only effective contracts and decoded real data.
 
 ### Theme mapping (`frontend/src/app/theme/theme.ts`)
 
@@ -3232,7 +3241,7 @@ within this file's design authority. D8-1, D8-2 and D8-4–D8-14 remain in force
 
 ### Design decisions of r13 (21 November 2026)
 
-Leader-approved refinements for FE34 on PR #261 (instruction of 21 November 2026). **Delivery:** implemented on PR #261 (unmerged); not on `main` until the PR merges.
+Leader-approved refinements for FE34 on PR #261 (instruction of 21 November 2026). **Delivery:** implemented in production; independent acceptance remains separate.
 
 | ID | Decision | Rationale |
 | --- | --- | --- |
@@ -3244,7 +3253,7 @@ Leader-approved refinements for FE34 on PR #261 (instruction of 21 November 2026
 
 ### Design decisions of r14 (1 December 2026)
 
-Layout and spatial-balance decisions under the Leader's delegation of 1 December 2026 (layout, spacing, alignment, spatial allocation and responsive presentation only). **Delivery:** implemented on PR #332 (unmerged); not on `main` until the PR merges.
+Layout and spatial-balance decisions under the Leader's delegation of 1 December 2026 (layout, spacing, alignment, spatial allocation and responsive presentation only). **Delivery:** integrated through PR #332; independent acceptance remains separate.
 
 | ID | Decision | Rationale |
 | --- | --- | --- |
@@ -3322,6 +3331,14 @@ implementation dependency resolved.
 | A14 | The shared transport cannot expose `ETag` to S20 (setup, Batch 1 handoff) | S20 lifecycle states | **IMPLEMENTATION_DEPENDENCY** |
 | A15 | In-app blocking of browser Back during an attempt needs a data router; CT16.shell approves a declarative `BrowserRouter` | D10-3 retention and explicit restore instead | **RESOLVED_WITH_LIMITATIONS**; blocking itself would be **CONTRACT_CHANGE_REQUIRED** (CT16.shell) and is not required |
 | A16 | Question usage and quiz attempt existence are not in the owner read DTOs | D10-4 refusal-driven editing | **RESOLVED_WITH_LIMITATIONS**; proactive eligibility would be **CONTRACT_CHANGE_REQUIRED** (CT23) and is not required |
+
+The register retains its dated audit findings. Later effective coordination is
+recorded in [frontend decisions](docs/decisions/frontend.md): G3/G6 use `quizId`
+and `attemptId` under delegated FE10 authority; G4 uses `courseId` and
+`assignmentId` under delegated FE17 authority; G7's FE15/FE16 delivery boundary
+was confirmed through the Leader on 25 November 2026. These decisions resolve
+the recorded coordination dependencies without claiming personal confirmation
+where the authority was delegated. The bounded-lookup limitations remain.
 
 ### Independent review remediation (r10)
 
@@ -3478,6 +3495,7 @@ Verified by unit tests, the browser harness (Chromium and WebKit) and E2E.
 
 | Revision | Date | Change |
 | --- | --- | --- |
+| PR #338 integration reconciliation | 2026-12-03 | Under the Leader's full-scope frontend instruction, OpenAI Codex reconciles the current navigation, theme, API-consumer handoff, S26 isolation/sample notes and G3/G4/G6/G7 coordination with delivered production source and the owning records. Records the PR-specific implementation/design delegation and integration of r13/r14; preserves their decisions and historical audit snapshots. This is author-side reconciliation, not independent review, QA acceptance, protected integration or release authorization. |
 | Baseline | 2026-11-05 | Inventory and constraints; all visual decisions pending (OpenAI Codex) |
 | DESIGN-2026-11-06-r1 | 2026-11-06 | Full redesign specification under Leader delegation: visual system, IA, flows, screens, handoff (Claude Code with Impeccable) |
 | r1 amendments | 2026-11-07 | Typography (Google Sans Flex, JetBrains Mono, Poppins wordmark), logo palette, Brand and logo section, traced canvas reach (Leader instruction for PR #209) |
