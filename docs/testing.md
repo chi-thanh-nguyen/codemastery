@@ -276,7 +276,9 @@ npm run test:browser -- --layout
 
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
-screens and static production routes.
+screens and controlled production routes. Production Lesson checks cover long-code
+text materials and copy reachability, Report lesson alignment, and short/long-reader
+action reachability during scrolling, resizing, completion and recovery.
 
 Without `--url`, it builds into a temporary directory with `VITE_API_BASE_URL=/api`,
 starts a private Vite preview, checks its per-run readiness marker and removes the

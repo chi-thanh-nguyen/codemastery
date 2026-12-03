@@ -2473,21 +2473,138 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             await context.route((u) => new URL(u).pathname.startsWith('/api/'), api.handle);
             const page = await context.newPage(); page.setDefaultTimeout(8000);
             page.on('pageerror', (error) => result.pageErrors.push({ name, error: String(error) }));
-            const measured = await body(page);
+            const measured = await body(page, api);
             await page.screenshot({ path: path.join(dir, `layout-${name.replace(/[^a-z0-9]+/gi, '-')}.png`), fullPage: true });
             result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
-        } catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`); }
+        } catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`);
+            await context.pages()[0]?.screenshot({ path: path.join(dir, `FAILED-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) }).catch(() => {}); }
         finally { await context.close(); }
     };
     const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    // Render the production reader, Markdown and Interaction controls with contract-shaped synthetic reads.
+    // Mutation/recovery state is deliberately controlled; real transport/authorization belongs to FE08 E2E.
+    const openLesson = async (page, api, { long = false } = {}) => {
+        const ids = [1, 2, 3].map(n => `00000000-0000-4000-8003-${String(n).padStart(12, '0')}`);
+        const state = { completed: false, failRead: false, completionPuts: 0, discussionReads: 0 };
+        const progress = () => ({ courseId: primaryId, title: 'Introduction to Programming', membershipStatus: 'active', completedLessons: state.completed ? 1 : 0,
+            totalLessons: 3, progressPercentage: state.completed ? 33 : 0, isComplete: false, nextLessonId: ids[state.completed ? 1 : 0],
+            lessons: ids.map((lessonId, i) => ({ lessonId, completed: state.completed && i === 0, masterySkipped: false })) });
+        const markdown = '# Reading\n\n' + (long ? 'A paragraph of reading content.\n\n'.repeat(40) : 'A short lesson.');
+        // The nested material section, unlike top-level Markdown with minWidth:0, exercises grid min-content sizing.
+        const materials = [{ id: '00000000-0000-4000-8004-000000000001', title: 'Code material', publicationStatus: 'published', materialType: 'text',
+            textContent: '```js\nconst longLine = "' + 'sample'.repeat(100) + '";\n```\n\nFinal reachable layout paragraph.' }];
+        await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
+            value: { writeText: async text => { window.__layoutCopiedText = text; } } }));
+        await page.route('**/api/**', route => {
+            const request = route.request(), p = new URL(request.url()).pathname, c = `/api/courses/${primaryId}`;
+            if (p === `${c}/progress`) return route.fulfill(state.failRead ? problem(503, 'Synthetic reconciliation outage', p) : ok(progress()));
+            if (p === `${c}/resume`) return route.fulfill(ok({ courseId: primaryId, resumeLessonId: ids[0], nextLessonId: ids[state.completed ? 1 : 0] }));
+            if (p === `${c}/lessons/${ids[0]}`) return route.fulfill(ok({ id: ids[0], courseId: primaryId, chapterId: '00000000-0000-4000-8002-000000000001',
+                title: 'What a Program Is', contentMarkdown: markdown, materials }));
+            if (p === `${c}/lessons/${ids[0]}/completion` && request.method() === 'PUT') {
+                state.completed = true; state.failRead = true; state.completionPuts++;
+                return route.fulfill(ok(progress()));
+            }
+            if (p === `${c}/mastery-map`) return route.fulfill(ok({ courseId: primaryId, learnerId: instructorId, adaptiveEnabled: false, skills: [] }));
+            if (p === `${c}/adaptive-guidance`) return route.fulfill(ok({ courseId: primaryId, adaptiveEnabled: false, placementOffered: false,
+                placementQuizId: null, currentRecommendation: null, lessons: ids.map(lessonId => ({ lessonId, unmasteredPrerequisiteSkillIds: [] })) }));
+            if (p === `/api/lessons/${ids[0]}/discussion`) {
+                state.discussionReads++;
+                return route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+            }
+            return route.fallback();
+        });
+        api.state.restore = true;
+        await open(page, `/courses/${primaryId}/lessons/${ids[0]}`);
+        await page.getByText('No questions yet', { exact: true }).waitFor();
+        return state;
+    };
+    const reachable = locator => locator.evaluate(el => {
+        const r = el.getBoundingClientRect(), header = document.querySelector('header').getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+            visible: r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= header.bottom && r.bottom <= innerHeight,
+            hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+    });
+    for (const width of [320, 360, 390, 768, 1024, 1280, 1440]) {
+        await run(`production code scroll and report alignment ${width}px`, { width, height: width === 1280 ? 720 : 844 }, width % 3 ? 'light' : 'dark', async (page, api) => {
+            await openLesson(page, api);
+            const code = page.locator('main article pre'), copy = page.getByRole('button', { name: 'Copy code', exact: true });
+            await code.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            const m = await code.evaluate(el => {
+                const p = el.getBoundingClientRect(), a = el.closest('article').getBoundingClientRect();
+                el.scrollLeft = el.scrollWidth;
+                return { left: p.left, right: p.right, articleLeft: a.left, articleRight: a.right, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollLeft: el.scrollLeft };
+            });
+            assert(m.left >= m.articleLeft - 0.5 && m.right <= m.articleRight + 0.5, 'code stays inside the reader');
+            assert(m.scrollWidth > m.clientWidth && m.scrollLeft > 0, 'long code scrolls internally');
+            const button = await reachable(copy); assert(button.visible && button.hit, `copy remains reachable: ${JSON.stringify(button)}`);
+            await code.focus(); await page.keyboard.press('Tab'); assert(await copy.evaluate(el => el === document.activeElement), 'copy is the next keyboard stop');
+            await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Code copied', exact: true }).waitFor();
+            assert((await page.evaluate(() => window.__layoutCopiedText)).includes('sample'.repeat(100)), 'copy receives the complete unclipped code');
+            const report = page.getByRole('button', { name: 'Report lesson', exact: true });
+            await report.scrollIntoViewIfNeeded();
+            const edges = await report.evaluate(el => {
+                const a = el.closest('aside'), r = el.getBoundingClientRect(), s = getComputedStyle(a), b = a.getBoundingClientRect();
+                return { left: r.left, right: r.right, contentLeft: b.left + Number.parseFloat(s.paddingLeft), contentRight: b.right - Number.parseFloat(s.paddingRight) };
+            });
+            near(edges.left, edges.contentLeft, 'report action starts on the aside content edge');
+            assert(edges.right < edges.contentRight - 8, 'report keeps its intrinsic width');
+            await report.click(); await page.getByRole('dialog', { name: 'Report lesson', exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+            return { code: m, copy: button, report: edges };
+        });
+    }
+    for (const long of [false, true]) {
+        await run(`production action reachability ${long ? 'long' : 'short'} lesson`, { width: 1280, height: 720 }, 'light', async (page, api) => {
+            const state = await openLesson(page, api, { long });
+            const actions = page.getByRole('region', { name: 'Lesson actions' });
+            const mark = actions.getByRole('button', { name: 'Mark as complete', exact: true });
+            const samples = [];
+            for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 1199, height: 720 }, { width: 1200, height: 720 }, { width: 1536, height: 900 }]) {
+                await page.setViewportSize(viewport);
+                await page.waitForFunction(() => {
+                    const a = document.querySelector('[aria-label="Lesson actions"]'), r = a?.getBoundingClientRect();
+                    return r && r.width > 0 && r.left >= 0 && r.right <= innerWidth;
+                });
+                for (const fraction of [0, 0.5]) {
+                    await page.evaluate(f => window.scrollTo(0, (document.querySelector('article').offsetHeight - innerHeight) * f), fraction);
+                    // ResizeObserver updates the shell's clipping path after layout; hit-test the painted frame.
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const m = await reachable(mark); assert(m.visible && m.hit, `primary action reachable ${JSON.stringify({ viewport, fraction, m })}`);
+                    samples.push({ viewport, fraction, action: m });
+                }
+            }
+            await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => scrollTo(0, 0));
+            await mark.focus(); await page.keyboard.press('Enter');
+            await actions.getByRole('alert').filter({ hasText: 'Completion saved.' }).waitFor();
+            const status = actions.getByRole('status'), refresh = actions.getByRole('button', { name: 'Refresh progress' });
+            assert(await status.evaluate(el => el === document.activeElement), 'completion focus moves to the acknowledged status');
+            const recovery = await reachable(refresh); assert(recovery.visible && recovery.hit, 'expanded recovery remains reachable');
+            const final = page.getByText('Final reachable layout paragraph.', { exact: true });
+            await final.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            const clearance = await final.evaluate(el => ({ text: el.getBoundingClientRect().bottom, bar: document.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect().top }));
+            assert(clearance.text <= clearance.bar, 'final reading is clear of the expanded bar');
+            state.failRead = false; const reads = state.discussionReads;
+            const remount = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/discussion'));
+            await refresh.focus(); await page.keyboard.press('Enter'); await remount;
+            await page.waitForFunction(() => document.querySelector('[aria-label="Lesson actions"] [role="alert"]') === null);
+            await actions.getByRole('status').filter({ hasText: 'Lesson completed' }).waitFor();
+            await page.getByText('No questions yet', { exact: true }).waitFor();
+            assert(state.discussionReads > reads, 'legitimate recovery remount settled');
+            assert.equal(state.completionPuts, 1, 'recovery does not replay completion');
+            await actions.scrollIntoViewIfNeeded(); const recovered = await reachable(actions);
+            assert(recovered.visible && recovered.hit, 'settled recovery bar is reachable');
+            return { samples, recovery, clearance, recovered, completionPuts: state.completionPuts };
+        });
+    }
     /** Reader, its track (the grid column it sits in), the aside, the action bar and the aside's controls. */
     const reader = (page) => page.evaluate(() => {
         const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height }; };
         const article = document.querySelector('main article'), grid = article.parentElement, aside = document.querySelector('main aside');
-        const style = getComputedStyle(grid), columns = style.gridTemplateColumns.split(' ').map(parseFloat), g = grid.getBoundingClientRect();
-        const trackLeft = columns.length > 1 ? g.left + columns[0] + parseFloat(style.columnGap) : g.left;
+        const style = getComputedStyle(grid), columns = style.gridTemplateColumns.split(' ').map(Number.parseFloat), g = grid.getBoundingClientRect();
+        const trackLeft = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(style.columnGap) : g.left;
         const asideStyle = getComputedStyle(aside), last = aside.lastElementChild.getBoundingClientRect();
-        return { article: box(article), track: { left: trackLeft, right: g.right }, aside: box(aside), asideContentBottom: last.bottom + scrollY + parseFloat(asideStyle.paddingBottom) };
+        return { article: box(article), track: { left: trackLeft, right: g.right }, aside: box(aside), asideContentBottom: last.bottom + scrollY + Number.parseFloat(asideStyle.paddingBottom) };
     });
     for (const [width, scheme] of [[360, 'light'], [768, 'dark'], [1024, 'light'], [1199, 'dark'], [1200, 'light'], [1440, 'dark'], [1535, 'light'], [1536, 'light']]) {
         await run(`reader column and aside ${width}px ${scheme}`, { width, height: 800 }, scheme, async (page) => {
