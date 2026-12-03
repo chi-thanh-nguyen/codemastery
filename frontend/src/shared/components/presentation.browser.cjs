@@ -2450,7 +2450,6 @@ async function runFE17Engine(playwright, engine, baseUrl) {
     return result;
 }
 
-// FE22-IR-04/05: real text geometry and hit targets in the production shell.
 /**
  * Width policy and spatial balance (DESIGN.md › Layout › Width policy), measured from rendered rectangles:
  * the Reader column is centred in its track and the stacked aside shares its edges; the lesson action bar
@@ -2591,6 +2590,10 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             await actions.getByRole('status').filter({ hasText: 'Lesson completed' }).waitFor();
             await page.getByText('No questions yet', { exact: true }).waitFor();
             assert(state.discussionReads > reads, 'legitimate recovery remount settled');
+            // The remount removed the activated Refresh progress button; keyboard focus returns to the acknowledged status.
+            await page.waitForFunction(() => document.activeElement?.closest('[aria-label="Lesson actions"]') && document.activeElement.getAttribute('role') === 'status', null, { timeout: 2000 })
+                .catch(() => undefined);
+            assert(await actions.getByRole('status').evaluate(el => el === document.activeElement), 'recovery returns focus to the completion status');
             assert.equal(state.completionPuts, 1, 'recovery does not replay completion');
             await actions.scrollIntoViewIfNeeded(); const recovered = await reachable(actions);
             assert(recovered.visible && recovered.hit, 'settled recovery bar is reachable');
@@ -2666,10 +2669,120 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             return m;
         }, { restore: false });
     }
+    // Production Form editors (S18, S19) and the Lesson reader (S8): a sticky bar's range starts at the page header,
+    // so its primary action is on the first viewport whatever the title's height; the header owns its 32 px; at the
+    // end the bar settles above the page padding; keyboard focus is scrolled clear of the bar (WCAG 2.4.11).
+    const ownedCourse = '00000000-0000-4000-8000-000000000002', ownedChapter = '00000000-0000-4000-8002-000000000001';
+    const ownedLesson = '00000000-0000-4000-8003-000000000001', ownedQuiz = '00000000-0000-4000-8006-000000000001';
+    const ownedAssignment = '00000000-0000-4000-8005-000000000001', ownedSkill = '00000000-0000-4000-8007-000000000001';
+    const editors = {
+        quiz: { path: `/teach/courses/${ownedCourse}/quizzes/${ownedQuiz}`, bar: 'Save quiz', field: 'Quiz title' },
+        assignment: { path: `/teach/courses/${ownedCourse}/assignments/${ownedAssignment}`, bar: 'Save assignment', field: 'Assignment title' },
+        lesson: { path: `/teach/courses/${ownedCourse}/lessons/${ownedLesson}`, bar: 'Save lesson', field: 'Lesson title' },
+    };
+    const openEditor = async (page, api, name, title) => {
+        api.state.role = 'Instructor';
+        const lesson = { id: ownedLesson, chapterId: ownedChapter, title, contentMarkdown: '# Variables\n\n' + 'Lesson paragraph.\n\n'.repeat(30), position: 1, publicationStatus: 'hidden',
+            materials: [{ id: '00000000-0000-4000-8004-000000000001', title: 'Notes', publicationStatus: 'hidden', materialType: 'text', textContent: 'Notes.' }] };
+        const questions = Array.from({ length: 6 }, (_, i) => ({ position: i + 1, question: { id: `00000000-0000-4000-8008-${String(i + 1).padStart(12, '0')}`, skillId: ownedSkill,
+            prompt: `Question ${i + 1}: what does this loop print?`, kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] } }));
+        const reads = {
+            [`/api/instructor/courses/${ownedCourse}`]: { id: ownedCourse, title: 'Introduction to Programming', description: 'Programming', publicationStatus: 'hidden', prerequisiteDescription: null,
+                chapters: [{ id: ownedChapter, title: 'Getting Started', position: 1, lessons: [lesson] }] },
+            [`/api/instructor/courses/${ownedCourse}/skill-graph`]: { courseId: ownedCourse, skills: [{ id: ownedSkill, name: 'Loops', description: null }], prerequisites: [], mappings: [] },
+            [`/api/courses/${ownedCourse}/quizzes/${ownedQuiz}`]: { id: ownedQuiz, courseId: ownedCourse, title, kind: 'practice', timeLimitSeconds: 300, published: false, questionCount: 6, questions },
+            [`/api/courses/${ownedCourse}/owned-assignments/${ownedAssignment}`]: { id: ownedAssignment, courseId: ownedCourse, lessonId: null, title, instructions: 'Line\n'.repeat(30),
+                deadlineAt: '2026-12-15T11:00:00Z', publicationStatus: 'hidden', submissionCount: 0, gradedCount: 0 },
+        };
+        const writes = [];
+        await page.route('**/api/**', route => {
+            const request = route.request(), p = new URL(request.url()).pathname;
+            if (request.method() !== 'GET' && !p.startsWith('/api/auth/')) { writes.push(`${request.method()} ${p}`); return route.fulfill(problem(500, 'No writes in layout checks', p)); }
+            return reads[p] ? route.fulfill(ok(reads[p])) : route.fallback();
+        });
+        api.state.restore = true;
+        await open(page, editors[name].path);
+        await page.getByRole('region', { name: editors[name].bar, exact: true }).waitFor();
+        return writes;
+    };
+    /** Tab from `start` until focus enters the bar or leaves main; every focused control outside the bar is clear of it. */
+    const tabClearance = async (page, start, barLabel) => {
+        await start.focus(); const seen = [];
+        for (let i = 0; i < 30; i++) {
+            await page.keyboard.press('Tab');
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const m = await page.evaluate(label => {
+                const active = document.activeElement, bar = document.querySelector(`[aria-label="${label}"]`);
+                if (!active || !document.querySelector('main').contains(active) || bar.contains(active)) return null;
+                const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), b = bar.getBoundingClientRect();
+                const top = document.querySelector('header').getBoundingClientRect().bottom;
+                return { name: active.getAttribute('aria-label') || active.textContent.slice(0, 40) || active.tagName, top: r.top, bottom: r.bottom, barTop: b.top, headerBottom: top,
+                    // Fits above the bar: fully clear. Taller than the room: its top is in view and it fills the room.
+                    clear: r.bottom <= b.top + 0.5 || (r.height > b.top - top && r.top >= top - 0.5 && r.top <= top + 16.5) };
+            }, barLabel);
+            if (!m) break;
+            seen.push(m); assert(m.clear, `focused control clear of the sticky bar ${JSON.stringify(m)}`);
+        }
+        assert(seen.length > 0, 'keyboard reached controls before the bar');
+        return seen;
+    };
+    const long = 'Long assignment instructions and evaluation requirements '.repeat(12).trim();
+    for (const [name, viewport, title] of [['quiz', { width: 360, height: 600 }, long], ['quiz', { width: 844, height: 390 }, 'Variables check'], ['assignment', { width: 1280, height: 720 }, long],
+        ['assignment', { width: 844, height: 390 }, 'Lab 1'], ['lesson', { width: 390, height: 844 }, long], ['lesson', { width: 844, height: 390 }, 'Intro to Variables']]) {
+        await run(`production ${name} editor sticky save ${viewport.width}x${viewport.height}${title === long ? ' long title' : ''}`, viewport, viewport.width % 3 ? 'light' : 'dark', async (page, api) => {
+            const writes = await openEditor(page, api, name, title);
+            const { bar, field } = editors[name];
+            await page.evaluate(() => scrollTo(0, 0)); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const initial = await page.evaluate(label => {
+                const header = document.querySelector('main header'), h = header.getBoundingClientRect(), region = document.querySelector(`[aria-label="${label}"]`), r = region.getBoundingClientRect();
+                let next = header.nextElementSibling; while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+                const button = region.querySelector('button'), b = button.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+                return { headerHeight: h.height, gap: next.getBoundingClientRect().top - h.bottom, bar: { top: r.top, bottom: r.bottom }, viewport: innerHeight,
+                    // A disabled MUI button has pointer-events:none; its bar receives the hit.
+                    hit: button.contains(hit) || (button.disabled && region.contains(hit)) };
+            }, bar);
+            near(initial.gap, 32, 'header owns its 32 px separation');
+            assert(initial.bar.top >= 0 && initial.bar.bottom <= initial.viewport && initial.hit, `save action on the first viewport ${JSON.stringify(initial)}`);
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            const end = await page.evaluate(label => { const r = document.querySelector(`[aria-label="${label}"]`).getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect();
+                return { visible: r.top >= 0 && r.bottom <= innerHeight, below: m.bottom - r.bottom }; }, bar);
+            assert(end.visible && end.below <= 48.5, `bar settles above the page padding only ${JSON.stringify(end)}`);
+            await page.evaluate(() => scrollTo(0, 0));
+            const focus = await tabClearance(page, page.getByRole('textbox', { name: field }), bar);
+            // Backwards from the end: the sticky top bar never hides the focused control (document scroll padding).
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            await page.evaluate(label => { const bar = document.querySelector(`[aria-label="${label}"]`);
+                [...document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main textarea:not([disabled]), main a[href]')].filter(el => !bar.contains(el)).at(-1).focus(); }, bar);
+            const reverse = [];
+            for (let i = 0; i < 30; i++) {
+                await page.keyboard.press('Shift+Tab');
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const m = await page.evaluate(() => {
+                    const active = document.activeElement; if (!active || !document.querySelector('main').contains(active)) return null;
+                    const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), top = document.querySelector('header').getBoundingClientRect().bottom;
+                    const shown = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
+                    return { name: active.getAttribute('aria-label') || active.textContent.slice(0, 40) || active.tagName, top: r.top, bottom: r.bottom, headerBottom: top, shown, height: r.height };
+                });
+                if (!m) break;
+                reverse.push(m); assert(m.shown >= Math.min(44, m.height / 2), `reverse focus not hidden under the top bar ${JSON.stringify(m)}`);
+            }
+            assert.deepEqual(writes, [], 'layout checks never write');
+            return { initial, end, focus: focus.length, reverse: reverse.length };
+        });
+    }
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+        await run(`production lesson Q&A focus clear of the action bar ${viewport.width}x${viewport.height}`, viewport, 'light', async (page, api) => {
+            await openLesson(page, api);
+            const focus = await tabClearance(page, page.getByRole('button', { name: 'Copy code', exact: true }), 'Lesson actions');
+            assert(focus.some(m => m.name === 'TEXTAREA' || /question/i.test(m.name)), `Q&A controls reached ${JSON.stringify(focus.map(m => m.name))}`);
+            return { focus };
+        });
+    }
     await browser.close();
     return result;
 }
 
+// FE22-IR-04/05: real text geometry and hit targets in the production shell.
 async function runFE22TargetedEngine(playwright, engine, baseUrl) {
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Native browser zoom', 'Physical devices', 'Screen readers', 'Real backend'] };
     let browser;

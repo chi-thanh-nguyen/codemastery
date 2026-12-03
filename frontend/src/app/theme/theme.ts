@@ -519,7 +519,9 @@ export const appTheme = createTheme({
         // An array: emotion keeps only the last value of a repeated '@font-face' key, so each face is its own entry.
         MuiCssBaseline: { styleOverrides: (theme) => [...fontFaces.map((face) => ({ '@font-face': face })), {
             // The page scrollbar sits on the ink frame; it keeps the frame palette in both schemes.
-            html: { WebkitTextSizeAdjust: '100%', colorScheme: 'light', scrollbarColor: `${color.ink600} ${color.ink950}` },
+            // Scroll padding keeps focus, find and scrollIntoView targets out from under the sticky top bar (WCAG 2.4.11).
+            html: { WebkitTextSizeAdjust: '100%', colorScheme: 'light', scrollbarColor: `${color.ink600} ${color.ink950}`,
+                scrollPaddingTop: presentationTokens.topBarHeightCompact + 8, [theme.breakpoints.up('sm')]: { scrollPaddingTop: presentationTokens.topBarHeight + 8 } },
             ':root[data-color-scheme="dark"]': { colorScheme: 'dark' },
             body: { margin: 0, backgroundColor: roles.bg.frame, color: roles.text.primary, caretColor: roles.accent.caret },
             '::selection': { backgroundColor: roles.selection.background, color: roles.selection.text },

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import { AppHeader, ThemeControl } from '../shared/components/AppHeader';
@@ -138,7 +138,11 @@ export interface PageProps {
     /** Contextual aside: a fill-150 column at >= 1200 px; stacked after the content below that. */
     aside?: ReactNode;
     asideLabel?: string;
-    /** Constrain the content column for reading or forms. */
+    /**
+     * Content column (DESIGN.md › Layout › Width policy): `wide` the workspace (`contentMax`), `reading` the narrow
+     * page column for records and results (`narrowWidth`, 960 px; not the Lesson Reader's `readingWidth`), `form`
+     * the Form archetype (`formWidth`, 720 px).
+     */
     width?: 'wide' | 'reading' | 'form';
     /** Keep the aside content in view while a long main column scrolls (>= 1200 px). */
     stickyAside?: boolean;
@@ -173,4 +177,41 @@ export function Page({ children, aside, asideLabel, width = 'wide', stickyAside 
             {stickyAside ? <Box sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 } }}>{aside}</Box> : aside}
         </Box>}
     </Box>;
+}
+
+/**
+ * Keeps keyboard focus clear of a sticky bottom action bar (DESIGN.md › Accessibility, WCAG 2.4.11). Native focus
+ * scrolling treats a control under a sticky sibling as visible, so a focused control inside the bar's containing
+ * block is scrolled above the bar when focus enters it, when the bar resizes (a wrapping status or recovery
+ * message) and when the window resizes. A control taller than the room above the bar keeps its top in view.
+ * Returns a callback ref for the bar: listeners exist exactly while the bar is mounted.
+ */
+export function useStickyBarFocusClearance() {
+    return useCallback((bar: HTMLElement | null) => {
+        const region = bar?.parentElement;
+        if (!bar || !region) return;
+        let frame = 0;
+        const reveal = () => {
+            frame = 0;
+            const active = document.activeElement;
+            // Only keyboard-reachable controls: a route focus target (tabIndex -1 heading) never moves the page.
+            if (!(active instanceof HTMLElement) || active.tabIndex < 0 || !region.contains(active) || bar.contains(active)) return;
+            // An outlined MUI field: its whole box (label and outline), not only the inner <input>.
+            const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), b = bar.getBoundingClientRect();
+            if (r.height === 0 || r.bottom <= b.top - 8 || r.top >= b.bottom) return;
+            const top = (window.matchMedia('(min-width: 600px)').matches ? presentationTokens.topBarHeight : presentationTokens.topBarHeightCompact) + 8;
+            const delta = Math.min(r.bottom - (b.top - 8), r.top - top);
+            if (delta > 0) window.scrollBy({ top: delta, behavior: 'instant' });
+        };
+        // After the browser's own focus scrolling and layout for this change.
+        const schedule = () => { if (!frame) frame = requestAnimationFrame(reveal); };
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+        observer?.observe(bar);
+        region.addEventListener('focusin', schedule);
+        window.addEventListener('resize', schedule);
+        return () => {
+            observer?.disconnect(); region.removeEventListener('focusin', schedule); window.removeEventListener('resize', schedule);
+            if (frame) cancelAnimationFrame(frame);
+        };
+    }, []);
 }

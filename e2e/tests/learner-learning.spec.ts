@@ -128,7 +128,7 @@ for(const viewport of [{width:360,height:740},{width:390,height:844}]){
         // remounted reader re-reads its Q&A. Measure the recovered bar only after that remount.
         await expect.poll(()=>traffic.slice(recoveryStart).some(r=>r.method==='GET'&&r.path.endsWith('/discussion'))).toBe(true);
         await expect(page.getByText('No questions yet',{exact:true})).toBeVisible();
-        await expect(actions.getByRole('status')).toHaveText('Lesson completed');await expect(actions.getByRole('alert')).toHaveCount(0);await expect(refresh).toHaveCount(0);await expect(mark).toHaveCount(0);
+        await expect(actions.getByRole('status')).toHaveText('Lesson completed');await expect(actions.getByRole('status')).toBeFocused();await expect(actions.getByRole('alert')).toHaveCount(0);await expect(refresh).toHaveCount(0);await expect(mark).toHaveCount(0);
         const recovery=traffic.slice(recoveryStart);expect(recovery.length).toBeGreaterThanOrEqual(3);expect(recovery.every(r=>r.method==='GET')).toBe(true);
         expect(recovery.filter(r=>r.path===`${coursePath}/progress`)).toHaveLength(1);expect(recovery.filter(r=>r.path===`${coursePath}/resume`)).toHaveLength(1);
         expect(traffic.filter(r=>r.path===completionPath&&r.method==='PUT')).toHaveLength(1);expect(traffic.filter(r=>r.path===`${coursePath}/resume`&&r.method==='PUT')).toHaveLength(1);

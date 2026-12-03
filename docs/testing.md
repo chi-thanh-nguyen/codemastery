@@ -278,9 +278,13 @@ npm run test:browser -- --layout
 stacked aside, stacked row height, Form columns, landing section edges) on preview
 screens and controlled production routes. Production Lesson checks cover long-code
 text materials and copy reachability, Report lesson alignment, and short/long-reader
-action reachability during scrolling, resizing, completion and recovery. The
-Instructor authoring journey verifies Form width, header separation and visible
-save actions at desktop/mobile sizes, including Dark and System mode.
+action reachability during scrolling, resizing, completion and recovery.
+Production Quiz, Assignment and Lesson editor checks use long titles and short
+landscape windows: the sticky save bar is on the first viewport, the header keeps
+its 32 px and keyboard focus, forwards and backwards, stays clear of the sticky top
+and save bars, as it does for Lesson Q&A focus under the Lesson actions. The Instructor authoring journey verifies Form
+width, header separation and visible save actions at desktop/mobile sizes,
+including Dark and System mode.
 
 Without `--url`, it builds into a temporary directory with `VITE_API_BASE_URL=/api`,
 starts a private Vite preview, checks its per-run readiness marker and removes the

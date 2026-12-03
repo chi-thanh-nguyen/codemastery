@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { Tile, CircleAction } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -144,22 +144,8 @@ export interface QuizEditorProps {
 }
 
 export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
-    const formContent = useRef<HTMLDivElement>(null), saveBar = useRef<HTMLDivElement>(null);
-    const revealFocusedControl = () => {
-        const active = document.activeElement, bar = saveBar.current;
-        if (!active || !bar || !formContent.current?.contains(active) || bar.contains(active)) return;
-        const field = active.closest('.MuiInputBase-root') ?? active;
-        const r = field.getBoundingClientRect(), b = bar.getBoundingClientRect();
-        if (r.height > 0 && r.bottom > b.top - 8 && r.top < b.bottom) window.scrollBy({ top: r.bottom - b.top + 8, behavior: 'instant' });
-    };
-    // Native focus scrolling does not account for an overlapping sticky sibling (notably in WebKit).
-    // Bind after each render because the bar mounts only after the initial read and can disappear in read-only states.
-    useEffect(() => {
-        const bar = saveBar.current; if (!bar) return;
-        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(revealFocusedControl); observer?.observe(bar);
-        window.addEventListener('resize', revealFocusedControl);
-        return () => { observer?.disconnect(); window.removeEventListener('resize', revealFocusedControl); };
-    });
+    // The bar mounts only after the initial read and is absent in read-only states; the callback ref follows it.
+    const saveBar = useStickyBarFocusClearance();
     const navigate = useNavigate(), location = useLocation();
     const editor = useQuizEditor(courseId);
     const lookup = useSkillLookup(skills);
@@ -400,8 +386,10 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             actions={quiz && !gone && !noAccess && (published
                 ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy} startIcon={<PresentationIcon name="eye-off" />}>Hide quiz</Button>
                 : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || dirty} startIcon={<PresentationIcon name="eye" />}>Publish quiz</Button>)} />
-        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. */}
-        <Box ref={formContent} onFocusCapture={revealFocusedControl} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
+            sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
+            the first viewport whatever the title's height. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {quiz && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {published && !gone && !noAccess && <Alert severity="info">Hide this quiz to edit it. Quizzes that learners have already started can&apos;t be edited, even when hidden.</Alert>}
         {alertView}
@@ -448,7 +436,8 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             <Typography role="status" className="cm-visually-hidden">{moved}</Typography>
             {summary && <Typography variant="body2" sx={{ color: 'text.secondary' }}>{summary}</Typography>}
         </Tile>
-        {(!noAccess && (creating || gone || !published) || status) && <Box ref={saveBar} role="region" aria-label="Save quiz" sx={{ position: 'sticky', bottom: 16, zIndex: 5,
+        </Box>
+        {(!noAccess && (creating || gone || !published) || status) && <Box ref={saveBar} role="region" aria-label="Save quiz" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
             bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
             display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
             {!noAccess && (creating
@@ -468,7 +457,6 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             onCancel={() => setConfirm(null)} onConfirm={() => void remove()} />
         <ConfirmDialog open={confirm === 'leave'} isDestructive title="Leave without saving?" message="Your changes will be lost." cancelLabel="Stay" confirmLabel="Leave"
             onCancel={() => { setConfirm(null); setLeaveTo(null); }} onConfirm={() => { setConfirm(null); setLeaveTo(null); setDirty(false); dirtyRef.current = false; leaveTo?.go(); }} />
-        </Box>
     </Box>;
 }
 

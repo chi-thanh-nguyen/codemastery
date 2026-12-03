@@ -18,7 +18,7 @@ import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasR
 import { BrandLogo, BrandWordmark } from './BrandLogo';
 import { CodeBlock } from './CodeBlock';
 import { AuthLayout } from '../../layouts/AuthLayout';
-import { DashboardLayout, Page, canvasOutlinePath } from '../../layouts/DashboardLayout';
+import { DashboardLayout, Page, canvasOutlinePath, useStickyBarFocusClearance } from '../../layouts/DashboardLayout';
 import { StatusPill, MasteryTag, MasteryLegend, RecommendationTag } from './StatusPill';
 import { DataTable, PaginationBar } from './DataTable';
 import { SegmentedControl } from './ViewRail';
@@ -1276,6 +1276,70 @@ describe('FE32 maximum approved role navigation uses the existing responsive she
             expect(drawer.querySelectorAll('[data-theme-control="drawer"]')).toHaveLength(1);
             expect(host.querySelector('[data-theme-control="button"]')).toBeNull();
             expect([...drawer.querySelectorAll('[role="radio"]')].map((n) => n.textContent)).toEqual(['System', 'Light', 'Dark']);
+        } finally { vi.unstubAllGlobals(); }
+    });
+});
+
+describe('Sticky action bar focus clearance (DESIGN r14 Form and Reader bars)', () => {
+    function StickyHarness({ show, tick }: { show: boolean; tick: number }) {
+        const bar = useStickyBarFocusClearance();
+        return <div>
+            <h1 tabIndex={-1}>Editor</h1>
+            <input aria-label="Field" data-tick={tick} readOnly />
+            {show && <div ref={bar} role="region" aria-label="Save"><button>Save changes</button></div>}
+        </div>;
+    }
+    const rect = (element: Element, top: number, bottom: number) => Object.defineProperty(element, 'getBoundingClientRect', { configurable: true,
+        value: () => ({ top, bottom, height: bottom - top, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}) }) });
+    function stubLayout() {
+        const observers: { observed: Element[]; disconnected: boolean }[] = [];
+        vi.stubGlobal('ResizeObserver', class { record = { observed: [] as Element[], disconnected: false }; constructor() { observers.push(this.record); }
+            observe(target: Element) { this.record.observed.push(target); } disconnect() { this.record.disconnected = true; } unobserve() { /* unused */ } });
+        vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('min-width: 600px'), media, onchange: null,
+            addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }));
+        // Frames run when flushed, after the focus change, as in a browser.
+        const queued: FrameRequestCallback[] = [];
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => queued.push(callback));
+        vi.stubGlobal('cancelAnimationFrame', () => undefined);
+        const flush = () => act(async () => { queued.splice(0).forEach((callback) => callback(0)); });
+        const scrollBy = vi.fn(); vi.stubGlobal('scrollBy', scrollBy);
+        return { observers, scrollBy, flush };
+    }
+    it('registers one bar observer and one resize listener per bar mount, not per render, and releases both', async () => {
+        const { observers } = stubLayout();
+        const add = vi.spyOn(window, 'addEventListener'), remove = vi.spyOn(window, 'removeEventListener');
+        const resizeAdds = () => add.mock.calls.filter(([type]) => type === 'resize').length, resizeRemoves = () => remove.mock.calls.filter(([type]) => type === 'resize').length;
+        try {
+            await render(<StickyHarness show tick={0} />);
+            expect(observers).toHaveLength(1); expect(observers[0].observed).toEqual([host.querySelector('[aria-label="Save"]')]); expect(resizeAdds()).toBe(1);
+            for (const tick of [1, 2, 3]) await render(<StickyHarness show tick={tick} />);
+            expect(observers).toHaveLength(1); expect(resizeAdds()).toBe(1); expect(resizeRemoves()).toBe(0);
+            // A read-only state removes the bar: its observer and listener go with it.
+            await render(<StickyHarness show={false} tick={4} />);
+            expect(observers[0].disconnected).toBe(true); expect(resizeRemoves()).toBe(1);
+            await render(<StickyHarness show tick={5} />);
+            expect(observers).toHaveLength(2); expect(resizeAdds()).toBe(2);
+            await act(async () => root.unmount()); root = createRoot(host);
+            expect(observers[1].disconnected).toBe(true); expect(resizeRemoves()).toBe(2);
+        } finally { add.mockRestore(); remove.mockRestore(); vi.unstubAllGlobals(); }
+    });
+    it('scrolls a focused control above the bar, keeps a tall control top in view and ignores route focus and bar controls', async () => {
+        const { scrollBy, flush } = stubLayout();
+        try {
+            await render(<StickyHarness show tick={0} />);
+            const field = host.querySelector('input')!, heading = host.querySelector('h1')!, bar = host.querySelector('[aria-label="Save"]')!, save = bar.querySelector('button')!;
+            rect(bar, 520, 600);
+            // A 56 px field under the bar moves 8 px above it (556 - (520 - 8) = 44).
+            rect(field, 500, 556); await act(async () => field.focus()); await flush();
+            expect(scrollBy).toHaveBeenLastCalledWith({ top: 44, behavior: 'instant' });
+            // Taller than the room above the bar: the top stops 8 px under the 80 px top bar (200 - 88 = 112).
+            await act(async () => field.blur()); rect(field, 200, 900); await act(async () => field.focus()); await flush();
+            expect(scrollBy).toHaveBeenLastCalledWith({ top: 112, behavior: 'instant' });
+            scrollBy.mockClear();
+            await act(async () => field.blur()); rect(field, 400, 500); await act(async () => field.focus()); await flush();
+            rect(heading, 480, 560); await act(async () => heading.focus()); await flush();
+            await act(async () => save.focus()); await flush();
+            expect(scrollBy).not.toHaveBeenCalled();
         } finally { vi.unstubAllGlobals(); }
     });
 });
