@@ -1124,6 +1124,34 @@ describe('U2: a failed background re-read keeps the course editor, its drafts an
 });
 
 describe('U3: Create course takes part in shell navigation', () => {
+    it('announces and focuses invalid course creation, including a repeated submit', async () => {
+        await mountApp('/teach/courses/new');
+        await click('Create course');
+        const summary = document.activeElement;
+        expect(summary?.getAttribute('role')).toBe('alert');
+        expect(summary?.textContent).toContain('Fix the highlighted fields');
+        const title = field('Course title');
+        expect(title.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a course title.');
+        title.focus();
+        await click('Create course');
+        expect(document.activeElement).toBe(summary);
+        expect(createOwnedCourse).not.toHaveBeenCalled();
+        await type('Course title', 'A valid title');
+        expect(document.body.contains(summary)).toBe(false);
+    });
+
+    it('announces invalid course Settings without dispatching a replacement', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/settings`);
+        await type('Course title', '');
+        await click('Save changes');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        expect(document.activeElement?.textContent).toContain('Fix the highlighted fields');
+        expect(field('Course title').getAttribute('aria-invalid')).toBe('true');
+        expect(updateOwnedCourse).not.toHaveBeenCalled();
+    });
+
     it('asks once on Teaching and the home link; Stay keeps the draft, Leave navigates exactly once', async () => {
         await mountApp('/teach/courses/new');
         await type('Course title', 'Draft course');
@@ -1171,6 +1199,48 @@ describe('U3: Create course takes part in shell navigation', () => {
         expect(confirmDialog('Leave without saving?')).toBeTruthy();
         await click('Leave', confirmDialog('Leave without saving?'));
         expect(location).toBe('/teach');
+    });
+});
+
+describe('PR338 authoring validation recovery', () => {
+    it('keeps question option and correctness errors visible and associated with their controls', async () => {
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('New question');
+        await type('Question', 'Choose one', dialog());
+        await click('Save question', dialog());
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const option = field('Option 1', dialog());
+        expect(option.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(option.getAttribute('aria-describedby')!)?.textContent).toBe('Every option needs text.');
+        const correct = dialog().querySelector<HTMLInputElement>('input[type="radio"]')!;
+        expect(correct.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(correct.getAttribute('aria-describedby')!)?.textContent).toBe('Mark exactly one correct option.');
+        expect(createQuestion).not.toHaveBeenCalled();
+    });
+
+    it('focuses quiz validation and links both time controls to their error', async () => {
+        await mount(`/teach/courses/${courseId}/quizzes/new`);
+        await type('Quiz title', 'A quiz');
+        await type('Minutes', '0'); await type('Seconds', '0');
+        await click('Create quiz');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const minutes = field('Minutes'), seconds = field('Seconds');
+        expect(minutes.getAttribute('aria-invalid')).toBe('true');
+        expect(seconds.getAttribute('aria-describedby')).toBe(minutes.getAttribute('aria-describedby'));
+        expect(document.getElementById(minutes.getAttribute('aria-describedby')!)?.textContent).toContain('time limit');
+        expect(createQuiz).not.toHaveBeenCalled();
+    });
+
+    it('announces an invalid skill name before any graph mutation', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/skills`);
+        await click('Add skill');
+        await act(async () => find('Add skill', document.querySelector('form')!).click()); await flush();
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const input = field('Skill name');
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a skill name.');
+        expect(createCourseSkill).not.toHaveBeenCalled();
     });
 });
 

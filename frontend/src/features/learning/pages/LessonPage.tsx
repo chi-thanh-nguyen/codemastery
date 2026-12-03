@@ -213,14 +213,14 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const status=state.error instanceof ApiError?state.error.status:learning.errorStatus;
     if(status===403)return <Page><SystemStateView icon="lock" title="Rejoin the course to continue." message="Your membership is required to access this lesson." actions={<Button component={Link} to={`/courses/${courseId}`} variant="contained">View course details</Button>}/></Page>;
     if(status===404)return <Page><SystemStateView icon="search" title="Lesson not available" message="It may have been hidden by the instructor." actions={<Button component={Link} to={`/courses/${courseId}/learn`} variant="contained">Back to course</Button>}/></Page>;
-    if(state.error||learning.errorMessage||!course||!progress||!lesson)return <Page><ErrorView title="Couldn't load lesson" message="Please try again." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
+    if(state.error||learning.errorMessage||!course||!progress||!lesson)return <Page><ErrorView headingLevel="h1" title="Couldn't load lesson" message="Please try again." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
     const byProgress=new Map(progress.lessons.map(l=>[l.lessonId.toLowerCase(),l]));
     const chapters:OutlineChapterView[]=[...course.syllabus].sort((a,b)=>a.position-b.position).map(ch=>({...ch,lessons:[...ch.lessons].sort((a,b)=>a.position-b.position).map(l=>{
         const p=byProgress.get(l.id.toLowerCase());return {...l,progress:p?.masterySkipped?'mastered-skip':p?.completed?'completed':'not-started'};
     })}));
     const flat=chapters.flatMap(ch=>ch.lessons.map(l=>({...l,chapterId:ch.id,chapterTitle:ch.title})));
     const index=flat.findIndex(l=>l.id.toLowerCase()===lesson.id.toLowerCase()),meta=flat[index];
-    if(!meta||meta.chapterId.toLowerCase()!==lesson.chapterId.toLowerCase())return <Page><ErrorView title="Course content changed" message="Reload the course to continue with its current lessons." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
+    if(!meta||meta.chapterId.toLowerCase()!==lesson.chapterId.toLowerCase())return <Page><ErrorView headingLevel="h1" title="Course content changed" message="Reload the course to continue with its current lessons." onRetry={()=>{learning.refresh();retry(n=>n+1);}}/></Page>;
     const href=(id:string)=>`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(id)}`;
     const open=(id:string)=>navigate(href(id));
     const p=byProgress.get(lesson.id.toLowerCase());

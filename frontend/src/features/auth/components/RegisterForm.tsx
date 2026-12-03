@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Link as TextLink, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import { useAuth } from '../hooks/useAuth';
-import { registrationInput } from '../types/authTypes';
+import { canonicalDisplayName, canonicalEmail, checkPassword, registrationInput } from '../types/authTypes';
 import { ApiError, formFailure } from '../../../shared/types/apiTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
 import { PasswordVisibility } from '../pages/LoginPage';
+import { clearCorrectedField, useBlurRevalidation } from '../pages/ForgotPasswordPage';
 import { roles } from '../../../app/theme/theme';
 
 /** Live checklist mirroring the approved CT01 predicates (code points and UTF-8 bytes, no trimming). */
@@ -29,6 +30,14 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     const [confirmPassword, setConfirm] = useState(''), [loading, setLoading] = useState(false), [visible, setVisible] = useState(false);
     const [failure, setFailure] = useState<{ message: string; fields: Record<string, string> } | null>(null);
     const form = useRef<HTMLFormElement>(null), summary = useRef<HTMLDivElement>(null);
+    const afterBlur = useBlurRevalidation();
+    const revalidate = (field: 'displayName' | 'email' | 'password' | 'confirmPassword') => afterBlur(() => setFailure(current => clearCorrectedField(current, field, () => {
+        const value = (name: string) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
+        if (field === 'email') canonicalEmail(value(field));
+        else if (field === 'displayName') canonicalDisplayName(value(field));
+        else if (field === 'password') checkPassword(value(field));
+        else if (value(field) !== value('password')) throw new Error('Passwords must match.');
+    })));
     const work = useRef<AbortController | null>(null), alive = useRef(true), focusError = useRef(false);
     useEffect(() => { alive.current = true; return () => { alive.current = false; work.current?.abort(); }; }, []);
     useLayoutEffect(() => {
@@ -69,18 +78,18 @@ export function RegisterForm({ onSuccess }: RegisterFormProps) {
     }}>
         {failure && <Alert ref={summary} tabIndex={-1} severity="error">{failure.message}</Alert>}
         <TextField id="register-displayName" name="displayName" label="Display name" autoComplete="name" required fullWidth
-            value={displayName} onChange={(event) => setName(event.target.value)} error={!!failure?.fields.displayName} helperText={failure?.fields.displayName ?? 'Shown to instructors and in your profile.'} />
+            value={displayName} onChange={(event) => setName(event.target.value)} onBlur={() => revalidate('displayName')} error={!!failure?.fields.displayName} helperText={failure?.fields.displayName ?? 'Shown to instructors and in your profile.'} />
         <TextField id="register-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth
-            value={email} onChange={(event) => setEmail(event.target.value)} error={!!failure?.fields.email} helperText={failure?.fields.email} />
+            value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => revalidate('email')} error={!!failure?.fields.email} helperText={failure?.fields.email} />
         <Box>
             <TextField id="register-password" name="password" label="Password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth
-                value={password} onChange={(event) => setPassword(event.target.value)} error={!!failure?.fields.password}
+                value={password} onChange={(event) => setPassword(event.target.value)} onBlur={() => revalidate('password')} error={!!failure?.fields.password}
                 helperText={failure?.fields.password ?? 'At least 15 Unicode characters, at most 72 UTF-8 bytes.'}
                 slotProps={{ htmlInput: { 'aria-describedby': 'register-password-helper-text register-password-rules' }, input: { endAdornment: <PasswordVisibility visible={visible} onToggle={() => setVisible((value) => !value)} /> } }} />
             <PasswordChecklist password={password} id="register-password-rules" />
         </Box>
         <TextField id="register-confirm" name="confirmPassword" label="Confirm password" type={visible ? 'text' : 'password'} autoComplete="new-password" required fullWidth
-            value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
+            value={confirmPassword} onChange={(event) => setConfirm(event.target.value)} onBlur={() => revalidate('confirmPassword')} error={!!failure?.fields.confirmPassword} helperText={failure?.fields.confirmPassword} />
         <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ mt: .5 }}>Create account</Button>
         {loading && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <CircularProgress size={18} aria-labelledby="register-status" /><Typography id="register-status" role="status" variant="body2">Creating your account…</Typography>

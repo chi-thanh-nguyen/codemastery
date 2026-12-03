@@ -32,7 +32,7 @@ export function ProductionSubmissionListPage() {
     const course = params.get('courseId'), assignment = params.get('assignmentId');
     const invalid = params.getAll('courseId').length > 1 || params.getAll('assignmentId').length > 1
         || course !== null && !gradingId(course) || assignment !== null && (!gradingId(assignment) || !course);
-    if (invalid) return <Page><ErrorView title="We can't open grading from this link." message="Choose a course to continue." onRetry={() => setParams({})} retryLabel="Back to grading" /></Page>;
+    if (invalid) return <Page><ErrorView headingLevel="h1" title="We can't open grading from this link." message="Choose a course to continue." onRetry={() => setParams({})} retryLabel="Back to grading" /></Page>;
     return <GradingSelection key={auth.generation} courseId={course?.toLowerCase() ?? null} assignmentId={assignment?.toLowerCase() ?? null}
         choose={(courseId, assignmentId) => setParams(new URLSearchParams({ ...(courseId ? { courseId } : {}), ...(assignmentId ? { assignmentId } : {}) }))} />;
 }

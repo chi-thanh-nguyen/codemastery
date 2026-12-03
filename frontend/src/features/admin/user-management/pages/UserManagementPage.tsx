@@ -66,7 +66,7 @@ export function ProductionUserManagementPage() {
             <SegmentedControl label="Account status" value={users.criteria.accountStatus} onChange={users.statusFilter} options={[{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'locked', label: 'Locked' }]} />
             {(draft || users.criteria.role !== 'all' || users.criteria.accountStatus !== 'all') && <Button variant="text" onClick={clear}>Clear filters</Button>}
         </TableToolbar>
-        {users.error ? <Box role="alert"><ErrorView title="Users could not be loaded" message={users.error.kind === 'protocol' ? 'The user response could not be verified. Try again.' : users.error.kind === 'validation' || users.error.status === 400 ? 'Check your search and filters, then try again.' : 'Check your connection and try again. Only refreshed users can be managed.'} onRetry={users.reload} /></Box>
+        {users.error ? <ErrorView title="Users could not be loaded" message={users.error.kind === 'protocol' ? 'The user response could not be verified. Try again.' : users.error.kind === 'validation' || users.error.status === 400 ? 'Check your search and filters, then try again.' : 'Check your connection and try again. Only refreshed users can be managed.'} onRetry={users.reload} />
             : <UserTable rows={data?.content.map(row) ?? []} page={data?.page ?? users.criteria.page} pageSize={data?.size ?? 20} total={data?.totalElements ?? 0} onPage={users.setPage}
                 showEmail currentUserId={auth.user?.id} busy={users.busy || users.unknown} loading={users.loading}
                 emptyAction={<Button variant="outlined" onClick={clear}>Clear filters</Button>}

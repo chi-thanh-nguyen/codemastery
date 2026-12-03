@@ -224,9 +224,11 @@ describe('isolated design preview', () => {
     it('lists every workspace on the index and never calls the network or writes storage', async () => {
         await mount();
         expect(h1()).toBe('CodeMastery design preview');
-        // Status pills: Live mint, Preview sky, Proposed dashed (lilac stays reserved for adaptive guidance).
+        // Delivered routes and isolated sample screens keep distinct status treatments.
         const pill = (text: string) => [...host.querySelectorAll<HTMLElement>('span')].find((node) => node.textContent === text && node.querySelector('span') !== null)!;
-        expect(pill('Proposed').dataset.tone).toBe('dashed');
+        expect(pill('Live').dataset.tone).toBe('mint'); expect(pill('Preview').dataset.tone).toBe('sky');
+        expect(host.textContent).not.toMatch(/contract[s]? pending|reads pending|definitions pending/i);
+        expect(host.textContent).toContain('CT02 sample states; mail delivery requires deployment binding');
         for (const group of ['Live screens', 'Learner', 'Instructor', 'Administrator', 'Public and account']) expect(host.textContent).toContain(group);
         for (const spec of ['S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S17', 'S18', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26']) expect(host.textContent).toContain(spec);
         expect(fetcher).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);

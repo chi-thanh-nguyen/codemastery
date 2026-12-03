@@ -82,7 +82,7 @@ export function LiveAttemptHistoryPage({ courseId, quizId, quizTitle = 'Quiz' }:
         return <Page><SystemStateView icon="search" title="Quiz not available" message="This quiz may have been hidden." actions={<Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="contained">Back to assessments</Button>} /></Page>;
     }
     if (errorMessage) {
-        return <Page><ErrorView title="Couldn't load attempt history" message={errorMessage} onRetry={() => retry((r) => r + 1)} /></Page>;
+        return <Page><ErrorView headingLevel="h1" title="Couldn't load attempt history" message={errorMessage} onRetry={() => retry((r) => r + 1)} /></Page>;
     }
 
     return (

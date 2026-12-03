@@ -99,7 +99,7 @@ export function ProductionLessonEditorPage() {
     const { lessonId } = useParams();
     if (ctx.course.error && courseRefused(ctx.course.error)) return <Page><CourseUnavailable status={failureStatus(ctx.course.error)} /></Page>;
     if (!ctx.course.data) return <Page>{ctx.course.status === 'error'
-        ? <ErrorView title="We couldn't load this course." message={errorMessage(ctx.course.error)} onRetry={ctx.course.reload} />
+        ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(ctx.course.error)} onRetry={ctx.course.reload} />
         : <Box role="status" aria-label="Loading lesson"><Skeleton height={48} /><Skeleton height={240} /></Box>}</Page>;
     const lesson = ctx.course.data.chapters.flatMap((chapter) => chapter.lessons).find((item) => item.id.toLowerCase() === lessonId?.toLowerCase());
     if (!lesson) return <Page><SystemStateView icon="search" title="Lesson not available" message="This lesson doesn't exist or isn't published." /></Page>;
@@ -115,6 +115,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(initial);
     const [preview, setPreview] = useState(false), [notice, setNotice] = useState(''), [alert, setAlert] = useState<string | null>(null);
     const [fields, setFields] = useState<Record<string, string>>({});
+    const titleInput = useRef<HTMLInputElement>(null);
     const [refusal, setRefusal] = useState<number | null>(null);
     const [material, setMaterial] = useState<{ kind: OwnedMaterialType; initial?: OwnedMaterial; replaceFile?: boolean } | null>(null);
     const [materialDirty, setMaterialDirty] = useState(false), [uploading, setUploading] = useState(false);
@@ -157,7 +158,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     };
     async function save() {
         if (locked || !dirty) return;
-        if (!draft.title.trim()) { setFields({ title: 'Enter a lesson title.' }); setAlert('Fix the highlighted fields, then save again.'); return; }
+        if (!draft.title.trim()) { setFields({ title: 'Enter a lesson title.' }); setAlert('Fix the highlighted fields, then save again.'); titleInput.current?.focus(); return; }
         setAlert(null); setNotice(''); setFields({});
         try {
             const response = await ops.run((options) => api.updateCourseLesson(courseId, lesson.id, { title: draft.title.trim(), contentMarkdown: /\S/.test(draft.contentMarkdown) ? draft.contentMarkdown : null }, options));
@@ -230,7 +231,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
         <Box sx={{ display: 'grid', gap: 3, minWidth: 0 }}>
             <Tile component="section" aria-labelledby="lesson-edit-heading" sx={{ display: 'grid', gap: 2.5 }}>
                 <Typography id="lesson-edit-heading" component="h2" variant="h3">Lesson</Typography>
-                <TextField label="Lesson title" required value={draft.title} disabled={locked} error={!!fields.title} helperText={fields.title} onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setNotice(''); }} />
+                <TextField inputRef={titleInput} label="Lesson title" required value={draft.title} disabled={locked} error={!!fields.title} helperText={fields.title} onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setNotice(''); setFields({}); setAlert(null); }} />
                 <SegmentedControl label="Lesson content view" value={preview ? 'preview' : 'edit'} onChange={(value) => setPreview(value === 'preview')} options={[{ value: 'edit', label: 'Content' }, { value: 'preview', label: 'Preview' }]} />
                 {preview ? draft.contentMarkdown ? <MarkdownRenderer markdown={draft.contentMarkdown} /> : <Typography>No content yet. Add Markdown in Content.</Typography>
                     : <TextField label="Content (Markdown)" multiline minRows={8} value={draft.contentMarkdown} disabled={locked} error={!!fields.contentMarkdown} helperText={fields.contentMarkdown ?? 'Optional when materials carry the content. Saving replaces the whole lesson; last save wins.'} onChange={(e) => { setDraft({ ...draft, contentMarkdown: e.target.value }); setNotice(''); }} />}

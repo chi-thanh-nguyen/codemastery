@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -17,7 +17,7 @@ import { radius, roles, shadow } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { MAX_TIME_LIMIT_SECONDS } from '../api/assessmentAuthoringApi';
 import type { B3Question, B3QuizOwned, B3QuizWrite, QuizKind } from '../api/assessmentAuthoringApi';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useQuizEditor } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation, useQuizEditor } from '../hooks/useAssessmentEditor';
 import { useQuestionBank } from '../hooks/useQuestionBank';
 import { difficultyLabel as levelLabel, questionKindLabel, useSkillLookup } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
@@ -159,7 +159,8 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
     const [dirty, setDirty] = useState(false);
     const [gone, setGone] = useState(false);
     const [noAccess, setNoAccess] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const timeErrorId = useId();
     const [alert, setAlert] = useState<EditorAlert | null>(null);
     const [notice, setNotice] = useState<string | null>(() => (location.state as { notice?: unknown } | null)?.notice === CREATED ? CREATED : null);
     const [confirm, setConfirm] = useState<'publish' | 'hide' | 'delete' | 'leave' | null>(null);
@@ -393,6 +394,7 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
         {quiz && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {published && !gone && !noAccess && <Alert severity="info">Hide this quiz to edit it. Quizzes that learners have already started can&apos;t be edited, even when hidden.</Alert>}
         {alertView}
+        {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
         <Tile padding={{ xs: 3, sm: 4 }} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
             <Typography variant="h3" component="h2">Quiz settings</Typography>
             <TextField label="Quiz title" value={draft.title} onChange={(event) => change({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required disabled={readOnly} />
@@ -403,11 +405,11 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
                 <Typography component="legend" sx={{ fontWeight: 600, mb: 1 }}>Time limit</Typography>
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', sm: '160px 160px' } }}>
                     <TextField label="Minutes" value={draft.minutes} onChange={(event) => change({ minutes: event.target.value })} disabled={readOnly} error={!!errors.time}
-                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*' } }} />
+                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', 'aria-describedby': timeErrorId } }} />
                     <TextField label="Seconds" value={draft.seconds} onChange={(event) => change({ seconds: event.target.value })} disabled={readOnly} error={!!errors.time}
-                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*' } }} />
+                        slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', 'aria-describedby': timeErrorId } }} />
                 </Box>
-                <Typography variant="caption" role={errors.time ? 'alert' : undefined} sx={{ display: 'block', mt: 1, color: errors.time ? 'error.main' : 'text.secondary' }}>
+                <Typography id={timeErrorId} variant="caption" sx={{ display: 'block', mt: 1, color: errors.time ? 'error.main' : 'text.secondary' }}>
                     {errors.time ?? 'Answers are submitted automatically when time runs out.'}</Typography>
             </Box>
         </Tile>

@@ -54,7 +54,7 @@ interface CourseSource { data: OwnedCourse | null; error: unknown; reload: () =>
 /** The existing FE14 shell owns this Course read even on direct detail links and reloads (D12-3). */
 export function LiveLearnerDetailPage({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
     if (course.error && courseRefused(course.error)) return <Page><CourseUnavailable status={failureStatus(course.error)} /></Page>;
-    if (!course.data) return <Page>{course.error ? <ErrorView title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} /> : <LoadingView message="Loading course…" />}</Page>;
+    if (!course.data) return <Page>{course.error ? <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} /> : <LoadingView message="Loading course…" />}</Page>;
     return <LearnerDetail key={`${courseId}:${learnerId}`} courseId={courseId} learnerId={learnerId} course={course} />;
 }
 function LearnerDetail({ courseId, learnerId, course }: { courseId: string; learnerId: string; course: CourseSource }) {
@@ -75,7 +75,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
         message="This learner is not enrolled in this course, or the course is unavailable."
         actions={<><Button component={Link} to={back} variant="contained">Back to learners</Button><Button onClick={insights.refresh}>Try again</Button></>} /></Page>;
     if (insights.loading) return <Page><LoadingView message="Loading learner details…" /></Page>;
-    if (insights.errorMessage || !learner || !masteryMap) return <Page><ErrorView title="Couldn't load learner insights" message={insights.errorMessage ?? 'Please try again.'} onRetry={insights.refresh} /></Page>;
+    if (insights.errorMessage || !learner || !masteryMap) return <Page><ErrorView headingLevel="h1" title="Couldn't load learner insights" message={insights.errorMessage ?? 'Please try again.'} onRetry={insights.refresh} /></Page>;
     const name = learner.displayName ?? 'Name unavailable';
     const lessonTitles = new Map(course.data!.chapters.flatMap(ch => ch.lessons.map(l => [l.id.toLowerCase(), l.title] as const)));
     const title = (id: string) => lessonTitles.get(id.toLowerCase()) ?? 'Lesson unavailable';

@@ -51,6 +51,37 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 describe('FE14 production authoring and reconciliation', () => {
+    it.each([`/teach/courses/${c}`, `/teach/courses/${c}/lessons/${l}`])('keeps a page heading and route-focus target when the initial Course read fails at %s', async path => {
+        vi.mocked(api.getOwnedCourse).mockRejectedValue(new ApiError('network', 'offline'));
+        await mount(path);
+        const headings = document.querySelectorAll('h1');
+        expect(headings).toHaveLength(1);
+        expect(headings[0].textContent).toBe("We couldn't load this course.");
+        expect(headings[0].closest('[role="alert"]')).toBeTruthy();
+        expect(document.activeElement).toBe(headings[0]);
+    });
+    it('focuses the invalid Lesson title and clears corrected validation feedback', async () => {
+        await mount(); await type('Lesson title', ''); await click('Save changes');
+        const input = field('Lesson title');
+        expect(document.activeElement).toBe(input);
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a lesson title.');
+        expect(text()).toContain('Fix the highlighted fields, then save again.');
+        expect(api.updateCourseLesson).not.toHaveBeenCalled();
+        await type('Lesson title', 'Corrected');
+        expect(input.getAttribute('aria-invalid')).toBe('false');
+        expect(text()).not.toContain('Fix the highlighted fields, then save again.');
+    });
+    it('focuses the material validation summary inside its dialog without sending data', async () => {
+        await mount(); await click('Add text'); await click('Add material', modal());
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        expect(modal().contains(document.activeElement)).toBe(true);
+        const summary = document.activeElement;
+        field('Title', modal()).focus();
+        await click('Add material', modal());
+        expect(document.activeElement).toBe(summary);
+        expect(api.createRelationalMaterial).not.toHaveBeenCalled();
+    });
     it('deep-links into one shared owner tree; Preview is AST-rendered and no mutation runs on entry', async () => {
         await mount(); expect(document.querySelector('h1')?.textContent).toBe('Lesson'); expect(api.getOwnedCourse).toHaveBeenCalledTimes(1); expect(graph.getOwnedSkillGraph).toHaveBeenCalledTimes(1);
         await click('Preview'); expect(document.querySelector('h2')?.textContent).toBe('Lesson'); expect(text()).toContain('Content'); expect(api.updateCourseLesson).not.toHaveBeenCalled();

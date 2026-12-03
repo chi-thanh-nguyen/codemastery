@@ -16,7 +16,7 @@ import { PublicationPill, PublishToggle } from '../components/PublishToggle';
 import type { InstructorCourseView, Publication } from '../types/courseManagementTypes';
 import { presentationTokens, radius, roles } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { CourseEditorContext, useCourseEditorContext, useCourseOperations, useSharedCourseState } from '../hooks/useCourseEditor';
 import type { SettingsAcknowledgment } from '../hooks/useCourseEditor';
 import type { CoursePublicationStatus, OwnedCourse } from '../api/instructorCourseApi';
@@ -116,7 +116,7 @@ export function CourseEditorFrame() {
     }
     if (course.status === 'error' && !course.data) {
         return <Page>
-            <ErrorView title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} />
+            <ErrorView headingLevel="h1" title="We couldn't load this course." message={errorMessage(course.error)} onRetry={course.reload} />
         </Page>;
     }
 
@@ -412,7 +412,7 @@ function CourseSettingsForm({ course, successfulRead, refreshError, acknowledgme
     const [prerequisites, setPrerequisites] = useState(baseline.prerequisiteDescription ?? '');
     const [dirty, setDirty] = useState(false);
     const [savedNotice, setSavedNotice] = useState(acknowledgment !== null);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const [alert, setAlert] = useState<string | null>(null);
     // A GET observed during a PUT cannot establish their commit order. Keep the acknowledged fields until a
     // current shared GET initiated after acknowledgment succeeds. Equality and object identity prove no ordering.
@@ -485,6 +485,7 @@ function CourseSettingsForm({ course, successfulRead, refreshError, acknowledgme
         <Tile padding={{ xs: 3, sm: 4 }}>
             <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}
                 sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
                 <TextField label="Course title" value={title} required disabled={ops.pending}
                     onChange={(event) => { setTitle(event.target.value); setDirty(true); setSavedNotice(false); setErrors({}); }}
                     error={!!errors.title} helperText={errors.title} />

@@ -2480,6 +2480,26 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         finally { await context.close(); }
     };
     const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    const owns44pxTarget = locator => locator.evaluate(el => {
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].every(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
+    });
+    for (const width of [360, 1280]) {
+        await run(`production error announcement and small targets ${width}px`, { width, height: 844 }, width === 360 ? 'dark' : 'light', async (page, api) => {
+            api.state.restore = false;
+            api.state.fail.set('/courses', 500);
+            await open(page, '/courses');
+            const error = page.getByRole('alert'); await error.waitFor();
+            assert.equal(await error.count(), 1, 'one blocking-error announcement');
+            assert((await error.innerText()).includes("Couldn't load the catalogue"));
+            const retry = error.getByRole('button', { name: 'Try again', exact: true });
+            await retry.scrollIntoViewIfNeeded();
+            assert(await owns44pxTarget(retry), '40px retry shape owns its complete 44px hit target');
+            const signIn = page.locator('header').first().getByRole('link', { name: 'Sign in', exact: true });
+            await signIn.scrollIntoViewIfNeeded();
+            assert(await owns44pxTarget(signIn), 'small header action owns its complete 44px hit target');
+        });
+    }
     // Render the production reader, Markdown and Interaction controls with contract-shaped synthetic reads.
     // Mutation/recovery state is deliberately controlled; real transport/authorization belongs to FE08 E2E.
     const openLesson = async (page, api, { long = false } = {}) => {
@@ -2540,6 +2560,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             assert(m.left >= m.articleLeft - 0.5 && m.right <= m.articleRight + 0.5, 'code stays inside the reader');
             assert(m.scrollWidth > m.clientWidth && m.scrollLeft > 0, 'long code scrolls internally');
             const button = await reachable(copy); assert(button.visible && button.hit, `copy remains reachable: ${JSON.stringify(button)}`);
+            assert(await owns44pxTarget(copy), '40px copy shape owns its complete 44px hit target');
             await code.focus(); await page.keyboard.press('Tab'); assert(await copy.evaluate(el => el === document.activeElement), 'copy is the next keyboard stop');
             await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Code copied', exact: true }).waitFor();
             assert((await page.evaluate(() => window.__layoutCopiedText)).includes('sample'.repeat(100)), 'copy receives the complete unclipped code');

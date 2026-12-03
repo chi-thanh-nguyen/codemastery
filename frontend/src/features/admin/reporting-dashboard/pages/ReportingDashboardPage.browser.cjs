@@ -17,7 +17,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
     };
     const metric = n => ({ courseId: id(n), title: n === 1 ? 'Hidden course ' + 'W'.repeat(90) : `Course ${String(n).padStart(2, '0')}`, publicationStatus: n === 1 ? 'hidden' : 'published', activeEnrollments: n === 1 ? 0 : 3, completedEnrollments: 0, leftEnrollments: 1, joinedLearners: n === 1 ? 0 : 3, completedLearners: n === 1 ? 0 : 1, completionRatePercent: n === 1 ? null : 33, averageQuizScore: n === 1 ? null : 87.45, scoredLearnerQuizPairs: n === 1 ? 0 : 2 });
     const check = async (name, run) => { try { await run(); result.passed.push(name); console.log(`PASS [${engine}] ${name}`); } catch (error) { result.failed.push({ name, error: String(error) }); console.log(`FAIL [${engine}] ${name}: ${error}`); } };
-    const open = async (routePath, width = 1280, preference = 'light', role = 'Administrator') => {
+    const open = async (routePath, width = 1280, preference = 'light', role = 'Administrator', metricsRows) => {
         const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: 'dark', timezoneId: 'America/Los_Angeles', reducedMotion: 'reduce' });
         await context.addInitScript(p => localStorage.setItem('codemastery.theme', p), preference);
         const page = await context.newPage(); page.setDefaultTimeout(6000);
@@ -34,7 +34,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
             assert.equal(req.method(), 'GET', 'FE23 is read-only'); assert(req.headers().authorization?.startsWith('Bearer '));
             const p = +(url.searchParams.get('page') || 0), size = +(url.searchParams.get('size') || 20);
             const paged = rows => ({ content: rows.slice(p * size, (p + 1) * size), page: p, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) });
-            if (pathname === '/api/admin/metrics/courses') return ok(paged(Array.from({ length: 21 }, (_, i) => metric(i + 1))));
+            if (pathname === '/api/admin/metrics/courses') return ok(paged(metricsRows ?? Array.from({ length: 21 }, (_, i) => metric(i + 1))));
             if (pathname.startsWith('/api/admin/metrics/courses/')) {
                 if (state.detailFailure) return failure(500);
                 const n = +pathname.split('/').at(-1).slice(-12), row = metric(n);
@@ -53,6 +53,26 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
     };
     const ready = (page, kind) => kind === '/admin' ? page.getByRole('region', { name: 'Per-course metrics' }).getByRole('button', { name: 'Course 02', exact: true }).waitFor() : page.getByText('Unknown user', { exact: true }).waitFor();
     try {
+        for (const width of [360, 1280]) await check(`Quantitative bars retain exact proportions ${width}px`, async () => {
+            const rows = [100, 90, 10].map((value, index) => ({ ...metric(index + 1), title: `Course ${value}`, activeEnrollments: value, completedEnrollments: 0, leftEnrollments: 0, joinedLearners: value, completedLearners: 0, completionRatePercent: 0 }));
+            const x = await open('/admin', width, width === 360 ? 'dark' : 'light', 'Administrator', rows);
+            try {
+                await x.page.getByRole('region', { name: 'Per-course metrics' }).getByRole('button', { name: 'Course 100', exact: true }).waitFor();
+                await x.page.evaluate(() => document.fonts.ready);
+                const bars = await x.page.locator('section[aria-labelledby="metric-enrolments"] li').evaluateAll(items => items.map(item => ({
+                    bar: item.querySelector('[aria-hidden]').getBoundingClientRect().width,
+                    track: item.querySelector('[data-bar-track]').getBoundingClientRect().width,
+                })));
+                assert.equal(bars.length, 3);
+                bars.forEach((bar, index) => {
+                    assert(Math.abs(bar.track - bars[0].track) < .1, 'every value shares the same scale');
+                    assert(Math.abs(bar.bar / bar.track - [1, .9, .1][index]) < .002, 'bar length represents its exact metric');
+                });
+                assert(await x.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'chart remains contained');
+                result.measurements.push({ name: 'quantitative bars', width, bars });
+                await x.page.screenshot({ path: path.join(dir, `bar-proportions-${width}.png`), fullPage: true });
+            } finally { await x.context.close(); }
+        });
         for (const width of [360, 768, 1024, 1280, 1440]) for (const theme of ['light', 'dark', 'system']) await check(`S23/S24 ${width}px ${theme}`, async () => {
             const x = await open('/admin', width, theme);
             try {
@@ -129,6 +149,7 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
             const x = await open('/admin');
             try {
                 await ready(x.page, '/admin'); const trigger = x.page.getByRole('button', { name: 'Joined learners definition', exact: true });
+                const box = await trigger.boundingBox(); assert(box.width >= 44 && box.height >= 44, 'definition trigger has a 44px target');
                 // Keyboard navigation enables focus-visible behavior rather than a pointer-only tooltip.
                 await trigger.focus(); await x.page.keyboard.press('Tab'); await x.page.keyboard.press('Shift+Tab');
                 await x.page.getByRole('tooltip').waitFor(); assert(await trigger.getAttribute('aria-describedby'));

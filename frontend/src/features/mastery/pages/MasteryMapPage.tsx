@@ -79,7 +79,7 @@ export function MasteryMapPage({ courseTitle, skills, view, onViewChange, select
                         columns={[
                             {
                                 key: 'skill', header: 'Skill', primary: true, render: (skill) => <ButtonBase onClick={() => onSelect(skill.id === selectedId ? null : skill.id)} aria-pressed={skill.id === selectedId}
-                                    sx={{ fontWeight: 600, fontSize: '0.9375rem', textAlign: 'left', borderRadius: `${radius.xs}px`, color: roles.text.primary, minHeight: 36, '&:hover': { textDecoration: 'underline' } }}>{skill.name}</ButtonBase>
+                                    sx={{ fontWeight: 600, fontSize: '0.9375rem', textAlign: 'left', borderRadius: `${radius.xs}px`, color: roles.text.primary, minWidth: 44, minHeight: 44, '&:hover': { textDecoration: 'underline' } }}>{skill.name}</ButtonBase>
                             },
                             { key: 'state', header: 'State', render: (skill) => <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}><MasteryStateChip state={skill.state} />{updated.has(skill.id) && <StatusPill size="tag" tone={skill.state === 'mastered' ? 'mint' : 'butter'}>Updated</StatusPill>}</Box> },
                             {
@@ -144,7 +144,7 @@ export function LiveMasteryMapPage({ courseId, readers }: { courseId: string; re
         actions={<Button component={Link} to={coursePath} variant="contained">View course details</Button>} /></Page>;
     if (errorStatus === 404) return <Page><SystemStateView icon="search" title="Course not available" message="This course doesn't exist or isn't published."
         actions={<Button component={Link} to="/courses" variant="contained">Back to catalogue</Button>} /></Page>;
-    if (errorMessage || !data) return <Page><ErrorView title="Couldn't load your Mastery Map" message={errorMessage ?? 'Please try again.'} onRetry={refresh} /></Page>;
+    if (errorMessage || !data) return <Page><ErrorView headingLevel="h1" title="Couldn't load your Mastery Map" message={errorMessage ?? 'Please try again.'} onRetry={refresh} /></Page>;
 
     const requested = searchParams.get('skill');
     const preselected = requested ? data.skills.find((skill) => sameId(requested, skill.id))?.id ?? null : null;

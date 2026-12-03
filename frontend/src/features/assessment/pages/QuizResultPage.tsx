@@ -77,8 +77,8 @@ export function QuizResultPage({ quizTitle, kindLabel, score, correct, total, at
                         <StatusPill size="tag" tone={item.correct ? 'mint' : 'rose'} icon={item.correct ? 'check-circle' : 'alert-circle'}>{item.correct ? 'Correct' : 'Incorrect'}</StatusPill>
                     </Box>
                     {item.code && <CodeBlock code={item.code} />}
-                    <Typography variant="body2" sx={{ mt: 1.5, maxWidth: '70ch' }}><Box component="span" sx={{ color: 'text.secondary' }}>Your answer: </Box>{item.selectedLabels.length ? item.selectedLabels.join(', ') : 'Not answered'}</Typography>
-                    {item.correctLabels && !item.correct && <Typography variant="body2" sx={{ mt: .5, maxWidth: '70ch' }}><Box component="span" sx={{ color: 'text.secondary' }}>Correct answer: </Box>{item.correctLabels.join(', ')}</Typography>}
+                    <Typography variant="body2" sx={{ mt: 1.5, maxWidth: '70ch', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Box component="span" sx={{ color: 'text.secondary' }}>Your answer: </Box>{item.selectedLabels.length ? item.selectedLabels.join(', ') : 'Not answered'}</Typography>
+                    {item.correctLabels && !item.correct && <Typography variant="body2" sx={{ mt: .5, maxWidth: '70ch', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Box component="span" sx={{ color: 'text.secondary' }}>Correct answer: </Box>{item.correctLabels.join(', ')}</Typography>}
                 </Tile>)}
             </Box>
         </Box>
@@ -242,7 +242,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     }
 
     if (errorMessage || !result) {
-        return <Page><ErrorView title="Couldn't load result" message={errorMessage ?? 'Please try again.'} onRetry={() => retry((r) => r + 1)} /></Page>;
+        return <Page><ErrorView headingLevel="h1" title="Couldn't load result" message={errorMessage ?? 'Please try again.'} onRetry={() => retry((r) => r + 1)} /></Page>;
     }
 
     const autoSubmitted = result.submittedAt === result.expiresAt;

@@ -59,15 +59,16 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
     if (!auth.isAuthenticated) return <Button component={Link} to="/login" variant="contained">Sign in to enroll</Button>;
     if (!eligible) return <Alert severity="info" sx={{ maxWidth: 420 }}>Course membership is available to learners.</Alert>;
     const joined = membership?.status === 'active' || membership?.status === 'completed';
+    const courseAvailable = joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/learn`, 'Learner');
     return <Box aria-busy={busy} sx={{ display: 'grid', gap: 1.5, justifyItems: { xs: 'stretch', md: 'end' } }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
             {membership && <Box component="span" role="status"><span className="cm-visually-hidden">Membership: </span><MembershipPill status={membership.status} /></Box>}
             {membership && (joined
                 ? <Button ref={primary} variant="outlined" disabled={busy} onClick={() => setConfirm(true)}>Leave course</Button>
                 : <Button ref={primary} variant="contained" disabled={busy} onClick={() => void mutate(true)}>{membership.status === 'left' ? 'Re-enroll' : 'Enroll in course'}</Button>)}
-            {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/learn`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Open course</Button>}
+            {courseAvailable && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Go to course</Button>}
             {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/assessments`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined" disabled={busy}>Assessments</Button>}
-            <Button component={Link} to="/my-courses" variant={joined ? 'contained' : 'outlined'}>My courses</Button>
+            <Button component={Link} to="/my-courses" variant={joined && !courseAvailable ? 'contained' : 'outlined'}>My courses</Button>
         </Box>
         {busy && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{membership ? 'Updating membership…' : 'Checking membership…'}</Typography>}
         {error && <Alert severity="error" sx={{ maxWidth: 480 }} action={<Button variant="text" size="small" onClick={() => retry((value) => value + 1)} disabled={busy}>Try again</Button>}>{error}</Alert>}

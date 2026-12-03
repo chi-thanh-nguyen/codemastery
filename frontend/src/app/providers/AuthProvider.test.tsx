@@ -164,6 +164,30 @@ describe('real provider concurrency, expiry and projection', () => {
     });
 });
 describe('real Auth UI observable states', () => {
+    it('revalidates an already-invalid sign-in email on blur without adding a new blur error or sending a request', async () => {
+        await mount(<LoginPage />);
+        const email = host.querySelector<HTMLInputElement>('[name="email"]')!;
+        await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('false');
+        await submit(); expect(email.getAttribute('aria-invalid')).toBe('true');
+        await change('email', payload.email);
+        expect(email.getAttribute('aria-invalid')).toBe('true');
+        await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(fetcher).not.toHaveBeenCalled();
+    });
+    it.each([
+        ['displayName', '', 'Learner'], ['email', 'invalid', payload.email],
+        ['password', 'short', payload.password], ['confirmPassword', 'different', payload.password],
+    ])('revalidates the corrected registration %s on blur using the current field values', async (name, invalid, valid) => {
+        await mount(<RegisterPage />); await fillRegister(); await change(name, invalid); await submit();
+        const input = host.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        await change(name, valid); expect(input.getAttribute('aria-invalid')).toBe('true');
+        await act(async () => { input.focus(); input.blur(); });
+        expect(input.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(fetcher).not.toHaveBeenCalled();
+    });
     it.each(['login', 'register'])('keeps %s action/progress names while pending', async (kind) => {
         await mount(kind === 'login' ? <LoginPage /> : <RegisterPage />); const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
         if (kind === 'login') { await change('email', payload.email); await change('password', payload.password); } else await fillRegister(); await submit();

@@ -588,13 +588,17 @@ export const appTheme = createTheme({
                         { props: { variant: 'contained', color: 'error' }, style: { backgroundColor: roles.control.danger.background, color: roles.control.danger.text, '&:hover': { backgroundColor: roles.control.danger.hover } } },
                     ],
                 },
-                sizeSmall: { minHeight: 40, paddingInline: 16, fontSize: '0.9375rem' },
+                // Keep the specified 40px shape while the transparent extension owns a 44px hit area.
+                sizeSmall: { minHeight: 40, paddingInline: 16, fontSize: '0.9375rem',
+                    '&::after': { content: '""', position: 'absolute', top: '50%', left: '50%', width: '100%', height: '100%', minWidth: 44, minHeight: 44, transform: 'translate(-50%, -50%)', borderRadius: 'inherit' } },
                 startIcon: { marginLeft: -4, marginRight: 0 },
                 endIcon: { marginRight: -4, marginLeft: 0 },
             },
         },
         MuiIconButton: { styleOverrides: { root: {
             width: 44, height: 44, borderRadius: radius.pill, color: 'inherit',
+            // Callers may draw a 36px clear action; its target still occupies 44px.
+            '&::after': { content: '""', position: 'absolute', top: '50%', left: '50%', width: '100%', height: '100%', minWidth: 44, minHeight: 44, transform: 'translate(-50%, -50%)', borderRadius: 'inherit' },
             '&:hover': { backgroundColor: roles.bg.hover },
             '&.Mui-disabled': { color: roles.text.disabled },
         } } },

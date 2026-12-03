@@ -827,6 +827,15 @@ describe('Lit Path design-system primitives', () => {
         const retry = host.querySelector('button')!;
         expect(retry.textContent).toBe('Try again'); expect(retry.className).toContain('MuiButton-outlined');
     });
+    it('announces an asynchronously blocking error without moving focus from the initiating control', async () => {
+        await render(<button>Load courses</button>);
+        const trigger = host.querySelector('button')!;
+        trigger.focus();
+        await render(<><button>Load courses</button><ErrorView title="Couldn't load courses" message="Try again." onRetry={() => undefined} /></>);
+        expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load courses");
+        expect(document.activeElement).toBe(host.querySelector('button'));
+    });
     it('shows one-based ranges over zero-based pages and the singular noun', async () => {
         const change = vi.fn();
         await render(<PaginationBar page={1} totalPages={3} totalItems={45} pageSize={20} itemsOnPage={20} onChange={change} noun="courses" />);

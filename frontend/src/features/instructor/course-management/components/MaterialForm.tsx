@@ -5,6 +5,7 @@ import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { FileUploadField } from '../../../../shared/components/FileUploadField';
 import type { UploadState } from '../../../../shared/components/FileUploadField';
 import type { MaterialDraft, MaterialInput } from '../types/courseManagementTypes';
+import { useAuthoringValidation } from '../hooks/useAssessmentEditor';
 
 type Kind = MaterialDraft['kind'];
 /** Add a lesson material: text, file (CT09 pending) or external video link (embed only). */
@@ -79,7 +80,8 @@ export function youtubeEmbedAddress(input: string): string | null {
 export function MaterialEditorForm(props: MaterialEditorFormProps) {
     const { kind, initial, replaceFile, locked, uploading, message, fields, onSubmit, onCancel, onCancelUpload, onDirty } = props;
     const [title, setTitle] = useState(initial?.title ?? ''), [text, setText] = useState(initial?.textContent ?? ''), [url, setUrl] = useState(initial?.externalVideoUrl ?? '');
-    const [file, setFile] = useState<File | null>(null), [errors, setErrors] = useState<Record<string, string>>({}), [confirm, setConfirm] = useState(false);
+    const [file, setFile] = useState<File | null>(null), [confirm, setConfirm] = useState(false);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const update = (change: () => void) => { change(); onDirty(true); setErrors({}); };
     const submit = async () => {
         const next: Record<string, string> = {};
@@ -98,7 +100,7 @@ export function MaterialEditorForm(props: MaterialEditorFormProps) {
         <DialogTitle id="production-material-title">{replaceFile ? 'Replace file' : initial ? 'Edit material' : kind === 'text' ? 'Add text' : kind === 'file' ? 'Add PDF file' : 'Add video link'}</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 2.5 }}>
             {message && <Alert severity="warning">{message}</Alert>}
-            {Object.keys(errors).length > 0 && <Alert severity="error">Fix the highlighted fields, then save again.</Alert>}
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
             {!replaceFile && <TextField label="Title" value={title} onChange={(e) => update(() => setTitle(e.target.value))} required disabled={locked} error={!!field('title')} helperText={field('title')} sx={{ mt: 1 }} />}
             {kind === 'text' && <TextField label="Text (Markdown)" multiline minRows={6} value={text} onChange={(e) => update(() => setText(e.target.value))} required disabled={locked} error={!!field('textContent')} helperText={field('textContent')} />}
             {kind === 'external_video' && <TextField label="Video link" value={url} onChange={(e) => update(() => setUrl(e.target.value))} required disabled={locked} error={!!field('externalVideoUrl')} helperText={field('externalVideoUrl') ?? 'Use the embed address that starts with https://www.youtube-nocookie.com/embed/'} />}

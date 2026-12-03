@@ -5,9 +5,9 @@ import { Link, useNavigate } from 'react-router';
 import { AuthLayout } from '../../../layouts/AuthLayout';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError, formFailure } from '../../../shared/types/apiTypes';
-import { loginInput } from '../types/authTypes';
+import { canonicalEmail, loginInput } from '../types/authTypes';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { recoveryLinkSx } from './ForgotPasswordPage';
+import { clearCorrectedField, recoveryLinkSx, useBlurRevalidation } from './ForgotPasswordPage';
 
 export interface FormFailure { message: string; fields: Record<string, string> }
 
@@ -23,6 +23,7 @@ export interface LoginViewProps {
     password: string;
     onEmailChange: (value: string) => void;
     onPasswordChange: (value: string) => void;
+    onEmailBlur?: () => void;
     onSubmit: (event: FormEvent<HTMLFormElement>) => void;
     loading: boolean;
     failure: FormFailure | null;
@@ -37,13 +38,13 @@ export interface LoginViewProps {
 }
 
 /** Sign-in presentation (DESIGN.md › S2). Behavior lives in LoginPage. */
-export function LoginView({ email, password, onEmailChange, onPasswordChange, onSubmit, loading, failure, formRef, summaryRef, notice, recovery, registerLink, browseLink }: LoginViewProps) {
+export function LoginView({ email, password, onEmailChange, onPasswordChange, onEmailBlur, onSubmit, loading, failure, formRef, summaryRef, notice, recovery, registerLink, browseLink }: LoginViewProps) {
     const [visible, setVisible] = useState(false);
     return <AuthLayout title="Sign in" subtitle="Welcome back. Continue where you left off." notice={notice}>
         <Box component="form" ref={formRef} aria-label="Sign in" aria-busy={loading} noValidate onSubmit={onSubmit} sx={{ display: 'grid', gap: 2.5 }}>
             {failure && <Alert ref={summaryRef} tabIndex={-1} severity="error">{failure.message}</Alert>}
             <TextField id="login-email" name="email" label="Email address" type="email" autoComplete="email" required fullWidth
-                value={email} onChange={(event) => onEmailChange(event.target.value)} error={!!failure?.fields.email} helperText={failure?.fields.email} />
+                value={email} onChange={(event) => onEmailChange(event.target.value)} onBlur={onEmailBlur} error={!!failure?.fields.email} helperText={failure?.fields.email} />
             <TextField id="login-password" name="password" label="Password" type={visible ? 'text' : 'password'} autoComplete="current-password" required fullWidth
                 value={password} onChange={(event) => onPasswordChange(event.target.value)} error={!!failure?.fields.password} helperText={failure?.fields.password}
                 slotProps={{ input: { endAdornment: <PasswordVisibility visible={visible} onToggle={() => setVisible((value) => !value)} /> } }} />
@@ -64,6 +65,7 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
     const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [loading, setLoading] = useState(false);
     const [failure, setFailure] = useState<FormFailure | null>(null);
     const form = useRef<HTMLFormElement>(null), summary = useRef<HTMLDivElement>(null);
+    const afterBlur = useBlurRevalidation();
     const work = useRef<AbortController | null>(null), alive = useRef(true), focusError = useRef(false);
     useEffect(() => { alive.current = true; return () => { alive.current = false; work.current?.abort(); }; }, []);
     useLayoutEffect(() => {
@@ -73,6 +75,7 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
         if (input instanceof HTMLElement) input.focus(); else summary.current?.focus();
     }, [failure]);
     return <LoginView email={email} password={password} onEmailChange={setEmail} onPasswordChange={setPassword} loading={loading} failure={failure} formRef={form} summaryRef={summary} notice={notice}
+        onEmailBlur={() => afterBlur(() => setFailure(current => clearCorrectedField(current, 'email', () => canonicalEmail((form.current?.elements.namedItem('email') as HTMLInputElement | null)?.value ?? ''))))}
         recovery={<TextLink component={Link} to="/forgot-password" sx={recoveryLinkSx}>Forgot password?</TextLink>}
         registerLink={<TextLink component={Link} to="/register" sx={{ fontWeight: 600 }}>Create an account</TextLink>}
         browseLink={<TextLink component={Link} to="/courses" sx={{ fontWeight: 600 }}>Browse courses</TextLink>}

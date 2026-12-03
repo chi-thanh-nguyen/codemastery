@@ -35,16 +35,20 @@ export function canonicalEmail(value: string) {
     return email;
 }
 /** CT01's Unicode representation and length predicate; never trim or normalize the credential. */
-function checkPassword(password: string) {
+export function checkPassword(password: string) {
     if (malformedUnicode.test(password) || [...password].length < 15 || new TextEncoder().encode(password).length > 72) {
         invalid('password', 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.');
     }
 }
-export function registrationInput(payload: RegisterRequest): RegisterRequest {
-    const email = canonicalEmail(payload.email), displayName = stripInput(payload.displayName);
+export function canonicalDisplayName(value: string) {
+    const displayName = stripInput(value);
     if (!displayName || [...displayName].length > 100 || control.test(displayName) || malformedUnicode.test(displayName)) {
         return invalid('displayName', 'Use a nonblank display name of at most 100 characters without controls.');
     }
+    return displayName;
+}
+export function registrationInput(payload: RegisterRequest): RegisterRequest {
+    const email = canonicalEmail(payload.email), displayName = canonicalDisplayName(payload.displayName);
     checkPassword(payload.password);
     return { email, displayName, password: payload.password };
 }
