@@ -19,7 +19,7 @@ import type { AssignmentDraft } from '../types/courseManagementTypes';
 import type { AssignmentPublicationStatus, B5AssignmentWrite, B5OwnedAssignment } from '../api/assessmentAuthoringApi';
 import { exactDeadlineUtc, parseAssignmentDeadline } from '../api/assessmentAuthoringApi';
 export { exactDeadlineUtc } from '../api/assessmentAuthoringApi';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAssignmentEditor } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAssignmentEditor, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 import {
     CourseUnavailable, PublicationPill, assignmentPath, assessmentsPath, errorMessage, formatDeadlineDisplay, localTimeZone,
@@ -640,8 +640,9 @@ export interface AssignmentEditorPageProps { initial: AssignmentDraft; lessons: 
 
 /** S19 Assignment editor preview component: instructions, deadline with explicit timezone, optional lesson link (US-12). */
 export function AssignmentEditorPage({ initial, lessons, timeZoneLabel, onSave, onCancel }: AssignmentEditorPageProps) {
-    const [draft, setDraft] = useState(initial), [errors, setErrors] = useState<Record<string, string>>({}), [saved, setSaved] = useState(false);
-    const set = (patch: Partial<AssignmentDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); };
+    const [draft, setDraft] = useState(initial), [saved, setSaved] = useState(false);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const set = (patch: Partial<AssignmentDraft>) => { setDraft((current) => ({ ...current, ...patch })); setSaved(false); setErrors({}); };
     return <Tile padding={{ xs: 3, sm: 4 }} sx={{ maxWidth: 760 }}>
         <Box component="form" noValidate sx={{ display: 'grid', gap: 2.5 }} onSubmit={(event) => {
             event.preventDefault(); const next: Record<string, string> = {};
@@ -650,6 +651,7 @@ export function AssignmentEditorPage({ initial, lessons, timeZoneLabel, onSave, 
             if (!draft.deadline) next.deadline = 'Choose a deadline.';
             setErrors(next); if (!Object.keys(next).length) { onSave(draft); setSaved(true); }
         }}>
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save the assignment again.</Alert>}
             <Typography variant="h3" component="h2">{initial.title ? 'Edit assignment' : 'New assignment'}</Typography>
             <TextField label="Assignment title" value={draft.title} onChange={(event) => set({ title: event.target.value })} error={!!errors.title} helperText={errors.title} required />
             <TextField label="Instructions" multiline minRows={5} value={draft.instructions} onChange={(event) => set({ instructions: event.target.value })} error={!!errors.instructions} helperText={errors.instructions} required />

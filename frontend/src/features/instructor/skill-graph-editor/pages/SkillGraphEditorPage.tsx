@@ -269,7 +269,7 @@ function CourseSkillsEditor() {
                         onSelect={selectForm}
                         label={`Skill graph for ${course.data?.title ?? 'course'}`} />
                     <Box component="ul" aria-label="Course skills" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {editableSkills.map((skill) => <Box component="li" key={skill.id}>
+                        {editableSkills.map((skill) => <Box component="li" key={skill.id} sx={{ minWidth: 0, maxWidth: '100%' }}>
                             <Chip
                                 label={skill.name}
                                 disabled={mutations.busy}

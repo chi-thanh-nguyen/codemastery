@@ -35,13 +35,13 @@ function SignInPreview({ sessionEnded, go }: { sessionEnded: boolean; go: Go }) 
 function ForgotPreview({ go }: { go: Go }) {
     const [state, setState] = useState<'idle' | 'submitting' | 'sent' | 'error'>('idle');
     return <ForgotPasswordPage state={state} signInLink={link('Back to sign in', () => go('sign-in'))}
-        notice={<Alert severity="info">Preview only. Password recovery (CT02: reset policy and link delivery) is not approved yet, so this page is not available in the product.</Alert>}
+        notice={<Alert severity="info">Sample CT02 password recovery. Nothing is sent; mail delivery requires deployment binding.</Alert>}
         onSubmit={() => { setState('submitting'); later(() => setState('sent')); }} />;
 }
 
 function ResetPreview({ expired, go }: { expired: boolean; go: Go }) {
     const [state, setState] = useState<'idle' | 'submitting' | 'done' | 'expired' | 'error'>(expired ? 'expired' : 'idle');
     return <ResetPasswordPage state={state} signInLink={link('Sign in', () => go('sign-in'))} requestNewLink={link('Request a new link', () => go('forgot-password'))}
-        notice={<Alert severity="info">Preview only (CT02 pending). Nothing is changed.</Alert>}
+        notice={<Alert severity="info">Sample CT02 reset states. No password is changed.</Alert>}
         onSubmit={() => { setState('submitting'); later(() => setState('done')); }} />;
 }

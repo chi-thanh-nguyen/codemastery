@@ -60,7 +60,10 @@ describe('S15 and F10 production presentation', () => {
     it('renders loading, empty and list failure with an explicit retry', async () => {
         state = { ...state, loading: true, notifications: [] }; await render(); expect(host.textContent).toContain('Loading notifications');
         state = { ...state, loading: false }; await render(); expect(host.textContent).toContain("You're all caught up");
-        state = { ...state, error: 'Unable to connect.' }; await render(); expect(host.querySelector('[role="alert"]')).not.toBeNull(); await click('Try again'); expect(state.reload).toHaveBeenCalledOnce();
+        state = { ...state, error: 'Unable to connect.' }; await render();
+        expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load notifications");
+        await click('Try again'); expect(state.reload).toHaveBeenCalledOnce();
     });
     it('hides Mark as read for read rows', async () => { state.notifications = [{ ...row, read: true }]; await render(); expect(host.querySelector('ul[aria-label$="notifications"] li button')).toBeNull(); expect(host.querySelector('ul[aria-label$="notifications"] li')?.textContent).not.toContain('Unread'); });
     it('uses Today, Yesterday and absolute date by local calendar rather than elapsed hours', () => {

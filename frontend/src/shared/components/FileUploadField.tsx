@@ -16,13 +16,15 @@ export interface FileUploadFieldProps {
     disabled?: boolean;
     accept?: string;
     onReject?: (message: string) => void;
+    /** Non-live field feedback when the owning form announces its validation summary. */
+    error?: string;
 }
 
 /**
  * Dashed drop zone with a native file input (keyboard: the "Choose a file" button).
  * Presentation only: no bytes are read or sent by this component.
  */
-export function FileUploadField({ label, requirements, state, onSelect, disabled, accept, onReject }: FileUploadFieldProps) {
+export function FileUploadField({ label, requirements, state, onSelect, disabled, accept, onReject, error }: FileUploadFieldProps) {
     const input = useRef<HTMLInputElement>(null), id = useId();
     const [over, setOver] = useState(false);
     const locked = disabled || state.kind === 'uploading';
@@ -41,12 +43,15 @@ export function FileUploadField({ label, requirements, state, onSelect, disabled
             <PresentationIcon name="upload" sx={{ fontSize: 28, color: roles.text.secondary }} />
             <Typography sx={{ mt: 1, fontWeight: 600 }}>Choose a file or drop it here</Typography>
             <Typography variant="body2" sx={{ mt: .5, color: 'text.secondary' }} id={`${id}-requirements`}>{requirements ?? 'Choose one file. The server checks its type and contents.'}</Typography>
-            <Button variant="outlined" sx={{ mt: 2 }} disabled={locked} onClick={() => input.current?.click()} startIcon={<PresentationIcon name="file" />}>Choose a file</Button>
-            <input ref={input} id={id} type="file" hidden accept={accept} aria-describedby={`${id}-requirements`} disabled={locked}
+            <Button variant="outlined" sx={{ mt: 2 }} disabled={locked} aria-invalid={!!error || undefined}
+                aria-describedby={`${id}-requirements${error ? ` ${id}-error` : ''}`} onClick={() => input.current?.click()} startIcon={<PresentationIcon name="file" />}>Choose a file</Button>
+            <input ref={input} id={id} type="file" hidden accept={accept} aria-invalid={!!error || undefined}
+                aria-describedby={`${id}-requirements${error ? ` ${id}-error` : ''}`} disabled={locked}
                 onChange={(event) => { if (event.target.files?.length) select(event.target.files); event.target.value = ''; }} />
         </Box>
+        {error && <Typography id={`${id}-error`} sx={{ color: 'error.main', mt: 1.5 }}>{error}</Typography>}
         <Box role="status" sx={{ mt: 1.5 }}>
-            {selectionError && <Typography sx={{ color: 'error.main' }}>{selectionError}</Typography>}
+            {selectionError && !error && <Typography sx={{ color: 'error.main' }}>{selectionError}</Typography>}
             {state.kind === 'uploading' && <Box><Typography variant="body2" sx={{ mb: 1 }}>Uploading {state.fileName}…</Typography><LinearProgress variant={state.percent === undefined ? 'indeterminate' : 'determinate'} value={state.percent} aria-label={`Uploading ${state.fileName}`} /></Box>}
             {state.kind === 'accepted' && <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', bgcolor: roles.tone.mint.tint, borderRadius: `${radius.md}px`, px: 2, py: 1.5 }}>
                 <PresentationIcon name="check-circle" sx={{ color: roles.tone.mint.strong }} /><Box><Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.fileName}</Typography>{state.detail && <Typography variant="caption">{state.detail}</Typography>}</Box>

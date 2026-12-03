@@ -386,7 +386,8 @@ const previewDraft = (question: QuestionDraft): QuestionFormDraft => ({ kind: qu
 export interface QuestionFormProps { open: boolean; initial: QuestionDraft; skills: SkillOption[]; onCancel: () => void; onSave: (question: QuestionDraft) => void }
 /** The preview's question form: the r12 fields with sample skills; saving hands the draft back to the preview. */
 export function QuestionForm({ open, initial, skills, onCancel, onSave }: QuestionFormProps) {
-    const [draft, setDraft] = useState<QuestionFormDraft>(() => previewDraft(initial)), [errors, setErrors] = useState<Record<string, string>>({});
+    const [draft, setDraft] = useState<QuestionFormDraft>(() => previewDraft(initial));
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const source: SkillSource = { status: 'ready', skills: skills.map((skill) => ({ id: skill.id, name: skill.name, description: null })), reload: () => undefined };
     const save = () => {
         const next = validateQuestion(draft); setErrors(next);
@@ -397,6 +398,9 @@ export function QuestionForm({ open, initial, skills, onCancel, onSave }: Questi
     };
     return <QuestionSheet open={open} title={initial.id ? 'Edit question' : 'New question'} onClose={onCancel}
         footer={<><Box sx={{ flex: 1 }} /><Button variant="outlined" onClick={onCancel}>Cancel</Button><Button variant="contained" onClick={save}>Save question</Button></>}>
-        <QuestionFields draft={draft} onChange={(next) => { setDraft(next); setErrors({}); }} errors={errors} skills={source} />
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
+            <QuestionFields draft={draft} onChange={(next) => { setDraft(next); setErrors({}); }} errors={errors} skills={source} />
+        </Box>
     </QuestionSheet>;
 }

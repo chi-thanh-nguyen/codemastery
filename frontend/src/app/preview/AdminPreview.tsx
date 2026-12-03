@@ -22,9 +22,9 @@ export function AdminPreview({ state, setState, screen }: Props) {
     const { notify } = usePreview();
     const [courseId, setCourseId] = useState('c-intro');
     const audit = (action: string, target: string) => setState((value) => ({ ...value, audit: [{ id: `a-${Date.now()}`, atLabel: nowLabel, atSort: '2026-11-06T23:59', actor: fx.sampleAdmin.name, action, target }, ...value.audit] }));
-    const note = <ContractNote>Sample administration. Actions change this preview only; user, course and moderation operations (CT12) and their audit records (CT31) are pending.</ContractNote>;
+    const note = <ContractNote>Sample administration (CT12), moderation (CT32) and audit records (CT31). Actions change this preview only.</ContractNote>;
     if (screen === 'admin-overview') return <ReportingDashboardPage courses={fx.courseMetrics} selectedCourseId={courseId} onCourseChange={setCourseId} distribution={fx.skillDistribution[courseId] ?? []}
-        notice={<ContractNote>Sample metrics. Definitions and values must come from the reporting contract; nothing here is calculated from real data.</ContractNote>} />;
+        notice={<ContractNote>Sample CT13 per-course metrics. Nothing here is read or calculated from live data.</ContractNote>} />;
     if (screen === 'admin-users') return <UserManagementPage users={state.users} showEmail notice={note}
         onRoleChange={(id, role) => { const user = state.users.find((entry) => entry.id === id)!; setState((value) => ({ ...value, users: value.users.map((entry) => entry.id === id ? { ...entry, role } : entry) })); audit('user.role.change', `User ${user.displayName} → ${role}`); notify(`${user.displayName} is now ${role === 'Administrator' ? 'an' : 'a'} ${role} (sample).`); }}
         onLockChange={(id, locked) => { const user = state.users.find((entry) => entry.id === id)!; setState((value) => ({ ...value, users: value.users.map((entry) => entry.id === id ? { ...entry, status: locked ? 'locked' : 'active' } : entry) })); audit(locked ? 'user.lock' : 'user.unlock', `User ${user.displayName}`); notify(`${user.displayName}'s account ${locked ? 'locked' : 'unlocked'} (sample).`); }} />;

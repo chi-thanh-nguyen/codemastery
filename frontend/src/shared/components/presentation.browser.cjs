@@ -2948,6 +2948,26 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             return { ...m, focusSamples };
         }, { restore: false });
     }
+    for (const width of [320, 1280]) {
+        await run(`interactive skill chip targets and containment ${width}px`, { width, height: 844 }, width === 320 ? 'light' : 'dark', async (page, api) => {
+            await open(page, '/preview?screen=lesson-editor&item=l7');
+            const icon = page.locator('.MuiChip-deleteIcon').first(); await icon.waitFor();
+            await icon.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert(await owns44pxTarget(icon), 'the entire 44px delete target belongs to the chip');
+            const geometry = await icon.evaluate(el => {
+                const r = el.getBoundingClientRect(), utility = el.closest('.MuiInputBase-root').querySelector('.MuiAutocomplete-endAdornment').getBoundingClientRect();
+                return { width: r.width, height: r.height, clear: r.right <= utility.left || utility.right <= r.left || r.bottom <= utility.top || utility.bottom <= r.top,
+                    pageFits: document.documentElement.scrollWidth <= innerWidth + 1,
+                    materialsFit: [...document.querySelectorAll('main li')].every(li => li.getBoundingClientRect().right <= innerWidth + 1) };
+            });
+            assert(geometry.width >= 44 && geometry.height >= 44 && geometry.clear && geometry.pageFits && geometry.materialsFit, JSON.stringify(geometry));
+            const count = await page.locator('.MuiChip-deleteIcon').count(); await icon.click();
+            assert.equal(await page.locator('.MuiChip-deleteIcon').count(), count - 1, 'delete changes only the sample selection');
+            assert.equal(api.state.requests.length, 0, 'preview controls never call the API');
+            return geometry;
+        }, { restore: false });
+    }
     await browser.close();
     return result;
 }

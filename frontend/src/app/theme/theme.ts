@@ -704,8 +704,20 @@ export const appTheme = createTheme({
             '&:hover': { backgroundColor: roles.line.hairline },
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.raised, color: roles.text.primary, boxShadow: shadow.control },
         } } },
-        MuiChip: { styleOverrides: { root: { borderRadius: radius.pill, height: 32, fontSize: '0.9375rem', fontWeight: 600, backgroundColor: roles.bg.fill, color: roles.text.primary },
+        MuiChip: { styleOverrides: { root: { borderRadius: radius.pill, height: 32, fontSize: '0.9375rem', fontWeight: 600, backgroundColor: roles.bg.fill, color: roles.text.primary,
+            '&.MuiChip-clickable, &.MuiChip-deletable': { minWidth: 44, minHeight: 44, height: 'auto', maxWidth: '100%', whiteSpace: 'normal',
+                '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', paddingBlock: '8px' } },
+            '&.MuiChip-deletable .MuiChip-deleteIcon': { width: 44, height: 44, padding: '13px', boxSizing: 'border-box', marginLeft: 0, marginRight: 0, flexShrink: 0 } },
             deleteIcon: { color: roles.text.secondary, '&:hover': { color: roles.text.primary } } } },
+        // Multi-select chips and 44px utilities share normal flow, so neither intercepts the other.
+        MuiAutocomplete: { styleOverrides: {
+            root: {
+                '&.MuiAutocomplete-hasPopupIcon .MuiOutlinedInput-root, &.MuiAutocomplete-hasClearIcon .MuiOutlinedInput-root': { paddingRight: 9 },
+            },
+            endAdornment: { position: 'static', transform: 'none', display: 'flex', marginLeft: 'auto' },
+            clearIndicator: { marginRight: 0 },
+            popupIndicator: { marginRight: 0 },
+        } },
         MuiPagination: { styleOverrides: { ul: { gap: 4 } } },
         MuiPaginationItem: { styleOverrides: { root: { minWidth: 44, height: 44, borderRadius: radius.pill, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.primary,
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: control.primary, color: roles.control.primary.text } } } },
