@@ -118,6 +118,84 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/courses/{courseId}/adaptive-settings"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/courses/{courseId}/adaptive-settings"));
 
+    /** Keep typed DTO validation while rejecting invalid transport encodings before Jackson parses them. */
+    @Bean
+    org.springframework.http.converter.HttpMessageConverter<Object> accountJsonConverter(
+            tools.jackson.databind.json.JsonMapper mapper) {
+        return new org.springframework.http.converter.AbstractHttpMessageConverter<>(
+                org.springframework.http.MediaType.APPLICATION_JSON,
+                new org.springframework.http.MediaType("application", "*+json")) {
+            @Override
+            protected boolean supports(Class<?> type) {
+                return type == com.codemastery.modules.auth.api.dto.AuthRequests.RegisterRequest.class
+                        || type == com.codemastery.modules.auth.api.dto.AuthRequests.LoginRequest.class;
+            }
+
+            @Override
+            public boolean canWrite(Class<?> type, org.springframework.http.MediaType mediaType) {
+                return false;
+            }
+
+            @Override
+            protected Object readInternal(Class<?> type, org.springframework.http.HttpInputMessage input)
+                    throws java.io.IOException {
+                var stream = new java.io.PushbackInputStream(
+                        org.springframework.util.StreamUtils.nonClosing(input.getBody()), 4);
+                var charset = accountJsonCharset(input.getHeaders().getContentType(), stream);
+                // Jackson's UTF-8 byte parser accepts non-shortest encodings. A reporting
+                // JDK decoder preserves valid input and Jackson's streaming resource limits.
+                var reader = new java.io.PushbackReader(
+                        new java.io.InputStreamReader(stream, charset.newDecoder()), 1);
+                try {
+                    // The byte converter accepted a leading Unicode BOM; keep that behavior.
+                    int first = reader.read();
+                    if (first != -1 && first != 0xFEFF) reader.unread(first);
+                    return mapper.readValue(reader, type);
+                } catch (java.io.IOException | tools.jackson.core.JacksonException malformed) {
+                    throw new org.springframework.http.converter.HttpMessageNotReadableException(
+                            "Invalid account request.", malformed, input);
+                }
+            }
+
+            @Override
+            protected void writeInternal(Object value, org.springframework.http.HttpOutputMessage output) {
+                throw new UnsupportedOperationException("Account request converter is read-only");
+            }
+        };
+    }
+
+    /** Preserve the existing Jackson converter's Unicode auto-detection without buffering a body. */
+    private static java.nio.charset.Charset accountJsonCharset(org.springframework.http.MediaType contentType,
+            java.io.PushbackInputStream input) throws java.io.IOException {
+        var declared = contentType != null && contentType.getCharset() != null
+                ? contentType.getCharset() : java.nio.charset.StandardCharsets.UTF_8;
+        if (!(declared.name().equals("UTF-8") || declared.name().startsWith("UTF-16")
+                || declared.name().startsWith("UTF-32"))) return declared;
+        byte[] prefix = input.readNBytes(4);
+        input.unread(prefix);
+        if (prefix.length == 4) {
+            if (prefix[0] == 0 && prefix[1] == 0 && (prefix[2] == 0
+                    || prefix[2] == (byte) 0xFE && prefix[3] == (byte) 0xFF)) {
+                return java.nio.charset.Charset.forName("UTF-32BE");
+            }
+            if (prefix[2] == 0 && prefix[3] == 0 && (prefix[1] == 0
+                    || prefix[0] == (byte) 0xFF && prefix[1] == (byte) 0xFE)) {
+                return java.nio.charset.Charset.forName("UTF-32LE");
+            }
+            if (prefix[0] == 0 && prefix[2] == 0) return java.nio.charset.StandardCharsets.UTF_16BE;
+            if (prefix[1] == 0 && prefix[3] == 0) return java.nio.charset.StandardCharsets.UTF_16LE;
+        }
+        if (prefix.length >= 2) {
+            if (prefix[0] == (byte) 0xFE && prefix[1] == (byte) 0xFF) {
+                return java.nio.charset.StandardCharsets.UTF_16BE;
+            }
+            if (prefix[0] == (byte) 0xFF && prefix[1] == (byte) 0xFE) {
+                return java.nio.charset.StandardCharsets.UTF_16LE;
+            }
+        }
+        return java.nio.charset.StandardCharsets.UTF_8;
+    }
+
     /** Adapts only Auth's validated principal, keeping infrastructure out of application consumers. */
     @Bean
     Supplier<CurrentIdentity> currentIdentity() {

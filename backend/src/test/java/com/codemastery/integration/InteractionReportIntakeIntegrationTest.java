@@ -532,9 +532,15 @@ class InteractionReportIntakeIntegrationTest extends AbstractIntegrationTest {
                 return reports.reportPost(LESSON, QUESTION, () -> "runtime report").getId();
             });
             signIn(ADMIN, com.codemastery.modules.auth.domain.model.Role.ADMIN);
-            tx().executeWithoutResult(status -> {
+            var listing = tx();
+            listing.setReadOnly(true);
+            listing.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            listing.executeWithoutResult(status -> {
                 entityManager.createNativeQuery("SET LOCAL ROLE " + role).executeUpdate();
                 assertEquals(1, reports.listReportsForModeration(null, 0, 20).totalElements());
+            });
+            tx().executeWithoutResult(status -> {
+                entityManager.createNativeQuery("SET LOCAL ROLE " + role).executeUpdate();
                 reports.hidePostForReport(report);
             });
             org.junit.jupiter.api.Assertions.assertTrue(posts.findById(QUESTION).orElseThrow().isHidden());

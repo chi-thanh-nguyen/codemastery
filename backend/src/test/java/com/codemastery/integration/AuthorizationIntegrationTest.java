@@ -285,6 +285,111 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void registrationRejectsNonShortestUtf8WithoutPersistence() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        byte[] prefix = ("{\"email\":\"" + email + "\",\"password\":\"" + syntheticPassword()
+                + "\",\"displayName\":\"Synthetic ").getBytes(StandardCharsets.UTF_8);
+        byte[] suffix = "\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] json = java.nio.ByteBuffer.allocate(prefix.length + 2 + suffix.length)
+                .put(prefix).put((byte) 0xC1).put((byte) 0xA1).put(suffix).array();
+        // C1 A1 is an invalid non-shortest encoding of 'a'. Jackson's byte parser
+        // accepts it unless the HTTP boundary validates UTF-8 before deserialization.
+        MvcResult result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, userCount(email)));
+    }
+
+    @Test
+    void loginRejectsNonShortestUtf8WithoutIssuingSession() throws Exception {
+        String email = newEmail();
+        String password = "a".repeat(15);
+        testEmails.add(email);
+        register(Map.of("email", email, "password", password, "displayName", "Synthetic Learner"))
+                .andExpect(status().isCreated());
+        UUID userId = jdbc.queryForObject("SELECT id FROM public.users WHERE email = ?", UUID.class, email);
+        byte[] prefix = ("{\"email\":\"" + email + "\",\"password\":\"" + "a".repeat(14))
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] json = java.nio.ByteBuffer.allocate(prefix.length + 4)
+                .put(prefix).put((byte) 0xC1).put((byte) 0xA1).put((byte) '\"').put((byte) '}').array();
+        MvcResult result = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json)).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(400, result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, jdbc.queryForObject(
+                        "SELECT count(*) FROM public.refresh_sessions WHERE user_id = ?", Long.class, userId)));
+    }
+
+    @Test
+    void accountHttpBindingPreservesValidUnicodeCredentialsAndTrailingSpaces() throws Exception {
+        String email = newEmail();
+        String password = "\uFFFD\uD83D\uDE00" + " ".repeat(13);
+        String name = "Synthetic \uFFFD\uD83D\uDE00";
+        testEmails.add(email);
+        register(Map.of("email", email, "password", password, "displayName", name))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value(name));
+        String hash = jdbc.queryForObject("SELECT password_hash FROM public.users WHERE email = ?", String.class, email);
+        assertTrue(PASSWORDS.matches(password, hash));
+        assertFalse(PASSWORDS.matches(password.strip(), hash));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsBytes(Map.of("email", email, "password", password))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.displayName").value(name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "UTF-8-BOM", "UTF-16", "UTF-16LE", "UTF-32BE", "ISO-8859-1"})
+    void accountHttpBindingPreservesExistingJsonEncodingCompatibility(String encoding) throws Exception {
+        String email = newEmail();
+        String password = "a".repeat(15);
+        testEmails.add(email);
+        String actualEncoding = encoding.equals("UTF-8-BOM") ? "UTF-8" : encoding;
+        var charset = java.nio.charset.Charset.forName(actualEncoding);
+        String contentType = encoding.equals("UTF-16") || encoding.equals("ISO-8859-1")
+                ? "application/json;charset=" + actualEncoding : "application/json";
+        byte[] registerJson = JSON.writeValueAsString(Map.of(
+                "email", email, "password", password, "displayName", "Synthetic Learner")).getBytes(charset);
+        byte[] loginJson = JSON.writeValueAsString(Map.of("email", email, "password", password)).getBytes(charset);
+        if (encoding.equals("UTF-8-BOM")) {
+            registerJson = java.nio.ByteBuffer.allocate(registerJson.length + 3)
+                    .put((byte) 0xEF).put((byte) 0xBB).put((byte) 0xBF).put(registerJson).array();
+            loginJson = java.nio.ByteBuffer.allocate(loginJson.length + 3)
+                    .put((byte) 0xEF).put((byte) 0xBB).put((byte) 0xBF).put(loginJson).array();
+        }
+        mvc.perform(post("/api/auth/register").contentType(contentType).content(registerJson))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value("Synthetic Learner"));
+        mvc.perform(post("/api/auth/login").contentType(contentType).content(loginJson))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unknown", "typed", "trailing", "unsupported-charset"})
+    void accountHttpBindingRetainsDtoAndMediaValidation(String malformed) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String json = JSON.writeValueAsString(Map.of(
+                "email", email, "password", "a".repeat(15), "displayName", "Synthetic Learner"));
+        json = switch (malformed) {
+            case "unknown" -> json.substring(0, json.length() - 1) + ",\"role\":\"Administrator\"}";
+            case "typed" -> json.replace("\"displayName\":\"Synthetic Learner\"", "\"displayName\":7");
+            case "trailing" -> json + " {}";
+            default -> json;
+        };
+        MvcResult result = mvc.perform(post("/api/auth/register")
+                        .header("Content-Type", malformed.equals("unsupported-charset")
+                                ? "application/json;charset=not-a-charset" : "application/json")
+                        .content(json.getBytes(StandardCharsets.UTF_8))).andReturn();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(malformed.equals("unsupported-charset") ? 415 : 400,
+                        result.getResponse().getStatus()),
+                () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                () -> assertEquals(0L, userCount(email)));
+    }
+
+    @Test
     void passwordResetStoresOnlyDigestConsumesTokenAndRequiresOrdinarySignIn() throws Exception {
         String email = newEmail();
         String oldPassword = syntheticPassword();
@@ -955,6 +1060,23 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
         private String bank() {
             return jdbc.queryForObject("SELECT string_agg(id::text || prompt || kind, ',' ORDER BY id) FROM public.questions "
                     + "WHERE skill_id = ?", String.class, skill);
+        }
+
+        @Test
+        void questionRepositorySupportsLongOffsetsWithoutJpaIntegerPagination() {
+            var repository = context.getBean(
+                    com.codemastery.modules.assessment.domain.repository.QuestionRepository.class);
+            var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            snapshot.setReadOnly(true);
+            snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            snapshot.executeWithoutResult(tx -> {
+                assertEquals(List.of(question), repository.findPageInSkills(List.of(skill), 0, 100).stream()
+                        .map(com.codemastery.modules.assessment.domain.model.Question::id).toList());
+                for (int[] request : List.of(new int[]{Integer.MAX_VALUE - 1, 1},
+                        new int[]{Integer.MAX_VALUE, 1}, new int[]{21_474_837, 100})) {
+                    assertTrue(repository.findPageInSkills(List.of(skill), request[0], request[1]).isEmpty());
+                }
+            });
         }
 
         @Test
@@ -2152,6 +2274,55 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.title").value("\uFFFD\uD83D\uDE00"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"answers", "submission"})
+        void attemptAnswerBodiesRejectOverlongUtf8WithoutSavingOrSubmitting(String operation) throws Exception {
+            UUID learner = insertUser("learner", "active");
+            enrol(learner, course, "active");
+            String bearer = sessionToken(learner);
+            UUID fixedQuestion = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+            jdbc.update("INSERT INTO public.questions (id, skill_id, prompt, kind, difficulty, options, correct_options) "
+                            + "VALUES (?, ?, 'UTF8 prompt', 'single_choice', 'easy', ARRAY['A','B'], ARRAY[true,false])",
+                    fixedQuestion, skill);
+            UUID live = insertQuiz(course, "UTF8 attempts", "published", fixedQuestion);
+            String base = "/api/courses/" + course + "/quizzes/" + live + "/attempts";
+            MvcResult started = mvc.perform(post(base).header("Authorization", "Bearer " + bearer))
+                    .andExpect(status().isCreated()).andReturn();
+            UUID attempt = UUID.fromString(JSON.readTree(started.getResponse().getContentAsString())
+                    .get("attemptId").asString());
+            try {
+                String json = "{\"answers\":[{\"questionId\":\"" + fixedQuestion
+                        + "\",\"selectedOptions\":[true,false]}]}";
+                int replaced = json.indexOf(fixedQuestion.toString());
+                byte[] before = json.substring(0, replaced).getBytes(StandardCharsets.UTF_8);
+                byte[] after = json.substring(replaced + 1).getBytes(StandardCharsets.UTF_8);
+                byte[] malformed = java.nio.ByteBuffer.allocate(before.length + 2 + after.length)
+                        .put(before).put((byte) 0xC1).put((byte) 0xA1).put(after).array();
+                MvcResult result = mvc.perform(request(operation.equals("answers") ? HttpMethod.PUT : HttpMethod.POST,
+                                base + "/" + attempt + "/" + operation)
+                                .header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(malformed)).andReturn();
+                org.junit.jupiter.api.Assertions.assertAll(
+                        () -> assertEquals(400, result.getResponse().getStatus()),
+                        () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                        () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                                "SELECT submitted_at IS NULL FROM public.attempts WHERE id = ?", Boolean.class, attempt)),
+                        () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                                "SELECT selected_options = ARRAY[false,false] FROM public.attempt_answers WHERE attempt_id = ?",
+                                Boolean.class, attempt)));
+                mvc.perform(put(base + "/" + attempt + "/answers").header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(json))
+                        .andExpect(status().isOk());
+                assertEquals(Boolean.TRUE, jdbc.queryForObject(
+                        "SELECT selected_options = ARRAY[true,false] FROM public.attempt_answers WHERE attempt_id = ?",
+                        Boolean.class, attempt));
+            } finally {
+                jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", learner);
+                jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id = ?", attempt);
+                jdbc.update("DELETE FROM public.attempts WHERE id = ?", attempt);
+            }
         }
 
         @Test

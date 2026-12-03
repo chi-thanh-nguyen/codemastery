@@ -928,6 +928,27 @@ class TimedAttempts {
     }
 
     @Test
+    void closedAnswerParserRejectsOverlongUtf8InsideUuidText() {
+        String valid = "{\"answers\":[{\"questionId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\","
+                + "\"selectedOptions\":[true,false]}]}";
+        byte[] bytes = valid.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int position = valid.indexOf("aaaaaaaa-");
+        byte[] overlong = new byte[bytes.length + 1];
+        System.arraycopy(bytes, 0, overlong, 0, position);
+        overlong[position] = (byte) 0xC1;
+        overlong[position + 1] = (byte) 0xA1;
+        System.arraycopy(bytes, position + 1, overlong, position + 2, bytes.length - position - 1);
+
+        assertThrows(java.nio.charset.CharacterCodingException.class,
+                () -> java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(overlong)));
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(bytes).isPresent());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(overlong).isEmpty());
+    }
+
+    @Test
     void assessmentCompanionAndGuardCallersStayInsideTheirApprovedAllowlist() throws Exception {
         var root = java.nio.file.Path.of("src", "main", "java");
         String assessment = "com/codemastery/modules/assessment/";

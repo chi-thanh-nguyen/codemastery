@@ -7,6 +7,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -27,8 +31,13 @@ public final class SubmitAttemptRequest {
     public record AnswersWriteRequest(List<AnswerEntryRequest> answers) {
         public AnswersWriteRequest { answers = List.copyOf(answers); }
         public static Optional<AnswersWriteRequest> parse(byte[] bytes) {
+            if (bytes == null) return Optional.empty();
             try {
-                JsonNode root = JSON.readTree(bytes);
+                String json = StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(bytes)).toString();
+                JsonNode root = JSON.readTree(json);
                 if (root == null || !root.isObject() || root.size() != 1 || !root.has("answers")
                         || !root.get("answers").isArray() || root.get("answers").isEmpty()) return Optional.empty();
                 List<AnswerEntryRequest> answers = new ArrayList<>();
@@ -48,7 +57,7 @@ public final class SubmitAttemptRequest {
                     answers.add(new AnswerEntryRequest(id, mask));
                 }
                 return Optional.of(new AnswersWriteRequest(answers));
-            } catch (RuntimeException invalid) {
+            } catch (CharacterCodingException | RuntimeException invalid) {
                 return Optional.empty();
             }
         }

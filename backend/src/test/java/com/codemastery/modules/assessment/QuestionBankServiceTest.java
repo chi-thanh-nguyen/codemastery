@@ -181,6 +181,23 @@ class QuestionBankServiceTest {
         });
     }
 
+    @Test
+    void repositoryBindsTheFullLongOffsetAndRetainsMatchingRows() {
+        var jpa = mock(com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionJpaRepository.class);
+        var repository = new com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionRepositoryImpl(jpa);
+        var entity = new com.codemastery.modules.assessment.infrastructure.persistence.entity.QuestionEntity(
+                questionId, skillId, "Prompt", "single_choice", "easy",
+                new String[]{"A", "B"}, new Boolean[]{true, false});
+        int page = 21_474_837;
+        long offset = (long) page * 100;
+        when(jpa.findPageInSkills(List.of(skillId), 100, offset)).thenReturn(List.of(entity));
+
+        assertEquals(List.of(questionId), repository.findPageInSkills(List.of(skillId), page, 100)
+                .stream().map(Question::id).toList());
+
+        verify(jpa).findPageInSkills(List.of(skillId), 100, offset);
+    }
+
     private static HttpStatus statusOf(BusinessRuleException exception) {
         return exception.getStatus();
     }
@@ -585,6 +602,23 @@ class QuestionBankServiceTest {
                 assertEquals(3, page.totalElements());
             }
             verify(questions, never()).findPageInSkills(anyCollection(), anyInt(), anyInt());
+        }
+
+        @Test
+        void validLongOffsetPagesRetainRowsAndTheTrueCount() {
+            int pageNumber = 21_474_837;
+            int size = 100;
+            long total = (long) pageNumber * size + 1;
+            when(questions.countInSkills(List.of(skillId, otherSkillId))).thenReturn(total);
+            when(questions.findPageInSkills(List.of(skillId, otherSkillId), pageNumber, size))
+                    .thenReturn(List.of(stored(questionId, skillId)));
+
+            PageResponse<QuestionView> page = integrated().list(courseId, pageNumber, size);
+
+            assertEquals(List.of(questionId), page.content().stream().map(QuestionView::id).toList());
+            assertEquals(total, page.totalElements());
+            assertEquals(pageNumber, page.page());
+            verify(questions).findPageInSkills(List.of(skillId, otherSkillId), pageNumber, size);
         }
 
         @Test

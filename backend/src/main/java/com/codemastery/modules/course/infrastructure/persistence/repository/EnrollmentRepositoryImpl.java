@@ -42,6 +42,9 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
 
     @Override public Page<EnrollmentMetricsRow> enrollmentMetrics(Pageable page) {
         Long total = jdbc.queryForObject("SELECT count(*) FROM public.courses", Long.class);
+        if (page.getOffset() >= (total == null ? 0 : total)) {
+            return new PageImpl<>(List.of(), page, total == null ? 0 : total);
+        }
         var rows = jdbc.query(METRICS.formatted("SELECT id, title, publication_status FROM public.courses "
                 + "ORDER BY title COLLATE \"C\" ASC, id ASC LIMIT ? OFFSET ?"), EnrollmentRepositoryImpl::metricsRow,
                 page.getPageSize(), page.getOffset());
@@ -90,6 +93,9 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
                 + "WHERE e.user_id=? AND c.publication_status='published' "
                 + "AND (?='all' OR (?='joined' AND e.status IN ('active','completed')) OR e.status=?)";
         Long total = jdbc.queryForObject("SELECT count(*)" + predicate, Long.class, userId, status, status, status);
+        if (page.getOffset() >= (total == null ? 0 : total)) {
+            return new PageImpl<>(List.of(), page, total == null ? 0 : total);
+        }
         var rows = jdbc.query("SELECT c.id,c.title,c.description,c.instructor_id,e.status" + predicate
                 + " ORDER BY c.title COLLATE \"C\" ASC,c.id ASC LIMIT ? OFFSET ?", (rs, row) -> new MembershipCourse(
                 rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("description"),
@@ -183,6 +189,9 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
             args.addAll(courseIds);
         }
         Long total = jdbc.queryForObject("SELECT count(*)" + predicate, Long.class, args.toArray());
+        if (page.getOffset() >= (total == null ? 0 : total)) {
+            return new PageImpl<>(List.of(), page, total == null ? 0 : total);
+        }
         args.add(page.getPageSize()); args.add(page.getOffset());
         var rows = jdbc.query("SELECT c.id, c.title, "
                 + "(SELECT count(*)" + PUBLISHED_LESSONS + ") AS total_lessons, "

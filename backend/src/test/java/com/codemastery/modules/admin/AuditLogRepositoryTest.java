@@ -8,6 +8,8 @@ import com.codemastery.modules.admin.infrastructure.persistence.repository.Audit
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -22,10 +24,31 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** CT18/CT31 long-offset contract without constructing billions of audit fixtures. */
 class AuditLogRepositoryTest {
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 2147483699L, 2147483700L})
+    void impossibleLargeOffsetPageCountsWithoutFetchingNativeData(long total) {
+        var jpa = mock(AuditLogJpaRepository.class);
+        var entityManager = mock(EntityManager.class);
+        var repository = new AuditLogRepositoryImpl(jpa, new AuditLogMapper());
+        ReflectionTestUtils.setField(repository, "entityManager", entityManager);
+        var page = PageRequest.of(21474837, 100);
+        when(jpa.count(any())).thenReturn(total);
+
+        var result = repository.search(new AuditLogFilter(null, null, null, null, null, null), page);
+
+        assertTrue(result.isEmpty());
+        assertEquals(total, result.getTotalElements());
+        assertEquals(page.getPageNumber(), result.getNumber());
+        assertEquals(page.getPageSize(), result.getSize());
+        verify(jpa).count(any());
+        verifyNoInteractions(entityManager);
+    }
 
     @Test
     void largeOffsetsReturnMatchingRowsInsteadOfFabricatingAnEmptyPage() {

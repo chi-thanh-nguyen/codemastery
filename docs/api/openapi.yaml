@@ -1,11 +1,11 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "CodeMastery bounded Interim contracts",
+    "title": "CodeMastery REST contracts",
     "version": "0.1.0",
-    "description": "Scoped REST contracts. Selected Auth, public Course catalogue/detail and CT22.membership operations are implemented in PR #101, the two AU07 password-recovery operations in PR #239, the six CO08 CT22.progress/resume operations (#174), and the fourteen CO06 CT21.authoring Course/Chapter/Lesson and Learner Lesson operations (#172, materials excluded), the eight AD07 CT05 skill-graph operations (#165), the five AS05 CT23.questions operations (#156) and the seven AS06 CT23.composition/publication operations (#157), the five AS09 CT10.rest owner Assignment authoring/read operations (#160, learner assignment/submission and grading operations excluded), and the CT31.read audit-log operation (IN10 #184), and the AD11 CT07-PRACTICE-RECOMMENDATION practice-recommendation read (#168); see docs/testing.md for executed evidence. FE07-2026-10-27-r1 is newly technically approved under explicit Leader delegation, pending protected integration. Existing effective approvals and remaining deferred slices are preserved in ADR001/ADR002; implementation does not establish protected merge or independent QA acceptance. ADR014 (16 November 2026, DELEGATED_APPROVED, implemented in the hybrid-authentication PR): login also starts a PostgreSQL refresh session and sets the HttpOnly refresh cookie; POST /api/auth/refresh rotates it and POST /api/auth/logout revokes it; every access JWT carries the session's sid claim."
+    "description": "REST contracts for the selected Auth, Course, Assessment, Adaptive, Interaction and Admin backend operations. Effective topic decisions in docs/decisions/ govern authorization, ownership and transaction behavior. Implementation and focused regression evidence do not establish independent QA acceptance, protected integration, release or deployment readiness. Authentication uses PostgreSQL refresh sessions, HttpOnly refresh cookies and session-bound access JWTs; password reset revokes all sessions atomically."
   },
-  "x-implementation-status": "SELECTED_OPERATIONS_IMPLEMENTED_IN_PR_101",
+  "x-implementation-status": "IMPLEMENTED",
   "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/002-interim-delegated-contracts.md#status-and-authority",
   "paths": {
     "/api/auth/register": {
@@ -876,7 +876,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Paged current learner published memberships, with selected status filter. Learner only; authentication then role then visibility. See ADR002 FE07-2026-10-27-r1. CO07 (#173): status tells in-progress Courses (active) from completed Courses (completed). It is the stored membership status, never recalculated by this read. Under CT22.progress (ADR006 §3) it becomes completed only when the Course has at least one published Lesson and every published Lesson is complete; a Course with no published Lessons is never complete. A qualifying manual completion reconciles it between active and completed; CT22 also requires reconciliation when the published Lesson set changes, which the Course authoring operations (CO06) own and which are not implemented yet. A membership PUT keeps an existing completed and turns left into active without recalculating. Progress figures stay in GET /api/me/course-progress; this payload is unchanged.",
+        "description": "Paged current learner published memberships, with selected status filter. Learner only; authentication then role then visibility. See ADR002 FE07-2026-10-27-r1. CO07 (#173): status tells in-progress Courses (active) from completed Courses (completed). It is the stored membership status, never recalculated by this read. Under CT22.progress (ADR006 §3) it becomes completed only when the Course has at least one published Lesson and every published Lesson is complete; a Course with no published Lessons is never complete. A qualifying manual completion reconciles it between active and completed; Course authoring operations (CO06) also reconcile completion when the published Lesson set changes, in the same transaction. A membership PUT keeps an existing completed and turns left into active without recalculating. Progress figures stay in GET /api/me/course-progress; this payload is unchanged.",
         "parameters": [
           {
             "in": "query",
@@ -2105,7 +2105,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Self Learner; latest currently accessible recorded visit among ACTIVE/published Courses, descending last_visited_at then Course UUID ascending. Null historical times excluded; no valid candidate returns position:null. Needs separately authorized NEW migration and grants; no adaptive ranking. Implemented under CO08 (#174) in the Course module; its runtime grants are CT17-P6-PRIVILEGES-2026-11-17-r4 within the ADR012 §19.2 ceiling (docs/deployment.md); independent review, CI and protected integration remain gated. ADR006 is authoritative.",
+        "description": "Self Learner; latest currently accessible recorded visit among ACTIVE/published Courses, descending last_visited_at then Course UUID ascending. Null historical times excluded; no valid candidate returns position:null. V009 stores the visit time; no adaptive ranking. Implemented under CO08 (#174) in the Course module; its runtime grants are CT17-P6-PRIVILEGES-2026-11-17-r4 within the ADR012 §19.2 ceiling (docs/deployment.md); independent review, CI and protected integration remain gated. ADR006 is authoritative.",
         "security": [
           {
             "bearerAuth": []
@@ -2218,7 +2218,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Trusted Instructor owner, hidden, adaptive disabled and null settings; no supplied owner/adaptive fields. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Trusted Instructor owner, hidden, adaptive disabled and null settings; no supplied owner/adaptive fields. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2334,7 +2334,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full metadata replacement under unchanged ADR005 Course guard; serialized last commit wins; no settings precondition extension or auto-retry. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full metadata replacement under unchanged ADR005 Course guard; serialized last commit wins; no settings precondition extension or auto-retry. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2405,7 +2405,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published, no cascade. Same B1 guard and completion reconciliation; event/notification integration remains CT26. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published, no cascade. Same B1 guard and completion reconciliation; event/notification integration remains CT26. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2476,7 +2476,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Append max sibling position+1, first=1; no parent change or chapter visibility. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Append max sibling position+1, first=1; no parent change or chapter visibility. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2550,7 +2550,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped ancestry checked under guard; title only. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped ancestry checked under guard; title only. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2630,7 +2630,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Complete sibling permutation, each UUID exactly once; duplicates/missing 400, foreign 404. Existing deferrable uniqueness; atomically assign 1..N. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Complete sibling permutation, each UUID exactly once; duplicates/missing 400, foreign 404. Existing deferrable uniqueness; atomically assign 1..N. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2701,7 +2701,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped parent; append max+1; hidden; optional Markdown. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Scoped parent; append max+1; hidden; optional Markdown. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2849,7 +2849,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full title/Markdown replacement; parent/position/publication immutable here. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full title/Markdown replacement; parent/position/publication immutable here. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -2929,7 +2929,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full same-Chapter permutation, 1..N atomically; no cross-parent move. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Full same-Chapter permutation, 1..N atomically; no cross-parent move. Course guard. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -3009,7 +3009,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published; Course guard, reconcile required-Lesson completion and preserve B1 effective-readiness semantics; no cascade/mapping invention/history replay. Implemented under CO06 (#172) in the Course module. Runtime database grants for these Course writes are not yet in the CT17-P6 matrix (docs/deployment.md), so deployment remains gated; independent review, CI and protected integration remain gated. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
+        "description": "Current active Instructor only, self ownership; hidden non-owner 404, published non-owner 403, Administrator 403. Explicit hidden/published; Course guard, reconcile required-Lesson completion and preserve B1 effective-readiness semantics; no cascade/mapping invention/history replay. Implemented under CO06 (#172) in the Course module. Runtime database consumer grants are recorded in CT17-P6-PRIVILEGES-2026-11-25-r12 (docs/deployment.md); live provisioning, independent review, CI and protected integration remain separate gates. ADR006 is authoritative. JSON only: other request media types return 415 before admission; malformed path/query 400 precedes CT03 403/404, which precede body 400.",
         "security": [
           {
             "bearerAuth": []
@@ -3455,7 +3455,7 @@
         "tags": [
           "Batch 2 contracts"
         ],
-        "description": "Implemented under AU07 (PR #239). Public; no bearer consumed; JSON only (other media types 415). Opaque 32-byte/43-character Base64url capability, digest-only storage, exact PT30M validity. Generic400 invalid/replaced/used/expired/locked; password CT01 predicate. User-first lock and atomic password-update/token-delete; no auto-login/JWT. CT01 is unchanged: existing bearer tokens remain valid until their own expiry (at most PT15M); no revocation is implemented, and reset-specific residual-risk acceptance remains PENDING_LEADER_RISK_ACCEPTANCE before public exposure. ADR006 §9 is authoritative; §10 records gate status.",
+        "description": "Implemented under AU07 (PR #239). Public; no bearer consumed; JSON only (other media types 415). Opaque 32-byte/43-character Base64url capability, digest-only storage, exact PT30M validity. Generic400 invalid/replaced/used/expired/locked; password CT01 predicate. User-first lock and atomic password-update/token-delete/session-revocation; no auto-login/JWT. AUTH-SESSION-2026-11-16-r1 supersedes the earlier stateless-token limit: every session is revoked in the same transaction, so its access JWT is rejected on subsequent protected requests. Independent acceptance, protected integration and operational-risk gates remain separate. See docs/decisions/authentication.md.",
         "security": [],
         "responses": {
           "200": {
@@ -6428,7 +6428,7 @@
         "tags": [
           "Batch 6 contracts"
         ],
-        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 submission initialization remains blocked on AD13. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
+        "description": "Self Learner. Placement offer with the server-chosen diagnostic Quiz to start or resume (ADR011 §11), the visible current recommendation (ADR011 §15): null unless the Course's stored adaptiveEnabled is true, the target is a currently published Lesson and re-evaluating the routing rules on current data still yields that row; no older row is substituted, and per-Lesson prerequisite warnings (empty when adaptiveEnabled is false). Guidance only; never blocks access. Completing every Lesson does not suppress a still-selected remedial review; only a changed/absent draft fails validity. A rename matters only if the selected draft/reason changes. ADR011 is normative. Implemented in PR #304 as a bounded AD16 slice: one admitted read-only REPEATABLE READ snapshot, real CT07 engine, latest stored guidance and CT25 placement offer. CT25 diagnostic initialization uses the synchronous AD13 quiz/mastery transaction; independent acceptance remains separate. Frontend delivery, independent acceptance, protected integration and deployment are separate.",
         "security": [
           {
             "bearerAuth": []
@@ -6447,7 +6447,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 initialization remains blocked on AD13; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
+            "description": "Implemented admitted read-only REPEATABLE READ guidance snapshot. CT25 diagnostic initialization uses the synchronous AD13 quiz/mastery transaction; frontend delivery, independent acceptance, protected integration and deployment remain separate.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/AuthenticationNoStore"

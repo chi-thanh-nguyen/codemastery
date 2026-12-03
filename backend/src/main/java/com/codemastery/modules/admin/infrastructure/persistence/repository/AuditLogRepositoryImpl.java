@@ -59,7 +59,8 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
         Specification<AuditLogEntity> matching = matching(filter);
         if (pagination.getOffset() > Integer.MAX_VALUE) {
             long total = jpaRepository.count(matching);
-            return new PageImpl<>(readNativePage(filter, pagination), pagination, total);
+            return new PageImpl<>(pagination.getOffset() >= total ? List.of() : readNativePage(filter, pagination),
+                    pagination, total);
         }
         return jpaRepository.findAll(matching, pagination).map(mapper::toDomain);
     }

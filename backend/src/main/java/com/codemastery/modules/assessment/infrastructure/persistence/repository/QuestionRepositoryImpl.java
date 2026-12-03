@@ -9,7 +9,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -65,7 +64,7 @@ public class QuestionRepositoryImpl implements QuestionRepository {
         if (skillIds.isEmpty()) {
             return List.of();
         }
-        return jpaRepository.findPageInSkills(skillIds, PageRequest.of(page, size)).stream()
+        return jpaRepository.findPageInSkills(skillIds, size, (long) page * size).stream()
                 .map(QuestionRepositoryImpl::toDomain)
                 .toList();
     }
