@@ -9,8 +9,26 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const control = /[\u0000-\u001f\u007f-\u009f]/;
 // Unicode mode treats a valid surrogate pair as one supplementary code point.
 const malformedUnicode = /[\uD800-\uDFFF]/u;
+// CT01 uses Hibernate's email-domain grammar, including scoped link-local literals.
+// An email literal is not a navigation host: the WHATWG URL parser rejects valid inputs here.
+const ipv6Hex = '[0-9a-f]{1,4}', ipv4Octet = '(?:25[0-5]|(?:2[0-4]|1?[0-9])?[0-9])';
+const ipv6EmailDomain = new RegExp(`^\\[ipv6:(?:${[
+    `(?:${ipv6Hex}:){7}${ipv6Hex}`, `(?:${ipv6Hex}:){1,7}:`,
+    `(?:${ipv6Hex}:){1,6}:${ipv6Hex}`, `(?:${ipv6Hex}:){1,5}(?::${ipv6Hex}){1,2}`,
+    `(?:${ipv6Hex}:){1,4}(?::${ipv6Hex}){1,3}`, `(?:${ipv6Hex}:){1,3}(?::${ipv6Hex}){1,4}`,
+    `(?:${ipv6Hex}:){1,2}(?::${ipv6Hex}){1,5}`, `${ipv6Hex}:(?:(?::${ipv6Hex}){1,6})`,
+    `:(?:(?::${ipv6Hex}){1,7}|:)`, 'fe80:(?::[0-9a-f]{0,4}){0,4}%[0-9a-z]+',
+    `::(?:ffff(?::0{1,4})?:)?(?:${ipv4Octet}\\.){3}${ipv4Octet}`,
+    `(?:${ipv6Hex}:){1,4}:(?:${ipv4Octet}\\.){3}${ipv4Octet}`,
+].join('|')})\\]$`);
 // Match the producer's Java String.strip (not JS trim's extra NBSP/BOM removal).
-export const stripInput = (value: string) => value.replace(/^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g, '');
+const javaWhitespace = /[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]/;
+export function stripInput(value: string) {
+    let start = 0, end = value.length;
+    while (start < end && javaWhitespace.test(value[start])) start++;
+    while (end > start && javaWhitespace.test(value[end - 1])) end--;
+    return value.slice(start, end);
+}
 function invalid(field: string, message: string): never {
     throw new ApiError('validation', 'Please check the supplied information.', undefined, undefined, { [field]: message });
 }
@@ -27,7 +45,8 @@ export function canonicalEmail(value: string) {
     let domainValid = domain.length <= 255 && domain.split('.').every((part) => part.length <= 63 && label.test(part));
     if (/^\[\d{1,3}(?:\.\d{1,3}){3}\]$/.test(domain)) domainValid = true;
     if (domain.startsWith('[ipv6:') && domain.endsWith(']')) {
-        try { domainValid = new URL(`http://[${domain.slice(6, -1)}]/`).hostname.startsWith('['); } catch { domainValid = false; }
+        // Java IDN.toASCII also bounds each ASCII label to 63 and the domain to 255.
+        domainValid = domain.length <= 255 && domain.split('.').every(part => part.length <= 63) && ipv6EmailDomain.test(domain);
     }
     if (split < 1 || local.length > 64 || !localPattern.test(local) || !domainValid) {
         return invalid('email', 'Enter a valid ASCII email address.');
@@ -35,16 +54,20 @@ export function canonicalEmail(value: string) {
     return email;
 }
 /** CT01's Unicode representation and length predicate; never trim or normalize the credential. */
-function checkPassword(password: string) {
+export function checkPassword(password: string) {
     if (malformedUnicode.test(password) || [...password].length < 15 || new TextEncoder().encode(password).length > 72) {
         invalid('password', 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.');
     }
 }
-export function registrationInput(payload: RegisterRequest): RegisterRequest {
-    const email = canonicalEmail(payload.email), displayName = stripInput(payload.displayName);
+export function canonicalDisplayName(value: string) {
+    const displayName = stripInput(value);
     if (!displayName || [...displayName].length > 100 || control.test(displayName) || malformedUnicode.test(displayName)) {
         return invalid('displayName', 'Use a nonblank display name of at most 100 characters without controls.');
     }
+    return displayName;
+}
+export function registrationInput(payload: RegisterRequest): RegisterRequest {
+    const email = canonicalEmail(payload.email), displayName = canonicalDisplayName(payload.displayName);
     checkPassword(payload.password);
     return { email, displayName, password: payload.password };
 }

@@ -265,6 +265,14 @@ test('FE12 diagnostic, practice, mastery refresh and native navigation', { tag: 
     }
     await expect(graphView).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.react-flow')).toBeVisible();
     await expect(page.locator('.react-flow__node button').filter({ hasText: 'Updated' })).toHaveCount(2);
+    await listView.click();
+    const loopsControl = skillList.getByRole('button', { name: 'Loops', exact: true });
+    await expectLearningTarget(loopsControl, true); await loopsControl.click();
+    const skillDetails = page.getByRole('region', { name: 'Loops', exact: true });
+    await expectLearningTarget(skillDetails.getByRole('button', { name: /^Values, .*Select skill$/ }), true);
+    await expectLearningTarget(skillDetails.getByRole('link').first(), true);
+    await loopsControl.click(); // Restore the unselected state for the graph-interaction journey below.
+    await graphView.click();
     const weakGuidance = await (await request.get(url(`${course}/adaptive-guidance`), { headers: own })).json();
     const weakProgress = await (await request.get(url(`${course}/progress`), { headers: own })).json();
     expect(weakGuidance.currentRecommendation).not.toBeNull();
@@ -655,7 +663,7 @@ test('FE09 closure canonical recovery admission and responsive targets',{tag:'@c
     const refused403=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===403);await retry.click();await refused403;
     await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();await expect(content).toHaveCount(0);await expect(page.getByRole('button',{name:'Mark as complete',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Report lesson',exact:true})).toHaveCount(0);expect(writes.length).toBe(before);
-    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();await page.getByRole('link',{name:'Open course',exact:true}).click();
+    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();await page.getByRole('link',{name:'Go to course',exact:true}).click();
     for(const width of [360,1280,360]){await page.setViewportSize({width,height:900});await expectLearningTarget(page.getByRole('link',{name:'Resume',exact:true}),true);await expectLearningTarget(page.locator('main header a').first());}
     await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);await expect(content).toBeVisible();await expect(retry).toBeVisible();const restored=writes.length;
     expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);
@@ -940,7 +948,7 @@ async function enrollAdaptiveLearner(page: Page, request: APIRequestContext, fx:
     await page.goto(`/courses/${fx.courseId}`);
     await page.getByRole('button', { name: 'Enroll in course', exact: true }).click();
     await expect(page.getByText('Membership: Active', { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Open course', exact: true }).click();
+    await page.getByRole('link', { name: 'Go to course', exact: true }).click();
     await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/learn`);
     await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
     return { ...auth, account };

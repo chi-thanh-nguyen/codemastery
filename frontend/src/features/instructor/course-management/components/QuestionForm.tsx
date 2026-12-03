@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Drawer, FormControlLabel, IconButton, ListItemText, MenuItem, Radio, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link } from 'react-router';
@@ -10,7 +10,7 @@ import { ApiError } from '../../../../shared/types/apiTypes';
 import type { QuestionDraft, SkillOption } from '../types/courseManagementTypes';
 import type { B3Question, B3QuestionWrite, QuestionDifficulty, QuestionKind } from '../api/assessmentAuthoringApi';
 import { useQuestionEditor } from '../hooks/useQuestionBank';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 
 /*
  * S19 question form (DESIGN.md r12, D10-4; ADR007 §4): kind, plain-text prompt, options with
@@ -106,6 +106,8 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
     skillsHref?: string;
     onGoToSkills?: () => void;
 }) {
+    const optionsErrorId = useId(), correctErrorId = useId();
+    const correctInput = { 'aria-invalid': !!errors.correct || undefined, 'aria-describedby': errors.correct ? correctErrorId : undefined };
     const set = (patch: Partial<QuestionFormDraft>) => onChange({ ...draft, ...patch });
     const mark = (key: string, value: boolean) => set({ options: draft.options.map((item) => draft.kind === 'multiple_choice' ? (item.key === key ? { ...item, correct: value } : item) : { ...item, correct: item.key === key }) });
     const sorted = sortSkills(skills.skills);
@@ -122,15 +124,16 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
             <Box sx={{ display: 'grid', gap: 1.5 }}>
                 {draft.options.map((item, index) => <Box key={item.key} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                     <FormControlLabel sx={{ m: 0 }} label={<span className="cm-visually-hidden">Option {index + 1} is correct</span>} disabled={disabled}
-                        control={draft.kind === 'multiple_choice' ? <Checkbox checked={item.correct} onChange={(event) => mark(item.key, event.target.checked)} />
-                            : <Radio checked={item.correct} onChange={() => mark(item.key, true)} name="correct-option" />} />
-                    <TextField value={item.label} disabled={disabled || draft.kind === 'true_false'} fullWidth placeholder={`Option ${index + 1}`} slotProps={{ htmlInput: { 'aria-label': `Option ${index + 1}` } }}
+                        control={draft.kind === 'multiple_choice' ? <Checkbox checked={item.correct} onChange={(event) => mark(item.key, event.target.checked)} slotProps={{ input: correctInput }} />
+                            : <Radio checked={item.correct} onChange={() => mark(item.key, true)} name="correct-option" slotProps={{ input: correctInput }} />} />
+                    <TextField value={item.label} disabled={disabled || draft.kind === 'true_false'} error={!!errors.options} fullWidth placeholder={`Option ${index + 1}`} slotProps={{ htmlInput: { 'aria-label': `Option ${index + 1}`, 'aria-describedby': errors.options ? optionsErrorId : undefined } }}
                         onChange={(event) => set({ options: draft.options.map((entry) => entry.key === item.key ? { ...entry, label: event.target.value } : entry) })} />
                     {draft.kind !== 'true_false' && <IconButton aria-label={`Remove option ${index + 1}`} disabled={disabled || draft.options.length <= 2}
                         onClick={() => set({ options: draft.options.filter((entry) => entry.key !== item.key) })}><PresentationIcon name="trash" sx={{ fontSize: 20 }} /></IconButton>}
                 </Box>)}
             </Box>
-            {(errors.options || errors.correct) && <Typography role="alert" variant="caption" sx={{ display: 'block', mt: 1, color: 'error.main' }}>{errors.options ?? errors.correct}</Typography>}
+            {errors.options && <Typography id={optionsErrorId} variant="caption" sx={{ display: 'block', mt: 1, color: 'error.main' }}>{errors.options}</Typography>}
+            {errors.correct && <Typography id={correctErrorId} variant="caption" sx={{ display: 'block', mt: 1, color: 'error.main' }}>{errors.correct}</Typography>}
             {draft.kind !== 'true_false' && <Button variant="text" sx={{ mt: 1 }} disabled={disabled} onClick={() => set({ options: [...draft.options, option()] })} startIcon={<PresentationIcon name="plus" />}>Add option</Button>}
         </Box>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, alignItems: 'start' }}>
@@ -207,7 +210,7 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
     const [noAccess, setNoAccess] = useState(false);
     const [draft, setDraft] = useState<QuestionFormDraft>(() => question ? draftFromQuestion(question) : emptyQuestionDraft());
     const [dirty, setDirty] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const [alert, setAlert] = useState<SheetAlert | null>(null);
     const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
     // Callbacks from the page may change identity on each render; reads use their latest value.
@@ -365,6 +368,7 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
         </>}>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
             {alertView}
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
             <QuestionFields draft={draft} onChange={change} errors={errors} skills={skills} disabled={editor.busy || reading || noAccess}
                 skillsHref={skillsHref} onGoToSkills={() => { setDirty(false); onClose(); }} />
         </Box>
@@ -382,7 +386,8 @@ const previewDraft = (question: QuestionDraft): QuestionFormDraft => ({ kind: qu
 export interface QuestionFormProps { open: boolean; initial: QuestionDraft; skills: SkillOption[]; onCancel: () => void; onSave: (question: QuestionDraft) => void }
 /** The preview's question form: the r12 fields with sample skills; saving hands the draft back to the preview. */
 export function QuestionForm({ open, initial, skills, onCancel, onSave }: QuestionFormProps) {
-    const [draft, setDraft] = useState<QuestionFormDraft>(() => previewDraft(initial)), [errors, setErrors] = useState<Record<string, string>>({});
+    const [draft, setDraft] = useState<QuestionFormDraft>(() => previewDraft(initial));
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const source: SkillSource = { status: 'ready', skills: skills.map((skill) => ({ id: skill.id, name: skill.name, description: null })), reload: () => undefined };
     const save = () => {
         const next = validateQuestion(draft); setErrors(next);
@@ -393,6 +398,9 @@ export function QuestionForm({ open, initial, skills, onCancel, onSave }: Questi
     };
     return <QuestionSheet open={open} title={initial.id ? 'Edit question' : 'New question'} onClose={onCancel}
         footer={<><Box sx={{ flex: 1 }} /><Button variant="outlined" onClick={onCancel}>Cancel</Button><Button variant="contained" onClick={save}>Save question</Button></>}>
-        <QuestionFields draft={draft} onChange={(next) => { setDraft(next); setErrors({}); }} errors={errors} skills={source} />
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+            {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
+            <QuestionFields draft={draft} onChange={(next) => { setDraft(next); setErrors({}); }} errors={errors} skills={source} />
+        </Box>
     </QuestionSheet>;
 }

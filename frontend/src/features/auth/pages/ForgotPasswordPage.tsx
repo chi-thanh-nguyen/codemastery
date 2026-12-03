@@ -96,6 +96,13 @@ export function useBlurRevalidation() {
         if (pressing.current) queue.current.push(revalidate); else revalidate();
     }, []);
 }
+/** Recheck only a field already in error; blur never introduces a new error or sends a request. */
+export function clearCorrectedField<T extends { message: string; fields: Record<string, string> }>(failure: T | null, field: string, validate: () => unknown): T | null {
+    if (!failure?.fields[field]) return failure;
+    try { validate(); } catch { return failure; }
+    const fields = { ...failure.fields }; delete fields[field];
+    return Object.keys(fields).length ? { ...failure, fields } : null;
+}
 /**
  * Polite, visually hidden announcement of a pending request; empty otherwise, so each request is announced once.
  * Render it outside the `aria-busy` form: assistive technology may hold back updates inside a busy subtree.

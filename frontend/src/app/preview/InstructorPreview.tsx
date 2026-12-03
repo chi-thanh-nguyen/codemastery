@@ -76,7 +76,7 @@ export function InstructorPreview({ state, setState, screen, item, tab, go }: Pr
         const current = (tab as CourseEditorTab) ?? 'content';
         const chapters = course.id === 'c-intro' ? state.chapters : [];
         return <CourseEditorPage course={course} tab={current} onTabChange={(next) => go('course-editor', { item: course.id, tab: next })} back={{ label: 'Teaching', href: '#', onClick: () => go('teaching') }}
-            status={<ContractNote>Sample authoring. Changes stay in this preview; Course and Assessment authoring contracts are pending.</ContractNote>}
+            status={<ContractNote>Sample CT21 course and CT23/CT10 assessment authoring. Changes stay in this preview.</ContractNote>}
             chapters={chapters} onEditLesson={(id) => go('lesson-editor', { item: id })}
             onMoveLesson={(chapterId, lessonId, direction) => { setState((value) => ({ ...value, chapters: value.chapters.map((chapter) => {
                 if (chapter.id !== chapterId) return chapter; const list = [...chapter.lessons], index = list.findIndex((lesson) => lesson.id === lessonId);
@@ -124,7 +124,7 @@ function LearnerDetail({ id, go }: { id: string; go: Go }) {
     const [view, setView] = useState<LearnerDetailView>('progress'), [mapView, setMapView] = useState<MasteryView>('graph'), [selected, setSelected] = useState<string | null>(null);
     return <LearnerDetailPage learner={learner} view={view} onViewChange={setView} results={learner.id === 'u-linh' ? fx.learnerResults : []} log={learner.id === 'u-linh' ? fx.recommendationLog : []}
         back={{ label: 'Learners', href: '#', onClick: () => go('learners') }}
-        progressDetail={<ContractNote>Sample learner data. Scoped insight reads are pending; only learners enrolled in your own courses would appear.</ContractNote>}
+        progressDetail={<ContractNote>Sample CT33 course-scoped learner data. Production insights are scoped to courses you own.</ContractNote>}
         masteryMap={<MasteryMapPage embedded courseTitle={fx.COURSE_TITLE} skills={fx.learnerSkills} view={mapView} onViewChange={setMapView} selectedId={selected} onSelect={setSelected} />} />;
 }
 
@@ -140,7 +140,7 @@ function SkillsTab({ state, setState }: { state: InstructorState; setState: Prop
     ];
     return <SkillGraphEditorPage courseTitle={fx.COURSE_TITLE} tab={tab} onTabChange={setTab} skills={state.skills} selectedId={adding ? null : selected} onSelect={(id) => { setAdding(false); setError(null); setSelected(id); }}
         adding={adding} onAdd={() => { setSelected(null); setError(null); setAdding(true); }} serverError={error} lessons={state.mapping}
-        status={<ContractNote>Sample editor. Cycle rejection and readiness are decided by the server; this preview imitates its responses (CT40 pending).</ContractNote>}
+        status={<ContractNote>Sample CT05/CT06 editor. In production the server decides cycle rejection and readiness; this preview imitates its responses.</ContractNote>}
         onSaveSkill={(input) => {
             const id = input.id ?? `skill-${Date.now()}`;
             if (createsCycle(state.skills, id, input.prerequisiteIds)) { setError('Sample server response: this prerequisite would create a cycle. A skill cannot depend on itself through other skills.'); return; }

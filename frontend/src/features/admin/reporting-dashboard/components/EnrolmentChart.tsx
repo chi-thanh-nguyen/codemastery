@@ -25,9 +25,11 @@ export function EnrolmentChart({ title, definition, data, max, format, valueHead
                 : <Box component="ul" aria-label={title} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.75 }}>
                     {sorted.map((item) => <Box component="li" key={item.id} sx={{ display: 'grid', minWidth: 0, gridTemplateColumns: { xs: '1fr', sm: 'minmax(120px, 34%) minmax(0, 1fr)' }, gap: { xs: .5, sm: 2 }, alignItems: 'center' }}>
                         <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{item.label}</Typography>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                            <Box aria-hidden sx={{ height: 20, width: item.value === null || item.value === 0 ? 0 : `${Math.max(2, (item.value / top) * 100)}%`, maxWidth: 'calc(100% - 72px)', bgcolor: roles.accent.link, borderRadius: `0 ${radius.xs}px ${radius.xs}px 0` }} />
-                            <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600, fontSize: '0.9375rem', whiteSpace: 'nowrap' }}>{item.value === null ? '— · No joined learners' : format(item.value)}</Typography>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 10ch', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                            <Box data-bar-track sx={{ minWidth: 0 }}>
+                                <Box aria-hidden sx={{ height: 20, width: `${item.value === null ? 0 : Math.min(100, Math.max(0, (item.value / top) * 100))}%`, bgcolor: roles.accent.link, borderRadius: `0 ${radius.xs}px ${radius.xs}px 0` }} />
+                            </Box>
+                            <Typography component="span" className="cm-tabular" sx={{ fontWeight: 600, fontSize: '0.9375rem', overflowWrap: 'anywhere' }}>{item.value === null ? '— · No joined learners' : format(item.value)}</Typography>
                         </Box>
                     </Box>)}
                 </Box>}

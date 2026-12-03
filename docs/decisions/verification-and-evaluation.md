@@ -1390,9 +1390,18 @@ Courses:
 
 | Test | Exact assertions kept | Assertions that become fixture-relative |
 | --- | --- | --- |
-| L-A1 catalogue | page 1 lists exactly 20 items, all fixture Courses, in fixture title order; the hidden fixture Course never appears; `foundations` search returns exactly the primary fixture Course (`1 course`); `Prerequisites described` lists exactly the primary fixture Course; page 2's first item is the 100-character fixture title | the total in “N courses” and “Showing 1–20 of N” satisfies N ≥ 21; page 2 shows “Showing 21–… of N” with the same N and at least one item |
+| L-A1 catalogue | page 1 lists exactly 20 items, all fixture Courses, in fixture title order; the hidden fixture Course never appears; `foundations` search returns exactly the primary fixture Course (`1 course`); `Prerequisites described` lists exactly the primary fixture Course; page 2's first item is the 100-character fixture title | each page's course count and range use that page's response total N; page 1's N ≥ 21; page 2's N must be at least page 1's N and page 2 has at least one item |
 | L-A4 membership | own memberships of the test's fresh account | page-1 fixture assumptions as L-A1 |
 | L-A5 REST smoke | far page `page=107374183&size=20`: `content` is `[]`, `page` is `107374183`, `size` is `20`; hidden fixture 404; validation statuses | `totalElements ≥ 21` and `totalPages = ceil(totalElements / 20)` from the **same** response (one snapshot); never a fixed 21/2 |
+
+**Scoped Leader amendment — 3 December 2026, PR #338.** The Project Leader
+expressly approved the L-A1 wording: each page's course count and range use that
+page's response total N; page 2's N must be at least page 1's N. This supersedes
+only the cross-request “same N” assertion, reconciling PR #266's D-02 with the
+existing parallel-publication fixture. Exact order, identities, search/filter
+and hidden-resource assertions, fixture isolation, the five browser projects and
+all other CT19/CT34 obligations remain unchanged. It grants no independent QA
+acceptance, release or deployment authority.
 
 These hold only if journey Courses cannot match the fixture's search and filter
 cases, so every Course created by CT19 or CT35 **must** have a title starting with

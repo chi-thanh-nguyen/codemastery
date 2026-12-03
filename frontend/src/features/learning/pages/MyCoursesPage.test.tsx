@@ -37,6 +37,15 @@ it('joins, requires leave confirmation, preserves feedback and re-enrolls', asyn
     expect(leaveCourse).toHaveBeenCalledTimes(1); expect(host.textContent).toContain('Membership: Left');
     await click('Re-enroll'); expect(enrollInCourse).toHaveBeenCalledTimes(2); expect(host.querySelector('a[href="/my-courses"]')).toBeTruthy();
 });
+it.each(['active', 'completed'] as const)('makes the delivered workspace the single primary action for a %s membership', async (status) => {
+    vi.mocked(getCourseMembership).mockResolvedValue({ courseId: id, status });
+    await mount();
+    const course = host.querySelector<HTMLAnchorElement>(`a[href="/courses/${id}/learn"]`)!;
+    expect(course.textContent).toBe('Go to course');
+    expect(course.classList.contains('MuiButton-contained')).toBe(true);
+    expect(host.querySelector('a[href="/my-courses"]')?.classList.contains('MuiButton-outlined')).toBe(true);
+    expect(host.querySelectorAll('.MuiButton-contained')).toHaveLength(1);
+});
 it('blocks duplicate rapid mutations and aborts the operation on unmount', async () => {
     let resolve!: (value: CourseMembership) => void;
     vi.mocked(enrollInCourse).mockImplementation(() => new Promise((done) => { resolve = done; }));

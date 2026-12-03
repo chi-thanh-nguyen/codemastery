@@ -51,8 +51,8 @@ export function SkillDetailPanel({ skill, skillsById, onOpenLesson, lessonHref, 
                 {skill.relatedLessons.length === 0 ? 'No published lessons are mapped to this skill yet.'
                     : <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
                         {skill.relatedLessons.map((lesson) => <Box component="li" key={lesson.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                            {lessonHref ? <ButtonBase component={Link} to={lessonHref(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
-                                : onOpenLesson ? <ButtonBase onClick={() => onOpenLesson(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minHeight: 36, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
+                            {lessonHref ? <ButtonBase component={Link} to={lessonHref(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minWidth: 44, minHeight: 44, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
+                                : onOpenLesson ? <ButtonBase onClick={() => onOpenLesson(lesson.id)} sx={{ fontWeight: 600, color: roles.accent.link, textAlign: 'left', minWidth: 44, minHeight: 44, borderRadius: `${radius.xs}px`, '&:hover': { textDecoration: 'underline' } }}>{lesson.title}</ButtonBase>
                                 : <Typography sx={{ fontWeight: 600 }}>{lesson.title}</Typography>}
                             <Box sx={{ display: 'flex', gap: .75, flexWrap: 'wrap' }}>
                                 {recommendedLessonId?.toLowerCase() === lesson.id.toLowerCase() && <StatusPill size="tag" tone="lilac" icon="route">Recommended</StatusPill>}
@@ -69,7 +69,7 @@ function SkillLinks({ skills, onSelect }: { skills: SkillView[]; onSelect: (id: 
     return <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
         {skills.map((item) => <Box component="li" key={item.id}>
             <ButtonBase onClick={() => onSelect(item.id)} aria-label={`${item.name}, ${masteryMeta[item.state].label}. Select skill`}
-                sx={{ gap: .75, px: 1.25, height: 32, borderRadius: `${radius.pill}px`, bgcolor: roles.bg.fill, fontWeight: 600, fontSize: '0.9375rem', '&:hover': { bgcolor: roles.line.hairline } }}>
+                sx={{ gap: .75, px: 1.25, minWidth: 44, minHeight: 44, borderRadius: `${radius.pill}px`, bgcolor: roles.bg.fill, fontWeight: 600, fontSize: '0.9375rem', '&:hover': { bgcolor: roles.line.hairline } }}>
                 <PresentationIcon name={masteryMeta[item.state].icon} sx={{ fontSize: 16 }} />{item.name}
             </ButtonBase>
         </Box>)}

@@ -70,6 +70,7 @@ test.describe('catalogue and course detail (anonymous)', () => {
         // One response renders the page-2 items and its range. A journey Course published since page 1 can only
         // raise the total (FE25 decision D-02), so page 2 is checked against its own total, never below page 1's.
         const [, last = '21', pageTotal] = /^Showing 21(?:–(\d+))? of (\d+) /.exec((await range.textContent())!)!;
+        await expect(count).toHaveText(`${pageTotal} courses`);
         const items = await list.getByRole('listitem').count();
         expect(Number(pageTotal)).toBeGreaterThanOrEqual(total);
         expect(items).toBe(Math.min(20, Number(pageTotal) - 20));

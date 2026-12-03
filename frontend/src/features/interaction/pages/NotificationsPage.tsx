@@ -92,7 +92,7 @@ export function LiveNotificationsPage() {
         {state.pending && <Typography role="status" sx={{ mb: 2 }}>Marking notifications as read…</Typography>}
         <Box id="notification-updates" ref={results} role="region" aria-label="Notifications" tabIndex={-1}
             aria-busy={state.loading || !!state.pending} onClickCapture={focusResults} sx={{ '&:focus-visible': focusRing }}>
-            <Box id="notification-results" role={state.error ? 'alert' : undefined} aria-busy={state.loading || !!state.pending}>{state.loading ? <LoadingView message="Loading notifications…" /> : state.error
+            <Box id="notification-results" aria-busy={state.loading || !!state.pending}>{state.loading ? <LoadingView message="Loading notifications…" /> : state.error
                 ? <ErrorView title="Couldn't load notifications" message={state.error} onRetry={state.reload} />
                 : rows.length ? <NotificationList notifications={rows} onMarkRead={(id) => { void state.markRead(id); }} pending={!!state.pending} /> : empty}</Box>
             {!state.loading && !state.error && <Box sx={{ mt: 3 }}><PaginationBar page={state.page} totalPages={state.totalPages} totalItems={state.totalElements}

@@ -32,7 +32,7 @@ export function ProductionSubmissionListPage() {
     const course = params.get('courseId'), assignment = params.get('assignmentId');
     const invalid = params.getAll('courseId').length > 1 || params.getAll('assignmentId').length > 1
         || course !== null && !gradingId(course) || assignment !== null && (!gradingId(assignment) || !course);
-    if (invalid) return <Page><ErrorView title="We can't open grading from this link." message="Choose a course to continue." onRetry={() => setParams({})} retryLabel="Back to grading" /></Page>;
+    if (invalid) return <Page><ErrorView headingLevel="h1" title="We can't open grading from this link." message="Choose a course to continue." onRetry={() => setParams({})} retryLabel="Back to grading" /></Page>;
     return <GradingSelection key={auth.generation} courseId={course?.toLowerCase() ?? null} assignmentId={assignment?.toLowerCase() ?? null}
         choose={(courseId, assignmentId) => setParams(new URLSearchParams({ ...(courseId ? { courseId } : {}), ...(assignmentId ? { assignmentId } : {}) }))} />;
 }
@@ -104,13 +104,14 @@ function GradingSelection({ courseId, assignmentId, choose }: { courseId: string
 }
 function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: string; assignmentId: string; title: string }) {
     const auth = useAuth(), navigate = useNavigate(), [page, setPage] = useState(0);
+    const generation = auth.generation, lifetime = auth.sessionSignal;
     const read = useSubmissions(courseId, assignmentId, page);
     if (courseRefused(read.error)) return <CourseUnavailable status={failureStatus(read.error)} />;
     return <Box component="section" aria-label="Assignment submissions" sx={{ minWidth: 0 }}>
         <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>
         {!!read.error && <ErrorView title="Submissions couldn't be loaded." message={errorMessage(read.error)} onRetry={read.reload} />}
         {(read.data || read.loading || !read.error) && <SubmissionTable rows={(read.data?.content ?? []).map(r => toSubmissionRow(r, title))} loading={read.loading} emptyTitle="No submissions yet"
-            onOpen={id => { const row = read.data?.content.find(r => r.id === id); if (row && !read.loading && !read.error) navigate(gradingPath(courseId, assignmentId, id), { state: reviewedState({ generation: auth.generation, courseId, assignmentId, row, title }) }); }} />}
+            onOpen={id => { const row = read.data?.content.find(r => r.id === id); if (row && !read.loading && !read.error && lifetime && auth.isCurrent(generation)) navigate(gradingPath(courseId, assignmentId, id), { state: reviewedState({ generation, courseId, assignmentId, row, title }, lifetime) }); }} />}
         {read.data && <PaginationBar page={page} totalPages={read.data.totalPages} totalItems={read.data.totalElements} pageSize={read.data.size} itemsOnPage={read.data.content.length} onChange={setPage} noun="submissions" nounOne="submission" />}
     </Box>;
 }

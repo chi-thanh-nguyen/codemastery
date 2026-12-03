@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { act, StrictMode } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -11,11 +13,12 @@ import type { AuthContextValue } from './AuthProvider';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { LoginPage } from '../../features/auth/pages/LoginPage';
 import { RegisterPage } from '../../features/auth/pages/RegisterPage';
-import { registrationInput, canonicalEmail, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
+import { registrationInput, canonicalEmail, stripInput, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
 import { confirmPasswordReset, requestPasswordReset } from '../../features/auth/api/authApi';
 import type { UserRole } from '../../features/auth/types/authTypes';
 import { request } from '../../shared/api/httpClient';
 import { appTheme } from '../theme/theme';
+import { readReviewedState, reviewedState } from '../../features/instructor/grading/hooks/useSubmissions';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const id = '00000000-0000-4000-8000-000000000001';
 const user = (displayName = 'Person A', role: UserRole = 'Learner') => ({ id, displayName, role });
@@ -48,6 +51,66 @@ async function fillRegister(password = payload.password) {
     await change('email', payload.email); await change('displayName', payload.displayName); await change('password', password); await change('confirmPassword', password);
 }
 describe('CT01 input predicates through FE03 boundaries', () => {
+    it('strips exactly the Java whitespace set without altering internal or excluded Unicode characters', () => {
+        const spaces = [9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 0x1680,
+            0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x205f, 0x3000];
+        for (const code of spaces) {
+            const space = String.fromCharCode(code);
+            expect(stripInput(`${space}A@B.COM${space}`)).toBe('A@B.COM');
+            expect(stripInput(`a${space}b`)).toBe(`a${space}b`);
+            expect(canonicalEmail(`${space}A@B.COM${space}`)).toBe('a@b.com');
+        }
+        for (const value of ['\u00a0', '\u2007', '\u202f', '\ufeff', '\u200b', '\ud800', '\udc00']) {
+            expect(stripInput(`${value}a@b.com${value}`)).toBe(`${value}a@b.com${value}`);
+            expect(() => canonicalEmail(`${value}a@b.com${value}`)).toThrow();
+        }
+        expect(stripInput('')).toBe(''); expect(stripInput(' \t\u3000')).toBe('');
+    });
+    it('bounds malformed long-input stripping in a disposable process', () => {
+        // A child deadline detects the former quadratic suffix search without hanging this test worker.
+        const script = `import {createServer} from 'vite';
+            const server = await createServer({ configFile: false, appType: 'custom',
+                server: { middlewareMode: true, hmr: false, ws: false, watch: null } });
+            try {
+                const {stripInput: strip} = await server.ssrLoadModule(process.argv[1]);
+                const value = 'a' + ' '.repeat(120000) + 'b@example.com';
+                if (strip(value) !== value || strip(' '.repeat(120000) + 'A@B.COM' + ' '.repeat(120000)) !== 'A@B.COM') {
+                    throw new Error('Long-input stripping changed the supplied content.');
+                }
+            } finally { await server.close(); }`;
+        // Vite handles SIGTERM; SIGKILL keeps the child deadline enforceable.
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', script,
+            fileURLToPath(new NodeURL('../../features/auth/types/authTypes.ts', import.meta.url))], { cwd: fileURLToPath(new NodeURL('../../../', import.meta.url)), timeout: 2000, killSignal: 'SIGKILL', encoding: 'utf8' });
+        expect(result.error).toBeUndefined(); expect(result.status).toBe(0);
+    });
+    it.each([
+        'a@[IPv6:fe80::%eth0]', 'a@[IPv6:fe80::1%eth0]', 'a@[IPv6:fe80:%eth0]',
+        `a@[IPv6:fe80::%${'a'.repeat(49)}]`, 'a@[IPv6:2001:db8::1]', 'a@[IPv6:::ffff:192.168.1.1]',
+    ])('SEC01 preserves the backend-admitted IPv6 email literal %s', email => {
+        expect(canonicalEmail(email)).toBe(email.toLowerCase());
+    });
+    it.each([
+        'a@[IPv6:fe80::%]', 'a@[IPv6:fe80::%eth-0]', 'a@[IPv6:2001:db8::1%eth0]',
+        `a@[IPv6:fe80::%${'a'.repeat(50)}]`, 'a@[IPv6:2001:db8:::1]', 'a@[IPv6:::ffff:999.1.1.1]',
+    ])('SEC01 rejects IPv6 literal syntax the backend does not admit: %s', email => {
+        expect(() => canonicalEmail(email)).toThrow();
+    });
+    it.each(['login', 'register', 'recovery'])('SEC01 forwards a canonical scoped email unchanged through %s', async operation => {
+        const email = 'A@[IPv6:fe80::1%ETH0]', expected = email.toLowerCase();
+        await mount();
+        if (operation === 'login') {
+            fetcher.mockResolvedValueOnce(json(response()));
+            await act(async () => { await auth.login({ ...payload, email }); });
+        } else if (operation === 'register') {
+            fetcher.mockResolvedValueOnce(json(user(), 201));
+            await act(async () => { await auth.register({ ...payload, email }); });
+        } else {
+            fetcher.mockResolvedValueOnce(json({ message: passwordResetRequestedMessage }, 202));
+            await act(async () => { await requestPasswordReset({ email }); });
+        }
+        expect(fetcher).toHaveBeenCalledOnce();
+        expect(JSON.parse(fetcher.mock.calls[0][1].body).email).toBe(expected);
+    });
     it.each(['\uD800', '\uDC00'])('rejects unpaired Unicode at credential and public-name boundaries %#', (invalid) => {
         const password = 'a'.repeat(15) + invalid;
         expect(() => registrationInput({ ...payload, password })).toThrow();
@@ -104,6 +167,22 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
 });
 describe('real provider concurrency, expiry and projection', () => {
+    it.each(['logout', 'expiry', 'replacement'])('SEC02 purges private grading navigation context on actual provider %s', async transition => {
+        await mount(); await signIn('Teacher', 'Instructor');
+        const generation = auth.generation, lifetime = auth.sessionSignal!;
+        const row = { id, assignmentId: id, learnerId: id, learnerDisplayName: 'Private learner', originalFilename: 'work.zip',
+            submittedAt: '2026-11-20T09:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null };
+        const value = { generation, courseId: id, assignmentId: id, row, title: 'Private assignment' };
+        const navigation = reviewedState(value, lifetime);
+        expect(readReviewedState(navigation, generation, id, id, id)?.row).toEqual(row);
+        if (transition === 'logout') await act(async () => auth.logout());
+        else if (transition === 'expiry') await act(async () => vi.advanceTimersByTime(900000));
+        else await signIn('Another teacher', 'Instructor');
+        expect(lifetime.aborted).toBe(true);
+        // Checking the former receipt proves deletion, beyond masking by the new generation.
+        expect(readReviewedState(navigation, generation, id, id, id)).toBeNull();
+        expect(reviewedState(value, lifetime)).toBeNull();
+    });
     it('logout prevents unfinished login resurrection', async () => {
         await mount(); const work = deferred(); fetcher.mockReturnValueOnce(work.promise); let result!: Promise<unknown>;
         await act(async () => { result = auth.login(payload).catch((e) => e); auth.logout(); }); await act(async () => work.resolve(json(response())));
@@ -164,6 +243,30 @@ describe('real provider concurrency, expiry and projection', () => {
     });
 });
 describe('real Auth UI observable states', () => {
+    it('revalidates an already-invalid sign-in email on blur without adding a new blur error or sending a request', async () => {
+        await mount(<LoginPage />);
+        const email = host.querySelector<HTMLInputElement>('[name="email"]')!;
+        await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('false');
+        await submit(); expect(email.getAttribute('aria-invalid')).toBe('true');
+        await change('email', payload.email);
+        expect(email.getAttribute('aria-invalid')).toBe('true');
+        await act(async () => { email.focus(); email.blur(); });
+        expect(email.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(fetcher).not.toHaveBeenCalled();
+    });
+    it.each([
+        ['displayName', '', 'Learner'], ['email', 'invalid', payload.email],
+        ['password', 'short', payload.password], ['confirmPassword', 'different', payload.password],
+    ])('revalidates the corrected registration %s on blur using the current field values', async (name, invalid, valid) => {
+        await mount(<RegisterPage />); await fillRegister(); await change(name, invalid); await submit();
+        const input = host.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        await change(name, valid); expect(input.getAttribute('aria-invalid')).toBe('true');
+        await act(async () => { input.focus(); input.blur(); });
+        expect(input.getAttribute('aria-invalid')).toBe('false');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(fetcher).not.toHaveBeenCalled();
+    });
     it.each(['login', 'register'])('keeps %s action/progress names while pending', async (kind) => {
         await mount(kind === 'login' ? <LoginPage /> : <RegisterPage />); const work = deferred(); fetcher.mockReturnValueOnce(work.promise);
         if (kind === 'login') { await change('email', payload.email); await change('password', payload.password); } else await fillRegister(); await submit();
@@ -394,6 +497,17 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(2);
         expect(auth.generation).toBe(generation); expect(auth.isAuthenticated).toBe(true);
         expect(await bearer()).not.toBe(before);
+    });
+    it('SEC02 retains reviewed grading context through in-place session renewal', async () => {
+        fetcher.mockResolvedValueOnce(json(session('Teacher', sidA, 'Instructor'))); await mountHybrid(); await settle();
+        const generation = auth.generation, lifetime = auth.sessionSignal!;
+        const row = { id, assignmentId: id, learnerId: id, learnerDisplayName: 'Private learner', originalFilename: 'work.zip',
+            submittedAt: '2026-11-20T09:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null };
+        const navigation = reviewedState({ generation, courseId: id, assignmentId: id, row, title: 'Lab' }, lifetime);
+        fetcher.mockImplementationOnce(async () => json(session('Teacher', sidA, 'Instructor')));
+        await act(async () => vi.advanceTimersByTime(840_000)); await settle();
+        expect(auth.generation).toBe(generation); expect(auth.sessionSignal).toBe(lifetime); expect(lifetime.aborted).toBe(false);
+        expect(readReviewedState(navigation, generation, id, id, id)?.row).toEqual(row);
     });
     it.each(['response', 'body'])('a private request survives in-place renewal and completion past its original bearer expiry during %s', async stage => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();

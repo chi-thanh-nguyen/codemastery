@@ -76,6 +76,16 @@ async function signOutFromMenu() {
     const item = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent === 'Sign out')!; expect(item).toBeTruthy(); await act(async () => item.click());
 }
 describe('real declarative routing and Profile', () => {
+    it.each([['learn', "Couldn't load course"], [`lessons/${id}`, "Couldn't load lesson"]])('focuses the primary error heading when the %s route fails to load', async (suffix, title) => {
+        await mount('/login'); await login();
+        fetcher.mockImplementation((url: string) => Promise.resolve(json(new URL(url).pathname === '/api/me/notifications/unread-count' ? { unreadCount: 0 } : {}, 500)));
+        await go(`/courses/${id}/${suffix}`);
+        const heading = host.querySelector('main h1');
+        expect(heading?.textContent).toBe(title);
+        expect(host.querySelectorAll('main h1')).toHaveLength(1);
+        expect(heading?.closest('[role="alert"]')).not.toBeNull();
+        expect(document.activeElement).toBe(heading);
+    });
     it.each([['/login', 'email'], ['/login', 'password'], ['/register', 'displayName'], ['/register', 'email'], ['/register', 'password'], ['/register', 'confirmPassword']])('blurs %s %s while connected before Back removes its form', async (path, name) => {
         vi.useRealTimers(); await mount('/courses'); await go(path);
         expect(document.activeElement).toBe(host.querySelector('main h1'));

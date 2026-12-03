@@ -53,10 +53,11 @@ export function LiveAuditLogPage() {
 }
 function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
     const [draft, setDraft] = useState(emptyDraft), [validation, setValidation] = useState('');
+    const [validationRevision, setValidationRevision] = useState(0);
     const [actorQuery, setActorQuery] = useState('');
     const auditRegion = useRef<HTMLDivElement>(null), actorRegion = useRef<HTMLDivElement>(null);
     const filterError = useRef<HTMLDivElement>(null), filterErrorId = useId();
-    useLayoutEffect(() => { if (validation) filterError.current?.focus(); }, [validation]);
+    useLayoutEffect(() => { if (validation) filterError.current?.focus(); }, [validation, validationRevision]);
     const [pickedActor, setPickedActor] = useState<AdminUser | null>(null);
     const update = (key: keyof AuditFilterDraft, value: string) => setDraft(current => ({ ...current, [key]: value }));
     if (audit.denied || !audit.admitted) return <Page><SystemStateView icon="lock" title="You don't have access to this page" message="Administrator privileges are required. Reload CodeMastery or sign in again to update your menus." /></Page>;
@@ -69,7 +70,10 @@ function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
             const dates = auditDateBounds(draft.from, draft.to);
             setValidation(''); audit.search({ action: draft.action ? draft.action as AuditActionCode : undefined,
                 targetType: draft.targetType ? draft.targetType as AuditTargetType : undefined, targetReference: draft.targetReference || undefined, actorId: draft.actorId || undefined, ...dates });
-        } catch (error) { setValidation(error instanceof Error ? error.message : 'Check your filters.'); }
+        } catch (error) {
+            setValidation(error instanceof Error ? error.message : 'Check your filters.');
+            setValidationRevision(current => current + 1);
+        }
     };
     return <Page>
         <PageHeader title="Audit log" subtitle="Who did what, to which record, and when. Times and calendar dates use UTC."

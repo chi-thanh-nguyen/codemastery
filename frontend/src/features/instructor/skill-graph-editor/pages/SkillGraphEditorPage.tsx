@@ -19,7 +19,7 @@ import { useSkillGraphMutations } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraphRead } from '../hooks/useSkillGraph';
 import type { OwnedSkillGraph } from '../api/skillGraphApi';
 import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
-import { failureStatus, isCancelled, outcomeUnknown } from '../../course-management/hooks/useAssessmentEditor';
+import { failureStatus, isCancelled, outcomeUnknown, useAuthoringValidation } from '../../course-management/hooks/useAssessmentEditor';
 import { PublicationPill, errorMessage } from '../../course-management/pages/QuestionBankPage';
 
 /*
@@ -269,7 +269,7 @@ function CourseSkillsEditor() {
                         onSelect={selectForm}
                         label={`Skill graph for ${course.data?.title ?? 'course'}`} />
                     <Box component="ul" aria-label="Course skills" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {editableSkills.map((skill) => <Box component="li" key={skill.id}>
+                        {editableSkills.map((skill) => <Box component="li" key={skill.id} sx={{ minWidth: 0, maxWidth: '100%' }}>
                             <Chip
                                 label={skill.name}
                                 disabled={mutations.busy}
@@ -323,20 +323,22 @@ function ProductionSkillForm({ skill, skills, busy, serverError, onSave, onCance
     const [name, setName] = useState(skill?.name ?? '');
     const [description, setDescription] = useState(skill?.description ?? '');
     const [prerequisites, setPrerequisites] = useState<string[]>(skill?.prerequisiteIds ?? []);
-    const [error, setError] = useState<string | null>(null);
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
+    const error = errors.name;
     const options = skills.filter((item) => item.id !== skill?.id);
 
     return <Box component="form" noValidate sx={{ display: 'grid', gap: 2.5 }}
         onSubmit={(event) => {
             event.preventDefault();
-            if (!/\S/.test(name)) { setError('Enter a skill name.'); return; }
-            setError(null);
+            if (!/\S/.test(name)) { setErrors({ name: 'Enter a skill name.' }); return; }
+            setErrors({});
             onSave({ id: skill?.id, name: name.trim(), description, prerequisiteIds: prerequisites });
         }}>
         <Typography variant="h4" component="h3">{skill ? `Edit ${skill.name}` : 'Add skill'}</Typography>
         {serverError && <Alert severity="error" role="alert">{serverError}</Alert>}
+        {error && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted field, then save again.</Alert>}
         <TextField label="Skill name" value={name} required disabled={busy}
-            onChange={(event) => { setName(event.target.value); setError(null); }}
+            onChange={(event) => { setName(event.target.value); setErrors({}); }}
             error={!!error} helperText={error} />
         <TextField label="Description (optional)" multiline minRows={2} value={description} disabled={busy}
             onChange={(event) => setDescription(event.target.value)} />

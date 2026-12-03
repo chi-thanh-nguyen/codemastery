@@ -224,12 +224,53 @@ describe('isolated design preview', () => {
     it('lists every workspace on the index and never calls the network or writes storage', async () => {
         await mount();
         expect(h1()).toBe('CodeMastery design preview');
-        // Status pills: Live mint, Preview sky, Proposed dashed (lilac stays reserved for adaptive guidance).
+        // Delivered routes and isolated sample screens keep distinct status treatments.
         const pill = (text: string) => [...host.querySelectorAll<HTMLElement>('span')].find((node) => node.textContent === text && node.querySelector('span') !== null)!;
-        expect(pill('Proposed').dataset.tone).toBe('dashed');
+        expect(pill('Live').dataset.tone).toBe('mint'); expect(pill('Preview').dataset.tone).toBe('sky');
+        expect(host.textContent).not.toMatch(/contract[s]? pending|reads pending|definitions pending/i);
+        expect(host.textContent).toContain('CT02 sample states; mail delivery requires deployment binding');
         for (const group of ['Live screens', 'Learner', 'Instructor', 'Administrator', 'Public and account']) expect(host.textContent).toContain(group);
         for (const spec of ['S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S17', 'S18', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26']) expect(host.textContent).toContain(spec);
         expect(fetcher).not.toHaveBeenCalled(); expect(localStorage.length + sessionStorage.length).toBe(0);
+    });
+
+    it('CR02: focuses one validation summary on every failed question save, keeps field descriptions and saves only sample state', async () => {
+        await mount('?screen=course-editor&item=c-intro&tab=assessments');
+        await press('New question');
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="question-sheet-title"]')!;
+        const prompt = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'Which value is correct?');
+            prompt.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        for (const [index, value] of ['One', 'Two'].entries()) await typeInto(dialog.querySelector<HTMLInputElement>(`input[aria-label="Option ${index + 1}"]`)!, value);
+        const skill = dialog.querySelector<HTMLElement>('[role="combobox"]')!;
+        await act(async () => skill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+        const choice = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) => node.textContent === 'Variables')!;
+        await act(async () => choice.click());
+        const save = buttons('Save question', dialog)[0];
+        const verifyFailure = async () => {
+            await act(async () => { save.focus(); save.click(); });
+            const alerts = dialog.querySelectorAll<HTMLElement>('[role="alert"]');
+            expect(alerts).toHaveLength(1);
+            expect(alerts[0].textContent).toBe('Fix the highlighted fields, then save again.');
+            expect(document.activeElement).toBe(alerts[0]);
+            for (const radio of dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
+                expect(radio.getAttribute('aria-invalid')).toBe('true');
+                const error = document.getElementById(radio.getAttribute('aria-describedby')!);
+                expect(error?.textContent).toBe('Mark exactly one correct option.');
+                expect(error?.closest('[role="alert"], [aria-live]')).toBeNull();
+            }
+        };
+        await verifyFailure();
+        await verifyFailure();
+        await act(async () => dialog.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+        expect(dialog.querySelector('[role="alert"]')).toBeNull();
+        await press('Save question', dialog);
+        await waitUntil(() => !document.querySelector('[role="dialog"][aria-labelledby="question-sheet-title"]'), 'the saved sample question sheet to close');
+        expect(host.textContent).toContain('Which value is correct?');
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(localStorage.length + sessionStorage.length).toBe(0);
     });
 
     it('shows no preview chrome: screens look as in production and are opened by link', async () => {

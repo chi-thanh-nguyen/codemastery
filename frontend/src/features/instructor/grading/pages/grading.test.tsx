@@ -2,7 +2,7 @@
 import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@mui/material';
 import { appTheme } from '../../../../app/theme/theme';
@@ -27,7 +27,7 @@ const page = <T,>(content: T[]) => ({ content, page: 0, size: 20, totalElements:
 let root: Root, host: HTMLDivElement, auth: AuthContextValue;
 beforeEach(() => {
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    auth = { user: { id: c, displayName: 'Teacher', role: 'Instructor' }, isAuthenticated: true, generation: 1, restoring: false, isCurrent: g => g === auth.generation, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
+    auth = { user: { id: c, displayName: 'Teacher', role: 'Instructor' }, isAuthenticated: true, generation: 1, sessionSignal: new AbortController().signal, restoring: false, isCurrent: g => g === auth.generation, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
     vi.mocked(api.findSubmission).mockResolvedValue({ ...row }); vi.mocked(api.listSubmissions).mockResolvedValue(page([{ ...row }]));
     vi.mocked(readOwnedAssignment).mockResolvedValue(assignment); vi.mocked(listOwnedAssignments).mockResolvedValue(page([assignment]));
     vi.mocked(listOwnedCourses).mockResolvedValue(page([{ id: c, title: 'Course', description: 'Course', publicationStatus: 'published' }]));
@@ -39,7 +39,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 let navigate: ReturnType<typeof useNavigate>;
-function NavigationProbe() { navigate = useNavigate(); return null; }
+let currentPath: string;
+function NavigationProbe() { navigate = useNavigate(); currentPath = useLocation().pathname; return null; }
 async function mount(path = gradingPath(c,a,s), state?: unknown) {
     await act(async () => root.render(<ThemeProvider theme={appTheme}><MemoryRouter initialEntries={[{ pathname: path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }]}><AuthContext.Provider value={auth}><NavigationProbe /><Routes><Route path="/teach/grading" element={<ProductionSubmissionListPage />} /><Route path="/teach/grading/:submissionId" element={<ProductionGradeSubmissionPage />} /></Routes></AuthContext.Provider></MemoryRouter></ThemeProvider>));
 }
@@ -64,10 +65,22 @@ it('prefills regrading and never promises notifications', async () => {
     await mount(); expect(field('Grade').value).toBe('0'); expect(field('Feedback').value).toBe('Original'); expect(button('Update grade')).toBeTruthy(); expect(text()).not.toMatch(/notif/i);
 });
 it('accepts only a current-document context with matching session and three identities', async () => {
-    const state = reviewedState({ generation: 1, courseId:c, assignmentId:a, row, title:'Context lab' });
+    const state = reviewedState({ generation: 1, courseId:c, assignmentId:a, row, title:'Context lab' }, auth.sessionSignal!);
     expect(readReviewedState({ gradingContext:'retained-history' },1,c,a,s)).toBeNull();
     expect(readReviewedState(state,2,c,a,s)).toBeNull(); expect(readReviewedState(state,1,s,a,s)).toBeNull(); expect(readReviewedState(state,1,c,a,c)).toBeNull();
     await mount(gradingPath(c,a,s), state); expect(api.findSubmission).not.toHaveBeenCalled(); expect(readOwnedAssignment).not.toHaveBeenCalled(); expect(text()).toContain('Context lab');
+});
+it('SEC02 opens an admitted list row with the existing session-bound context', async () => {
+    await mount(gradingPath(c,a));
+    await act(async () => (document.querySelector('button[aria-label="Grade Student\'s submission"]') as HTMLButtonElement).click());
+    expect(document.querySelector('form')).not.toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
+});
+it('SEC02 refuses a retained list action after its session is no longer current', async () => {
+    await mount(gradingPath(c,a));
+    const open = document.querySelector('button[aria-label="Grade Student\'s submission"]') as HTMLButtonElement;
+    auth.isCurrent = () => false;
+    await act(async () => open.click());
+    expect(currentPath).toBe('/teach/grading'); expect(document.querySelector('form')).toBeNull(); expect(api.findSubmission).not.toHaveBeenCalled();
 });
 it('ignores retained or foreign navigation state and scans instead', async () => { await mount(gradingPath(c,a,s), { row, generation:1, gradingContext:'old-document' }); expect(api.findSubmission).toHaveBeenCalledOnce(); });
 it('treats an unsuccessful scan as unknown, with explicit retry and no grading', async () => {

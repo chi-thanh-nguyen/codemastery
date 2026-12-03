@@ -465,7 +465,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
     }
 
     if (loadErrorMessage || !attempt) {
-        return <Page><ErrorView title="We couldn't load this attempt" message={loadErrorMessage ?? 'Please try again.'} onRetry={retryLoad} /></Page>;
+        return <Page><ErrorView headingLevel="h1" title="We couldn't load this attempt" message={loadErrorMessage ?? 'Please try again.'} onRetry={retryLoad} /></Page>;
     }
 
     const questions = attempt.questions.slice().sort((a, b) => a.position - b.position);
@@ -747,7 +747,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
         actions={<Button component={Link} to={coursePath} variant="contained">View course details</Button>} /></Page>;
     if (error instanceof ApiError && error.status === 404) return <Page><SystemStateView icon="search" title="Course not available" message="This course doesn't exist or isn't published."
         actions={<Button component={Link} to="/courses" variant="contained">Back to catalogue</Button>} /></Page>;
-    if (error || !value) return <Page><ErrorView title="Couldn't load the placement diagnostic" message="Please try again." onRetry={() => reload((n) => n + 1)} /></Page>;
+    if (error || !value) return <Page><ErrorView headingLevel="h1" title="Couldn't load the placement diagnostic" message="Please try again." onRetry={() => reload((n) => n + 1)} /></Page>;
     if (!value.quizId) return <Page><SystemStateView icon="quiz" title={recovery?.kind === 'refused' || value.withdrawn ? NO_LONGER_AVAILABLE : "The placement diagnostic isn't available for you in this course."}
         message="You can follow the lessons in course order."
         actions={<><Button component={Link} to={pathHref} variant="contained">Back to course</Button>

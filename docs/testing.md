@@ -411,13 +411,14 @@ report target, receipt and reply-derived notification. Case inputs belong to
 [setup](setup.md#disposable-e2e-storage); execution/review evidence stays in
 [PR #266](https://github.com/chi-thanh-nguyen/codemastery/pull/266).
 
-**Unresolved catalogue contract wording.** ADR013 §7.2 still requires page 2 to
-use the same `N` as page 1; PR #266 D-02 instead checks each render's own total,
-with page 2's total no smaller, because Journey publication may occur between
-reads. That PR-specific decision is not a formal supersession; explicit scoped
-contract disposition remains required. Exact fixture order, search/filter and
-hidden-resource oracles are retained. Documentation and author evidence do not
-establish independent acceptance or CT20.F evidence on the exact release commit.
+**Catalogue snapshot totals.** The Leader's explicit 3 December 2026 PR #338
+amendment to [ADR013 §7.2](decisions/verification-and-evaluation.md#ct19fixtures)
+reconciles the former cross-request “same N” wording with PR #266 D-02:
+each page's count and range use that response's total, and page 2's total is no
+smaller than page 1's. Journey publication can occur between reads. Exact fixture
+order, identities, search/filter and hidden-resource oracles remain unchanged.
+Documentation and author evidence do not establish independent acceptance or
+CT20.F evidence on the exact release commit.
 
 The optional harness rejects empty, unmatched and metadata-only selections with
 exit 1 and zero substantive passes. Attach `pageerror` observation before every

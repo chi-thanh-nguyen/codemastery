@@ -5,7 +5,7 @@ import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
 import { radius, roles } from '../../app/theme/theme';
 
-type Heading = 'h2' | 'h3' | 'h4';
+type Heading = 'h1' | 'h2' | 'h3' | 'h4';
 
 export interface LoadingViewProps {
     message?: string;
@@ -51,10 +51,10 @@ export function EmptyView({ title = 'Nothing here yet', message = 'Items will ap
 export interface ErrorViewProps { title?: string; message?: string; onRetry?: () => void; retryLabel?: string; headingLevel?: Heading; action?: ReactNode }
 /** Names the problem and the recovery; never shows server diagnostics. */
 export function ErrorView({ title = 'Something went wrong', message = 'Something went wrong on our side. Try again in a moment.', onRetry, retryLabel = 'Try again', headingLevel = 'h2', action }: ErrorViewProps) {
-    return <Box sx={{ bgcolor: roles.tone.rose.tint, borderRadius: `${radius.lg}px`, p: { xs: 3, sm: 4 }, display: 'flex', gap: 2, alignItems: 'flex-start', mb: 3 }}>
+    return <Box role="alert" sx={{ bgcolor: roles.tone.rose.tint, borderRadius: `${radius.lg}px`, p: { xs: 3, sm: 4 }, display: 'flex', gap: 2, alignItems: 'flex-start', mb: 3 }}>
         <PresentationIcon name="alert-circle" sx={{ fontSize: 24, color: roles.tone.rose.strong, flexShrink: 0, mt: .25 }} />
         <Box sx={{ minWidth: 0 }}>
-            <Typography component={headingLevel} variant="h4">{title}</Typography>
+            <Typography component={headingLevel} variant={headingLevel === 'h1' ? 'h1' : 'h4'}>{title}</Typography>
             <Typography sx={{ mt: .5, overflowWrap: 'anywhere' }}>{message}</Typography>
             {(onRetry || action) && <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                 {/* Secondary: the page keeps its own primary action; the block's message carries the urgency. */}

@@ -106,7 +106,7 @@ export function LearnerPreview({ state, setState, screen, item, go }: Props) {
     </QuizIntroView>;
 
     if (screen === 'quiz') return <QuizIntroView quiz={{ ...fx.loopsQuiz, nextAttemptNumber: state.attempts.length + 1 }} back={back('Assessments', 'assessments')} onStart={() => go('quiz-attempt')}
-        note={<ContractNote>Sample quiz. In production the timer counts down to the expiry the server records when you start (Assessment contracts pending).</ContractNote>} />;
+        note={<ContractNote>Sample CT04 quiz. In production the timer counts down to the expiry the server records when you start.</ContractNote>} />;
 
     if (screen === 'quiz-attempt') return <QuizAttemptController diagnostic={item === 'diagnostic'}
         onExit={() => go(item === 'diagnostic' ? 'course' : 'assessments')}
@@ -145,7 +145,7 @@ function MyCoursesScreen({ state, setState, go }: { state: LearnerState; setStat
     const open = (course: fx.SampleMembership) => (course.id === 'c-intro' ? go('course') : notify(`${course.title} has no sample course workspace. In production the tile opens course details.`));
     return <Page>
         <PageHeader title="My courses" subtitle="Published courses you have joined. Your learning history stays here if you leave a course." />
-        <ContractNote>The live page reads and changes membership through CT22.membership. Here the tile opens the sample course workspace, which waits for CT21 and CT22 progress.</ContractNote>
+        <ContractNote>The live page reads and changes membership through CT22.membership. The Introduction to Programming tile opens a sample CT21/CT22 course workspace.</ContractNote>
         <TableToolbar count={`${visible.length} ${visible.length === 1 ? 'course' : 'courses'}`}>
             <SegmentedControl label="Membership status" value={filter} onChange={setFilter}
                 options={[{ value: 'joined', label: 'Joined' }, { value: 'active', label: 'Active' }, { value: 'completed', label: 'Completed' }, { value: 'left', label: 'Left' }, { value: 'all', label: 'All' }]} />
@@ -190,7 +190,7 @@ function LessonScreen({ state, setState, lessonId, go, ...rest }: { state: Learn
     };
     return <>
         <LessonPage courseTitle={fx.COURSE_TITLE} chapterTitle={entry.chapter.title} chapters={state.chapters} onOpenLesson={(id) => go('lesson', { item: id })} onMarkComplete={markComplete} completion={completion}
-            onDownload={() => notify('File download is pending the storage contract (CT09).')}
+            onDownload={() => notify('File download is unavailable in this sample (CT09).')}
             lesson={{ id: entry.id, title: entry.title, position: entry.position, progress: entry.progress, markers: entry.markers, blocks, materials: fx.lessonMaterials[lessonId] ?? [], skills: entry.skills ?? [],
                 video: lessonId === 'l7' ? { title: 'Loops walkthrough (external link)', url: 'https://example.com/video/loops' } : undefined }}
             discussion={<DiscussionPanel lessonTitle={entry.title} posts={lessonId === 'l7' ? state.posts : []} canReply={false}
@@ -255,7 +255,7 @@ function AssignmentScreen({ id, state, setState, back }: { id: string; state: Le
     const [upload, setUpload] = useState<UploadState>({ kind: 'idle' });
     const assignment = fx.assignments[id] ?? fx.assignments['as-trace'];
     return <AssignmentDetailPage assignment={assignment} submission={state.submissions[assignment.id]} upload={upload} back={back}
-        notice={<ContractNote>Sample upload: the file stays in your browser. Accepted file types, size limits and storage are defined by the pending file-storage contract (CT09).</ContractNote>}
+        notice={<ContractNote>Sample CT10 submission and CT09 upload: the file stays in your browser; nothing is uploaded.</ContractNote>}
         onSelectFile={(file) => { setUpload({ kind: 'uploading', fileName: file.name }); later(() => { setUpload({ kind: 'accepted', fileName: file.name, detail: 'Sample: not uploaded.' }); setState((current) => ({ ...current, submissions: { ...current.submissions, [assignment.id]: { fileName: file.name, submittedAtLabel: nowLabel } } })); }, 900); }} />;
 }
 

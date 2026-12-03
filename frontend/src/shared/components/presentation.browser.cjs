@@ -2480,6 +2480,26 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         finally { await context.close(); }
     };
     const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    const owns44pxTarget = locator => locator.evaluate(el => {
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].every(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
+    });
+    for (const width of [360, 1280]) {
+        await run(`production error announcement and small targets ${width}px`, { width, height: 844 }, width === 360 ? 'dark' : 'light', async (page, api) => {
+            api.state.restore = false;
+            api.state.fail.set('/courses', 500);
+            await open(page, '/courses');
+            const error = page.getByRole('alert'); await error.waitFor();
+            assert.equal(await error.count(), 1, 'one blocking-error announcement');
+            assert((await error.innerText()).includes("Couldn't load the catalogue"));
+            const retry = error.getByRole('button', { name: 'Try again', exact: true });
+            await retry.scrollIntoViewIfNeeded();
+            assert(await owns44pxTarget(retry), '40px retry shape owns its complete 44px hit target');
+            const signIn = page.locator('header').first().getByRole('link', { name: 'Sign in', exact: true });
+            await signIn.scrollIntoViewIfNeeded();
+            assert(await owns44pxTarget(signIn), 'small header action owns its complete 44px hit target');
+        });
+    }
     // Render the production reader, Markdown and Interaction controls with contract-shaped synthetic reads.
     // Mutation/recovery state is deliberately controlled; real transport/authorization belongs to FE08 E2E.
     const openLesson = async (page, api, { long = false } = {}) => {
@@ -2540,6 +2560,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             assert(m.left >= m.articleLeft - 0.5 && m.right <= m.articleRight + 0.5, 'code stays inside the reader');
             assert(m.scrollWidth > m.clientWidth && m.scrollLeft > 0, 'long code scrolls internally');
             const button = await reachable(copy); assert(button.visible && button.hit, `copy remains reachable: ${JSON.stringify(button)}`);
+            assert(await owns44pxTarget(copy), '40px copy shape owns its complete 44px hit target');
             await code.focus(); await page.keyboard.press('Tab'); assert(await copy.evaluate(el => el === document.activeElement), 'copy is the next keyboard stop');
             await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Code copied', exact: true }).waitFor();
             assert((await page.evaluate(() => window.__layoutCopiedText)).includes('sample'.repeat(100)), 'copy receives the complete unclipped code');
@@ -2925,6 +2946,46 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
                 }
             }
             return { ...m, focusSamples };
+        }, { restore: false });
+    }
+    for (const width of [320, 1280]) {
+        await run(`interactive skill chip targets and containment ${width}px`, { width, height: 844 }, width === 320 ? 'light' : 'dark', async (page, api) => {
+            await open(page, '/preview?screen=lesson-editor&item=l7');
+            const icon = page.locator('.MuiChip-deleteIcon').first(); await icon.waitFor();
+            const field = page.locator('.MuiAutocomplete-root').first();
+            await field.getByRole('combobox').focus();
+            await page.keyboard.press('Escape');
+            await icon.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert(await owns44pxTarget(icon), 'the entire 44px delete target belongs to the chip');
+            const utilities = field.locator('.MuiAutocomplete-endAdornment button:visible');
+            assert.equal(await utilities.count(), 2, 'clear and popup utilities are both exercised');
+            for (const utility of await utilities.all()) {
+                assert(await owns44pxTarget(utility), `${await utility.getAttribute('aria-label')} owns its entire 44px target`);
+            }
+            assert.equal(await field.locator('.MuiInputBase-root').evaluate(el => getComputedStyle(el).paddingRight), '9px', 'normal-flow utilities have no positioned-adornment padding');
+            const geometry = await icon.evaluate(el => {
+                const r = el.getBoundingClientRect(), utility = el.closest('.MuiInputBase-root').querySelector('.MuiAutocomplete-endAdornment').getBoundingClientRect();
+                return { width: r.width, height: r.height, clear: r.right <= utility.left || utility.right <= r.left || r.bottom <= utility.top || utility.bottom <= r.top,
+                    pageFits: document.documentElement.scrollWidth <= innerWidth + 1,
+                    materialsFit: [...document.querySelectorAll('main li')].every(li => li.getBoundingClientRect().right <= innerWidth + 1) };
+            });
+            assert(geometry.width >= 44 && geometry.height >= 44 && geometry.clear && geometry.pageFits && geometry.materialsFit, JSON.stringify(geometry));
+            const count = await page.locator('.MuiChip-deleteIcon').count(); await icon.click();
+            assert.equal(await page.locator('.MuiChip-deleteIcon').count(), count - 1, 'delete changes only the sample selection');
+            await field.getByRole('combobox').focus();
+            await page.keyboard.press('ArrowDown');
+            await page.getByRole('option', { selected: false }).first().click();
+            await page.keyboard.press('Escape');
+            await field.getByRole('combobox').focus();
+            const clear = field.getByRole('button', { name: 'Clear', exact: true });
+            await clear.scrollIntoViewIfNeeded();
+            const target = await clear.boundingBox();
+            await clear.click({ position: { x: target.width - .5, y: target.height / 2 } });
+            assert.equal(await field.locator('.MuiChip-root').count(), 0, 'the clear target edge clears selections instead of opening the popup');
+            assert.equal(await page.getByRole('listbox').count(), 0);
+            assert.equal(api.state.requests.length, 0, 'preview controls never call the API');
+            return geometry;
         }, { restore: false });
     }
     await browser.close();

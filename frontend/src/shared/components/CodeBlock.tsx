@@ -13,6 +13,7 @@ export function CodeBlock({ code, caption }: { code: string; caption?: string })
             <Tooltip title={copied ? 'Copied' : 'Copy code'}>
                 <ButtonBase aria-label={copied ? 'Code copied' : 'Copy code'} onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => setCopied(false)); }}
                     onBlur={() => setCopied(false)} sx={{ position: 'absolute', top: 8, right: 8, width: 40, height: 40, borderRadius: '50%', color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised },
+                        '&::after': { content: '""', position: 'absolute', inset: -2, borderRadius: 'inherit' },
                         '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.onChrome}` } }}>
                     <PresentationIcon name={copied ? 'check' : 'copy'} sx={{ fontSize: 18 }} />
                 </ButtonBase>

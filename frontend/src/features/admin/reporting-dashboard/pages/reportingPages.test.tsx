@@ -67,6 +67,37 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
         await fill('Target UUID', id); vi.mocked(listAuditLogs).mockRejectedValueOnce(new ApiError('network', 'offline')); await submit('Audit filters'); expect(host.textContent).toContain("Couldn't load audit log"); expect(input('Target UUID').value).toBe(id); expect(input('From (UTC)')).toBeTruthy();
         await press('Try again'); expect(document.activeElement?.getAttribute('aria-label')).toBe('Audit results'); expect(vi.mocked(listAuditLogs).mock.calls.at(-1)?.[0]?.targetReference).toBe(id); expect(host.textContent).toContain('Unknown user');
     });
+    it.each(['uuid', 'dates'] as const)('refocuses every invalid %s submission, preserves the draft and accepts a correction', async kind => {
+        await render('audit');
+        if (kind === 'uuid') await fill('Target UUID', 'invalid');
+        else { await fill('From (UTC)', '2026-12-04'); await fill('To (UTC, inclusive)', '2026-12-03'); }
+        const message = kind === 'uuid' ? 'Enter a valid Target UUID.' : 'From must be on or before To.';
+        for (let attempt = 0; attempt < 2; attempt++) {
+            button('Apply filters').focus(); await submit('Audit filters');
+            const summaries = host.querySelectorAll('[role="alert"]'); expect(summaries).toHaveLength(1);
+            expect(summaries[0].textContent).toContain(message); expect(document.activeElement).toBe(summaries[0]);
+            expect(input(kind === 'uuid' ? 'Target UUID' : 'From (UTC)').getAttribute('aria-describedby')).toBe(summaries[0].id);
+            expect(input(kind === 'uuid' ? 'Target UUID' : 'From (UTC)').value).toBe(kind === 'uuid' ? 'invalid' : '2026-12-04');
+            expect(listAuditLogs).toHaveBeenCalledTimes(1);
+        }
+        if (kind === 'uuid') await fill('Target UUID', id);
+        else await fill('To (UTC, inclusive)', '2026-12-04');
+        button('Apply filters').focus(); await submit('Audit filters');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(document.activeElement).toBe(button('Apply filters'));
+        expect(listAuditLogs).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(listAuditLogs).mock.calls.at(-1)?.[0]).toMatchObject(kind === 'uuid' ? { targetReference: id }
+            : { occurredFrom: '2026-12-04T00:00:00.000Z', occurredTo: '2026-12-05T00:00:00.000Z' });
+    });
+    it('clears repeated validation without retaining an error or stale filters', async () => {
+        await render('audit'); await fill('Target UUID', 'invalid');
+        button('Apply filters').focus(); await submit('Audit filters');
+        button('Apply filters').focus(); await submit('Audit filters');
+        button('Clear filters').focus(); await press('Clear filters');
+        expect(host.querySelector('[role="alert"]')).toBeNull(); expect(input('Target UUID').value).toBe('');
+        expect(input('Target UUID').hasAttribute('aria-describedby')).toBe(false);
+        expect(document.activeElement).toBe(button('Clear filters'));
+        expect(vi.mocked(listAuditLogs).mock.calls.at(-1)?.[0]).not.toHaveProperty('targetReference');
+    });
     it('selects Actors by UUID, disambiguates equal names and applies the selected user', async () => {
         const user = { userId: id, displayName: 'Same name', email: 'one@example.test', role: 'Administrator' as const, accountStatus: 'active' as const };
         vi.mocked(searchAdminUsers).mockResolvedValue({ content: [user, { ...user, userId: other, email: 'two@example.test' }], page: 0, size: 20, totalPages: 1, totalElements: 2 });

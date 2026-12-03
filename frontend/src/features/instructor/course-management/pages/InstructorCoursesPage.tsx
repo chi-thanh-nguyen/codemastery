@@ -13,7 +13,7 @@ import { PresentationIcon } from '../../../../shared/components/PresentationIcon
 import { PublicationPill } from '../components/PublishToggle';
 import type { InstructorCourseView } from '../types/courseManagementTypes';
 import { ApiError } from '../../../../shared/types/apiTypes';
-import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { useCourseCreation, useOwnedCourses } from '../hooks/useCourseEditor';
 import { errorMessage } from './QuestionBankPage';
 
@@ -71,7 +71,7 @@ export function CreateCoursePage() {
     const [description, setDescription] = useState('');
     const [prerequisites, setPrerequisites] = useState('');
     const [dirty, setDirty] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const { errors, setErrors, summaryRef } = useAuthoringValidation();
     const [alert, setAlert] = useState<{ kind: 'unknown' | 'error'; message?: string } | null>(null);
     // The pending navigation that "Leave" completes. Back, Cancel and the shell's own destinations (primary
     // navigation, the home link and account-menu links, U3) share this one confirmation; sign-out and session end
@@ -142,6 +142,7 @@ export function CreateCoursePage() {
         <Tile padding={{ xs: 3, sm: 4 }}>
             <Box component="form" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}
                 sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
+                {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then create the course again.</Alert>}
                 <TextField label="Course title" value={title} required disabled={creation.busy}
                     onChange={(event) => { setTitle(event.target.value); setDirty(true); setErrors({}); }}
                     error={!!errors.title} helperText={errors.title} />

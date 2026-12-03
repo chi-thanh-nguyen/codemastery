@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act as reactAct } from 'react';
+import { createTestActHarness } from '../../../../shared/utils/testActHarness';
+import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -109,17 +111,11 @@ const http = (status: number, message = 'The request conflicts with existing inf
     new ApiError('http', message, status, undefined, fields);
 
 let host: HTMLDivElement, root: Root, auth: AuthContextValue, skills: SkillSource, location = '';
-interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void> }
 let testActScope: TestActScope;
-function requireTestScope(scope: TestActScope) {
-    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
-}
-async function scopedAct(action: () => void | Promise<void>) {
-    const scope = testActScope; requireTestScope(scope);
-    const pending = Promise.resolve(act(action)); scope.pending.add(pending);
-    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
-}
+const { act, pause, admitTestScope, finishTestScope } = createTestActHarness(() => testActScope);
+const scopedAct = act;
 beforeEach(context => {
+    admitTestScope();
     testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
     vi.stubGlobal('ResizeObserver', class { observe() { /* jsdom */ } unobserve() { /* jsdom */ } disconnect() { /* jsdom */ } });
     vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
@@ -132,14 +128,10 @@ beforeEach(context => {
     vi.mocked(listOwnedAssignments).mockResolvedValue(assignmentPage([assignment(), assignment({ id: '00000000-0000-4000-8000-0000000000d2', title: 'Final Project', lessonId: null, publicationStatus: 'published', submissionCount: 0, gradedCount: 0 })]));
     vi.mocked(getOwnedCourse).mockResolvedValue(ownedCourseFixture());
 });
-afterEach(async () => {
-    const scope = testActScope; scope.closed = true;
-    for (const finish of [...scope.timers]) finish();
-    // Drain the old act before opening an unmount act or creating the next test's root.
-    await Promise.allSettled([...scope.pending]);
-    await act(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
+afterEach(() => finishTestScope(async () => {
+    await reactAct(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
     vi.unstubAllGlobals(); vi.resetAllMocks();
-});
+}));
 
 let navigateProbe: ReturnType<typeof useNavigate>;
 function Where() { const value = useLocation(); navigateProbe = useNavigate(); location = `${value.pathname}${value.search}`; return null; }
@@ -155,14 +147,7 @@ function AssignmentRoute({ courseContext }: { courseContext: { status: 'loading'
     const id = useParams().assignmentId!;
     return <AssignmentEditor key={id} courseId={courseId} assignmentId={id} courseContext={courseContext} />;
 }
-const flush = () => scopedAct(async () => {
-    const scope = testActScope;
-    await new Promise<void>(resolve => {
-        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
-        const timer = setTimeout(finish, 0);
-        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
-    });
-});
+const flush = () => pause(0);
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
 function find(text: string, scope: ParentNode = document) {
     const node = buttons(scope).find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text);
@@ -1124,6 +1109,34 @@ describe('U2: a failed background re-read keeps the course editor, its drafts an
 });
 
 describe('U3: Create course takes part in shell navigation', () => {
+    it('announces and focuses invalid course creation, including a repeated submit', async () => {
+        await mountApp('/teach/courses/new');
+        await click('Create course');
+        const summary = document.activeElement;
+        expect(summary?.getAttribute('role')).toBe('alert');
+        expect(summary?.textContent).toContain('Fix the highlighted fields');
+        const title = field('Course title');
+        expect(title.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a course title.');
+        title.focus();
+        await click('Create course');
+        expect(document.activeElement).toBe(summary);
+        expect(createOwnedCourse).not.toHaveBeenCalled();
+        await type('Course title', 'A valid title');
+        expect(document.body.contains(summary)).toBe(false);
+    });
+
+    it('announces invalid course Settings without dispatching a replacement', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/settings`);
+        await type('Course title', '');
+        await click('Save changes');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        expect(document.activeElement?.textContent).toContain('Fix the highlighted fields');
+        expect(field('Course title').getAttribute('aria-invalid')).toBe('true');
+        expect(updateOwnedCourse).not.toHaveBeenCalled();
+    });
+
     it('asks once on Teaching and the home link; Stay keeps the draft, Leave navigates exactly once', async () => {
         await mountApp('/teach/courses/new');
         await type('Course title', 'Draft course');
@@ -1171,6 +1184,48 @@ describe('U3: Create course takes part in shell navigation', () => {
         expect(confirmDialog('Leave without saving?')).toBeTruthy();
         await click('Leave', confirmDialog('Leave without saving?'));
         expect(location).toBe('/teach');
+    });
+});
+
+describe('PR338 authoring validation recovery', () => {
+    it('keeps question option and correctness errors visible and associated with their controls', async () => {
+        await mount(`/teach/courses/${courseId}/assessments`);
+        await click('New question');
+        await type('Question', 'Choose one', dialog());
+        await click('Save question', dialog());
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const option = field('Option 1', dialog());
+        expect(option.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(option.getAttribute('aria-describedby')!)?.textContent).toBe('Every option needs text.');
+        const correct = dialog().querySelector<HTMLInputElement>('input[type="radio"]')!;
+        expect(correct.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(correct.getAttribute('aria-describedby')!)?.textContent).toBe('Mark exactly one correct option.');
+        expect(createQuestion).not.toHaveBeenCalled();
+    });
+
+    it('focuses quiz validation and links both time controls to their error', async () => {
+        await mount(`/teach/courses/${courseId}/quizzes/new`);
+        await type('Quiz title', 'A quiz');
+        await type('Minutes', '0'); await type('Seconds', '0');
+        await click('Create quiz');
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const minutes = field('Minutes'), seconds = field('Seconds');
+        expect(minutes.getAttribute('aria-invalid')).toBe('true');
+        expect(seconds.getAttribute('aria-describedby')).toBe(minutes.getAttribute('aria-describedby'));
+        expect(document.getElementById(minutes.getAttribute('aria-describedby')!)?.textContent).toContain('time limit');
+        expect(createQuiz).not.toHaveBeenCalled();
+    });
+
+    it('announces an invalid skill name before any graph mutation', async () => {
+        vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
+        await mountApp(`/teach/courses/${courseId}/skills`);
+        await click('Add skill');
+        await act(async () => find('Add skill', document.querySelector('form')!).click()); await flush();
+        expect(document.activeElement?.getAttribute('role')).toBe('alert');
+        const input = field('Skill name');
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Enter a skill name.');
+        expect(createCourseSkill).not.toHaveBeenCalled();
     });
 });
 
@@ -2607,6 +2662,48 @@ it('FE18 test harness drains an aborted act and cancels its timer before another
     } finally { testActScope = actual; }
 });
 
+it('a failed bounded teardown quarantines the harness before cleanup and root admission', async () => {
+    const previous = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    let settle!: () => void;
+    const result = act(() => new Promise<void>(resolve => { settle = resolve; })).catch(error => error);
+    const cleanup = vi.fn(async () => {});
+    try {
+        await expect(finishTestScope(cleanup, 20)).rejects.toThrow('did not settle');
+        expect(cleanup).not.toHaveBeenCalled(); expect(admitTestScope).toThrow('previous test scope');
+        settle(); expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        await expect(finishTestScope(cleanup)).rejects.toBe(testActScope.teardownError);
+        expect(admitTestScope).toThrow('previous test scope');
+    } finally { settle(); await result; testActScope = previous; }
+});
+
+it('keeps root admission closed when suite-specific cleanup fails', async () => {
+    const original = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    const failure = new Error('Controlled unmount failure');
+    try {
+        await expect(finishTestScope(async () => { throw failure; })).rejects.toBe(failure);
+        expect(testActScope.finished).not.toBe(true);
+        expect(admitTestScope).toThrow('previous test scope');
+        await expect(finishTestScope(async () => {})).rejects.toBe(failure);
+    } finally { testActScope = original; }
+});
+
+it('the authoring harness owns direct act work as well as timed flushes', async () => {
+    const actual = testActScope, controller = new AbortController();
+    const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
+    testActScope = ending;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const result = act(async () => { await wait; }).catch(error => error);
+    try {
+        expect(ending.pending.size).toBe(1);
+        controller.abort(); release();
+        expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        expect(ending.pending.size).toBe(0);
+    } finally { release(); await result; testActScope = actual; }
+});
+
 
 describe('FE18 mapping reconciliation ownership', () => {
     it.each(['confirmed', 'unknown'] as const)('keeps the row status through a deferred graph GET after a %s mutation', async outcome => {
@@ -2682,6 +2779,8 @@ it('FE18 retained graph sequence reports acknowledged steps and a later refusal 
 
 
 const graphNoticeDestinations = ['Content', 'Assessments', 'Q&A', 'Settings', 'Lesson mapping', 'Adaptive mode', 'Lesson editor', 'Quiz editor', 'Assignment editor'] as const;
+// The two full editor journeys measured >5s under concurrent verification. Keep every
+// assertion and the default budget elsewhere; these destinations get a local 15s budget.
 describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolation on %s', destination => {
     it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
         const made = { id: arrays.id, name: 'Retained arrays', description: null };
@@ -2770,7 +2869,7 @@ describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolati
         await click('Content'); await click('Skills');
         expect(text()).not.toContain('Saved: the skill Retained arrays');
         expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
-    });
+    }, destination === 'Lesson editor' || destination === 'Assignment editor' ? 15000 : 5000);
 });
 
 

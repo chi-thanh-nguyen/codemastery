@@ -110,7 +110,7 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement }: {
     }
 
     if (errorMessage || !course || !progress || !resume) {
-        return <Page><ErrorView title="Couldn't load course" message={errorMessage ?? 'Please try again.'} onRetry={refresh} /></Page>;
+        return <Page><ErrorView headingLevel="h1" title="Couldn't load course" message={errorMessage ?? 'Please try again.'} onRetry={refresh} /></Page>;
     }
 
     const progressByLesson = new Map(progress.lessons.map((l) => [l.lessonId.toLowerCase(), l]));
