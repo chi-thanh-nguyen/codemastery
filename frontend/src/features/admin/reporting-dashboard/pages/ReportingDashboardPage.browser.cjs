@@ -104,6 +104,38 @@ module.exports = async function ({ playwright, engine, baseUrl, out }) {
                 assert.equal(x.state.requests.filter(req => req.pathname === '/api/admin/metrics/courses').length, before);
             } finally { await x.context.close(); }
         });
+        for (const kind of ['uuid', 'dates']) await check(`Repeated invalid ${kind} submissions focus one summary and preserve correction`, async () => {
+            const width = kind === 'uuid' ? 360 : 1280;
+            const x = await open('/admin/audit', width, width === 360 ? 'dark' : 'light');
+            try {
+                await ready(x.page, '/admin/audit');
+                const field = x.page.getByLabel(kind === 'uuid' ? 'Target UUID' : 'From (UTC)', { exact: true });
+                await field.fill(kind === 'uuid' ? 'invalid' : '2026-12-04');
+                if (kind === 'dates') await x.page.getByLabel('To (UTC, inclusive)', { exact: true }).fill('2026-12-03');
+                const reads = () => x.state.requests.filter(req => req.pathname === '/api/admin/audit-logs').length;
+                const before = reads(), apply = x.page.getByRole('button', { name: 'Apply filters', exact: true });
+                const message = kind === 'uuid' ? 'Enter a valid Target UUID.' : 'From must be on or before To.';
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    await apply.focus(); await x.page.keyboard.press('Enter');
+                    const summary = x.page.getByRole('alert'); await summary.getByText(message, { exact: true }).waitFor();
+                    assert.equal(await summary.count(), 1); assert.equal(reads(), before, 'invalid filters issue no read');
+                    assert.equal(await field.inputValue(), kind === 'uuid' ? 'invalid' : '2026-12-04');
+                    assert.equal(await field.getAttribute('aria-describedby'), await summary.getAttribute('id'));
+                    if (attempt === 1) await x.page.screenshot({ path: path.join(dir, `repeated-validation-${kind}-${width}.png`) });
+                    assert(await summary.evaluate(el => el === document.activeElement), 'every failed submit focuses the summary');
+                }
+                if (kind === 'uuid') await field.fill(id(3));
+                // Keep the corrected range around the synthetic row's 3 December timestamp.
+                else await field.fill('2026-12-03');
+                const corrected = x.page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/audit-logs');
+                await apply.focus(); await x.page.keyboard.press('Enter'); assert.equal((await corrected).status(), 200);
+                assert.equal(await x.page.getByRole('alert').count(), 0); assert(await apply.evaluate(el => el === document.activeElement));
+                const cleared = x.page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/audit-logs');
+                const clear = x.page.getByRole('button', { name: 'Clear filters', exact: true }); await clear.click(); await cleared;
+                assert.equal(await field.inputValue(), ''); assert.equal(await field.getAttribute('aria-describedby'), null);
+                assert.equal(await x.page.getByRole('alert').count(), 0);
+            } finally { await x.context.close(); }
+        });
         await check('All audit filters, same-day UTC boundaries, Actor identity, retry and pagination', async () => {
             const x = await open('/admin/audit');
             try {

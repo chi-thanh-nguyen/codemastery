@@ -31,6 +31,18 @@ import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPa
 
 export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learners' | 'qa' | 'settings';
 
+/** A refused/uncertain write can disable the dialog's invoker; keep keyboard recovery reachable. */
+export function focusCourseRecovery() {
+    const recovery = document.querySelector<HTMLButtonElement>('main [data-course-recovery] button:not(:disabled)');
+    if (!recovery) return;
+    // Modal restoration and aria-hidden cleanup finish after its exit callback.
+    requestAnimationFrame(() => {
+        if (!recovery.isConnected || recovery.disabled || recovery.closest('[aria-hidden="true"]')) return;
+        const active = document.activeElement;
+        if (active === document.body || active?.matches('main h1')) recovery.focus();
+    });
+}
+
 /**
  * A re-read of the course tree failed with an unknown outcome while an earlier copy is on screen (U2). The copy and
  * every open draft stay; this alert says the copy may be out of date and offers one deliberate re-read. Refusals
@@ -38,15 +50,15 @@ export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learner
  */
 export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | null; error: unknown; reload: () => void } | undefined }) {
     const ctx = useCourseEditorContext();
-    if (ctx?.mutationPending) return <Alert severity="info" sx={{ mb: 2.5 }}
+    if (ctx?.mutationPending) return <Alert data-course-recovery severity="info" sx={{ mb: 2.5 }}
         action={<Button onClick={ctx.cancelMutation}>Stop waiting</Button>}>
         A sent change is still pending. It will be checked when the request settles. Stopping does not undo it.
     </Alert>;
-    if (course?.data && course.error && !courseRefused(course.error)) return <Alert severity="warning" sx={{ mb: 2.5 }}
+    if (course?.data && course.error && !courseRefused(course.error)) return <Alert data-course-recovery severity="warning" sx={{ mb: 2.5 }}
         action={<Button size="small" variant="text" onClick={course.reload}>Try again</Button>}>
         We couldn&apos;t load this course. The last loaded version is shown.
     </Alert>;
-    if (ctx?.mutationUncertain) return <Alert severity="warning" sx={{ mb: 2.5 }}
+    if (ctx?.mutationUncertain) return <Alert data-course-recovery severity="warning" sx={{ mb: 2.5 }}
         action={<Button onClick={() => { ctx.course.reload(); ctx.skillGraph.reload(); }}>Inspect current state</Button>}>
         A change had an unknown outcome. Review the current lesson, materials and skills before another explicit attempt.
         A resource read cannot prove that an unobserved server operation has stopped. Nothing is replayed automatically.
@@ -202,11 +214,13 @@ export function CourseContentTab() {
     const data = course.data!;
     const [chapterModal, setChapterModal] = useState(false);
     const [chapterTitle, setChapterTitle] = useState('');
-    const [chapterError, setChapterError] = useState<string | null>(null);
+    const { errors: chapterErrors, setErrors: setChapterErrors, summaryRef: chapterSummary } = useAuthoringValidation();
+    const [chapterFailure, setChapterFailure] = useState<string | null>(null);
     const [lessonModal, setLessonModal] = useState<string | null>(null);
     const [lessonTitle, setLessonTitle] = useState('');
     const [lessonContent, setLessonContent] = useState('');
-    const [lessonError, setLessonError] = useState<string | null>(null);
+    const { errors: lessonErrors, setErrors: setLessonErrors, summaryRef: lessonSummary } = useAuthoringValidation();
+    const [lessonFailure, setLessonFailure] = useState<string | null>(null);
     const [statusLine, setStatusLine] = useState('');
     const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
@@ -220,8 +234,8 @@ export function CourseContentTab() {
     }, [skillGraph.graph]);
 
     async function addChapter() {
-        if (!/\S/.test(chapterTitle)) { setChapterError('Enter a chapter title.'); return; }
-        setChapterError(null); setErrorAlert(null);
+        if (!/\S/.test(chapterTitle)) { setChapterErrors({ title: 'Enter a chapter title.' }); return; }
+        setChapterErrors({}); setChapterFailure(null); setErrorAlert(null);
         try {
             if (editingChapter) await ops.updateChapter(editingChapter, chapterTitle.trim());
             else await ops.createChapter(chapterTitle.trim());
@@ -229,15 +243,15 @@ export function CourseContentTab() {
             setStatusLine(editingChapter ? 'Chapter saved.' : 'Chapter added.');
         } catch (error) {
             if (isCancelled(error)) return;
-            setErrorAlert(outcomeUnknown(error) ? 'The change could not be confirmed. Check the refreshed course before trying again.' : errorMessage(error));
+            setChapterFailure(outcomeUnknown(error) ? 'The change could not be confirmed. Cancel to inspect the current course before trying again.' : errorMessage(error));
             if (courseRefused(error)) course.reload();
         }
     }
 
     async function addLesson() {
         if (!lessonModal) return;
-        if (!/\S/.test(lessonTitle)) { setLessonError('Enter a lesson title.'); return; }
-        setLessonError(null); setErrorAlert(null);
+        if (!/\S/.test(lessonTitle)) { setLessonErrors({ title: 'Enter a lesson title.' }); return; }
+        setLessonErrors({}); setLessonFailure(null); setErrorAlert(null);
         try {
             await ops.createLesson(lessonModal, {
                 title: lessonTitle.trim(),
@@ -247,7 +261,7 @@ export function CourseContentTab() {
             setStatusLine('Lesson added.');
         } catch (error) {
             if (isCancelled(error)) return;
-            setErrorAlert(outcomeUnknown(error) ? 'The change could not be confirmed. Check the refreshed course before trying again.' : errorMessage(error));
+            setLessonFailure(outcomeUnknown(error) ? 'The change could not be confirmed. Cancel to inspect the current course before trying again.' : errorMessage(error));
             if (courseRefused(error)) course.reload();
         }
     }
@@ -296,7 +310,7 @@ export function CourseContentTab() {
     return <Box sx={{ display: 'grid', gap: 3 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Typography component="h2" variant="h2">Content</Typography>
-            <Button variant="outlined" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterError(null); setChapterModal(true); }}
+            <Button variant="outlined" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}
                 disabled={locked} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>
         </Box>
         {errorAlert && <Alert severity="error">{errorAlert}</Alert>}
@@ -305,15 +319,15 @@ export function CourseContentTab() {
         {data.chapters.length === 0
             ? <EmptyView icon="book" headingLevel="h3" title="No chapters yet"
                 message="Add chapters and lessons to structure your course."
-                action={<Button variant="contained" onClick={() => setChapterModal(true)} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
+                action={<Button variant="contained" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
             : data.chapters.map((chapter, chapterIndex) => <Box component="section" key={chapter.id} aria-labelledby={`chapter-${chapter.id}`} sx={{ display: 'grid', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
                     <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3">Chapter {chapter.position}: {chapter.title}</Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Button disabled={locked} onClick={() => { setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterError(null); setChapterModal(true); }}>Edit chapter</Button>
+                    <Button disabled={locked} onClick={() => { setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}>Edit chapter</Button>
                     <CircleAction label={`Move ${chapter.title} up`} icon="move-up" variant="plain" disabled={locked || chapterIndex === 0} onClick={() => void moveChapter(chapter.id, -1)} />
                     <CircleAction label={`Move ${chapter.title} down`} icon="move-down" variant="plain" disabled={locked || chapterIndex === data.chapters.length - 1} onClick={() => void moveChapter(chapter.id, 1)} />
-                    <Button variant="text" disabled={locked} onClick={() => { setLessonTitle(''); setLessonContent(''); setLessonError(null); setLessonModal(chapter.id); }}
+                    <Button variant="text" disabled={locked} onClick={() => { setLessonTitle(''); setLessonContent(''); setLessonErrors({}); setLessonFailure(null); setLessonModal(chapter.id); }}
                         startIcon={<PresentationIcon name="plus" />}>Add lesson</Button></Box>
                 </Box>
                 {chapter.lessons.length === 0
@@ -352,30 +366,34 @@ export function CourseContentTab() {
                         })}
                     </Box>}
             </Box>)}
-        <Dialog open={chapterModal} onClose={() => { if (!locked) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
+        <Dialog open={chapterModal} slotProps={{ transition: { onExited: focusCourseRecovery } }} onClose={() => { if (!ops.pending) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
             <DialogTitle id="add-chapter-title">{editingChapter ? 'Edit chapter' : 'Add chapter'}</DialogTitle>
-            <DialogContent>
+            <DialogContent sx={{ display: 'grid', gap: 2 }}>
+                {chapterFailure && <Alert severity="error">{chapterFailure}</Alert>}
+                {Object.keys(chapterErrors).length > 0 && <Alert ref={chapterSummary} tabIndex={-1} severity="error">Fix the highlighted field, then save the chapter again.</Alert>}
                 <TextField autoFocus fullWidth label="Chapter title" value={chapterTitle} sx={{ mt: 1 }} disabled={locked}
-                    onChange={(event) => { setChapterTitle(event.target.value); setChapterError(null); }}
-                    error={!!chapterError} helperText={chapterError} required />
+                    onChange={(event) => { setChapterTitle(event.target.value); setChapterErrors({}); setChapterFailure(null); }}
+                    error={!!chapterErrors.title} helperText={chapterErrors.title} required />
             </DialogContent>
             <DialogActions>
-                <Button variant="outlined" onClick={() => setChapterModal(false)} disabled={locked}>Cancel</Button>
+                <Button variant="outlined" onClick={() => setChapterModal(false)} disabled={ops.pending}>Cancel</Button>
                 <Button variant="contained" onClick={() => void addChapter()} disabled={locked}>{editingChapter ? 'Save chapter' : 'Add chapter'}</Button>
             </DialogActions>
         </Dialog>
-        <Dialog open={lessonModal !== null} onClose={() => { if (!locked) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
+        <Dialog open={lessonModal !== null} slotProps={{ transition: { onExited: focusCourseRecovery } }} onClose={() => { if (!ops.pending) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
             <DialogTitle id="add-lesson-title">Add lesson</DialogTitle>
             <DialogContent sx={{ display: 'grid', gap: 2 }}>
+                {lessonFailure && <Alert severity="error">{lessonFailure}</Alert>}
+                {Object.keys(lessonErrors).length > 0 && <Alert ref={lessonSummary} tabIndex={-1} severity="error">Fix the highlighted field, then add the lesson again.</Alert>}
                 <TextField autoFocus fullWidth label="Lesson title" value={lessonTitle} sx={{ mt: 1 }} disabled={locked}
-                    onChange={(event) => { setLessonTitle(event.target.value); setLessonError(null); }}
-                    error={!!lessonError} helperText={lessonError} required />
+                    onChange={(event) => { setLessonTitle(event.target.value); setLessonErrors({}); setLessonFailure(null); }}
+                    error={!!lessonErrors.title} helperText={lessonErrors.title} required />
                 <TextField fullWidth multiline minRows={4} label="Content (optional)" value={lessonContent} disabled={locked}
                     onChange={(event) => setLessonContent(event.target.value)}
                     helperText="Markdown text. The new lesson stays hidden until you publish it." />
             </DialogContent>
             <DialogActions>
-                <Button variant="outlined" onClick={() => setLessonModal(null)} disabled={locked}>Cancel</Button>
+                <Button variant="outlined" onClick={() => setLessonModal(null)} disabled={ops.pending}>Cancel</Button>
                 <Button variant="contained" onClick={() => void addLesson()} disabled={locked}>Add lesson</Button>
             </DialogActions>
         </Dialog>

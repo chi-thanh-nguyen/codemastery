@@ -2952,9 +2952,18 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
         await run(`interactive skill chip targets and containment ${width}px`, { width, height: 844 }, width === 320 ? 'light' : 'dark', async (page, api) => {
             await open(page, '/preview?screen=lesson-editor&item=l7');
             const icon = page.locator('.MuiChip-deleteIcon').first(); await icon.waitFor();
+            const field = page.locator('.MuiAutocomplete-root').first();
+            await field.getByRole('combobox').focus();
+            await page.keyboard.press('Escape');
             await icon.evaluate(el => el.scrollIntoView({ block: 'center' }));
             await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
             assert(await owns44pxTarget(icon), 'the entire 44px delete target belongs to the chip');
+            const utilities = field.locator('.MuiAutocomplete-endAdornment button:visible');
+            assert.equal(await utilities.count(), 2, 'clear and popup utilities are both exercised');
+            for (const utility of await utilities.all()) {
+                assert(await owns44pxTarget(utility), `${await utility.getAttribute('aria-label')} owns its entire 44px target`);
+            }
+            assert.equal(await field.locator('.MuiInputBase-root').evaluate(el => getComputedStyle(el).paddingRight), '9px', 'normal-flow utilities have no positioned-adornment padding');
             const geometry = await icon.evaluate(el => {
                 const r = el.getBoundingClientRect(), utility = el.closest('.MuiInputBase-root').querySelector('.MuiAutocomplete-endAdornment').getBoundingClientRect();
                 return { width: r.width, height: r.height, clear: r.right <= utility.left || utility.right <= r.left || r.bottom <= utility.top || utility.bottom <= r.top,
@@ -2964,6 +2973,17 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             assert(geometry.width >= 44 && geometry.height >= 44 && geometry.clear && geometry.pageFits && geometry.materialsFit, JSON.stringify(geometry));
             const count = await page.locator('.MuiChip-deleteIcon').count(); await icon.click();
             assert.equal(await page.locator('.MuiChip-deleteIcon').count(), count - 1, 'delete changes only the sample selection');
+            await field.getByRole('combobox').focus();
+            await page.keyboard.press('ArrowDown');
+            await page.getByRole('option', { selected: false }).first().click();
+            await page.keyboard.press('Escape');
+            await field.getByRole('combobox').focus();
+            const clear = field.getByRole('button', { name: 'Clear', exact: true });
+            await clear.scrollIntoViewIfNeeded();
+            const target = await clear.boundingBox();
+            await clear.click({ position: { x: target.width - .5, y: target.height / 2 } });
+            assert.equal(await field.locator('.MuiChip-root').count(), 0, 'the clear target edge clears selections instead of opening the popup');
+            assert.equal(await page.getByRole('listbox').count(), 0);
             assert.equal(api.state.requests.length, 0, 'preview controls never call the API');
             return geometry;
         }, { restore: false });

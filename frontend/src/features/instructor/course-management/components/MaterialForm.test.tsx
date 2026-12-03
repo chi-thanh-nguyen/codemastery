@@ -10,13 +10,37 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root, host: HTMLDivElement;
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-async function mount() { await act(async () => root.render(<MaterialEditorForm kind="file" locked={false} uploading={false} message={null} fields={{}} onSubmit={vi.fn()} onCancel={vi.fn()} onCancelUpload={vi.fn()} onDirty={vi.fn()} />)); }
+async function mount() { await act(async () => root.render(<MaterialEditorForm kind="file" locked={false} pending={false} uploading={false} message={null} fields={{}} onSubmit={vi.fn()} onCancel={vi.fn()} onCancelUpload={vi.fn()} onDirty={vi.fn()} />)); }
 const dialog = () => document.querySelector('[role="dialog"]')!;
 const choose = () => [...dialog().querySelectorAll('button')].find(n => n.textContent === 'Choose a file')!;
 async function select(file: File) { await act(async () => { const input = dialog().querySelector<HTMLInputElement>('input[type="file"]')!; Object.defineProperty(input, 'files', { configurable: true, value: [file] }); input.dispatchEvent(new Event('change', { bubbles: true })); }); }
 const description = (node: Element) => node.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent).join(' ');
 
 describe('production PDF material validation', () => {
+    it('associates standalone submission rejections and replaces stale feedback after a multi-file selection', async () => {
+        const onSelect = vi.fn();
+        await act(async () => root.render(<FileUploadField label="Submit file" requirements="PDF or ZIP file" state={{ kind: 'rejected', message: 'Choose a non-empty PDF or ZIP file.' }} onSelect={onSelect} />));
+        const input = host.querySelector<HTMLInputElement>('input[type="file"]')!, button = host.querySelector('button')!;
+        for (const control of [button, input]) {
+            expect(control.getAttribute('aria-invalid')).toBe('true');
+            expect(description(control)).toContain('Choose a non-empty PDF or ZIP file.');
+        }
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const previous = host.querySelector('[role="status"]')!.firstElementChild;
+            await act(async () => { Object.defineProperty(input, 'files', { configurable: true, value: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] }); input.dispatchEvent(new Event('change', { bubbles: true })); });
+            expect(host.querySelector('[role="status"]')?.textContent).toBe('Choose one file at a time.');
+            expect(description(button)).toContain('Choose one file at a time.');
+            expect(host.querySelector('[role="status"]')!.firstElementChild).not.toBe(previous);
+        }
+        expect(onSelect).not.toHaveBeenCalled();
+        await act(async () => { Object.defineProperty(input, 'files', { configurable: true, value: [new File(['pdf'], 'valid.pdf')] }); input.dispatchEvent(new Event('change', { bubbles: true })); });
+        expect(onSelect).toHaveBeenCalledOnce();
+        await act(async () => root.render(<FileUploadField label="Submit file" requirements="PDF or ZIP file" state={{ kind: 'accepted', fileName: 'valid.pdf' }} onSelect={onSelect} />));
+        expect(button.hasAttribute('aria-invalid')).toBe(false);
+        expect(description(button)).toBe('PDF or ZIP file');
+        expect(host.textContent).not.toContain('Choose one file at a time.');
+        expect(host.querySelectorAll('[role="alert"]')).toHaveLength(0);
+    });
     it('announces one focused summary and links non-live empty-file feedback to both selection controls', async () => {
         await mount(); await select(new File([], 'empty.pdf', { type: 'application/pdf' }));
         const summary = dialog().querySelector('[role="alert"]')!;

@@ -712,9 +712,12 @@ export const appTheme = createTheme({
         // Multi-select chips and 44px utilities share normal flow, so neither intercepts the other.
         MuiAutocomplete: { styleOverrides: {
             root: {
-                '&.MuiAutocomplete-hasPopupIcon .MuiOutlinedInput-root, &.MuiAutocomplete-hasClearIcon .MuiOutlinedInput-root': { paddingRight: 9 },
+                '&.MuiAutocomplete-hasPopupIcon .MuiOutlinedInput-root, &.MuiAutocomplete-hasClearIcon .MuiOutlinedInput-root, &.MuiAutocomplete-hasPopupIcon.MuiAutocomplete-hasClearIcon .MuiOutlinedInput-root': { paddingRight: 9 },
+                // Both buttons already own 44px; MUI's negative margins and the shared hit
+                // extension must not reach into the adjacent utility's target.
+                '& .MuiAutocomplete-endAdornment .MuiIconButton-root': { marginRight: 0, '&::after': { content: 'none' } },
             },
-            endAdornment: { position: 'static', transform: 'none', display: 'flex', marginLeft: 'auto' },
+            endAdornment: { position: 'static', transform: 'none', display: 'flex', gap: 2, marginLeft: 'auto' },
             clearIndicator: { marginRight: 0 },
             popupIndicator: { marginRight: 0 },
         } },

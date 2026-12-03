@@ -7,7 +7,7 @@ import { FileDownloadButton } from '../../../../shared/components/FileUploadFiel
 import { MaterialEditorForm, youtubeEmbedAddress } from '../components/MaterialForm';
 import type { MaterialEditRequest } from '../components/MaterialForm';
 import { PublicationPill } from '../components/PublishToggle';
-import { CourseRefreshAlert } from './CourseEditorPage';
+import { CourseRefreshAlert, focusCourseRecovery } from './CourseEditorPage';
 import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPage';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringOperation, useAuthoringValidation } from '../hooks/useAssessmentEditor';
@@ -119,6 +119,13 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const titleInput = useRef<HTMLInputElement>(null);
     const [refusal, setRefusal] = useState<number | null>(null);
     const [material, setMaterial] = useState<{ kind: OwnedMaterialType; initial?: OwnedMaterial; replaceFile?: boolean } | null>(null);
+    const recoveryAfterMaterial = useRef(false);
+    useEffect(() => {
+        if (!material && recoveryAfterMaterial.current) {
+            recoveryAfterMaterial.current = false;
+            focusCourseRecovery();
+        }
+    }, [material]);
     const [materialDirty, setMaterialDirty] = useState(false), [uploading, setUploading] = useState(false);
     const [confirmation, setConfirmation] = useState<{ title: string; message: string; action: () => void } | null>(null);
     const [leave, setLeave] = useState<{ go: () => void } | null>(null);
@@ -276,8 +283,8 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
             <Typography role="status" sx={{ flex: '1 1 120px', color: 'text.secondary' }}>{ops.pending ? uploading ? 'Uploading…' : 'Saving…' : dirty ? 'Unsaved changes' : notice || 'All changes saved'}</Typography>
             <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
         </Box>
-        {material && <MaterialEditorForm {...material} locked={locked} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
-            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { setMaterial(null); setMaterialDirty(false); }} />}
+        {material && <MaterialEditorForm {...material} locked={locked} pending={ops.pending} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
+            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { recoveryAfterMaterial.current = locked; setMaterial(null); setMaterialDirty(false); }} />}
         <ConfirmDialog open={confirmation !== null} title={confirmation?.title ?? ''} message={confirmation?.message ?? ''} confirmLabel={confirmation?.title.replace('?', '') ?? 'Confirm'} onCancel={() => setConfirmation(null)} onConfirm={() => { const action = confirmation!.action; setConfirmation(null); action(); }} />
         <ConfirmDialog open={leave !== null} title="Leave without saving?" message="Your unsaved changes will be lost. An upload already sent may still complete." confirmLabel="Leave" cancelLabel="Keep editing" isDestructive onCancel={() => setLeave(null)} onConfirm={() => { const go = leave!.go; setLeave(null); go(); }} />
     </Page>;

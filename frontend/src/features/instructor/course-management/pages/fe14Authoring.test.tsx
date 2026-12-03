@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act as reactAct } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, useNavigate } from 'react-router';
@@ -28,8 +28,26 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const c = '00000000-0000-4000-8000-000000000001', l = '00000000-0000-4000-8000-000000000002', ch = '00000000-0000-4000-8000-000000000003', m = '00000000-0000-4000-8000-000000000004', skill = '00000000-0000-4000-8000-000000000005';
 const initial = (): OwnedCourse => ({ id: c, title: 'Course', description: 'Description', prerequisiteDescription: null, publicationStatus: 'hidden', chapters: [{ id: ch, title: 'Chapter', position: 1, lessons: [{ id: l, chapterId: ch, title: 'Lesson', contentMarkdown: '# Content', position: 1, publicationStatus: 'hidden', materials: [] }] }] });
 let course: OwnedCourse, root: Root, host: HTMLDivElement, auth: AuthContextValue;
+interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void> }
+let testActScope: TestActScope;
+function requireTestScope(scope: TestActScope) {
+    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
+}
+async function act(action: () => unknown | Promise<unknown>) {
+    const scope = testActScope; requireTestScope(scope);
+    const pending = Promise.resolve(reactAct(action)); scope.pending.add(pending);
+    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
+}
+const pause = (milliseconds: number) => act(async () => {
+    const scope = testActScope;
+    await new Promise<void>(resolve => {
+        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
+        const timer = setTimeout(finish, milliseconds);
+        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
+    });
+});
 const lesson = () => course.chapters[0].lessons[0];
-const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const flush = () => pause(0);
 const controls = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
 function button(text: string, scope: ParentNode = document) { const found = controls(scope).find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text); if (!found) throw new Error(`Missing ${text} in ${controls(scope).map(x => x.textContent).join('|')}`); return found as HTMLButtonElement; }
 const click = async (text: string, scope: ParentNode = document) => { await act(async () => button(text, scope).click()); await flush(); };
@@ -39,7 +57,8 @@ async function type(label: string, value: string, scope: ParentNode = document) 
 function HistoryProbe() { const navigate = useNavigate(); return <><button onClick={() => navigate(-1)}>Native back probe</button><button onClick={() => navigate(1)}>Native forward probe</button></>; }
 async function mount(path = `/teach/courses/${c}/lessons/${l}`) { await act(async () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${c}`, path]}><HistoryProbe /><AuthContext.Provider value={auth}><AppRouter /></AuthContext.Provider></MemoryRouter>)); await flush(); }
 const text = () => document.body.textContent ?? '';
-beforeEach(() => {
+beforeEach(context => {
+    testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
     vi.resetAllMocks(); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} }); vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
     host = document.createElement('div'); document.body.append(host); root = createRoot(host); course = initial();
     auth = { user: { id: skill, displayName: 'Instructor', role: 'Instructor' }, generation: 1, isAuthenticated: true, restoring: false, isCurrent: n => n === 1, login: vi.fn(), register: vi.fn(), logout: vi.fn(), rememberProfile: vi.fn(), startPath: '/teach', consumeReturn: () => '/teach' };
@@ -49,8 +68,99 @@ beforeEach(() => {
     vi.mocked(notifications.countUnreadNotifications).mockResolvedValue({ unreadCount: 2 });
     vi.mocked(notifications.listMyNotifications).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => {
+    const scope = testActScope; scope.closed = true;
+    for (const finish of [...scope.timers]) finish();
+    // A timed-out act must settle before the next test creates another root.
+    await Promise.allSettled([...scope.pending]);
+    await reactAct(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
+});
 describe('FE14 production authoring and reconciliation', () => {
+    it.each(['Add chapter', 'Edit chapter', 'Add lesson'] as const)('announces repeated %s validation inside its dialog and preserves optional content', async action => {
+        await mount(`/teach/courses/${c}`);
+        await click(action);
+        const scope = modal(), titleLabel = action === 'Add lesson' ? 'Lesson title' : 'Chapter title';
+        const saveLabel = action === 'Edit chapter' ? 'Save chapter' : action;
+        await type(titleLabel, '', scope);
+        if (action === 'Add lesson') await type('Content (optional)', 'Unsaved lesson content', scope);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await act(async () => button(saveLabel, scope).focus());
+            await click(saveLabel, scope);
+            expect(scope.querySelectorAll('[role="alert"]')).toHaveLength(1);
+            expect(document.activeElement).toBe(scope.querySelector('[role="alert"]'));
+            const input = field(titleLabel, scope);
+            expect(input.getAttribute('aria-invalid')).toBe('true');
+            expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe(`Enter a ${action === 'Add lesson' ? 'lesson' : 'chapter'} title.`);
+        }
+        expect(api.createCourseChapter).not.toHaveBeenCalled();
+        expect(api.updateCourseChapter).not.toHaveBeenCalled();
+        expect(api.createCourseLesson).not.toHaveBeenCalled();
+        await type(titleLabel, 'Corrected title', scope);
+        expect(scope.querySelector('[role="alert"]')).toBeNull();
+        if (action === 'Add lesson') expect(field('Content (optional)', scope).value).toBe('Unsaved lesson content');
+        await click('Cancel', scope);
+        await pause(300); // Default MUI dialog exit.
+        expect(document.querySelector(`[role="dialog"][aria-labelledby="add-${action === 'Add lesson' ? 'lesson' : 'chapter'}-title"]`)).toBeNull();
+    }, 15000); // Measured beyond 5s with concurrent repository verification; no global timeout change.
+    it.each(['chapter', 'lesson'] as const)('keeps %s mutation failures accessible inside the open dialog, then saves only on a new deliberate submit', async kind => {
+        const operation = kind === 'chapter' ? vi.mocked(api.createCourseChapter) : vi.mocked(api.createCourseLesson);
+        operation.mockRejectedValueOnce(new ApiError('http', 'Please check your input.', 400));
+        await mount(`/teach/courses/${c}`); await click(`Add ${kind}`);
+        const scope = modal(), titleLabel = kind === 'chapter' ? 'Chapter title' : 'Lesson title';
+        await type(titleLabel, 'Preserved draft', scope);
+        if (kind === 'lesson') await type('Content (optional)', 'Preserved content', scope);
+        await click(`Add ${kind}`, scope);
+        expect(scope.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(scope.querySelector('[role="alert"]')?.textContent).toBe('Please check your input.');
+        expect(field(titleLabel, scope).value).toBe('Preserved draft');
+        expect(operation).toHaveBeenCalledTimes(1);
+        if (kind === 'lesson') expect(field('Content (optional)', scope).value).toBe('Preserved content');
+        await click(`Add ${kind}`, scope);
+        expect(operation).toHaveBeenCalledTimes(2);
+        await pause(300); // Default MUI dialog exit.
+        expect(document.querySelector(`[role="dialog"][aria-labelledby="add-${kind}-title"]`)).toBeNull();
+    });
+    it('allows leaving the material dialog after an unknown write and failed recovery while its writes remain locked', async () => {
+        vi.mocked(api.createRelationalMaterial).mockRejectedValueOnce(new ApiError('network', 'offline'));
+        vi.mocked(api.getOwnedCourse).mockResolvedValueOnce(structuredClone(course)).mockRejectedValue(new ApiError('http', 'Unavailable', 503));
+        await mount(); await click('Add text');
+        const scope = modal();
+        await type('Title', 'Preserved material', scope); await type('Text (Markdown)', 'Preserved material body', scope);
+        await click('Add material', scope);
+        expect(api.createRelationalMaterial).toHaveBeenCalledTimes(1);
+        expect(api.getOwnedCourse).toHaveBeenCalledTimes(2);
+        expect(button('Add material', scope).disabled).toBe(true);
+        expect(field('Title', scope).value).toBe('Preserved material');
+        expect(field('Text (Markdown)', scope).value).toBe('Preserved material body');
+        expect(button('Cancel', scope).disabled).toBe(false);
+        await click('Cancel', scope);
+        await pause(300);
+        expect(document.querySelector('[role="dialog"][aria-labelledby="production-material-title"]')).toBeNull();
+        expect(button('Try again').disabled).toBe(false);
+        await pause(32); // Recovery focus follows Modal's exit/restoration frame.
+        expect(document.activeElement).toBe(button('Try again'));
+        expect(api.createRelationalMaterial).toHaveBeenCalledTimes(1);
+    }, 15000); // Includes the unknown-write and failed mandatory-read lifecycle.
+    it.each(['chapter', 'lesson'] as const)('allows leaving the %s dialog after an unknown mutation and failed recovery without unlocking writes', async kind => {
+        const operation = kind === 'chapter' ? vi.mocked(api.createCourseChapter) : vi.mocked(api.createCourseLesson);
+        operation.mockRejectedValueOnce(new ApiError('network', 'offline'));
+        vi.mocked(api.getOwnedCourse).mockResolvedValueOnce(structuredClone(course)).mockRejectedValue(new ApiError('http', 'Unavailable', 503));
+        await mount(`/teach/courses/${c}`); await click(`Add ${kind}`);
+        const scope = modal(), titleLabel = kind === 'chapter' ? 'Chapter title' : 'Lesson title';
+        await type(titleLabel, 'Preserved draft', scope); await click(`Add ${kind}`, scope);
+        expect(operation).toHaveBeenCalledTimes(1);
+        expect(api.getOwnedCourse).toHaveBeenCalledTimes(2);
+        expect(button(`Add ${kind}`, scope).disabled).toBe(true);
+        expect(scope.querySelector('[role="alert"]')?.textContent).toContain('Cancel to inspect the current course');
+        expect(button('Cancel', scope).disabled).toBe(false);
+        await click('Cancel', scope);
+        await pause(300);
+        expect(document.querySelector(`[role="dialog"][aria-labelledby="add-${kind}-title"]`)).toBeNull();
+        expect(button('Try again').disabled).toBe(false);
+        await pause(32); // Recovery focus follows Modal's exit/restoration frame.
+        expect(document.activeElement).toBe(button('Try again'));
+        expect(operation).toHaveBeenCalledTimes(1);
+    }, 15000); // Includes the unknown-write and failed mandatory-read lifecycle.
     it.each([`/teach/courses/${c}`, `/teach/courses/${c}/lessons/${l}`])('keeps a page heading and route-focus target when the initial Course read fails at %s', async path => {
         vi.mocked(api.getOwnedCourse).mockRejectedValue(new ApiError('network', 'offline'));
         await mount(path);

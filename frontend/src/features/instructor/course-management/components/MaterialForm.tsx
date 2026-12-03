@@ -56,6 +56,8 @@ export interface MaterialEditorFormProps {
     initial?: import('../api/instructorCourseApi').OwnedMaterial;
     replaceFile?: boolean;
     locked: boolean;
+    /** A dispatched mutation is still pending; a settled write barrier does not prevent leaving. */
+    pending: boolean;
     uploading: boolean;
     message: string | null;
     fields: Record<string, string>;
@@ -81,7 +83,7 @@ export function youtubeEmbedAddress(input: string): string | null {
 }
 
 export function MaterialEditorForm(props: MaterialEditorFormProps) {
-    const { kind, initial, replaceFile, locked, uploading, message, fields, onSubmit, onCancel, onCancelUpload, onDirty } = props;
+    const { kind, initial, replaceFile, locked, pending, uploading, message, fields, onSubmit, onCancel, onCancelUpload, onDirty } = props;
     const [title, setTitle] = useState(initial?.title ?? ''), [text, setText] = useState(initial?.textContent ?? ''), [url, setUrl] = useState(initial?.externalVideoUrl ?? '');
     const [file, setFile] = useState<File | null>(null), [confirm, setConfirm] = useState(false);
     const { errors, setErrors, summaryRef } = useAuthoringValidation();
@@ -99,7 +101,7 @@ export function MaterialEditorForm(props: MaterialEditorFormProps) {
         if (await onSubmit({ kind, title: title.trim(), text, url: youtubeEmbedAddress(url) ?? url, file })) onCancel();
     };
     const field = (name: string) => fields[name] ?? errors[name];
-    return <Dialog open onClose={() => { if (!locked) onCancel(); }} fullWidth maxWidth="sm" aria-labelledby="production-material-title">
+    return <Dialog open onClose={() => { if (!pending) onCancel(); }} fullWidth maxWidth="sm" aria-labelledby="production-material-title">
         <DialogTitle id="production-material-title">{replaceFile ? 'Replace file' : initial ? 'Edit material' : kind === 'text' ? 'Add text' : kind === 'file' ? 'Add PDF file' : 'Add video link'}</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 2.5 }}>
             {message && <Alert severity="warning">{message}</Alert>}
@@ -116,7 +118,7 @@ export function MaterialEditorForm(props: MaterialEditorFormProps) {
                 }} /></Box>}
         </DialogContent>
         <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-            {uploading ? <Button onClick={onCancelUpload}>Cancel upload</Button> : <Button onClick={onCancel} disabled={locked}>Cancel</Button>}
+            {uploading ? <Button onClick={onCancelUpload}>Cancel upload</Button> : <Button onClick={onCancel} disabled={pending}>Cancel</Button>}
             <Button variant="contained" disabled={locked} onClick={() => void submit()}>{initial ? 'Save material' : 'Add material'}</Button>
         </DialogActions>
         <ConfirmDialog open={confirm} title="Replace file?" message={`The PDF for “${initial?.title}” will be replaced.`} confirmLabel="Replace file" onCancel={() => setConfirm(false)} onConfirm={() => void submit()} />
