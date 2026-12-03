@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { act, StrictMode } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -11,7 +13,7 @@ import type { AuthContextValue } from './AuthProvider';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 import { LoginPage } from '../../features/auth/pages/LoginPage';
 import { RegisterPage } from '../../features/auth/pages/RegisterPage';
-import { registrationInput, canonicalEmail, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
+import { registrationInput, canonicalEmail, stripInput, decodeLoginResponse, decodePublicUser, passwordResetConfirmInput, passwordResetCompletedMessage, passwordResetRequestedMessage } from '../../features/auth/types/authTypes';
 import { confirmPasswordReset, requestPasswordReset } from '../../features/auth/api/authApi';
 import type { UserRole } from '../../features/auth/types/authTypes';
 import { request } from '../../shared/api/httpClient';
@@ -49,6 +51,34 @@ async function fillRegister(password = payload.password) {
     await change('email', payload.email); await change('displayName', payload.displayName); await change('password', password); await change('confirmPassword', password);
 }
 describe('CT01 input predicates through FE03 boundaries', () => {
+    it('strips exactly the Java whitespace set without altering internal or excluded Unicode characters', () => {
+        const spaces = [9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 0x1680,
+            0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x205f, 0x3000];
+        for (const code of spaces) {
+            const space = String.fromCharCode(code);
+            expect(stripInput(`${space}A@B.COM${space}`)).toBe('A@B.COM');
+            expect(stripInput(`a${space}b`)).toBe(`a${space}b`);
+            expect(canonicalEmail(`${space}A@B.COM${space}`)).toBe('a@b.com');
+        }
+        for (const value of ['\u00a0', '\u2007', '\u202f', '\ufeff', '\u200b', '\ud800', '\udc00']) {
+            expect(stripInput(`${value}a@b.com${value}`)).toBe(`${value}a@b.com${value}`);
+            expect(() => canonicalEmail(`${value}a@b.com${value}`)).toThrow();
+        }
+        expect(stripInput('')).toBe(''); expect(stripInput(' \t\u3000')).toBe('');
+    });
+    it('bounds malformed long-input stripping in a disposable process', () => {
+        // A child deadline detects the former quadratic suffix search without hanging this test worker.
+        const script = `import {readFileSync} from 'node:fs'; import {transformWithOxc} from 'vite';
+            const source = readFileSync(process.argv[1], 'utf8');
+            const prefix = source.slice(source.indexOf('const uuid'), source.indexOf('function invalid'));
+            const {code} = await transformWithOxc(prefix, 'authTypes.ts');
+            const {stripInput: strip} = await import('data:text/javascript,' + encodeURIComponent(code));
+            const value = 'a' + ' '.repeat(120000) + 'b@example.com';
+            if (strip(value) !== value || strip(' '.repeat(120000) + 'A@B.COM' + ' '.repeat(120000)) !== 'A@B.COM') process.exit(2);`;
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', script,
+            fileURLToPath(new NodeURL('../../features/auth/types/authTypes.ts', import.meta.url))], { cwd: fileURLToPath(new NodeURL('../../../', import.meta.url)), timeout: 2000, encoding: 'utf8' });
+        expect(result.error).toBeUndefined(); expect(result.status).toBe(0);
+    });
     it.each([
         'a@[IPv6:fe80::%eth0]', 'a@[IPv6:fe80::1%eth0]', 'a@[IPv6:fe80:%eth0]',
         `a@[IPv6:fe80::%${'a'.repeat(49)}]`, 'a@[IPv6:2001:db8::1]', 'a@[IPv6:::ffff:192.168.1.1]',

@@ -22,7 +22,13 @@ const ipv6EmailDomain = new RegExp(`^\\[ipv6:(?:${[
     `(?:${ipv6Hex}:){1,4}:(?:${ipv4Octet}\\.){3}${ipv4Octet}`,
 ].join('|')})\\]$`);
 // Match the producer's Java String.strip (not JS trim's extra NBSP/BOM removal).
-export const stripInput = (value: string) => value.replace(/^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g, '');
+const javaWhitespace = /[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]/;
+export function stripInput(value: string) {
+    let start = 0, end = value.length;
+    while (start < end && javaWhitespace.test(value[start])) start++;
+    while (end > start && javaWhitespace.test(value[end - 1])) end--;
+    return value.slice(start, end);
+}
 function invalid(field: string, message: string): never {
     throw new ApiError('validation', 'Please check the supplied information.', undefined, undefined, { [field]: message });
 }

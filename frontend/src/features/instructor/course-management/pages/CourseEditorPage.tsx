@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, TextField, Typography } from '@mui/material';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
@@ -15,6 +15,7 @@ import type { ChapterListProps } from '../components/ChapterList';
 import { PublicationPill, PublishToggle } from '../components/PublishToggle';
 import type { InstructorCourseView, Publication } from '../types/courseManagementTypes';
 import { presentationTokens, radius, roles } from '../../../../app/theme/theme';
+import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringValidation } from '../hooks/useAssessmentEditor';
 import { CourseEditorContext, useCourseEditorContext, useCourseOperations, useSharedCourseState } from '../hooks/useCourseEditor';
@@ -31,16 +32,57 @@ import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPa
 
 export type DeliveredCourseTab = 'content' | 'skills' | 'assessments' | 'learners' | 'qa' | 'settings';
 
-/** A refused/uncertain write can disable the dialog's invoker; keep keyboard recovery reachable. */
-export function focusCourseRecovery() {
-    const recovery = document.querySelector<HTMLButtonElement>('main [data-course-recovery] button:not(:disabled)');
-    if (!recovery) return;
-    // Modal restoration and aria-hidden cleanup finish after its exit callback.
-    requestAnimationFrame(() => {
-        if (!recovery.isConnected || recovery.disabled || recovery.closest('[aria-hidden="true"]')) return;
-        const active = document.activeElement;
-        if (active === document.body || active?.matches('main h1')) recovery.focus();
-    });
+/** Dialog focus belongs to its opening route/session, including a deferred Course reconciliation. */
+export function useCourseDialogFocus(blocked: boolean) {
+    const location = useLocation(), auth = useAuth();
+    const owner = useRef<{ key: string; generation: number } | null>(null);
+    const intent = useRef<{ invoker: HTMLElement; main: HTMLElement; key: string; generation: number; restoring: boolean } | null>(null);
+    const frame = useRef<number | null>(null);
+    const cancel = useCallback(() => {
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        frame.current = null; intent.current = null;
+        document.removeEventListener('pointerdown', cancel, true);
+        document.removeEventListener('keydown', cancel, true);
+    }, []);
+    useLayoutEffect(() => {
+        owner.current = { key: location.key, generation: auth.generation };
+        return () => { owner.current = null; cancel(); };
+    }, [location.key, auth.generation, cancel]);
+    const schedule = useCallback(() => {
+        const pending = intent.current;
+        if (!pending?.restoring) return;
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        // Wait until Modal has restored focus and removed background aria-hidden.
+        frame.current = requestAnimationFrame(() => {
+            frame.current = null;
+            if (intent.current !== pending) return;
+            if (owner.current?.key !== pending.key || owner.current.generation !== pending.generation ||
+                !auth.isCurrent(pending.generation) || !pending.main.isConnected) { cancel(); return; }
+            const active = document.activeElement;
+            if ([...document.querySelectorAll('[role="dialog"]')].some(dialog => !dialog.closest('[aria-hidden="true"]')) ||
+                active !== document.body && active !== pending.invoker && active !== pending.main.querySelector('h1')) { cancel(); return; }
+            const invoker = pending.invoker.isConnected && !pending.invoker.matches(':disabled') ? pending.invoker : null;
+            const recovery = pending.main.querySelector<HTMLElement>('[data-course-recovery] button:not(:disabled)');
+            const target = invoker ?? recovery ?? (!blocked ? pending.main.querySelector<HTMLElement>('h1') : null);
+            if (!target || target.closest('[aria-hidden="true"]')) return;
+            cancel(); target.focus({ preventScroll: true });
+        });
+    }, [auth.isCurrent, blocked, cancel]);
+    // A successful write may close while the mandatory GET still disables its invoker.
+    useEffect(schedule, [schedule]);
+    const capture = (invoker: HTMLElement) => {
+        cancel();
+        const main = invoker.closest('main'), current = owner.current;
+        if (main && current) intent.current = { invoker, main, ...current, restoring: false };
+    };
+    const restore = useCallback(() => {
+        if (!intent.current) return;
+        intent.current.restoring = true;
+        document.addEventListener('pointerdown', cancel, true);
+        document.addEventListener('keydown', cancel, true);
+        schedule();
+    }, [cancel, schedule]);
+    return { capture, restore };
 }
 
 /**
@@ -209,6 +251,7 @@ export function CourseContentTab() {
     const { courseId, course, skillGraph } = useCourseEditorContext()!;
     const ops = useCourseOperations(courseId), navigate = useNavigate();
     const locked = ops.busy || course.revalidating || !!course.error;
+    const chapterFocus = useCourseDialogFocus(locked), lessonFocus = useCourseDialogFocus(locked);
     const [editingChapter, setEditingChapter] = useState<string | null>(null);
     const [publication, setPublication] = useState<{ lessonId: string; next: CoursePublicationStatus } | null>(null);
     const data = course.data!;
@@ -310,7 +353,7 @@ export function CourseContentTab() {
     return <Box sx={{ display: 'grid', gap: 3 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Typography component="h2" variant="h2">Content</Typography>
-            <Button variant="outlined" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}
+            <Button variant="outlined" onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}
                 disabled={locked} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>
         </Box>
         {errorAlert && <Alert severity="error">{errorAlert}</Alert>}
@@ -319,15 +362,15 @@ export function CourseContentTab() {
         {data.chapters.length === 0
             ? <EmptyView icon="book" headingLevel="h3" title="No chapters yet"
                 message="Add chapters and lessons to structure your course."
-                action={<Button variant="contained" onClick={() => { setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
+                action={<Button variant="contained" onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(null); setChapterTitle(''); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>} />
             : data.chapters.map((chapter, chapterIndex) => <Box component="section" key={chapter.id} aria-labelledby={`chapter-${chapter.id}`} sx={{ display: 'grid', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
                     <Typography id={`chapter-${chapter.id}`} component="h3" variant="h3">Chapter {chapter.position}: {chapter.title}</Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Button disabled={locked} onClick={() => { setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}>Edit chapter</Button>
+                    <Button disabled={locked} onClick={(event) => { chapterFocus.capture(event.currentTarget); setEditingChapter(chapter.id); setChapterTitle(chapter.title); setChapterErrors({}); setChapterFailure(null); setChapterModal(true); }}>Edit chapter</Button>
                     <CircleAction label={`Move ${chapter.title} up`} icon="move-up" variant="plain" disabled={locked || chapterIndex === 0} onClick={() => void moveChapter(chapter.id, -1)} />
                     <CircleAction label={`Move ${chapter.title} down`} icon="move-down" variant="plain" disabled={locked || chapterIndex === data.chapters.length - 1} onClick={() => void moveChapter(chapter.id, 1)} />
-                    <Button variant="text" disabled={locked} onClick={() => { setLessonTitle(''); setLessonContent(''); setLessonErrors({}); setLessonFailure(null); setLessonModal(chapter.id); }}
+                    <Button variant="text" disabled={locked} onClick={(event) => { lessonFocus.capture(event.currentTarget); setLessonTitle(''); setLessonContent(''); setLessonErrors({}); setLessonFailure(null); setLessonModal(chapter.id); }}
                         startIcon={<PresentationIcon name="plus" />}>Add lesson</Button></Box>
                 </Box>
                 {chapter.lessons.length === 0
@@ -366,7 +409,7 @@ export function CourseContentTab() {
                         })}
                     </Box>}
             </Box>)}
-        <Dialog open={chapterModal} slotProps={{ transition: { onExited: focusCourseRecovery } }} onClose={() => { if (!ops.pending) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
+        <Dialog open={chapterModal} slotProps={{ transition: { onExited: chapterFocus.restore } }} onClose={() => { if (!ops.pending) setChapterModal(false); }} fullWidth maxWidth="xs" aria-labelledby="add-chapter-title">
             <DialogTitle id="add-chapter-title">{editingChapter ? 'Edit chapter' : 'Add chapter'}</DialogTitle>
             <DialogContent sx={{ display: 'grid', gap: 2 }}>
                 {chapterFailure && <Alert severity="error">{chapterFailure}</Alert>}
@@ -380,7 +423,7 @@ export function CourseContentTab() {
                 <Button variant="contained" onClick={() => void addChapter()} disabled={locked}>{editingChapter ? 'Save chapter' : 'Add chapter'}</Button>
             </DialogActions>
         </Dialog>
-        <Dialog open={lessonModal !== null} slotProps={{ transition: { onExited: focusCourseRecovery } }} onClose={() => { if (!ops.pending) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
+        <Dialog open={lessonModal !== null} slotProps={{ transition: { onExited: lessonFocus.restore } }} onClose={() => { if (!ops.pending) setLessonModal(null); }} fullWidth maxWidth="sm" aria-labelledby="add-lesson-title">
             <DialogTitle id="add-lesson-title">Add lesson</DialogTitle>
             <DialogContent sx={{ display: 'grid', gap: 2 }}>
                 {lessonFailure && <Alert severity="error">{lessonFailure}</Alert>}

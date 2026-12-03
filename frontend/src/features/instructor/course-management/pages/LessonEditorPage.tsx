@@ -7,7 +7,7 @@ import { FileDownloadButton } from '../../../../shared/components/FileUploadFiel
 import { MaterialEditorForm, youtubeEmbedAddress } from '../components/MaterialForm';
 import type { MaterialEditRequest } from '../components/MaterialForm';
 import { PublicationPill } from '../components/PublishToggle';
-import { CourseRefreshAlert, focusCourseRecovery } from './CourseEditorPage';
+import { CourseRefreshAlert, useCourseDialogFocus } from './CourseEditorPage';
 import { CourseUnavailable, courseRefused, errorMessage } from './QuestionBankPage';
 import { useCourseEditorContext } from '../hooks/useCourseEditor';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown, useAuthoringOperation, useAuthoringValidation } from '../hooks/useAssessmentEditor';
@@ -119,13 +119,6 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const titleInput = useRef<HTMLInputElement>(null);
     const [refusal, setRefusal] = useState<number | null>(null);
     const [material, setMaterial] = useState<{ kind: OwnedMaterialType; initial?: OwnedMaterial; replaceFile?: boolean } | null>(null);
-    const recoveryAfterMaterial = useRef(false);
-    useEffect(() => {
-        if (!material && recoveryAfterMaterial.current) {
-            recoveryAfterMaterial.current = false;
-            focusCourseRecovery();
-        }
-    }, [material]);
     const [materialDirty, setMaterialDirty] = useState(false), [uploading, setUploading] = useState(false);
     const [confirmation, setConfirmation] = useState<{ title: string; message: string; action: () => void } | null>(null);
     const [leave, setLeave] = useState<{ go: () => void } | null>(null);
@@ -135,6 +128,14 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const dirty = draft.title !== saved.title || draft.contentMarkdown !== saved.contentMarkdown;
     const reconciling = course.revalidating;
     const locked = ops.busy || reconciling || ctx.skillsRevalidating || !!course.error;
+    const materialFocus = useCourseDialogFocus(locked);
+    const restoreAfterMaterial = useRef(false);
+    useEffect(() => {
+        if (!material && restoreAfterMaterial.current) {
+            restoreAfterMaterial.current = false;
+            materialFocus.restore();
+        }
+    }, [material, materialFocus.restore]);
     const current = () => alive.current && auth.isCurrent(auth.generation);
     useEffect(() => {
         // Neither an old in-flight GET nor a failed refresh may overwrite a confirmed save or a draft.
@@ -228,7 +229,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
         }
     }
     if (refusal !== null) return <Page><CourseUnavailable status={refusal} /></Page>;
-    const openMaterial = (value: NonNullable<typeof material>) => { setAlert(null); setFields({}); setMaterialDirty(false); setMaterial(value); };
+    const openMaterial = (value: NonNullable<typeof material>, invoker: HTMLElement) => { materialFocus.capture(invoker); setAlert(null); setFields({}); setMaterialDirty(false); setMaterial(value); };
     return <Page width="form">
         <PageHeader title={saved.title} subtitle={course.data!.title}
             back={{ label: 'Content', href: `/teach/courses/${courseId}`, onClick: () => attemptLeave(() => navigate(`/teach/courses/${courseId}`)) }}
@@ -247,9 +248,9 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
             <Tile component="section" aria-labelledby="production-materials-heading" sx={{ display: 'grid', gap: 2 }}>
                 <Typography id="production-materials-heading" component="h2" variant="h3">Materials</Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'text' })}>Add text</Button>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'external_video' })}>Add video link</Button>
-                    <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'file' })}>Add PDF file</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'text' }, event.currentTarget)}>Add text</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'external_video' }, event.currentTarget)}>Add video link</Button>
+                    <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'file' }, event.currentTarget)}>Add PDF file</Button>
                 </Box>
                 {lesson.materials.length === 0 && <Typography sx={{ color: 'text.secondary' }}>No materials yet. Add text, a video link or a PDF file.</Typography>}
                 <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
@@ -258,8 +259,8 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
                         {item.materialType === 'text' && <MarkdownRenderer markdown={item.textContent!} />}
                         {item.materialType === 'external_video' && <Typography sx={{ overflowWrap: 'anywhere' }}>{youtubeEmbedAddress(item.externalVideoUrl!) ?? 'Video unavailable. Edit the video link to use an approved embed address.'}</Typography>}
                         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'start' }}>
-                            <Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: item.materialType, initial: item })}>Edit {item.materialType === 'file' ? 'title' : 'material'}</Button>
-                            {item.materialType === 'file' && <><Button variant="outlined" disabled={locked} onClick={() => openMaterial({ kind: 'file', initial: item, replaceFile: true })}>Replace file</Button>
+                            <Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: item.materialType, initial: item }, event.currentTarget)}>Edit {item.materialType === 'file' ? 'title' : 'material'}</Button>
+                            {item.materialType === 'file' && <><Button variant="outlined" disabled={locked} onClick={(event) => openMaterial({ kind: 'file', initial: item, replaceFile: true }, event.currentTarget)}>Replace file</Button>
                                 <FileDownloadButton disabled={locked} load={(signal) => api.b5DownloadMaterialFile(courseId, lesson.id, item.id, { signal, isCurrent: () => auth.isCurrent(auth.generation) })} /></>}
                             <Button disabled={locked} onClick={() => confirmPublication(item)}>{item.publicationStatus === 'published' ? 'Hide material' : 'Publish material'}</Button>
                         </Box>
@@ -284,7 +285,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
             <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
         </Box>
         {material && <MaterialEditorForm {...material} locked={locked} pending={ops.pending} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
-            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { recoveryAfterMaterial.current = locked; setMaterial(null); setMaterialDirty(false); }} />}
+            onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { restoreAfterMaterial.current = true; setMaterial(null); setMaterialDirty(false); }} />}
         <ConfirmDialog open={confirmation !== null} title={confirmation?.title ?? ''} message={confirmation?.message ?? ''} confirmLabel={confirmation?.title.replace('?', '') ?? 'Confirm'} onCancel={() => setConfirmation(null)} onConfirm={() => { const action = confirmation!.action; setConfirmation(null); action(); }} />
         <ConfirmDialog open={leave !== null} title="Leave without saving?" message="Your unsaved changes will be lost. An upload already sent may still complete." confirmLabel="Leave" cancelLabel="Keep editing" isDestructive onCancel={() => setLeave(null)} onConfirm={() => { const go = leave!.go; setLeave(null); go(); }} />
     </Page>;
