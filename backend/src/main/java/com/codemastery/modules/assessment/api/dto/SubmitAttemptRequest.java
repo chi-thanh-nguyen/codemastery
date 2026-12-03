@@ -41,9 +41,9 @@ public final class SubmitAttemptRequest {
                     && bytes[2] == (byte) 0xBF ? 3 : 0;
             var input = new ByteArrayInputStream(bytes, start, bytes.length - start);
             try (var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())) {
-                // Validate without retaining a whole decoded String, then apply the original byte-parser limits.
-                reader.transferTo(Writer.nullWriter());
+                // Let JSON syntax and parser limits reject invalid input before the UTF-8 scan.
                 JsonNode root = JSON.readTree(bytes, start, bytes.length - start);
+                reader.transferTo(Writer.nullWriter());
                 if (root == null || !root.isObject() || root.size() != 1 || !root.has("answers")
                         || !root.get("answers").isArray() || root.get("answers").isEmpty()) return Optional.empty();
                 List<AnswerEntryRequest> answers = new ArrayList<>();
