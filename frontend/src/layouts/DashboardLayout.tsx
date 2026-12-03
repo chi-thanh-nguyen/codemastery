@@ -179,11 +179,33 @@ export function Page({ children, aside, asideLabel, width = 'wide', stickyAside 
     </Box>;
 }
 
+/** The active selection endpoint in a textarea, including soft wrapping and native internal scrolling. */
+function textareaCaretRect(field: HTMLTextAreaElement): { top: number; bottom: number } | null {
+    if (!field.clientWidth) return null;
+    const css = getComputedStyle(field), mirror = document.createElement('div'), marker = document.createElement('span');
+    // A hidden, out-of-flow text mirror lets the browser measure its own line wrapping.
+    Object.assign(mirror.style, { position: 'fixed', top: '0', left: '0', visibility: 'hidden', pointerEvents: 'none',
+        boxSizing: 'border-box', width: `${field.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+    for (const property of ['font', 'letterSpacing', 'wordSpacing', 'textIndent', 'textAlign', 'textTransform', 'direction', 'tabSize',
+        'wordBreak', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) mirror.style[property] = css[property];
+    const position = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
+    mirror.textContent = field.value.slice(0, position);
+    marker.textContent = field.value.slice(position) || '.';
+    mirror.append(marker); mirror.setAttribute('aria-hidden', 'true'); document.body.append(mirror);
+    try {
+        const line = marker.getClientRects()[0];
+        if (!line) return null;
+        const top = field.getBoundingClientRect().top + field.clientTop + line.top - mirror.getBoundingClientRect().top - field.scrollTop;
+        return { top, bottom: top + Math.max(line.height, Number.parseFloat(css.lineHeight) || 0) };
+    } finally { mirror.remove(); }
+}
+
 /**
  * Keeps keyboard focus clear of a sticky bottom action bar (DESIGN.md › Accessibility, WCAG 2.4.11). Native focus
  * scrolling treats a control under a sticky sibling as visible, so a focused control inside the bar's containing
  * block is scrolled above the bar when focus enters it, when the bar resizes (a wrapping status or recovery
- * message) and when the window resizes. A control taller than the room above the bar keeps its top in view.
+ * message) and when the window resizes. Tall fields keep their top in view on entry, or their active caret
+ * when editing further into the text, so clearing the outline never hides an already accessible selection.
  * Returns a callback ref for the bar: listeners exist exactly while the bar is mounted.
  */
 export function useStickyBarFocusClearance() {
@@ -207,8 +229,11 @@ export function useStickyBarFocusClearance() {
             const bottom = Math.min(innerHeight, b.top) - 8;
             // No usable gap: moving the document cannot fit a control between these surfaces.
             if (bottom <= top) return;
-            // Fit ordinary controls entirely; tall fields expose as much as possible with their top in view.
-            const delta = r.top < top || r.height > bottom - top ? r.top - top : Math.max(0, r.bottom - bottom);
+            const tall = r.height > bottom - top;
+            const caret = tall && active instanceof HTMLTextAreaElement && active.selectionEnd > 0 ? textareaCaretRect(active) : null;
+            const target = caret ?? r;
+            // Preserve accessible editing positions; only initial tall-field entry aligns the whole box's top.
+            const delta = target.top < top || tall && !caret ? target.top - top : Math.max(0, target.bottom - bottom);
             const documentScroller = document.scrollingElement ?? document.documentElement;
             const limit = Math.max(0, documentScroller.scrollHeight - documentScroller.clientHeight);
             const adjustment = Math.max(0, Math.min(limit, window.scrollY + delta)) - window.scrollY;

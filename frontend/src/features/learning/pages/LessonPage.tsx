@@ -184,15 +184,21 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const visited=useRef(false),refreshFocus=useRef(false);
     useLayoutEffect(()=>{visited.current=false;refreshFocus.current=false;},[identity]);
     useEffect(()=>{
-        // Any deliberate focus elsewhere consumes the refresh intent, even if that control later blurs.
+        // Capture runs before the initiating button arms intent; later interaction wins even without focusin.
         const cancel=()=>{refreshFocus.current=false;};
-        document.addEventListener('focusin',cancel);
-        return ()=>document.removeEventListener('focusin',cancel);
+        const events=['pointerdown','keydown','input','focusin','visibilitychange'] as const;
+        for(const event of events)document.addEventListener(event,cancel,true);
+        window.addEventListener('blur',cancel);
+        return ()=>{for(const event of events)document.removeEventListener(event,cancel,true);window.removeEventListener('blur',cancel);};
     },[]);
     useEffect(()=>{
-        // A failed read ends this attempt; a later retry must not inherit its focus intent.
-        if(!learning.loading && learning.errorMessage)refreshFocus.current=false;
-    },[learning.loading,learning.errorMessage]);
+        // Every terminal refusal/error/content mismatch ends this attempt before a later retry.
+        if(learning.loading||state.loading)return;
+        const lesson=state.identity===identity?state.data:null;
+        const admitted=lesson && learning.course?.syllabus.some(ch=>ch.id.toLowerCase()===lesson.chapterId.toLowerCase()
+            && ch.lessons.some(item=>item.id.toLowerCase()===lesson.id.toLowerCase()));
+        if(state.error||learning.errorMessage||!learning.progress||!admitted)refreshFocus.current=false;
+    },[learning.loading,learning.errorMessage,learning.course,learning.progress,state,identity]);
     const owner=useRef({courseId,lessonId,generation}); owner.current={courseId,lessonId,generation};
     useEffect(()=>{
         const c=new AbortController();
