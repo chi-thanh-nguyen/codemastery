@@ -1537,7 +1537,7 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             assertEquals("active", jdbc.queryForObject("SELECT status FROM public.enrollments WHERE id = ?", String.class, enrollment));
             ad13Fault = Ad13Fault.NONE;
 
-            assessmentClock.advanceTo(expiresAt(attempt).plusSeconds(1));
+            assessmentClock.advanceTo(expiresAt(attempt));
             var finalizer = liveAttempts;
             finalizer.finalizeExpired(attempt);
             assertEquals("50.00/true/RRWW/graded", attemptState(attempt));
@@ -1590,6 +1590,8 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
             UUID attempt = start(practice, learner);
             Instant expiry = expiresAt(attempt);
             String m = answers(practiceQuestions(), true, true, true, true);
+            String n = answers(practiceQuestions(), true, true, false, false);
+            String p = answers(practiceQuestions(), false, false, true, true);
             // Five seconds of setup plus a permitted 56s controller schedule exceeds the old
             // 60s fixture. Assessment time stays independent of the monotonic coordination clock.
             var elapsed = new java.util.concurrent.atomic.AtomicLong();
@@ -1603,13 +1605,15 @@ class MasteryProgressTransactionIntegrationTest extends AbstractIntegrationTest 
                 save(practice, attempt, learner, m);
             }
             assessmentClock.advanceTo(expiry.minusNanos(1000));
-            save(practice, attempt, learner, m); // Last representable microsecond before expiry.
+            save(practice, attempt, learner, n); // Last representable microsecond before expiry.
+            assertEquals("RRWW", masks(attempt)); // Fresh autocommit read, outside the HTTP transaction.
             String before = committedState(attempt);
             assessmentClock.advanceTo(expiry);
             MvcResult rejected = http.perform(request(HttpMethod.PUT,
                     java.net.URI.create(attemptsPath(practice) + "/" + attempt + "/answers"))
-                    .header(HttpHeaders.AUTHORIZATION, learner).contentType(MediaType.APPLICATION_JSON).content(m)).andReturn();
+                    .header(HttpHeaders.AUTHORIZATION, learner).contentType(MediaType.APPLICATION_JSON).content(p)).andReturn();
             assertProblem(rejected, 409, "The request conflicts with an existing resource.");
+            assertEquals("RRWW", masks(attempt));
             assertEquals(before, committedState(attempt));
             assertEquals(expiry, expiresAt(attempt), "the stored expiry must never be extended");
         }
