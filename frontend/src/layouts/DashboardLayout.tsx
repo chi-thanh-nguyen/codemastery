@@ -190,7 +190,7 @@ export function useStickyBarFocusClearance() {
     return useCallback((bar: HTMLElement | null) => {
         const region = bar?.parentElement;
         if (!bar || !region) return;
-        let frame = 0;
+        let frame = 0, disposed = false;
         const reveal = () => {
             frame = 0;
             const active = document.activeElement;
@@ -198,18 +198,32 @@ export function useStickyBarFocusClearance() {
             if (!(active instanceof HTMLElement) || active.tabIndex < 0 || !region.contains(active) || bar.contains(active)) return;
             // An outlined MUI field: its whole box (label and outline), not only the inner <input>.
             const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), b = bar.getBoundingClientRect();
-            if (r.height === 0 || r.bottom <= b.top - 8 || r.top >= b.bottom) return;
-            const top = (window.matchMedia('(min-width: 600px)').matches ? presentationTokens.topBarHeight : presentationTokens.topBarHeightCompact) + 8;
-            const delta = Math.min(r.bottom - (b.top - 8), r.top - top);
-            if (delta > 0) window.scrollBy({ top: delta, behavior: 'instant' });
+            // Only a visible bar in the control's column can obscure it.
+            if (!r.width || !r.height || !b.width || !b.height || b.bottom <= 0 || b.top >= innerHeight
+                || r.right <= b.left || r.left >= b.right) return;
+            const header = document.querySelector<HTMLElement>('[data-sticky-header]')?.getBoundingClientRect();
+            const top = header && header.bottom > 0 && header.top < innerHeight && r.right > header.left && r.left < header.right
+                ? Math.min(innerHeight, header.bottom) + 8 : 8;
+            const bottom = Math.min(innerHeight, b.top) - 8;
+            // No usable gap: moving the document cannot fit a control between these surfaces.
+            if (bottom <= top) return;
+            // Fit ordinary controls entirely; tall fields expose as much as possible with their top in view.
+            const delta = r.top < top || r.height > bottom - top ? r.top - top : Math.max(0, r.bottom - bottom);
+            const documentScroller = document.scrollingElement ?? document.documentElement;
+            const limit = Math.max(0, documentScroller.scrollHeight - documentScroller.clientHeight);
+            const adjustment = Math.max(0, Math.min(limit, window.scrollY + delta)) - window.scrollY;
+            // Fractional layout/scroll rounding must not produce repeated subpixel corrections.
+            if (Math.abs(adjustment) > 0.5) window.scrollBy({ top: adjustment, behavior: 'instant' });
         };
         // After the browser's own focus scrolling and layout for this change.
-        const schedule = () => { if (!frame) frame = requestAnimationFrame(reveal); };
+        const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(reveal); };
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
         observer?.observe(bar);
         region.addEventListener('focusin', schedule);
         window.addEventListener('resize', schedule);
+        schedule(); // Also reveal retained focus when ResizeObserver is unavailable.
         return () => {
+            disposed = true;
             observer?.disconnect(); region.removeEventListener('focusin', schedule); window.removeEventListener('resize', schedule);
             if (frame) cancelAnimationFrame(frame);
         };

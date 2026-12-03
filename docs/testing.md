@@ -282,7 +282,11 @@ action reachability during scrolling, resizing, completion and recovery.
 Production Quiz, Assignment and Lesson editor checks use long titles and short
 landscape windows: the sticky save bar is on the first viewport, the header keeps
 its 32 px and keyboard focus, forwards and backwards, stays clear of the sticky top
-and save bars, as it does for Lesson Q&A focus under the Lesson actions. The Instructor authoring journey verifies Form
+and save bars, as it does for Lesson Q&A focus under the Lesson actions.
+Tall-field cases cover both scroll directions, clearance boundaries, retained-focus
+resize and bar growth. Shell checks measure sticky-header clearance and native focus
+scrolling; Lesson recovery covers successful, failed and superseded focus intent.
+The Instructor authoring journey verifies Form
 width, header separation and visible save actions at desktop/mobile sizes,
 including Dark and System mode.
 

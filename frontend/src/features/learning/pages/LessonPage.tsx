@@ -76,7 +76,7 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
     useEffect(()=>{
         if(!refreshFocus?.current)return;
         refreshFocus.current=false;
-        if(done && document.activeElement===document.body)completionStatus.current?.focus();
+        if(done && document.activeElement===document.body)completionStatus.current?.focus({preventScroll:true});
     },[]); // Mount only: the flag belongs to the remount it requested.
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
     const aside = <Box sx={{ display: 'grid', gap: 3 }}>
@@ -183,6 +183,16 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const [revision,retry]=useState(0);
     const visited=useRef(false),refreshFocus=useRef(false);
     useLayoutEffect(()=>{visited.current=false;refreshFocus.current=false;},[identity]);
+    useEffect(()=>{
+        // Any deliberate focus elsewhere consumes the refresh intent, even if that control later blurs.
+        const cancel=()=>{refreshFocus.current=false;};
+        document.addEventListener('focusin',cancel);
+        return ()=>document.removeEventListener('focusin',cancel);
+    },[]);
+    useEffect(()=>{
+        // A failed read ends this attempt; a later retry must not inherit its focus intent.
+        if(!learning.loading && learning.errorMessage)refreshFocus.current=false;
+    },[learning.loading,learning.errorMessage]);
     const owner=useRef({courseId,lessonId,generation}); owner.current={courseId,lessonId,generation};
     useEffect(()=>{
         const c=new AbortController();

@@ -740,7 +740,11 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
                 return { width: r.width, left: r.left - m.left, right: m.right - r.right, gap: el.nextElementSibling!.getBoundingClientRect().top - r.bottom,
                     fieldsInside: [...document.querySelectorAll('main input, main textarea')].every(field => { const f = field.getBoundingClientRect(); return f.width === 0 || f.left >= r.left && f.right <= r.right + 0.5; }) };
             });
-            await expect.poll(measure).toEqual({ width: Math.min(720, page.viewportSize()!.width - 32), left: expect.any(Number), right: expect.any(Number), gap: 32, fieldsInside: true });
+            await expect.poll(async () => {
+                const m = await measure();
+                return !!m && Math.abs(m.width - Math.min(720, page.viewportSize()!.width - 32)) <= 0.5
+                    && Math.abs(m.gap - 32) <= 0.5 && m.fieldsInside;
+            }, { message: `${label} keeps its Form width and 32px header gap within subpixel rounding` }).toBe(true);
             const m = (await measure())!; expect(Math.abs(m.left - m.right), `${label} is centred`).toBeLessThanOrEqual(1);
             if (label === 'quiz' || label === 'assignment') {
                 const primary = page.getByRole('button', { name: label === 'quiz' ? 'Create quiz' : 'Create assignment', exact: true });

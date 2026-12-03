@@ -2484,7 +2484,7 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
     // Mutation/recovery state is deliberately controlled; real transport/authorization belongs to FE08 E2E.
     const openLesson = async (page, api, { long = false } = {}) => {
         const ids = [1, 2, 3].map(n => `00000000-0000-4000-8003-${String(n).padStart(12, '0')}`);
-        const state = { completed: false, failRead: false, completionPuts: 0, discussionReads: 0 };
+        const state = { completed: false, failRead: false, completionPuts: 0, discussionReads: 0, holdProgress: false, releaseProgress: null };
         const progress = () => ({ courseId: primaryId, title: 'Introduction to Programming', membershipStatus: 'active', completedLessons: state.completed ? 1 : 0,
             totalLessons: 3, progressPercentage: state.completed ? 33 : 0, isComplete: false, nextLessonId: ids[state.completed ? 1 : 0],
             lessons: ids.map((lessonId, i) => ({ lessonId, completed: state.completed && i === 0, masterySkipped: false })) });
@@ -2494,9 +2494,12 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             textContent: '```js\nconst longLine = "' + 'sample'.repeat(100) + '";\n```\n\nFinal reachable layout paragraph.' }];
         await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
             value: { writeText: async text => { window.__layoutCopiedText = text; } } }));
-        await page.route('**/api/**', route => {
+        await page.route('**/api/**', async route => {
             const request = route.request(), p = new URL(request.url()).pathname, c = `/api/courses/${primaryId}`;
-            if (p === `${c}/progress`) return route.fulfill(state.failRead ? problem(503, 'Synthetic reconciliation outage', p) : ok(progress()));
+            if (p === `${c}/progress`) {
+                if (state.holdProgress) await new Promise(resolve => { state.releaseProgress = resolve; });
+                return route.fulfill(state.failRead ? problem(503, 'Synthetic reconciliation outage', p) : ok(progress()));
+            }
             if (p === `${c}/resume`) return route.fulfill(ok({ courseId: primaryId, resumeLessonId: ids[0], nextLessonId: ids[state.completed ? 1 : 0] }));
             if (p === `${c}/lessons/${ids[0]}`) return route.fulfill(ok({ id: ids[0], courseId: primaryId, chapterId: '00000000-0000-4000-8002-000000000001',
                 title: 'What a Program Is', contentMarkdown: markdown, materials }));
@@ -2777,6 +2780,114 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             assert(focus.some(m => m.name === 'TEXTAREA' || /question/i.test(m.name)), `Q&A controls reached ${JSON.stringify(focus.map(m => m.name))}`);
             return { focus };
         });
+    }
+    for (const scenario of ['success', 'interim focus', 'failed refresh']) await run(`lesson refresh focus ${scenario}`, { width: 390, height: 844 }, 'light', async (page, api) => {
+        const state = await openLesson(page, api);
+        await page.getByRole('button', { name: 'Mark as complete', exact: true }).click();
+        await page.getByRole('alert').filter({ hasText: 'Completion saved.' }).waitFor();
+        state.holdProgress = true; state.failRead = scenario === 'failed refresh';
+        const refresh = page.getByRole('button', { name: 'Refresh progress', exact: true });
+        await refresh.focus(); await page.keyboard.press('Enter');
+        await page.getByText('Loading lesson…', { exact: true }).waitFor();
+        await page.waitForFunction(() => document.activeElement === document.body);
+        if (scenario === 'interim focus') {
+            const shellControl = page.locator('header button:visible').first(); await shellControl.focus(); await shellControl.evaluate(el => el.blur());
+        }
+        assert(state.releaseProgress, 'the canonical recovery read is held');
+        state.holdProgress = false; state.releaseProgress();
+        if (scenario === 'failed refresh') {
+            await page.getByText("Couldn't load lesson", { exact: true }).waitFor(); state.failRead = false;
+            await page.getByRole('button', { name: 'Try again', exact: true }).focus(); await page.keyboard.press('Enter');
+        }
+        const status = page.getByRole('status').filter({ hasText: 'Lesson completed' }); await status.waitFor();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const focused = await status.evaluate(el => el === document.activeElement);
+        assert.equal(focused, scenario === 'success', 'only the still-owned successful refresh restores completion focus');
+        assert.equal(state.completionPuts, 1, 'recovery never replays completion');
+        return { scenario, focused, completionPuts: state.completionPuts };
+    });
+    // CR-03: real production textarea boxes, native focus and deferred resize handling.
+    for (const viewport of [{ width: 320, height: 600 }, { width: 390, height: 844 }, { width: 599, height: 600 },
+        { width: 600, height: 600 }, { width: 640, height: 360 }, { width: 844, height: 390 }, { width: 1280, height: 720 }]) {
+        await run(`tall-field focus clearance ${viewport.width}x${viewport.height}`, viewport, viewport.width % 2 ? 'dark' : 'light', async (page, api) => {
+            await page.addInitScript(() => {
+                window.__clearanceRegistrations = { observers: 0, resize: 0 };
+                const Observer = window.ResizeObserver;
+                window.ResizeObserver = class extends Observer { constructor(callback) { super(callback); window.__clearanceRegistrations.observers++; } };
+                const add = window.addEventListener.bind(window);
+                window.addEventListener = (type, ...args) => { if (type === 'resize') window.__clearanceRegistrations.resize++; return add(type, ...args); };
+            });
+            await openEditor(page, api, 'assignment', 'Tall instructions');
+            const field = page.getByRole('textbox', { name: 'Instructions', exact: true });
+            await field.evaluate(el => { const box = el.closest('.MuiInputBase-root'); box.style.height = '900px'; el.style.height = '860px'; });
+            const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const place = async top => {
+                await field.evaluate((el, top) => { el.focus({ preventScroll: true }); const r = el.closest('.MuiInputBase-root').getBoundingClientRect(); scrollTo(0, scrollY + r.top - top); }, top);
+                await settle();
+            };
+            const measure = () => field.evaluate(el => ({ top: el.closest('.MuiInputBase-root').getBoundingClientRect().top,
+                clearance: document.querySelector('header').getBoundingClientRect().bottom + 8, scroll: scrollY,
+                focused: el === document.activeElement, caret: el.selectionStart, internal: el.scrollTop }));
+            await field.focus(); await settle(); await settle();
+            await place(50); const before = await measure();
+            assert(before.scroll > 50 && before.top < before.clearance, `negative-scroll precondition is attainable ${JSON.stringify(before)}`);
+            await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await settle();
+            const negative = await measure(); near(negative.top, negative.clearance, 'CR-03 restores tall field top'); assert(negative.scroll < before.scroll, `negative adjustment actually occurred ${JSON.stringify({ before, negative })}`);
+            await page.screenshot({ path: path.join(dir, `tall-field-${viewport.width}x${viewport.height}.png`) });
+            await place(200); await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await settle();
+            const positive = await measure(); near(positive.top, positive.clearance, 'positive correction maximizes the visible field');
+            await page.evaluate(() => { for (let n = 0; n < 5; n++) window.dispatchEvent(new Event('resize')); }); await settle();
+            const stable = await measure(); near(stable.scroll, positive.scroll, 'boundary causes no repeated jump');
+            await field.press('x'); await settle(); await settle(); // Dirty-state layout and bar wrapping settle first.
+            const registrations = await page.evaluate(() => ({ ...window.__clearanceRegistrations }));
+            await page.evaluate(() => { window.__clearanceScrollCalls = []; const scroll = window.scrollBy.bind(window); window.scrollBy = (...args) => { window.__clearanceScrollCalls.push(args); return scroll(...args); }; });
+            await field.press('ArrowDown'); await field.pressSequentially('more text'); await settle();
+            const typed = await measure();
+            assert.equal(await page.evaluate(() => window.__clearanceScrollCalls.length), 0, 'typing schedules no helper scroll (native caret scrolling remains available)');
+            assert(typed.focused, 'typing retains focus');
+            assert.deepEqual(await page.evaluate(() => window.__clearanceRegistrations), registrations, 'ordinary typing adds no observers or resize listeners');
+            // A wrapping/growing bar uses its actual geometry, and resize retains the same input.
+            await page.getByRole('region', { name: 'Save assignment', exact: true }).evaluate(el => { el.style.paddingBottom = '100px'; }); await settle();
+            assert((await measure()).focused, 'bar growth preserves focus');
+            await page.setViewportSize({ width: viewport.width, height: Math.max(300, viewport.height - 40) }); await settle();
+            const resized = await measure(); near(resized.top, resized.clearance, 'resize uses current visible room');
+            return { before, negative, positive, stable, typed, resized };
+        });
+    }
+    for (const [route, focus] of [['/login', false], ['/register', false], ['/forgot-password', false], ['/', false], ['/courses', false], ['/preview?screen=quiz-attempt', true]]) {
+        for (const width of [390, 599, 600, 1280]) await run(`shell scroll padding ${route} ${width}px`, { width, height: 600 }, width % 2 ? 'dark' : 'light', async (page) => {
+            await page.goto(new URL(route, baseUrl).href);
+            if (focus) await page.getByRole('button', { name: 'Submit quiz', exact: true }).waitFor();
+            else await page.locator('main h1').first().waitFor();
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const m = await page.evaluate(() => {
+                const header = [...document.querySelectorAll('header')].find(el => getComputedStyle(el).position === 'sticky');
+                return { padding: Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0,
+                    expected: header ? header.getBoundingClientRect().height + 8 : 0 };
+            });
+            near(m.padding, m.expected, 'document reserves exactly the mounted sticky header');
+            // Exercise native focus, scrollIntoView and both Tab directions against actual painted geometry.
+            const targets = await page.locator('main input, main textarea, main button, main a[href]').evaluateAll(nodes => nodes
+                .filter(el => !el.disabled && el.tabIndex >= 0 && el.getBoundingClientRect().width > 0).length);
+            const focusSamples = [];
+            if (targets) {
+                await page.locator('main').evaluate(main => {
+                    const targets = [...main.querySelectorAll('input, textarea, button, a[href]')].filter(el => !el.disabled && el.tabIndex >= 0 && el.getBoundingClientRect().width > 0);
+                    const target = targets.at(-1); target.focus(); target.scrollIntoView({ block: 'start' });
+                });
+                for (const key of [null, 'Shift+Tab', 'Tab']) {
+                    if (key) await page.keyboard.press(key);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const visible = await page.evaluate(() => {
+                        const el = document.activeElement; if (!document.querySelector('main').contains(el)) return null;
+                        const r = el.getBoundingClientRect(), header = document.querySelector('[data-sticky-header]')?.getBoundingClientRect();
+                        return { top: r.top, bottom: r.bottom, shown: Math.min(innerHeight, r.bottom) - Math.max(r.top, header?.bottom ?? 0), height: r.height };
+                    });
+                    if (visible) { assert(visible.shown >= Math.min(44, visible.height) - 1, `native shell focus remains visible ${JSON.stringify(visible)}`); focusSamples.push(visible); }
+                }
+            }
+            return { ...m, focusSamples };
+        }, { restore: false });
     }
     await browser.close();
     return result;

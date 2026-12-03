@@ -7,7 +7,7 @@ import type { Crumb } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { StatusPill } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { ThemeControl } from '../../../shared/components/AppHeader';
+import { ThemeControl, useStickyHeaderScrollPadding } from '../../../shared/components/AppHeader';
 import { FactList, Tile } from '../../../shared/components/Tile';
 import { QuestionRenderer } from '../components/QuestionRenderer';
 import { QuizTimer, formatClock } from '../components/QuizTimer';
@@ -67,6 +67,7 @@ export interface QuizAttemptPageProps {
 
 /** S11 Quiz attempt (Focus archetype): no primary navigation; timer and navigator always visible. */
 export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, onAnswer, onNavigate, remainingSeconds, totalSeconds, phase, onSubmit, onExit, submitError, guardUnload, banner }: QuizAttemptPageProps) {
+    const stickyHeader = useStickyHeaderScrollPadding();
     const [dialog, setDialog] = useState<'submit' | 'leave' | null>(null);
     const question = questions[currentIndex];
     const answered = questions.filter((item) => (answers[item.id] ?? []).length > 0).length;
@@ -94,7 +95,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
     </Box>;
     return <Box sx={{ minHeight: '100dvh', bgcolor: roles.bg.frame, display: 'flex', flexDirection: 'column' }}>
         {banner}
-        <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
+        <Box component="header" ref={stickyHeader} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, minHeight: { xs: 64, sm: 72 }, px: { xs: 1.5, sm: 3 }, flexWrap: 'wrap', py: { xs: 1, sm: 0 } }}>
                 <IconButton aria-label="Leave quiz" onClick={() => setDialog('leave')} disabled={locked} sx={{ color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="close" /></IconButton>
                 <ThemeControl />
@@ -333,6 +334,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
 }
 
 export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; quizId: string }) {
+    const stickyHeader = useStickyHeaderScrollPadding();
     const auth = useAuth();
     const location = useLocation();
     const [searchParams] = useSearchParams();
@@ -509,7 +511,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
 
     return (
         <Box sx={{ minHeight: '100dvh', bgcolor: roles.bg.frame, display: 'flex', flexDirection: 'column' }}>
-            <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
+            <Box component="header" ref={stickyHeader} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: roles.text.onChrome, '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': focusRingOnChrome }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, minHeight: { xs: 64, sm: 72 }, px: { xs: 1.5, sm: 3 }, flexWrap: 'wrap', py: { xs: 1, sm: 0 } }}>
                     <IconButton aria-label="Leave quiz" onClick={() => setDialog('leave')} sx={{ color: roles.text.onChrome, '&:hover': { bgcolor: roles.chrome.raised } }}>
                         <PresentationIcon name="close" />

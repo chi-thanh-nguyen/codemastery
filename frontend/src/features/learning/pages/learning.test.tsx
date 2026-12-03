@@ -577,3 +577,43 @@ it('FE09 post-completion transient failure settles immediately and a late older 
     expect(hook.completing).toBe(false);expect(hook.completionError).toContain('Completion saved.');expect(hook.progress?.completedLessons).toBe(1);
     await act(async()=>late.resolve(progress));expect(hook.progress?.completedLessons).toBe(1);expect(api.completeCourseLesson).toHaveBeenCalledOnce();
 });
+
+
+async function beginCompletionRecovery() {
+    await mount();
+    vi.mocked(api.getCourseProgress).mockRejectedValueOnce(new ApiError('network','reconciliation failed'));
+    await act(async()=>button('Mark as complete').focus()); await click('Mark as complete');
+    expect(host.textContent).toContain('Completion saved.');
+    let resolve!:(value:CourseProgress)=>void,reject!:(reason:unknown)=>void;
+    const promise=new Promise<CourseProgress>((yes,no)=>{resolve=yes;reject=no;});
+    const pending={promise,resolve,reject};vi.mocked(api.getCourseProgress).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.getCourseResume).mockResolvedValue({courseId:c,resumeLessonId:a,nextLessonId:b});
+    await act(async()=>button('Refresh progress').focus());await click('Refresh progress');
+    expect(host.textContent).toContain('Loading lesson');
+    return pending;
+}
+it('FE08 explicit successful refresh restores completion focus without scrolling or replay',async()=>{
+    const pending=await beginCompletionRecovery();
+    const focus=vi.spyOn(HTMLElement.prototype,'focus');
+    await act(async()=>pending.resolve(done));
+    expect(document.activeElement?.textContent).toBe('Counted as complete');
+    expect(focus).toHaveBeenCalledWith({preventScroll:true});
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();expect(api.recordCourseVisit).toHaveBeenCalledOnce();
+});
+it.each([false,true])('FE08 refresh yields focus intent after a deliberate interim selection (blur=%s)',async blur=>{
+    const pending=await beginCompletionRecovery();
+    const external=document.createElement('button');external.textContent='Shell control';document.body.append(external);
+    await act(async()=>{external.focus();if(blur)external.blur();});
+    await act(async()=>pending.resolve(done));
+    expect(document.activeElement).toBe(blur?document.body:external);
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();external.remove();
+});
+it('FE08 failed refresh consumes its focus intent before a later explicit retry',async()=>{
+    const pending=await beginCompletionRecovery();
+    await act(async()=>pending.reject(new ApiError('network','refresh failed')));
+    expect(host.textContent).toContain("Couldn't load lesson");
+    vi.mocked(api.getCourseProgress).mockResolvedValue(done);
+    await act(async()=>button('Try again').focus());await click('Try again');
+    expect(host.textContent).toContain('Counted as complete');expect(document.activeElement).toBe(document.body);
+    expect(api.completeCourseLesson).toHaveBeenCalledOnce();
+});
