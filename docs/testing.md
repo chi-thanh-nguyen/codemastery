@@ -102,11 +102,37 @@ Select a suite by the boundary it actually exercises:
 | `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, IN11 user administration, role/resource admission, representation and no denied effects. |
 | `CourseCatalogueIntegrationTest`, `EnrollmentIntegrationTest`, `repository/CourseRepositoryIntegrationTest` | Real Course queries/mappings, hidden-content filtering, progress/resume/authoring, root serialization and their distinct API/transaction boundaries. |
 | `repository/AssessmentPersistenceIntegrationTest` | Question/quiz/assignment/attempt/answer persistence, runtime privileges, clock/lock races, finalized evidence and owned worker lifecycle. |
-| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement, AD16 and real AD13 submitted-quiz atomicity, including nested suites. |
+| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement and AD16 reads. |
+| `MasteryProgressTransactionIntegrationTest` | QA04 production submit/expiry atomicity, fault-stage witnesses, independent committed snapshots, answer durability and consolidated AD13/AD10 transaction regressions. |
 | `FileStorageIntegrationTest` | Actual pinned MinIO and PostgreSQL, real RANDOM_PORT Tomcat transport, material/submission admission, streaming, compensation and commit uncertainty. |
 | `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin user/Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
 | `SampleDataSeedIntegrationTest` | Real psql/Flyway, independently owned scenario databases, dataset/attestation/credential guards, rule-level evaluation and actual protected PDF consumption. |
 | `SharedRestInfrastructureIntegrationTest` | Real MVC dispatcher/advice with test-only routes; no PostgreSQL or Auth security chain. |
+
+QA04 consolidates PR #321's `Ad13QuizExecution` fixture and cases in the dedicated
+transaction suite under [ADR011 §24's placement continuation](decisions/adaptive-learning.md#adr011-ad13-execution-mapping-ancestry-and-completion--29-november-2026).
+QA03 retains guard, settings, graph, placement/guidance and read-flow coverage.
+The shared submission fixture also retains AD13/AD10 diagnostic, ordering,
+subscriber, admission and recovery regressions; they execute once. QA04 checks
+full pre-existing rows, progress insertion/update, manual completion, Enrollment
+reconciliation, uncommitted invisibility and exact V12 expiry/correctness.
+Concurrency oracles identify the physical workers and Course-root blocking chain,
+rejecting unrelated waits and downstream-first locks. Both threshold ordering cases
+check production classification and resulting progress/routing. Repeated processing
+compares complete committed rows and total quiz-publication counts; the subscriber
+allowlist observes the actual quiz envelope before dispatch and retains failures across
+rollback. A context without the recorder configuration verifies the application-selected
+multicaster and subscribers. Report ordinary publication assertions from a result callback
+after fixture teardown, so they do not falsely invalidate PostgreSQL cleanup isolation.
+Run it without unrelated suites from `backend/`:
+
+```bash
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=MasteryProgressTransactionIntegrationTest'
+```
+
+[PR #299](https://github.com/chi-thanh-nguyen/codemastery/pull/299) owns execution
+and self-audit evidence. Author verification does not establish independent QA or
+CODEOWNER acceptance.
 
 The shared base's MOCK setting does not describe every suite: FileStorage's
 RANDOM_PORT override exercises a listening Tomcat. MockMvc, direct filter calls,
@@ -483,8 +509,8 @@ current GitHub verdict.
   names, Surefire/Failsafe reports and skipped/failed setup. Compilation is not
   test execution; overlapping filtered runs must not be added as distinct cases.
 
-`MasteryProgressTransactionIntegrationTest`, `AdaptiveProfileScenarioTest`,
-`ScenarioLoader` and `TestClockConfig` remain empty. AD08 Settings and AD13
+`AdaptiveProfileScenarioTest`, `ScenarioLoader` and `TestClockConfig` remain empty.
+AD08 Settings and AD13
 submitted-quiz orchestration have executable owning tests, and
 [`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts) covers the FE12/S9
 journey; neither completes the separately owned CT35/CT36 profile scenarios.
@@ -1108,7 +1134,7 @@ isolated retries do not turn failed full runs into passes.
 | Accessibility | Geometry, controlled responses and sampled contrast do not establish human screen-reader, native zoom/high-contrast or physical-device acceptance. Launch failures and NOT_EXERCISED cases are not passes. |
 | Files and persistence | CO09/AS09 real HTTP, unknown-COMMIT and restricted-role controls are separate from mocks; SH05's initially failed full run and one-connection Flyway failure remain failed despite corrected two-connection integration evidence. |
 | Seeds | SD01–04 exact keys, namespace mutations, used-quiz races and real AD16 observations do not establish integrated profile/QA acceptance. Historical client-exhaustion runs and contaminated observer sampling are not passing evidence. |
-| Adaptive | AD13's synchronous rollback and valid-hidden/foreign-mapping negatives qualify tested atomic boundaries. V12's delivered oracle checks nonnull correctness/time, not the exact boolean sequence or logical-expiry equality; supplemental reviewer probes remain separate. |
+| Adaptive | AD13's synchronous rollback and valid-hidden/foreign-mapping negatives qualify tested atomic boundaries. QA04 now delivers V12 logical-expiry equality and exact per-answer correctness in both save schedules; historical supplemental reviewer probes remain separate. |
 | Subscriber isolation | Earlier IN15 IR01/02 and CR02–06/CRDELTA01/02 closures retain scope. Overall CR01/latest CRDELTA03 is author-fixed, not independently closed; pre-dispatch, payload-identity and self-removing-listener controls remain required. |
 | Reminders | IN08 production review is separate from its later author-only test corrections. Constructor cleanup, post-INSERT locks, ambient-input masking and one-statement fan-out mutants are discriminating controls; the E2E budget increase repairs no assertion failure. |
 | Shared test lifecycle | FD01 cleanup and mark-before-close Hikari lease retirement have physical-session/worker controls. Interrupted/failed full runs, unattributed SSLRequest bytes and hosted-vs-local architecture limits retain their original dispositions; local author fixes do not establish fresh independent closure. |
