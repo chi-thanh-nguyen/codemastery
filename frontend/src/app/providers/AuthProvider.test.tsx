@@ -16,6 +16,7 @@ import { confirmPasswordReset, requestPasswordReset } from '../../features/auth/
 import type { UserRole } from '../../features/auth/types/authTypes';
 import { request } from '../../shared/api/httpClient';
 import { appTheme } from '../theme/theme';
+import { readReviewedState, reviewedState } from '../../features/instructor/grading/hooks/useSubmissions';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const id = '00000000-0000-4000-8000-000000000001';
 const user = (displayName = 'Person A', role: UserRole = 'Learner') => ({ id, displayName, role });
@@ -48,6 +49,34 @@ async function fillRegister(password = payload.password) {
     await change('email', payload.email); await change('displayName', payload.displayName); await change('password', password); await change('confirmPassword', password);
 }
 describe('CT01 input predicates through FE03 boundaries', () => {
+    it.each([
+        'a@[IPv6:fe80::%eth0]', 'a@[IPv6:fe80::1%eth0]', 'a@[IPv6:fe80:%eth0]',
+        `a@[IPv6:fe80::%${'a'.repeat(49)}]`, 'a@[IPv6:2001:db8::1]', 'a@[IPv6:::ffff:192.168.1.1]',
+    ])('SEC01 preserves the backend-admitted IPv6 email literal %s', email => {
+        expect(canonicalEmail(email)).toBe(email.toLowerCase());
+    });
+    it.each([
+        'a@[IPv6:fe80::%]', 'a@[IPv6:fe80::%eth-0]', 'a@[IPv6:2001:db8::1%eth0]',
+        `a@[IPv6:fe80::%${'a'.repeat(50)}]`, 'a@[IPv6:2001:db8:::1]', 'a@[IPv6:::ffff:999.1.1.1]',
+    ])('SEC01 rejects IPv6 literal syntax the backend does not admit: %s', email => {
+        expect(() => canonicalEmail(email)).toThrow();
+    });
+    it.each(['login', 'register', 'recovery'])('SEC01 forwards a canonical scoped email unchanged through %s', async operation => {
+        const email = 'A@[IPv6:fe80::1%ETH0]', expected = email.toLowerCase();
+        await mount();
+        if (operation === 'login') {
+            fetcher.mockResolvedValueOnce(json(response()));
+            await act(async () => { await auth.login({ ...payload, email }); });
+        } else if (operation === 'register') {
+            fetcher.mockResolvedValueOnce(json(user(), 201));
+            await act(async () => { await auth.register({ ...payload, email }); });
+        } else {
+            fetcher.mockResolvedValueOnce(json({ message: passwordResetRequestedMessage }, 202));
+            await act(async () => { await requestPasswordReset({ email }); });
+        }
+        expect(fetcher).toHaveBeenCalledOnce();
+        expect(JSON.parse(fetcher.mock.calls[0][1].body).email).toBe(expected);
+    });
     it.each(['\uD800', '\uDC00'])('rejects unpaired Unicode at credential and public-name boundaries %#', (invalid) => {
         const password = 'a'.repeat(15) + invalid;
         expect(() => registrationInput({ ...payload, password })).toThrow();
@@ -104,6 +133,22 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
 });
 describe('real provider concurrency, expiry and projection', () => {
+    it.each(['logout', 'expiry', 'replacement'])('SEC02 purges private grading navigation context on actual provider %s', async transition => {
+        await mount(); await signIn('Teacher', 'Instructor');
+        const generation = auth.generation, lifetime = auth.sessionSignal!;
+        const row = { id, assignmentId: id, learnerId: id, learnerDisplayName: 'Private learner', originalFilename: 'work.zip',
+            submittedAt: '2026-11-20T09:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null };
+        const value = { generation, courseId: id, assignmentId: id, row, title: 'Private assignment' };
+        const navigation = reviewedState(value, lifetime);
+        expect(readReviewedState(navigation, generation, id, id, id)?.row).toEqual(row);
+        if (transition === 'logout') await act(async () => auth.logout());
+        else if (transition === 'expiry') await act(async () => vi.advanceTimersByTime(900000));
+        else await signIn('Another teacher', 'Instructor');
+        expect(lifetime.aborted).toBe(true);
+        // Checking the former receipt proves deletion, beyond masking by the new generation.
+        expect(readReviewedState(navigation, generation, id, id, id)).toBeNull();
+        expect(reviewedState(value, lifetime)).toBeNull();
+    });
     it('logout prevents unfinished login resurrection', async () => {
         await mount(); const work = deferred(); fetcher.mockReturnValueOnce(work.promise); let result!: Promise<unknown>;
         await act(async () => { result = auth.login(payload).catch((e) => e); auth.logout(); }); await act(async () => work.resolve(json(response())));
@@ -418,6 +463,17 @@ describe('ADR014 hybrid refresh-session lifecycle', () => {
         expect(calls('/api/auth/refresh')).toHaveLength(2);
         expect(auth.generation).toBe(generation); expect(auth.isAuthenticated).toBe(true);
         expect(await bearer()).not.toBe(before);
+    });
+    it('SEC02 retains reviewed grading context through in-place session renewal', async () => {
+        fetcher.mockResolvedValueOnce(json(session('Teacher', sidA, 'Instructor'))); await mountHybrid(); await settle();
+        const generation = auth.generation, lifetime = auth.sessionSignal!;
+        const row = { id, assignmentId: id, learnerId: id, learnerDisplayName: 'Private learner', originalFilename: 'work.zip',
+            submittedAt: '2026-11-20T09:15:02.123456Z', graded: false, gradePercentage: null, feedback: null, gradedAt: null };
+        const navigation = reviewedState({ generation, courseId: id, assignmentId: id, row, title: 'Lab' }, lifetime);
+        fetcher.mockImplementationOnce(async () => json(session('Teacher', sidA, 'Instructor')));
+        await act(async () => vi.advanceTimersByTime(840_000)); await settle();
+        expect(auth.generation).toBe(generation); expect(auth.sessionSignal).toBe(lifetime); expect(lifetime.aborted).toBe(false);
+        expect(readReviewedState(navigation, generation, id, id, id)?.row).toEqual(row);
     });
     it.each(['response', 'body'])('a private request survives in-place renewal and completion past its original bearer expiry during %s', async stage => {
         fetcher.mockResolvedValueOnce(json(session())); await mountHybrid(); await settle();

@@ -104,13 +104,14 @@ function GradingSelection({ courseId, assignmentId, choose }: { courseId: string
 }
 function AssignmentSubmissions({ courseId, assignmentId, title }: { courseId: string; assignmentId: string; title: string }) {
     const auth = useAuth(), navigate = useNavigate(), [page, setPage] = useState(0);
+    const generation = auth.generation, lifetime = auth.sessionSignal;
     const read = useSubmissions(courseId, assignmentId, page);
     if (courseRefused(read.error)) return <CourseUnavailable status={failureStatus(read.error)} />;
     return <Box component="section" aria-label="Assignment submissions" sx={{ minWidth: 0 }}>
         <Typography variant="h2" sx={{ mb: 2 }}>{title}</Typography>
         {!!read.error && <ErrorView title="Submissions couldn't be loaded." message={errorMessage(read.error)} onRetry={read.reload} />}
         {(read.data || read.loading || !read.error) && <SubmissionTable rows={(read.data?.content ?? []).map(r => toSubmissionRow(r, title))} loading={read.loading} emptyTitle="No submissions yet"
-            onOpen={id => { const row = read.data?.content.find(r => r.id === id); if (row && !read.loading && !read.error) navigate(gradingPath(courseId, assignmentId, id), { state: reviewedState({ generation: auth.generation, courseId, assignmentId, row, title }) }); }} />}
+            onOpen={id => { const row = read.data?.content.find(r => r.id === id); if (row && !read.loading && !read.error && lifetime && auth.isCurrent(generation)) navigate(gradingPath(courseId, assignmentId, id), { state: reviewedState({ generation, courseId, assignmentId, row, title }, lifetime) }); }} />}
         {read.data && <PaginationBar page={page} totalPages={read.data.totalPages} totalItems={read.data.totalElements} pageSize={read.data.size} itemsOnPage={read.data.content.length} onChange={setPage} noun="submissions" nounOne="submission" />}
     </Box>;
 }
