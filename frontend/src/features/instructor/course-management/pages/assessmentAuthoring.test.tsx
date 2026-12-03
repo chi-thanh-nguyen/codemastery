@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act as reactAct } from 'react';
+import { createTestActHarness } from '../../../../shared/utils/testActHarness';
+import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -109,30 +111,9 @@ const http = (status: number, message = 'The request conflicts with existing inf
     new ApiError('http', message, status, undefined, fields);
 
 let host: HTMLDivElement, root: Root, auth: AuthContextValue, skills: SkillSource, location = '';
-interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void>; finished?: boolean; teardownError?: unknown }
 let testActScope: TestActScope;
-// A timed-out cleanup must never admit another root into this file's React act queue.
-function admitTestScope() {
-    if (testActScope && !testActScope.finished) throw new Error('The previous test scope has not finished cleanup.');
-}
-async function drainTestScope(scope: TestActScope, budget = 1000) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        await Promise.race([
-            Promise.allSettled([...scope.pending]),
-            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Test act work did not settle; this file cannot admit another test scope.')), budget); }),
-        ]);
-    } finally { clearTimeout(timer); }
-}
-function requireTestScope(scope: TestActScope) {
-    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
-}
-async function scopedAct(action: () => unknown | Promise<unknown>) {
-    const scope = testActScope; requireTestScope(scope);
-    const pending = Promise.resolve(reactAct(action)); scope.pending.add(pending);
-    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
-}
-const act = scopedAct;
+const { act, pause, admitTestScope, finishTestScope } = createTestActHarness(() => testActScope);
+const scopedAct = act;
 beforeEach(context => {
     admitTestScope();
     testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
@@ -147,17 +128,10 @@ beforeEach(context => {
     vi.mocked(listOwnedAssignments).mockResolvedValue(assignmentPage([assignment(), assignment({ id: '00000000-0000-4000-8000-0000000000d2', title: 'Final Project', lessonId: null, publicationStatus: 'published', submissionCount: 0, gradedCount: 0 })]));
     vi.mocked(getOwnedCourse).mockResolvedValue(ownedCourseFixture());
 });
-afterEach(async () => {
-    const scope = testActScope;
-    if (scope.closed) throw scope.teardownError ?? new Error('The previous test scope has not finished cleanup.');
-    scope.closed = true;
-    for (const finish of [...scope.timers]) finish();
-    // Drain the old act before opening an unmount act or creating the next test's root.
-    try { await drainTestScope(scope); } catch (error) { scope.teardownError = error; throw error; }
+afterEach(() => finishTestScope(async () => {
     await reactAct(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
     vi.unstubAllGlobals(); vi.resetAllMocks();
-    scope.finished = true;
-});
+}));
 
 let navigateProbe: ReturnType<typeof useNavigate>;
 function Where() { const value = useLocation(); navigateProbe = useNavigate(); location = `${value.pathname}${value.search}`; return null; }
@@ -173,14 +147,7 @@ function AssignmentRoute({ courseContext }: { courseContext: { status: 'loading'
     const id = useParams().assignmentId!;
     return <AssignmentEditor key={id} courseId={courseId} assignmentId={id} courseContext={courseContext} />;
 }
-const flush = () => scopedAct(async () => {
-    const scope = testActScope;
-    await new Promise<void>(resolve => {
-        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
-        const timer = setTimeout(finish, 0);
-        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
-    });
-});
+const flush = () => pause(0);
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
 function find(text: string, scope: ParentNode = document) {
     const node = buttons(scope).find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text);
@@ -2695,25 +2662,31 @@ it('FE18 test harness drains an aborted act and cancels its timer before another
     } finally { testActScope = actual; }
 });
 
-it('quarantines unresolved act work before another test can create a root', async () => {
-    const actual = testActScope, controller = new AbortController();
-    const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
-    testActScope = ending;
-    let release!: () => void, continued = false;
-    const wait = new Promise<void>(resolve => { release = resolve; });
-    const result = act(async () => { await wait; continued = true; }).catch(error => error);
+it('a failed bounded teardown quarantines the harness before cleanup and root admission', async () => {
+    const previous = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    let settle!: () => void;
+    const result = act(() => new Promise<void>(resolve => { settle = resolve; })).catch(error => error);
+    const cleanup = vi.fn(async () => {});
     try {
-        controller.abort(); ending.closed = true;
-        await expect(drainTestScope(ending, 20)).rejects.toThrow('did not settle');
-        expect(ending.pending.size).toBe(1); expect(continued).toBe(false);
-        // This is the gate used by beforeEach, before creating or assigning the next root.
+        await expect(finishTestScope(cleanup, 20)).rejects.toThrow('did not settle');
+        expect(cleanup).not.toHaveBeenCalled(); expect(admitTestScope).toThrow('previous test scope');
+        settle(); expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        await expect(finishTestScope(cleanup)).rejects.toBe(testActScope.teardownError);
         expect(admitTestScope).toThrow('previous test scope');
-        release(); expect(await result).toMatchObject({ message: 'The test scope has ended.' });
-        await drainTestScope(ending); expect(ending.pending.size).toBe(0);
-        // Settlement alone does not waive unmount/global cleanup.
+    } finally { settle(); await result; testActScope = previous; }
+});
+
+it('keeps root admission closed when suite-specific cleanup fails', async () => {
+    const original = testActScope;
+    testActScope = { signal: new AbortController().signal, closed: false, pending: new Set(), timers: new Set() };
+    const failure = new Error('Controlled unmount failure');
+    try {
+        await expect(finishTestScope(async () => { throw failure; })).rejects.toBe(failure);
+        expect(testActScope.finished).not.toBe(true);
         expect(admitTestScope).toThrow('previous test scope');
-        ending.finished = true; expect(admitTestScope).not.toThrow();
-    } finally { release(); await result; testActScope = actual; }
+        await expect(finishTestScope(async () => {})).rejects.toBe(failure);
+    } finally { testActScope = original; }
 });
 
 it('the authoring harness owns direct act work as well as timed flushes', async () => {

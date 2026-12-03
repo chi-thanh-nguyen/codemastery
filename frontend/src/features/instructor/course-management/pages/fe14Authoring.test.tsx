@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act as reactAct } from 'react';
+import { createTestActHarness } from '../../../../shared/utils/testActHarness';
+import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, useNavigate } from 'react-router';
@@ -29,37 +31,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const c = '00000000-0000-4000-8000-000000000001', l = '00000000-0000-4000-8000-000000000002', ch = '00000000-0000-4000-8000-000000000003', m = '00000000-0000-4000-8000-000000000004', skill = '00000000-0000-4000-8000-000000000005';
 const initial = (): OwnedCourse => ({ id: c, title: 'Course', description: 'Description', prerequisiteDescription: null, publicationStatus: 'hidden', chapters: [{ id: ch, title: 'Chapter', position: 1, lessons: [{ id: l, chapterId: ch, title: 'Lesson', contentMarkdown: '# Content', position: 1, publicationStatus: 'hidden', materials: [] }] }] });
 let course: OwnedCourse, root: Root, host: HTMLDivElement, auth: AuthContextValue;
-interface TestActScope { signal: AbortSignal; closed: boolean; pending: Set<Promise<unknown>>; timers: Set<() => void>; finished?: boolean; teardownError?: unknown }
 let testActScope: TestActScope;
-// A timed-out cleanup must never admit another root into this file's React act queue.
-function admitTestScope() {
-    if (testActScope && !testActScope.finished) throw new Error('The previous test scope has not finished cleanup.');
-}
-async function drainTestScope(scope: TestActScope, budget = 1000) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        await Promise.race([
-            Promise.allSettled([...scope.pending]),
-            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Test act work did not settle; this file cannot admit another test scope.')), budget); }),
-        ]);
-    } finally { clearTimeout(timer); }
-}
-function requireTestScope(scope: TestActScope) {
-    if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
-}
-async function act(action: () => unknown | Promise<unknown>) {
-    const scope = testActScope; requireTestScope(scope);
-    const pending = Promise.resolve(reactAct(action)); scope.pending.add(pending);
-    try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
-}
-const pause = (milliseconds: number) => act(async () => {
-    const scope = testActScope;
-    await new Promise<void>(resolve => {
-        const finish = () => { clearTimeout(timer); scope.signal.removeEventListener('abort', finish); scope.timers.delete(finish); resolve(); };
-        const timer = setTimeout(finish, milliseconds);
-        scope.timers.add(finish); scope.signal.addEventListener('abort', finish, { once: true });
-    });
-});
+const { act, pause, admitTestScope, drainTestScope, finishTestScope } = createTestActHarness(() => testActScope);
 const lesson = () => course.chapters[0].lessons[0];
 const flush = () => pause(0);
 const controls = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>('button,a,[role="button"]')];
@@ -83,16 +56,9 @@ beforeEach(context => {
     vi.mocked(notifications.countUnreadNotifications).mockResolvedValue({ unreadCount: 2 });
     vi.mocked(notifications.listMyNotifications).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
 });
-afterEach(async () => {
-    const scope = testActScope;
-    if (scope.closed) throw scope.teardownError ?? new Error('The previous test scope has not finished cleanup.');
-    scope.closed = true;
-    for (const finish of [...scope.timers]) finish();
-    // A timed-out act must settle before the next test creates another root.
-    try { await drainTestScope(scope); } catch (error) { scope.teardownError = error; throw error; }
+afterEach(() => finishTestScope(async () => {
     await reactAct(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
-    scope.finished = true;
-});
+}));
 it('quarantines unresolved act work before another test can create a root', async () => {
     const actual = testActScope, controller = new AbortController();
     const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
@@ -143,6 +109,42 @@ describe('dialog focus ownership', () => {
         await runFrame(); expect(document.activeElement).toBe(button('Focus invoker'));
         expect(focus).toHaveBeenCalledWith({ preventScroll: true }); focus.mockRestore();
     });
+    it('retries when recovery appears while the aggregate blocked state stays true', async () => {
+        await renderFocus(); await click('Focus invoker'); await renderFocus(true);
+        await act(async () => focusActions.restore()); await runFrame();
+        expect(document.activeElement).toBe(document.body);
+        const initialFrame = frame;
+        await renderFocus(true, true);
+        expect(frame).not.toBe(initialFrame);
+        await runFrame(); expect(document.activeElement).toBe(button('Owned recovery'));
+    });
+    it('discards a superseded frame even when the restoration intent is unchanged', async () => {
+        await renderFocus(); await click('Focus invoker'); await renderFocus(true);
+        await act(async () => focusActions.restore());
+        const superseded = frame;
+        await renderFocus(true, true);
+        await act(async () => superseded(0)); expect(document.activeElement).toBe(document.body);
+        await runFrame(); expect(document.activeElement).toBe(button('Owned recovery'));
+    });
+    it.each(['route', 'session', 'termination', 'unmount', 'dialog', 'pointer', 'keyboard', 'focus'] as const)('late recovery preserves cancellation after %s', async change => {
+        await renderFocus(); await click('Focus invoker'); await renderFocus(true);
+        await act(async () => focusActions.restore()); await runFrame();
+        const stale = frame;
+        if (change === 'route') await act(async () => focusNavigate('/another-route'));
+        if (change === 'session' || change === 'termination') {
+            auth = { ...auth, generation: 2, user: change === 'termination' ? null : auth.user, isCurrent: generation => generation === 2 };
+        }
+        if (change === 'pointer' || change === 'keyboard') document.dispatchEvent(new Event(change === 'pointer' ? 'pointerdown' : 'keydown'));
+        if (change === 'focus') { button('Other control').focus(); button('Other control').blur(); }
+        if (change === 'dialog') {
+            const dialog = document.createElement('div'); dialog.setAttribute('role', 'dialog');
+            const control = document.createElement('button'); dialog.append(control); host.append(dialog); control.focus(); dialog.remove();
+        }
+        if (change === 'unmount') await act(async () => root.render(<button>Replacement</button>));
+        else await renderFocus(true, true);
+        await act(async () => { stale(0); frame(0); });
+        expect(document.activeElement).not.toBe(change === 'unmount' ? button('Replacement') : button('Owned recovery'));
+    });
     it('selects recovery only within the opening main', async () => {
         await renderFocus(); await click('Focus invoker'); await renderFocus(true, true);
         await act(async () => focusActions.restore()); await runFrame();
@@ -165,32 +167,34 @@ describe('dialog focus ownership', () => {
 });
 
 describe('FE14 production authoring and reconciliation', () => {
-    it.each(['Add chapter', 'Edit chapter', 'Add lesson'] as const)('restores the %s invoker after a successful write and delayed mandatory GET', async action => {
-        let finishRead!: (value: OwnedCourse) => void;
-        vi.mocked(api.getOwnedCourse).mockResolvedValueOnce(structuredClone(course)).mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+    it.each(['Add chapter', 'Edit chapter', 'Add lesson', 'Add text'].flatMap(action => ['success', 'failure'].map(outcome => ({ action, outcome }))))('restores $action focus after a successful write and deferred GET $outcome', async ({ action, outcome }) => {
+        let finishRead!: (value: OwnedCourse) => void, failRead!: (error: unknown) => void;
+        vi.mocked(api.getOwnedCourse).mockResolvedValueOnce(structuredClone(course)).mockReturnValueOnce(new Promise((resolve, reject) => { finishRead = resolve; failRead = reject; }));
         vi.mocked(api.createCourseChapter).mockResolvedValue({ id: ch, title: 'Saved', position: 1, lessons: [] });
         vi.mocked(api.updateCourseChapter).mockResolvedValue({ ...course.chapters[0], title: 'Saved' });
         vi.mocked(api.createCourseLesson).mockResolvedValue({ ...lesson(), title: 'Saved' });
-        await mount(`/teach/courses/${c}`); const invoker = button(action); invoker.focus(); await click(action);
-        const scope = modal(); await type(action === 'Add lesson' ? 'Lesson title' : 'Chapter title', 'Saved', scope);
-        await click(action === 'Edit chapter' ? 'Save chapter' : action, scope); await pause(300);
-        expect(document.querySelector('[role="dialog"][aria-labelledby="add-chapter-title"]')).toBeNull();
-        expect(document.querySelector('[role="dialog"][aria-labelledby="add-lesson-title"]')).toBeNull();
-        expect(invoker.disabled).toBe(true);
-        await act(async () => finishRead(structuredClone(course))); await flush(); await pause(32);
-        expect(invoker.disabled).toBe(false); expect(document.activeElement).toBe(invoker);
-        expect(api.getOwnedCourse).toHaveBeenCalledTimes(2);
-    });
-    it('restores the Material invoker after success unmounts the form before Course reconciliation', async () => {
-        let finishRead!: (value: OwnedCourse) => void;
-        vi.mocked(api.getOwnedCourse).mockResolvedValueOnce(structuredClone(course)).mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
         vi.mocked(api.createRelationalMaterial).mockResolvedValue({ id: m, title: 'Saved', materialType: 'text', textContent: '# Body', publicationStatus: 'hidden' });
-        await mount(); const invoker = button('Add text'); invoker.focus(); await click('Add text');
-        await type('Title', 'Saved', modal()); await type('Text (Markdown)', '# Body', modal()); await click('Add material', modal());
-        expect(document.querySelector('[role="dialog"][aria-labelledby="production-material-title"]')).toBeNull(); expect(invoker.disabled).toBe(true);
-        await act(async () => finishRead(structuredClone(course))); await flush(); await pause(32);
-        expect(invoker.disabled).toBe(false); expect(document.activeElement).toBe(invoker);
-        expect(api.createRelationalMaterial).toHaveBeenCalledTimes(1);
+        await mount(action === 'Add text' ? undefined : `/teach/courses/${c}`);
+        const invoker = button(action); invoker.focus(); await click(action);
+        const scope = modal();
+        await type(action === 'Add text' ? 'Title' : action === 'Add lesson' ? 'Lesson title' : 'Chapter title', 'Saved', scope);
+        if (action === 'Add text') await type('Text (Markdown)', '# Body', scope);
+        await click(action === 'Edit chapter' ? 'Save chapter' : action === 'Add text' ? 'Add material' : action, scope);
+        // Material unmounts immediately; Chapter/Lesson keep their Dialog through its exit transition.
+        if (action !== 'Add text') await pause(300);
+        expect(scope.isConnected).toBe(false);
+        expect(invoker.disabled).toBe(true); await pause(32);
+        expect(document.querySelector('[data-course-recovery]')).toBeNull();
+        // jsdom can retain focus on a disabled invoker; emulate the browser's lost focus.
+        if (document.activeElement === invoker) invoker.blur();
+        expect(document.activeElement).toBe(document.body);
+        await act(async () => outcome === 'success' ? finishRead(structuredClone(course)) : failRead(new ApiError('network', 'Deferred GET failed')));
+        await flush(); await pause(32);
+        expect(invoker.disabled).toBe(outcome === 'failure');
+        expect(document.activeElement).toBe(outcome === 'success' ? invoker : button('Try again'));
+        expect(api.getOwnedCourse).toHaveBeenCalledTimes(2);
+        const mutation = action === 'Add text' ? api.createRelationalMaterial : action === 'Add lesson' ? api.createCourseLesson : action === 'Edit chapter' ? api.updateCourseChapter : api.createCourseChapter;
+        expect(mutation).toHaveBeenCalledTimes(1);
     });
     it.each(['Add chapter', 'Edit chapter', 'Add lesson'] as const)('announces repeated %s validation inside its dialog and preserves optional content', async action => {
         await mount(`/teach/courses/${c}`);

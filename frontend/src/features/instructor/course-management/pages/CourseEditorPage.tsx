@@ -37,13 +37,19 @@ export function useCourseDialogFocus(blocked: boolean) {
     const location = useLocation(), auth = useAuth();
     const owner = useRef<{ key: string; generation: number } | null>(null);
     const intent = useRef<{ invoker: HTMLElement; main: HTMLElement; key: string; generation: number; restoring: boolean } | null>(null);
-    const frame = useRef<number | null>(null);
+    const frame = useRef<number | null>(null), attempt = useRef(0);
     const cancel = useCallback(() => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
+        attempt.current++;
         frame.current = null; intent.current = null;
         document.removeEventListener('pointerdown', cancel, true);
         document.removeEventListener('keydown', cancel, true);
+        document.removeEventListener('focusin', preserveFocusIntent, true);
     }, []);
+    const preserveFocusIntent = useCallback((event: FocusEvent) => {
+        const pending = intent.current;
+        if (pending && event.target !== pending.invoker && event.target !== pending.main.querySelector('h1')) cancel();
+    }, [cancel]);
     useLayoutEffect(() => {
         owner.current = { key: location.key, generation: auth.generation };
         return () => { owner.current = null; cancel(); };
@@ -52,10 +58,11 @@ export function useCourseDialogFocus(blocked: boolean) {
         const pending = intent.current;
         if (!pending?.restoring) return;
         if (frame.current !== null) cancelAnimationFrame(frame.current);
+        const scheduled = ++attempt.current;
         // Wait until Modal has restored focus and removed background aria-hidden.
         frame.current = requestAnimationFrame(() => {
+            if (intent.current !== pending || attempt.current !== scheduled) return;
             frame.current = null;
-            if (intent.current !== pending) return;
             if (owner.current?.key !== pending.key || owner.current.generation !== pending.generation ||
                 !auth.isCurrent(pending.generation) || !pending.main.isConnected) { cancel(); return; }
             const active = document.activeElement;
@@ -68,8 +75,9 @@ export function useCourseDialogFocus(blocked: boolean) {
             cancel(); target.focus({ preventScroll: true });
         });
     }, [auth.isCurrent, blocked, cancel]);
-    // A successful write may close while the mandatory GET still disables its invoker.
-    useEffect(schedule, [schedule]);
+    // Recheck after each owner commit: recovery may appear while `blocked` stays true.
+    // One frame per commit, only while an uncanceled restoration intent exists.
+    useEffect(schedule);
     const capture = (invoker: HTMLElement) => {
         cancel();
         const main = invoker.closest('main'), current = owner.current;
@@ -80,8 +88,9 @@ export function useCourseDialogFocus(blocked: boolean) {
         intent.current.restoring = true;
         document.addEventListener('pointerdown', cancel, true);
         document.addEventListener('keydown', cancel, true);
+        document.addEventListener('focusin', preserveFocusIntent, true);
         schedule();
-    }, [cancel, schedule]);
+    }, [cancel, schedule, preserveFocusIntent]);
     return { capture, restore };
 }
 
