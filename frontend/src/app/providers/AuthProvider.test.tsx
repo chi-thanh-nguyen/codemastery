@@ -68,15 +68,19 @@ describe('CT01 input predicates through FE03 boundaries', () => {
     });
     it('bounds malformed long-input stripping in a disposable process', () => {
         // A child deadline detects the former quadratic suffix search without hanging this test worker.
-        const script = `import {readFileSync} from 'node:fs'; import {transformWithOxc} from 'vite';
-            const source = readFileSync(process.argv[1], 'utf8');
-            const prefix = source.slice(source.indexOf('const uuid'), source.indexOf('function invalid'));
-            const {code} = await transformWithOxc(prefix, 'authTypes.ts');
-            const {stripInput: strip} = await import('data:text/javascript,' + encodeURIComponent(code));
-            const value = 'a' + ' '.repeat(120000) + 'b@example.com';
-            if (strip(value) !== value || strip(' '.repeat(120000) + 'A@B.COM' + ' '.repeat(120000)) !== 'A@B.COM') process.exit(2);`;
+        const script = `import {createServer} from 'vite';
+            const server = await createServer({ configFile: false, appType: 'custom',
+                server: { middlewareMode: true, hmr: false, ws: false, watch: null } });
+            try {
+                const {stripInput: strip} = await server.ssrLoadModule(process.argv[1]);
+                const value = 'a' + ' '.repeat(120000) + 'b@example.com';
+                if (strip(value) !== value || strip(' '.repeat(120000) + 'A@B.COM' + ' '.repeat(120000)) !== 'A@B.COM') {
+                    throw new Error('Long-input stripping changed the supplied content.');
+                }
+            } finally { await server.close(); }`;
+        // Vite handles SIGTERM; SIGKILL keeps the child deadline enforceable.
         const result = spawnSync(process.execPath, ['--input-type=module', '-e', script,
-            fileURLToPath(new NodeURL('../../features/auth/types/authTypes.ts', import.meta.url))], { cwd: fileURLToPath(new NodeURL('../../../', import.meta.url)), timeout: 2000, encoding: 'utf8' });
+            fileURLToPath(new NodeURL('../../features/auth/types/authTypes.ts', import.meta.url))], { cwd: fileURLToPath(new NodeURL('../../../', import.meta.url)), timeout: 2000, killSignal: 'SIGKILL', encoding: 'utf8' });
         expect(result.error).toBeUndefined(); expect(result.status).toBe(0);
     });
     it.each([
