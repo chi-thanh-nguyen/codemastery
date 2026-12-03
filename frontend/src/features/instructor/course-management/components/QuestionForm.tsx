@@ -11,6 +11,7 @@ import type { QuestionDraft, SkillOption } from '../types/courseManagementTypes'
 import type { B3Question, B3QuestionWrite, QuestionDifficulty, QuestionKind } from '../api/assessmentAuthoringApi';
 import { useQuestionEditor } from '../hooks/useQuestionBank';
 import { failureStatus, fieldErrorsFrom, isCancelled, outcomeUnknown } from '../hooks/useAssessmentEditor';
+import { RetryButton } from '../../../../shared/components/StatusViews';
 
 /*
  * S19 question form (DESIGN.md r12, D10-4; ADR007 §4): kind, plain-text prompt, options with
@@ -134,7 +135,7 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
             {draft.kind !== 'true_false' && <Button variant="text" sx={{ mt: 1 }} disabled={disabled} onClick={() => set({ options: [...draft.options, option()] })} startIcon={<PresentationIcon name="plus" />}>Add option</Button>}
         </Box>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, alignItems: 'start' }}>
-            {skills.status === 'error' ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>
+            {skills.status === 'error' ? <Alert severity="error" action={<RetryButton size="small" variant="text" onRetry={skills.reload}>Try again</RetryButton>}>Skills couldn&apos;t be loaded.</Alert>
                 : skills.status === 'ready' && sorted.length === 0 ? <Alert severity="info"
                     action={skillsHref ? <Button component={Link} to={skillsHref} onClick={onGoToSkills} size="small" variant="text">Go to Skills</Button> : undefined}>
                     This course has no skills yet. Add a skill in the Skills tab first.
@@ -347,10 +348,10 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
             case 'no-access': return <Alert severity="error" action={<Button size="small" variant="text" onClick={onClose}>Close</Button>}>
                 You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.</Alert>;
             case 'unknown-create': return <Alert severity="warning">We couldn&apos;t confirm whether the question was created. Check the question bank before creating it again.</Alert>;
-            case 'unknown': return <Alert severity="warning" action={alert.current === null && !reading ? <Button size="small" variant="text" onClick={() => void reread('unknown', alert.expected, alert.deleting)} disabled={editor.busy}>Try again</Button> : undefined}>
+            case 'unknown': return <Alert severity="warning" action={alert.current === null && !reading ? <RetryButton size="small" variant="text" onRetry={() => void reread('unknown', alert.expected, alert.deleting)} disabled={editor.busy}>Try again</RetryButton> : undefined}>
                 We couldn&apos;t confirm whether your changes were saved.
                 {alert.current && <Box component="span" sx={{ display: 'block', mt: 1 }}>Current version: <Box component="span" sx={{ whiteSpace: 'pre-line' }}>{alert.current.prompt}</Box> · {questionKindLabel[alert.current.kind]} · {difficultyLabel[alert.current.difficulty]}</Box>}</Alert>;
-            case 'load-failed': return <Alert severity="error" action={<Button size="small" variant="text" onClick={() => void reread(snapshot ? 'discard' : 'open')} disabled={editor.busy || reading}>Try again</Button>}>The question couldn&apos;t be loaded.</Alert>;
+            case 'load-failed': return <Alert severity="error" action={<RetryButton size="small" variant="text" onRetry={() => void reread(snapshot ? 'discard' : 'open')} disabled={editor.busy || reading}>Try again</RetryButton>}>The question couldn&apos;t be loaded.</Alert>;
             case 'error': return <Alert severity="error">{alert.message}</Alert>;
         }
     })();

@@ -15,7 +15,7 @@ import { radius, roles } from '../../../app/theme/theme';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert } from '@mui/material';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
+import { ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../shared/components/StatusViews';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { readAttemptResult } from '../api/quizApi';
 import { quizKindLabel } from '../types/assessmentTypes';
@@ -215,7 +215,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
                     message="Your result isn't ready yet. Try again in a moment."
                     actions={
                         <Box sx={{ display: 'flex', gap: 1.5 }}>
-                            <Button variant="outlined" onClick={() => retry((r) => r + 1)}>Try again</Button>
+                            <RetryButton variant="outlined" onRetry={() => retry((r) => r + 1)}>Try again</RetryButton>
                             <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(validQuizId)}/attempt?attemptId=${encodeURIComponent(attemptId)}`} variant="contained">
                                 Back to attempt
                             </Button>
@@ -253,7 +253,7 @@ export function LiveQuizResultPage({ courseId, attemptId, readGuidance, onResult
     const rec = guidance?.currentRecommendation;
     const lessonPath = rec ? `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(rec.targetLessonId)}` : '';
     const recommendation = <Box>
-        {guidanceError ? <Alert severity="warning" action={<Button onClick={() => retryGuidance(n => n + 1)}>Try again</Button>}>Couldn't load adaptive guidance.</Alert> : !guidance ? <Typography role="status">Loading next step…</Typography> : !guidance.adaptiveEnabled ? <Typography>Adaptive guidance is off for this course. Follow the lessons in order.</Typography> : rec ? <><Typography variant="h3">{rec.type === 'remedial' ? 'Recommended review' : 'Continue learning'}</Typography><Typography sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>{rec.targetCompleted && <Typography>You've completed this lesson. Reviewing it again is still recommended.</Typography>}{isDestinationLive(lessonPath, 'Learner') && <Button component={Link} to={lessonPath}>Open lesson</Button>}</> : <Typography>No current recommendation.</Typography>}
+        {guidanceError ? <Alert severity="warning" action={<RetryButton onRetry={() => retryGuidance(n => n + 1)}>Try again</RetryButton>}>Couldn't load adaptive guidance.</Alert> : !guidance ? <Typography role="status">Loading next step…</Typography> : !guidance.adaptiveEnabled ? <Typography>Adaptive guidance is off for this course. Follow the lessons in order.</Typography> : rec ? <><Typography variant="h3">{rec.type === 'remedial' ? 'Recommended review' : 'Continue learning'}</Typography><Typography sx={{ whiteSpace: 'pre-wrap' }}>{rec.reason}</Typography>{rec.targetCompleted && <Typography>You've completed this lesson. Reviewing it again is still recommended.</Typography>}{isDestinationLive(lessonPath, 'Learner') && <Button component={Link} to={lessonPath}>Open lesson</Button>}</> : <Typography>No current recommendation.</Typography>}
         {/* S9: a diagnostic result leads with the map, where the covered skills now have states. */}
         {isDestinationLive(mapPath, 'Learner') ? <Button component={Link} to={mapPath} variant={diagnostic ? 'contained' : undefined}>{diagnostic ? 'See your Mastery Map' : 'Open Mastery Map'}</Button> : <Typography variant="body2" sx={{ mt: 2 }}>Mastery Map is not available yet.</Typography>}
     </Box>;

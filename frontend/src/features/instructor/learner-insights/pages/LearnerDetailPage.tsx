@@ -7,7 +7,7 @@ import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { SegmentedControl, ViewRail } from '../../../../shared/components/ViewRail';
 import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
-import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { ProgressLine, StatGroup, StatTile, Tile } from '../../../../shared/components/Tile';
 import { MasteryLegend, MasteryTag, StatusPill } from '../../../../shared/components/StatusPill';
 import { MasteryGraph } from '../../../../shared/components/MasteryGraph';
@@ -73,7 +73,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
     // A refusal in any learner-scoped read hides the entire personal view, including an open sheet.
     if (insights.errorStatus === 403 || insights.errorStatus === 404) return <Page><SystemStateView icon="search" title="Learner not available"
         message="This learner is not enrolled in this course, or the course is unavailable."
-        actions={<><Button component={Link} to={back} variant="contained">Back to learners</Button><Button onClick={insights.refresh}>Try again</Button></>} /></Page>;
+        actions={<><Button component={Link} to={back} variant="contained">Back to learners</Button><RetryButton onRetry={insights.refresh}>Try again</RetryButton></>} /></Page>;
     if (insights.loading) return <Page><LoadingView message="Loading learner details…" /></Page>;
     if (insights.errorMessage || !learner || !masteryMap) return <Page><ErrorView title="Couldn't load learner insights" message={insights.errorMessage ?? 'Please try again.'} onRetry={insights.refresh} /></Page>;
     const name = learner.displayName ?? 'Name unavailable';
@@ -97,7 +97,8 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                 <Tile><Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Course progress</Typography>
                     <ProgressLine completed={learner.completedLessons} total={learner.totalLessons} percent={learner.progressPercentage} label={`${name} course progress`} /></Tile>
             </Box>}
-            {view === 'results' && <Box sx={{ display: 'grid', gap: 2.5 }}>
+            {/* Block flow: the table's own 24 px bottom margin spaces it from its pagination, as on every other table page. */}
+            {view === 'results' && <Box>
                 {insights.attemptsLoading ? <LoadingView message="Loading quiz results…" /> : insights.attemptsError ? <ErrorView title="Couldn't load quiz results" message={insights.attemptsError} onRetry={insights.retryAttempts} /> : <>
                     <DataTable label="Quiz results" rows={insights.attempts} getRowId={a => a.attemptId}
                         empty={<EmptyView icon="quiz" title="No quiz results on this page" message="Submitted quizzes appear here. If the list changed, return to the first page." />}
@@ -122,7 +123,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                         <ViewRail label="Mastery Map views" value={mapView} onChange={setMapView} options={[{ value: 'graph', label: 'Graph', icon: 'map' }, { value: 'list', label: 'List', icon: 'list' }]}
                             tools={mapView === 'graph' ? [{ label: 'Zoom in', icon: 'zoom-in', onClick: () => graph.current?.zoomIn() }, { label: 'Zoom out', icon: 'zoom-out', onClick: () => graph.current?.zoomOut() }, { label: 'Fit map', icon: 'fit', onClick: () => graph.current?.fit() }] : []} />
                         {mapView === 'graph' ? <MasteryGraph ref={graph} skills={skills.map(s => ({ id: s.id.toLowerCase(), name: s.name, state: s.state, prerequisiteIds: s.prerequisiteSkillIds.map(id => id.toLowerCase()) }))}
-                            selectedId={selectedSkill} onSelect={selectSkill} label={`Mastery map for ${name}`} /> : <DataTable label={`Mastery skills for ${name}`} rows={skills} getRowId={s => s.id}
+                            selectedId={selectedSkill} onSelect={selectSkill} label={`Mastery map for ${name}`} /> : <Box sx={{ minWidth: 0, /* the grid gap already separates the legend */ '& > :last-child': { mb: 0 } }}><DataTable label={`Mastery skills for ${name}`} rows={skills} getRowId={s => s.id}
                             columns={[
                                 { key: 'name', header: 'Skill', primary: true, render: s => <Typography sx={{ fontWeight: 600 }}>{s.name}</Typography> },
                                 { key: 'state', header: 'State', render: s => <MasteryTag state={s.state} /> },
@@ -130,7 +131,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                                 { key: 'lessons', header: 'Related lessons', render: s => s.relatedLessonIds.map(title).join(', ') || 'None' },
                                 { key: 'score', header: 'Latest score', render: s => s.latestScore === null ? 'No quiz evidence' : `${s.latestScore}%` },
                                 { key: 'time', header: 'Latest assessment', render: s => s.latestAssessedAt === null ? 'Not assessed yet' : time(s.latestAssessedAt) },
-                            ]} />}
+                            ]} /></Box>}
                     </Box>
                     {mapView === 'graph' && chosenSkill && <Box role="region" aria-label="Selected skill" sx={{ display: 'grid', gap: 1, overflowWrap: 'anywhere' }}>
                         <Typography variant="h3" component="h2">{chosenSkill.name}</Typography><MasteryTag state={chosenSkill.state} />
@@ -143,7 +144,7 @@ function LearnerDetail({ courseId, learnerId, course }: { courseId: string; lear
                 <MasteryLegend /><Typography sx={{ color: 'text.secondary' }}>Arrow: from a prerequisite to the skill that builds on it.</Typography>
                 <Typography sx={{ color: 'text.secondary' }}>{masteryStatement}</Typography>
             </Box>}
-            {view === 'recommendations' && <Box sx={{ display: 'grid', gap: 2.5 }}>
+            {view === 'recommendations' && <Box>
                 {insights.recLoading ? <LoadingView message="Loading recommendation history…" /> : insights.recError ? <ErrorView title="Couldn't load recommendation history" message={insights.recError} onRetry={insights.retryRecommendations} /> : <>
                     <RecommendationLogTable rows={log} />
                     {(log.length > 0 || insights.recPage === 0) && <PaginationBar page={insights.recPage} totalPages={insights.recTotalPages} totalItems={insights.recTotalElements}

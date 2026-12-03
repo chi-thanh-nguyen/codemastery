@@ -2927,6 +2927,78 @@ async function runLayoutEngine(playwright, engine, baseUrl) {
             return { ...m, focusSamples };
         }, { restore: false });
     }
+    // A sticky aside taller than the window is capped to it and scrolls inside: its controls stay reachable mid-scroll.
+    for (const viewport of [{ width: 1280, height: 560 }, { width: 1536, height: 600 }]) {
+        await run(`sticky lesson aside fits the window ${viewport.width}x${viewport.height}`, viewport, 'light', async (page) => {
+            await open(page, '/preview?screen=lesson');
+            await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.4));
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const box = await page.evaluate(() => { const r = document.querySelector('main aside').firstElementChild.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, viewport: innerHeight }; });
+            assert(box.bottom <= box.viewport + 0.5, `sticky aside ends inside the window ${JSON.stringify(box)}`);
+            await page.evaluate(() => [...document.querySelectorAll('main article a[href], main article button:not([disabled])')].at(-1).focus());
+            const reached = [];
+            for (let i = 0; i < 25; i++) {
+                await page.keyboard.press('Tab'); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const f = await page.evaluate(() => { const a = document.activeElement; if (!a || !document.querySelector('main').contains(a)) return null; if (!a.closest('main aside')) return { skip: true };
+                    const r = a.getBoundingClientRect(); return { name: a.getAttribute('aria-label') || a.textContent.slice(0, 40), top: r.top, bottom: r.bottom, visible: r.top >= 80 && r.bottom <= innerHeight + 0.5 }; });
+                if (!f) break; if (f.skip) continue; reached.push(f); assert(f.visible, `aside control in view when focused ${JSON.stringify(f)}`);
+            }
+            assert(reached.length > 0, 'keyboard reached the aside');
+            return { box, reached: reached.length };
+        });
+    }
+    // The quiz Focus bar wraps to several rows on narrow or short windows: scroll padding follows its measured height.
+    for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 844, height: 390 }]) {
+        await run(`quiz focus bar keeps focus clear ${viewport.width}x${viewport.height}`, viewport, 'dark', async (page) => {
+            await page.goto(new URL('/preview?screen=quiz-attempt', baseUrl).href); await page.locator('header').first().waitFor(); await page.evaluate(() => document.fonts.ready);
+            const bar = () => page.evaluate(() => { const h = [...document.querySelectorAll('header')].find(e => getComputedStyle(e).position === 'sticky').getBoundingClientRect().height;
+                return { height: h, padding: Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) }; });
+            const m = await bar(); assert(m.padding >= m.height + 7.5, `scroll padding covers the Focus bar ${JSON.stringify(m)}`);
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            await page.evaluate(() => [...document.querySelectorAll('input:not([disabled]), button:not([disabled]), a[href], [tabindex="0"]')].filter(e => e.getClientRects().length).at(-1).focus());
+            const seen = [];
+            for (let i = 0; i < 20; i++) {
+                const f = await page.evaluate(() => { const a = document.activeElement, header = [...document.querySelectorAll('header')].find(e => getComputedStyle(e).position === 'sticky');
+                    if (!a || header.contains(a) || a === document.body) return { skip: true };
+                    const r = (a.closest('label') ?? a).getBoundingClientRect(), top = header.getBoundingClientRect().bottom;
+                    return { name: (a.getAttribute('aria-label') || a.textContent || a.tagName).slice(0, 40), shown: Math.min(r.bottom, innerHeight) - Math.max(r.top, top), height: r.height }; });
+                if (!f.skip) { seen.push(f); assert(f.shown >= Math.min(44, f.height / 2), `focus not hidden under the Focus bar ${JSON.stringify(f)}`); }
+                await page.keyboard.press('Shift+Tab'); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            }
+            assert(seen.length > 2, 'keyboard visited attempt controls');
+            return { bar: m, visited: seen.length };
+        }, { restore: false });
+    }
+    // Production Learner detail (S22): a table keeps the 24 px table-to-pagination spacing of every other table page.
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+        await run(`production learner detail table spacing ${viewport.width}px`, viewport, 'light', async (page, api) => {
+            api.state.role = 'Instructor';
+            const learner = '00000000-0000-4000-8009-000000000001', lessonId = '00000000-0000-4000-8003-000000000001', L = `/api/instructor/courses/${ownedCourse}/learners/${learner}`;
+            const one = content => ({ content, page: 0, size: 20, totalElements: content.length, totalPages: 1 });
+            const reads = {
+                [`/api/instructor/courses/${ownedCourse}`]: { id: ownedCourse, title: 'Introduction to Programming', description: 'Programming', publicationStatus: 'published', prerequisiteDescription: null,
+                    chapters: [{ id: ownedChapter, title: 'Getting Started', position: 1, lessons: [{ id: lessonId, chapterId: ownedChapter, title: 'Variables', contentMarkdown: 'Text', position: 1, publicationStatus: 'published', materials: [] }] }] },
+                [`/api/instructor/courses/${ownedCourse}/skill-graph`]: { courseId: ownedCourse, skills: [], prerequisites: [], mappings: [] },
+                [L]: { learnerId: learner, displayName: 'Synthetic Learner', membershipStatus: 'active', completedLessons: 1, totalLessons: 1, progressPercentage: 100, masteryCounts: { unknown: 0, learning: 1, mastered: 0, weak: 0 }, currentRecommendation: null },
+                [`${L}/attempts`]: one([1, 2].map(n => ({ attemptId: `00000000-0000-4000-800a-00000000000${n}`, quizId: ownedQuiz, quizTitle: 'Loops check', quizKind: 'practice', attemptNumber: 3 - n, submittedAt: `2026-11-2${6 - n}T10:00:00Z`, scorePercentage: 70 }))),
+                [`${L}/recommendations`]: one([{ id: '00000000-0000-4000-800b-000000000001', type: 'continue', targetLessonId: lessonId, reason: 'Next in course order.', recommendedAt: '2026-11-25T10:00:00Z' }]),
+                [`${L}/mastery-map`]: { courseId: ownedCourse, learnerId: learner, adaptiveEnabled: true, skills: [{ id: ownedSkill, name: 'Loops', description: null, state: 'learning', prerequisiteSkillIds: [], relatedLessonIds: [lessonId], latestScore: 70, latestAssessedAt: '2026-11-25T10:00:00Z' }] },
+            };
+            await page.route('**/api/**', route => { const p = new URL(route.request().url()).pathname; return reads[p] ? route.fulfill(ok(reads[p])) : route.fallback(); });
+            api.state.restore = true;
+            await open(page, `/teach/courses/${ownedCourse}/learners/${learner}`);
+            const gap = () => page.evaluate(() => { const t = document.querySelector('main table, main ul[aria-label="Quiz results"], main ul[aria-label="Recommendation log"]');
+                const surface = t.closest('.MuiTableContainer-root, ul').parentElement, pager = surface.nextElementSibling;
+                return pager ? pager.getBoundingClientRect().top - surface.getBoundingClientRect().bottom : null; });
+            const measured = {};
+            for (const view of ['Results', 'Recommendation history']) {
+                await page.getByRole('button', { name: view, exact: true }).click();
+                await page.locator('main table, main ul[aria-label="Quiz results"], main ul[aria-label="Recommendation log"]').first().waitFor();
+                measured[view] = await gap(); near(measured[view], 24, `${view} table to pagination`);
+            }
+            return measured;
+        });
+    }
     await browser.close();
     return result;
 }

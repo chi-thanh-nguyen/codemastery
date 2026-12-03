@@ -1,7 +1,7 @@
 import { useNavigate, useParams } from 'react-router';
 import { useAuth } from '../../../auth/hooks/useAuth';
 import { ApiError } from '../../../../shared/types/apiTypes';
-import { ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { ErrorView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { MarkdownRenderer } from '../../../../shared/components/MarkdownRenderer';
 import { FileDownloadButton } from '../../../../shared/components/FileUploadField';
 import { MaterialEditorForm, youtubeEmbedAddress } from '../components/MaterialForm';
@@ -261,7 +261,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
                 <Typography id="production-skills-heading" component="h2" variant="h3">Skills</Typography>
                 <Typography>Map at least one skill so adaptive mode can use this lesson.</Typography>
                 {skillGraph.loading && <Typography role="status">Loading skills…</Typography>}
-                {!!skillGraph.error && <Alert severity="warning" action={<Button onClick={skillGraph.reload}>Try again</Button>}>We couldn&apos;t load the current skills.</Alert>}
+                {!!skillGraph.error && <Alert severity="warning" action={<RetryButton onRetry={skillGraph.reload}>Try again</RetryButton>}>We couldn&apos;t load the current skills.</Alert>}
                 {!skillGraph.loading && !skillGraph.error && skillGraph.graph?.skills.length === 0 && <Typography>No skills yet. Add course skills in the Skills tab.</Typography>}
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>{skillGraph.graph?.skills.map((skill) => {
                     const mapped = skillGraph.graph!.mappings.some((pair) => pair.lessonId.toLowerCase() === lesson.id.toLowerCase() && pair.skillId.toLowerCase() === skill.id.toLowerCase());

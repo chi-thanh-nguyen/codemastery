@@ -8,7 +8,7 @@ import type { GuidanceEntryData } from '../../../shared/components/GuidanceStack
 import { ProgressLine, Tile, TileTitleLink, CircleAffordance, TileLayer } from '../../../shared/components/Tile';
 import { CourseMark } from '../../../shared/components/CourseMark';
 import { isPlainClick } from '../../../shared/components/SidebarNav';
-import { EmptyView, ErrorView, LoadingView } from '../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, RetryButton } from '../../../shared/components/StatusViews';
 import { ApiError, protocolError } from '../../../shared/types/apiTypes';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { getMyEnrolledCourses, getMyResume, getPublishedLearningCourse, listMyCourseProgress } from '../api/learningApi';
@@ -84,13 +84,13 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                         <TileTitleLink component="h3" href={continueLesson.href} onClick={continueLesson.onResume}>{continueLesson.lessonTitle}</TileTitleLink>
                         {continueLesson.visitedAt && <VisitedTime instant={continueLesson.visitedAt} />}
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}><Typography sx={{ fontWeight: 600 }}>Resume</Typography><CircleAffordance icon="play" emphasis="primary" /></Box>
-                        {continueLesson.titleError && <TileLayer><Alert severity="warning" action={<Button onClick={continueLesson.onRetryTitles}>Try again</Button>}>Couldn't load lesson titles. Try the saved lesson link.</Alert></TileLayer>}
+                        {continueLesson.titleError && <TileLayer><Alert severity="warning" action={<RetryButton onRetry={continueLesson.onRetryTitles}>Try again</RetryButton>}>Couldn't load lesson titles. Try the saved lesson link.</Alert></TileLayer>}
                     </Tile> : <EmptyView compact icon="book" headingLevel="h3" title="Nothing in progress" message="Open a course to start its first lesson." />}
         </Box>}
         <Box component="section" aria-labelledby="home-courses">
             <Typography id="home-courses" variant="h2" sx={{ mb: 2 }}>Your courses</Typography>
             {progressState?.loading && <Typography role="status" sx={{ mb: 2 }}>Loading course progress…</Typography>}
-            {progressState?.error && <Alert severity="warning" sx={{ mb: 2 }} action={<><Button onClick={progressState.onRetry}>Try again</Button>{progressState.onRefresh && <Button onClick={progressState.onRefresh}>Refresh courses</Button>}</>}>{progressState.error}</Alert>}
+            {progressState?.error && <Alert severity="warning" sx={{ mb: 2 }} action={<><RetryButton onRetry={progressState.onRetry}>Try again</RetryButton>{progressState.onRefresh && <Button onClick={progressState.onRefresh}>Refresh courses</Button>}</>}>{progressState.error}</Alert>}
             {coursesState?.loading ? <LoadingView message="Loading your courses…" variant="rows" count={2} />
                 : coursesState?.error ? <ErrorView headingLevel="h3" title="Couldn't load your courses" message={coursesState.error} onRetry={coursesState.onRetry} />
                     : courses.length === 0 ? <EmptyView icon="catalogue" headingLevel="h3" title="You haven't joined a course yet" message="Browse the catalogue to find one." /> :

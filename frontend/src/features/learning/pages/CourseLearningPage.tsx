@@ -10,7 +10,7 @@ import { ProgressLine, StatGroup, StatTile } from '../../../shared/components/Ti
 import { StatusPill, MasteryTag, masteryOrder } from '../../../shared/components/StatusPill';
 import type { MasteryState } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
-import { EmptyView } from '../../../shared/components/StatusViews';
+import { EmptyView, RetryButton } from '../../../shared/components/StatusViews';
 import { CourseOutline } from '../components/CourseOutline';
 import type { CourseProgressView, OutlineChapterView, LearningProjection, RecommendedPractice, LearningCourseStructure } from '../types/learningTypes';
 import { Link, useNavigate } from 'react-router';
@@ -190,7 +190,7 @@ export function createLearningGuidance(courseId:string, course:LearningCourseStr
 export function LearningAdviceFeedback({loading,error,retry,practiceLoading,practiceError,retryPractice}:{loading:boolean;error:boolean;retry:()=>void;practiceLoading:boolean;practiceError:boolean;retryPractice:()=>void}) {
     return <Box sx={{display:'grid',gap:2}}>
         {loading && <Typography role="status" variant="body2">Loading adaptive guidance…</Typography>}
-        {error && <Alert severity="warning" role="status" action={<Button onClick={retry}>Try again</Button>}>Couldn't load course skills, guidance and prerequisite advice.</Alert>}
+        {error && <Alert severity="warning" role="status" action={<RetryButton onRetry={retry}>Try again</RetryButton>}>Couldn't load course skills, guidance and prerequisite advice.</Alert>}
         {practiceLoading && <Typography role="status" variant="body2">Loading recommended practice…</Typography>}
         {practiceError && <Alert severity="warning" role="status" action={<Button onClick={retryPractice}>Retry practice</Button>}>Couldn't load recommended practice.</Alert>}
     </Box>;

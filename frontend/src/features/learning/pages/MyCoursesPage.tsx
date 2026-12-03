@@ -8,7 +8,7 @@ import type { CourseMembership, CourseProgressSummary, MembershipCourse, Members
 import { ApiError } from '../../../shared/types/apiTypes';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
-import { LoadingView, ErrorView, EmptyView } from '../../../shared/components/StatusViews';
+import { LoadingView, ErrorView, EmptyView, RetryButton } from '../../../shared/components/StatusViews';
 import { StatusPill } from '../../../shared/components/StatusPill';
 import type { PillTone } from '../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
@@ -70,7 +70,7 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
             <Button component={Link} to="/my-courses" variant={joined ? 'contained' : 'outlined'}>My courses</Button>
         </Box>
         {busy && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{membership ? 'Updating membership…' : 'Checking membership…'}</Typography>}
-        {error && <Alert severity="error" sx={{ maxWidth: 480 }} action={<Button variant="text" size="small" onClick={() => retry((value) => value + 1)} disabled={busy}>Try again</Button>}>{error}</Alert>}
+        {error && <Alert severity="error" sx={{ maxWidth: 480 }} action={<RetryButton variant="text" size="small" onRetry={() => retry((value) => value + 1)} disabled={busy}>Try again</RetryButton>}>{error}</Alert>}
         <ConfirmDialog open={confirm} title="Leave course?" message="Your learning history will be preserved. You can re-enroll while the course is published."
             confirmLabel="Leave course" isDestructive onCancel={() => setConfirm(false)} onConfirm={() => void mutate(false)} />
     </Box>;
@@ -214,7 +214,7 @@ export function MyCoursesPage() {
         {error && <ErrorView title="Couldn't load your courses" message={error} onRetry={() => retry((value) => value + 1)} />}
         {!loading && !error && data?.totalElements === 0 && <EmptyView icon="my-courses" title={empty[filter].title} message={empty[filter].message}
             action={<Button component={Link} to="/courses" variant="contained">Browse courses</Button>} />}
-        {progressError && <Alert severity="warning" action={<Button onClick={()=>retry(n=>n+1)}>Try again</Button>}>Couldn't load course progress.</Alert>}
+        {progressError && <Alert severity="warning" action={<RetryButton onRetry={()=>retry(n=>n+1)}>Try again</RetryButton>}>Couldn't load course progress.</Alert>}
         {data && data.content.length > 0 && <Box component="ul" aria-label="Your courses" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 3, mb: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
             {data.content.map((course) => {
                 const detailsHref = `/courses/${encodeURIComponent(course.id)}`;

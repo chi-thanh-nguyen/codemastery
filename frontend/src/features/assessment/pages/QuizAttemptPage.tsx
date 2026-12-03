@@ -17,7 +17,7 @@ import { control, focusRingOnChrome, radius, roles } from '../../../app/theme/th
 import { useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CircularProgress } from '@mui/material';
-import { ErrorView, LoadingView, SystemStateView } from '../../../shared/components/StatusViews';
+import { ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../shared/components/StatusViews';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { listAttemptHistory, startQuizAttempt } from '../api/quizApi';
 import type { QuizRequestOptions } from '../api/quizApi';
@@ -121,7 +121,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
                 <Typography variant="h1" className="cm-visually-hidden">{quizTitle}</Typography>
                 {phase === 'expired' && <Alert severity="warning" role="status" sx={{ mb: 3 }}>Time is up. Submitting your answers…</Alert>}
                 {phase === 'submitting' && <Alert severity="info" role="status" sx={{ mb: 3 }}>Submitting your answers…</Alert>}
-                {submitError && <Alert severity="error" sx={{ mb: 3 }} action={<Button variant="text" size="small" color="inherit" onClick={onSubmit}>Try again</Button>}>{submitError}</Alert>}
+                {submitError && <Alert severity="error" sx={{ mb: 3 }} action={<RetryButton variant="text" size="small" color="inherit" onRetry={onSubmit}>Try again</RetryButton>}>{submitError}</Alert>}
                 {question && <QuestionRenderer key={question.id} question={question} total={questions.length} selected={answers[question.id] ?? []} onChange={(ids) => onAnswer(question.id, ids)} disabled={locked} />}
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5, mt: 4 }}>
                     <Button variant="outlined" onClick={() => onNavigate(currentIndex - 1)} disabled={currentIndex === 0 || locked} startIcon={<PresentationIcon name="arrow-left" />}>Previous</Button>
@@ -291,7 +291,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                 {difficulty && <StatusPill tone="neutral" size="tag">{difficulty[0].toUpperCase() + difficulty.slice(1)}</StatusPill>}
                 {lookupState === 'loading' && <Typography role="status" variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Loading quiz details…</Typography>}
                 {lookupState === 'missing' && (
-                    <Alert severity="info" sx={{ mb: 3 }} action={<Button size="small" onClick={() => retry((r) => r + 1)}>Try again</Button>}>
+                    <Alert severity="info" sx={{ mb: 3 }} action={<RetryButton size="small" onRetry={() => retry((r) => r + 1)}>Try again</RetryButton>}>
                         Some quiz details couldn't be loaded. The time limit will appear when the quiz starts.
                     </Alert>
                 )}
@@ -310,7 +310,7 @@ export function LiveQuizIntroPage({ courseId, quizId, courseTitle }: { courseId:
                     The timer starts when you begin. Your saved answers are submitted automatically when time runs out.
                 </Alert>
                 {historyError && (
-                    <Alert severity="warning" sx={{ mt: 2 }} action={<Button size="small" onClick={() => retry((r) => r + 1)}>Try again</Button>}>
+                    <Alert severity="warning" sx={{ mt: 2 }} action={<RetryButton size="small" onRetry={() => retry((r) => r + 1)}>Try again</RetryButton>}>
                         {historyError} If an attempt is in progress, starting reopens it with its timer still running; otherwise a new attempt starts.
                     </Alert>
                 )}
@@ -784,7 +784,7 @@ export function LiveDiagnosticPage({ courseId, readGuidance }: { courseId: strin
             <Typography sx={{ maxWidth: '65ch' }}>Answer a short quiz so CodeMastery can mark the skills you already know. Lessons that only cover those skills will count as complete. You can take it once.</Typography>
             {refused && !latest && <Alert severity="info" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Check again</Button>}>{NO_LONGER_AVAILABLE}</Alert>}
             {startError && <Alert severity="error" sx={{ mt: 3 }}>{startError}</Alert>}
-            {value.historyFailed && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" disabled={starting} onClick={() => reload((n) => n + 1)}>Try again</Button>}>
+            {value.historyFailed && <Alert severity="warning" sx={{ mt: 3 }} action={<RetryButton size="small" disabled={starting} onRetry={() => reload((n) => n + 1)}>Try again</RetryButton>}>
                 {recovery ? "We couldn't check for a diagnostic in progress. Check again before continuing." : "We couldn't check for a diagnostic in progress. Starting reopens one that's already in progress."}
             </Alert>}
             {latest?.status === 'overdue' && <Alert severity="warning" sx={{ mt: 3 }} action={<Button size="small" onClick={() => reload((n) => n + 1)}>Check again</Button>}>

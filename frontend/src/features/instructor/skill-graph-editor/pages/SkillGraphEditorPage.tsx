@@ -4,7 +4,7 @@ import { Alert, Autocomplete, Box, Button, Chip, IconButton, Menu, MenuItem, Tex
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { Tile } from '../../../../shared/components/Tile';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
-import { EmptyView, ErrorView, LoadingView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, RetryButton } from '../../../../shared/components/StatusViews';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { radius, roles } from '../../../../app/theme/theme';
@@ -255,7 +255,7 @@ function CourseSkillsEditor() {
         {tab === 'graph' && !notice && !formError && skillSaveResult && <Alert severity={skillSaveResult.severity} role={skillSaveResult.severity === 'error' ? 'alert' : 'status'}
             onClose={() => recordSkillSaveResult?.(null)}>{skillSaveResult.message}</Alert>}
         {/* U2: a failed re-read with an unknown outcome keeps the last graph and the open skill draft (D12-3 page alert). */}
-        {tab !== 'adaptive' && skillGraph.error && graph ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skillGraph.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert> : null}
+        {tab !== 'adaptive' && skillGraph.error && graph ? <Alert severity="error" action={<RetryButton size="small" variant="text" onRetry={skillGraph.reload}>Try again</RetryButton>}>Skills couldn&apos;t be loaded.</Alert> : null}
         {tab !== 'adaptive' && !graph && (skillGraph.loading
             ? <LoadingView message="Loading skills…" variant="block" />
             : <ErrorView title="Skills couldn't be loaded." message={errorMessage(skillGraph.error)} onRetry={skillGraph.reload} />)}

@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { Page } from '../../../../layouts/DashboardLayout';
 import { PageHeader, SearchPill } from '../../../../shared/components/PageHeader';
 import { PaginationBar, TableToolbar } from '../../../../shared/components/DataTable';
-import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { LearnerTable, LiveLearnerTable } from '../components/LearnerTable';
 import { useCourseLearnersInsights, useInsightCourses } from '../hooks/useLearnerInsights';
 import { useCourseEditorContext } from '../../course-management/hooks/useCourseEditor';
@@ -69,7 +69,7 @@ export function CourseLearnersPage() {
         <Typography variant="h3" component="h2">Learners</Typography>
         <Typography sx={{ color: 'text.secondary' }}>Mastery states reflect the latest submitted quiz evidence for each skill.</Typography>
         {errorStatus === 403 || errorStatus === 404 ? <SystemStateView icon="lock" title="Learners not available"
-            message="This course is unavailable, or you don't have access to its learners." actions={<Button onClick={refresh}>Try again</Button>} /> :
+            message="This course is unavailable, or you don't have access to its learners." actions={<RetryButton onRetry={refresh}>Try again</RetryButton>} /> :
             loading ? <LoadingView message="Loading enrolled learners…" /> : errorMessage ? <ErrorView title="Couldn't load learners" message={errorMessage} onRetry={refresh} /> : <>
                 <LiveLearnerTable rows={rows} learnerHref={learnerId => `/teach/courses/${encodeURIComponent(courseId)}/learners/${encodeURIComponent(learnerId)}`}
                     onOpen={learnerId => navigate(`/teach/courses/${encodeURIComponent(courseId)}/learners/${encodeURIComponent(learnerId)}`)} />

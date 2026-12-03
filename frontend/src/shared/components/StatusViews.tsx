@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Box, Button, Skeleton, Typography } from '@mui/material';
+import type { ButtonProps } from '@mui/material';
 import { PresentationIcon } from './PresentationIcon';
 import type { PresentationIconName } from './PresentationIcon';
 import { radius, roles } from '../../app/theme/theme';
@@ -49,6 +50,25 @@ export function EmptyView({ title = 'Nothing here yet', message = 'Items will ap
 }
 
 export interface ErrorViewProps { title?: string; message?: string; onRetry?: () => void; retryLabel?: string; headingLevel?: Heading; action?: ReactNode }
+/**
+ * A "Try again" whose retry usually replaces it (its block gives way to a loading state, often a render later).
+ * When it goes after a retry and keyboard focus fell to the document body, focus returns to the page heading (or the
+ * main landmark). Never taken from a control that has focus; inside a modal the dialog's focus trap keeps focus.
+ */
+export function RetryButton({ onRetry, children = 'Try again', ...props }: Omit<ButtonProps, 'onClick'> & { onRetry?: () => void }) {
+    const retried = useRef<'page' | 'dialog' | null>(null);
+    useEffect(() => () => {
+        if (retried.current !== 'page') return;
+        setTimeout(() => {
+            if (document.activeElement && document.activeElement !== document.body) return;
+            const heading = document.querySelector<HTMLElement>('main h1'), target = heading ?? document.getElementById('main-content');
+            if (heading) heading.tabIndex = -1;
+            target?.focus();
+        });
+    }, []);
+    return <Button {...props} onClick={(event) => { retried.current = event.currentTarget.closest('[role="dialog"]') ? 'dialog' : 'page'; onRetry?.(); }}>{children}</Button>;
+}
+
 /** Names the problem and the recovery; never shows server diagnostics. */
 export function ErrorView({ title = 'Something went wrong', message = 'Something went wrong on our side. Try again in a moment.', onRetry, retryLabel = 'Try again', headingLevel = 'h2', action }: ErrorViewProps) {
     return <Box sx={{ bgcolor: roles.tone.rose.tint, borderRadius: `${radius.lg}px`, p: { xs: 3, sm: 4 }, display: 'flex', gap: 2, alignItems: 'flex-start', mb: 3 }}>
@@ -58,7 +78,7 @@ export function ErrorView({ title = 'Something went wrong', message = 'Something
             <Typography sx={{ mt: .5, overflowWrap: 'anywhere' }}>{message}</Typography>
             {(onRetry || action) && <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                 {/* Secondary: the page keeps its own primary action; the block's message carries the urgency. */}
-                {onRetry && <Button variant="outlined" size="small" onClick={onRetry} startIcon={<PresentationIcon name="refresh" />}>{retryLabel}</Button>}
+                {onRetry && <RetryButton variant="outlined" size="small" onRetry={onRetry} startIcon={<PresentationIcon name="refresh" />}>{retryLabel}</RetryButton>}
                 {action}
             </Box>}
         </Box>

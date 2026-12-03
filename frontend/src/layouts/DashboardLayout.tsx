@@ -174,7 +174,13 @@ export function Page({ children, aside, asideLabel, width = 'wide', stickyAside 
             px: { xs: 2, sm: 3 }, py: { xs: 3, lg: 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
             ...(stackedAsideMaxWidth ? { justifySelf: { xs: 'center', lg: 'stretch' }, width: { xs: `calc(100% - ${PAGE_PADDING_PX.xs * 2}px)`, sm: `calc(100% - ${PAGE_PADDING_PX.sm * 2}px)`, md: `calc(100% - ${PAGE_PADDING_PX.md * 2}px)`, lg: 'auto' }, maxWidth: { xs: stackedAsideMaxWidth, lg: 'none' } } : {}),
             borderRadius: { xs: `${radius.lg}px`, lg: 0 } }}>
-            {stickyAside ? <Box sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 } }}>{aside}</Box> : aside}
+            {/* A sticky aside taller than the window would keep its lower content (and keyboard focus there) out of
+                reach until the page ends, so it is capped to the window and scrolls inside, as the Lesson outline does.
+                The 4 px inset keeps focus rings inside the scroll box. */}
+            {/* Firefox leaves a partly visible focused control where it is inside a nested scroller; reveal it whole. */}
+            {stickyAside ? <Box onFocus={(event) => { const box = event.currentTarget; if (box.scrollHeight > box.clientHeight + 1) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}
+                sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 },
+                maxHeight: { lg: 'calc(100dvh - 140px)' }, overflowY: { lg: 'auto' }, p: { lg: .5 }, m: { lg: -.5 } }}>{aside}</Box> : aside}
         </Box>}
     </Box>;
 }
@@ -242,14 +248,17 @@ export function useStickyBarFocusClearance() {
         };
         // After the browser's own focus scrolling and layout for this change.
         const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(reveal); };
+        // A browser under load can finish its own focus scrolling after that frame: check once more shortly after.
+        let late = 0;
+        const focused = () => { schedule(); clearTimeout(late); late = window.setTimeout(schedule, 150); };
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
         observer?.observe(bar);
-        region.addEventListener('focusin', schedule);
+        region.addEventListener('focusin', focused);
         window.addEventListener('resize', schedule);
         schedule(); // Also reveal retained focus when ResizeObserver is unavailable.
         return () => {
-            disposed = true;
-            observer?.disconnect(); region.removeEventListener('focusin', schedule); window.removeEventListener('resize', schedule);
+            disposed = true; clearTimeout(late);
+            observer?.disconnect(); region.removeEventListener('focusin', focused); window.removeEventListener('resize', schedule);
             if (frame) cancelAnimationFrame(frame);
         };
     }, []);

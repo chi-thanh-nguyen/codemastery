@@ -11,7 +11,7 @@ import { roleNavigation } from '../../routes/routePaths';
 import type { RouteObject } from 'react-router';
 import { PresentationIcon } from './PresentationIcon';
 import { SidebarNav, isPlainClick } from './SidebarNav';
-import { LoadingView, EmptyView, ErrorView } from './StatusViews';
+import { LoadingView, EmptyView, ErrorView, RetryButton } from './StatusViews';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageHeader } from './PageHeader';
 import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, ThemeControl, useStickyHeaderScrollPadding } from './AppHeader';
@@ -1442,5 +1442,48 @@ describe('Mounted sticky header document clearance', () => {
             expect(style.getPropertyValue(property)).toBe('');
             expect(remove.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(resize);
         } finally { await render(null); style.removeProperty(property); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+});
+
+describe('ErrorView retry focus (focus is never lost to the body)', () => {
+    function Retrying({ replace }: { replace: boolean }) {
+        const [loading, setLoading] = useState(false);
+        return <main id="main-content" tabIndex={-1}><h1>Questions</h1>
+            {loading ? <LoadingView message="Loading questions" /> : <ErrorView title="Questions couldn't be loaded." onRetry={() => { if (replace) setLoading(true); }} />}
+            <button>Elsewhere</button>
+        </main>;
+    }
+    it('returns focus to the page heading when the retry replaces its block, and leaves focus alone otherwise', async () => {
+        vi.useFakeTimers();
+        try {
+            await render(<Retrying replace />);
+            let retry = [...host.querySelectorAll('button')].find(b => b.textContent === 'Try again')!;
+            retry.focus(); await click(retry); await act(async () => { vi.runAllTimers(); });
+            expect(document.activeElement).toBe(host.querySelector('h1'));
+            expect(host.querySelector('h1')!.tabIndex).toBe(-1);
+            await act(async () => root.unmount()); root = createRoot(host);
+            await render(<Retrying replace={false} />);
+            retry = [...host.querySelectorAll('button')].find(b => b.textContent === 'Try again')!;
+            retry.focus(); await click(retry); await act(async () => { vi.runAllTimers(); });
+            expect(document.activeElement).toBe(retry);
+            // A control the user moved to meanwhile keeps focus.
+            await act(async () => root.unmount()); root = createRoot(host);
+            await render(<Retrying replace />);
+            retry = [...host.querySelectorAll('button')].find(b => b.textContent === 'Try again')!;
+            const elsewhere = [...host.querySelectorAll('button')].find(b => b.textContent === 'Elsewhere')!;
+            await click(retry); elsewhere.focus(); await act(async () => { vi.runAllTimers(); });
+            expect(document.activeElement).toBe(elsewhere);
+        } finally { vi.useRealTimers(); }
+    });
+    it('leaves focus to the dialog focus trap when an inline retry inside a dialog disappears', async () => {
+        function InDialog() { const [gone, setGone] = useState(false);
+            return <main><h1>Questions</h1><div role="dialog">{!gone && <RetryButton onRetry={() => setGone(true)}>Try again</RetryButton>}</div></main>; }
+        vi.useFakeTimers();
+        try {
+            await render(<InDialog />);
+            const retry = [...host.querySelectorAll('button')].find(b => b.textContent === 'Try again')!;
+            retry.focus(); await click(retry); await act(async () => { vi.runAllTimers(); });
+            expect(document.activeElement).not.toBe(host.querySelector('h1'));
+        } finally { vi.useRealTimers(); }
     });
 });

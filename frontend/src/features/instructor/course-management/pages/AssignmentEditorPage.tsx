@@ -12,7 +12,7 @@ import { PageHeader } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { MarkdownRenderer } from '../../../../shared/components/MarkdownRenderer';
 import { radius, roles, shadow } from '../../../../app/theme/theme';
-import { ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import type { AssignmentDraft } from '../types/courseManagementTypes';
@@ -509,7 +509,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                     We couldn&apos;t confirm whether the assignment was created. Check the assignment list before creating it again.
                 </Alert>;
             case 'unknown':
-                return <Alert severity="warning" action={visibleAlert.current === null && !editor.busy ? <Button size="small" variant="text" onClick={visibleAlert.retry}>Try again</Button> : undefined}>
+                return <Alert severity="warning" action={visibleAlert.current === null && !editor.busy ? <RetryButton size="small" variant="text" onRetry={visibleAlert.retry}>Try again</RetryButton> : undefined}>
                     We couldn&apos;t confirm whether your changes were saved.
                     {visibleAlert.current && <Box component="span" sx={{ display: 'block', mt: 1 }}>
                         Current version: {visibleAlert.current.title} · {formatDeadlineDisplay(visibleAlert.current.deadlineAt).absolute} · {visibleAlert.current.publicationStatus === 'published' ? 'Published' : 'Hidden'}
@@ -580,7 +580,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
                     helperText={errors.deadline ?? `Time zone: ${timeZone}. Any date and time may be set, including a past deadline.`}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 1 } }} />}
                 {courseFailed
-                    ? <Alert severity="error" action={course ? <Button size="small" variant="text" onClick={course.reload}>Try again</Button> : undefined}>
+                    ? <Alert severity="error" action={course ? <RetryButton size="small" variant="text" onRetry={course.reload}>Try again</RetryButton> : undefined}>
                         Lessons couldn&apos;t be loaded.
                     </Alert>
                     : <TextField select label="Related lesson" value={courseLoading ? '' : draft.lessonId ?? ''}

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, Skeleton, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { DataTable, PaginationBar } from '../../../../shared/components/DataTable';
-import { EmptyView, ErrorView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { CircleAction } from '../../../../shared/components/Tile';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
@@ -246,7 +246,7 @@ function QuestionsView({ courseId, page, createRequest, onPage, skills, onNotice
     const skillCell = (question: B3Question): ReactNode => lookup.name(question.skillId) ?? <Skeleton width={96} aria-label="Loading the skill name" />;
     const noSkillsYet = skills.status === 'ready' && skills.skills.length === 0;
     return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
-        {skills.status === 'error' && <Alert severity="error" action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>}
+        {skills.status === 'error' && <Alert severity="error" action={<RetryButton size="small" variant="text" onRetry={skills.reload}>Try again</RetryButton>}>Skills couldn&apos;t be loaded.</Alert>}
         {bank.error && !courseRefused(bank.error)
             ? <ErrorView title="Questions couldn't be loaded." message={errorMessage(bank.error)} onRetry={bank.reload} />
             : <DataTable label="Questions" loading={!data} rows={data?.content ?? []} getRowId={(question) => question.id}

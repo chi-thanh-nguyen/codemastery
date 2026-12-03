@@ -8,7 +8,7 @@ import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
-import { EmptyView, ErrorView, LoadingView, SystemStateView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, LoadingView, SystemStateView, RetryButton } from '../../../../shared/components/StatusViews';
 import { PaginationBar } from '../../../../shared/components/DataTable';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import type { QuestionDraft, QuizDraft, SkillOption } from '../types/courseManagementTypes';
@@ -371,7 +371,7 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
                 You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.</Alert>;
             case 'unknown-create': return <Alert severity="warning" action={<Button size="small" variant="text" onClick={() => go(listPath)}>Go to quizzes</Button>}>
                 We couldn&apos;t confirm whether the quiz was created. Check the quiz list before creating it again.</Alert>;
-            case 'unknown': return <Alert severity="warning" action={alert.current === null && !editor.busy ? <Button size="small" variant="text" onClick={alert.retry}>Try again</Button> : undefined}>
+            case 'unknown': return <Alert severity="warning" action={alert.current === null && !editor.busy ? <RetryButton size="small" variant="text" onRetry={alert.retry}>Try again</RetryButton> : undefined}>
                 We couldn&apos;t confirm whether your changes were saved.
                 {alert.current && <Box component="span" sx={{ display: 'block', mt: 1 }}>Current version: {alert.current.title} · {quizKindLabel[alert.current.kind]} · {alert.current.questionCount} {alert.current.questionCount === 1 ? 'question' : 'questions'} · {alert.current.published ? 'Published' : 'Hidden'}</Box>}</Alert>;
             case 'error': return <Alert severity="error">{alert.message}</Alert>;

@@ -8,7 +8,7 @@ import type { Crumb } from '../../../../shared/components/PageHeader';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { CircleAction, Tile } from '../../../../shared/components/Tile';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
-import { EmptyView, ErrorView } from '../../../../shared/components/StatusViews';
+import { EmptyView, ErrorView, RetryButton } from '../../../../shared/components/StatusViews';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { ChapterList } from '../components/ChapterList';
 import type { ChapterListProps } from '../components/ChapterList';
@@ -43,7 +43,7 @@ export function CourseRefreshAlert({ course }: { course: { data: OwnedCourse | n
         A sent change is still pending. It will be checked when the request settles. Stopping does not undo it.
     </Alert>;
     if (course?.data && course.error && !courseRefused(course.error)) return <Alert severity="warning" sx={{ mb: 2.5 }}
-        action={<Button size="small" variant="text" onClick={course.reload}>Try again</Button>}>
+        action={<RetryButton size="small" variant="text" onRetry={course.reload}>Try again</RetryButton>}>
         We couldn&apos;t load this course. The last loaded version is shown.
     </Alert>;
     if (ctx?.mutationUncertain) return <Alert severity="warning" sx={{ mb: 2.5 }}
@@ -300,7 +300,7 @@ export function CourseContentTab() {
                 disabled={locked} startIcon={<PresentationIcon name="plus" />}>Add chapter</Button>
         </Box>
         {errorAlert && <Alert severity="error">{errorAlert}</Alert>}
-        {!!skillGraph.error && <Alert severity="warning" action={<Button onClick={skillGraph.reload}>Try again</Button>}>Skill mappings are unavailable.</Alert>}
+        {!!skillGraph.error && <Alert severity="warning" action={<RetryButton onRetry={skillGraph.reload}>Try again</RetryButton>}>Skill mappings are unavailable.</Alert>}
         <Typography role="status" className="cm-visually-hidden">{statusLine}</Typography>
         {data.chapters.length === 0
             ? <EmptyView icon="book" headingLevel="h3" title="No chapters yet"
