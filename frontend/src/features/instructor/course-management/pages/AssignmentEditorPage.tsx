@@ -522,7 +522,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const status = editor.busy ? 'Saving…' : notice ?? (dirty ? 'Unsaved changes' : null);
 
     // The route's Form page sets the width (DESIGN.md › Layout › Width policy), as for the quiz editor.
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
+    return <Box>
         <PageHeader
             title={creating ? 'New assignment' : assignment?.title ?? 'Assignment'}
             back={{ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) }}
@@ -536,6 +536,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             actions={assignment && !gone && !noAccess && (published
                 ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
                 : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {assignment && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {alertView}
         <Box ref={form}>
@@ -625,6 +627,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             cancelLabel="Stay" confirmLabel="Leave"
             onCancel={() => { setConfirm(null); setLeaveTo(null); }}
             onConfirm={() => { setConfirm(null); setLeaveTo(null); setDirty(false); dirtyRef.current = false; leaveTo?.go(); }} />
+        </Box>
     </Box>;
 }
 

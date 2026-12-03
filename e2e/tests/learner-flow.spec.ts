@@ -728,17 +728,49 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         test.setTimeout(90_000);
         const tag = randomUUID().slice(0, 8);
         const courseTitle = `E2E Authoring ${tag}`;
+        const preference = info.project.name.startsWith('webkit') ? info.project.name.includes('mobile') ? 'system' : 'dark' : 'light';
+        await page.addInitScript(value => localStorage.setItem('codemastery.theme', value), preference);
+        await page.emulateMedia({ colorScheme: 'dark' });
         await page.setViewportSize(info.project.name.includes('mobile') ? { width: 390, height: 844 } : { width: 1280, height: 720 });
         const formColumn = async (label: string) => {
             const header = page.locator('main header').first(); await expect(header).toBeVisible();
             const measure = () => page.evaluate(() => {
                 const el = document.querySelector('main header'), main = document.querySelector('main'); if (!el || !main) return null;
                 const r = el.getBoundingClientRect(), m = main.getBoundingClientRect();
-                return { width: r.width, left: r.left - m.left, right: m.right - r.right,
+                return { width: r.width, left: r.left - m.left, right: m.right - r.right, gap: el.nextElementSibling!.getBoundingClientRect().top - r.bottom,
                     fieldsInside: [...document.querySelectorAll('main input, main textarea')].every(field => { const f = field.getBoundingClientRect(); return f.width === 0 || f.left >= r.left && f.right <= r.right + 0.5; }) };
             });
-            await expect.poll(measure).toEqual({ width: Math.min(720, page.viewportSize()!.width - 32), left: expect.any(Number), right: expect.any(Number), fieldsInside: true });
+            await expect.poll(measure).toEqual({ width: Math.min(720, page.viewportSize()!.width - 32), left: expect.any(Number), right: expect.any(Number), gap: 32, fieldsInside: true });
             const m = (await measure())!; expect(Math.abs(m.left - m.right), `${label} is centred`).toBeLessThanOrEqual(1);
+            if (label === 'quiz' || label === 'assignment') {
+                const primary = page.getByRole('button', { name: label === 'quiz' ? 'Create quiz' : 'Create assignment', exact: true });
+                const reachable = () => primary.evaluate(el => { const r = el.getBoundingClientRect(); return { inside: r.top >= 0 && r.bottom <= innerHeight, hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+                await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                await page.evaluate(() => scrollTo(0, 0));
+                if (label === 'quiz') {
+                    await page.getByRole('textbox', { name: 'Quiz title', exact: true }).focus();
+                    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+                    const minutes = page.getByRole('textbox', { name: 'Minutes', exact: true });
+                    await expect(minutes).toBeFocused();
+                    const clear = () => minutes.evaluate(el => { const r = el.closest('.MuiInputBase-root')!.getBoundingClientRect(), b = document.querySelector('[aria-label="Save quiz"]')!.getBoundingClientRect(); return r.bottom + 4 <= b.top; });
+                    await expect.poll(clear).toBe(true);
+                    const initial = page.viewportSize()!;
+                    await page.setViewportSize(initial.width === 390 ? { width: 1280, height: 720 } : { width: 390, height: 844 });
+                    await expect(minutes).toBeFocused(); await expect.poll(clear).toBe(true);
+                    await page.setViewportSize(initial); await expect(minutes).toBeFocused(); await expect.poll(clear).toBe(true);
+                    await page.evaluate(() => scrollTo(0, 0));
+                }
+                await expect(page.locator('html')).toHaveAttribute('data-color-scheme', preference === 'light' ? 'light' : 'dark');
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' });
+                    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+                    await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                    await page.emulateMedia({ colorScheme: 'dark' });
+                    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+                }
+            }
             await page.screenshot({ path: info.outputPath(`form-${label}.png`) });
         };
 
