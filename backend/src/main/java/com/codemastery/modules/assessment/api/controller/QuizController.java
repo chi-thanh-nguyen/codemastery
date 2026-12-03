@@ -65,10 +65,10 @@ public class QuizController {
     public ResponseEntity<OwnedQuizResponse> create(@PathVariable String courseId,
             HttpServletRequest http,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) byte[] body) {
         noQuery(http);
         UUID course = id(courseId);
-        WriteQuizRequest request = body(course, contentType, body, WriteQuizRequest::parse);
+        WriteQuizRequest request = body(course, contentType, body, WriteQuizRequest::parseUtf8);
         return response(HttpStatus.CREATED, OwnedQuizResponse.from(quizService.create(course, request.toInput())));
     }
 
@@ -105,11 +105,11 @@ public class QuizController {
     public ResponseEntity<OwnedQuizResponse> update(@PathVariable String courseId, @PathVariable String quizId,
             HttpServletRequest http,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) byte[] body) {
         noQuery(http);
         UUID course = id(courseId);
         UUID quiz = id(quizId);
-        WriteQuizRequest request = body(course, contentType, body, WriteQuizRequest::parse);
+        WriteQuizRequest request = body(course, contentType, body, WriteQuizRequest::parseUtf8);
         return response(HttpStatus.OK, OwnedQuizResponse.from(quizService.update(course, quiz, request.toInput())));
     }
 
@@ -124,11 +124,11 @@ public class QuizController {
     public ResponseEntity<OwnedQuizResponse> publish(@PathVariable String courseId, @PathVariable String quizId,
             HttpServletRequest http,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) byte[] body) {
         noQuery(http);
         UUID course = id(courseId);
         UUID quiz = id(quizId);
-        PublicationRequest request = body(course, contentType, body, PublicationRequest::parse);
+        PublicationRequest request = body(course, contentType, body, PublicationRequest::parseUtf8);
         return response(HttpStatus.OK, OwnedQuizResponse.from(quizService.publish(course, quiz, request.published())));
     }
 
@@ -136,7 +136,7 @@ public class QuizController {
      * A body that is not exactly the closed JSON object, including a non-JSON media type, is B3Invalid
      * (400). It is reported only after CT03 admission, so it never precedes 403/404.
      */
-    private <T> T body(UUID course, String contentType, String body, Function<String, Optional<T>> parser) {
+    private <T> T body(UUID course, String contentType, byte[] body, Function<byte[], Optional<T>> parser) {
         Optional<T> request = isJson(contentType) ? parser.apply(body) : Optional.empty();
         return request.orElseGet(() -> {
             courseAccess.requireCourseOwnership(course);

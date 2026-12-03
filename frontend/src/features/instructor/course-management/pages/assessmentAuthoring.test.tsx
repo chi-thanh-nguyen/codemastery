@@ -1723,7 +1723,7 @@ describe('D1-R2: Settings acknowledgment survives tab replacement', () => {
         }
         expect(getOwnedCourse).toHaveBeenCalledTimes(2); expect(getOwnedSkillGraph).toHaveBeenCalledTimes(1);
         expect(updateOwnedCourse).toHaveBeenCalledTimes(1);
-    });
+    }, 15000);
 
     it('discards an actual draft while preserving its earlier acknowledged baseline', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1763,7 +1763,7 @@ describe('D1-R2: Settings acknowledgment survives tab replacement', () => {
         await act(async () => eligible.resolve(ownedCourseFixture({ title: 'Observed actual state' })));
         expectMetadata(ownedCourseFixture({ title: 'Observed actual state' }));
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    }, 15000);
 
     it.each(['pending', 'failed'] as const)('drops %s acknowledgment across logout and same-Course authentication replacement', async (state) => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());

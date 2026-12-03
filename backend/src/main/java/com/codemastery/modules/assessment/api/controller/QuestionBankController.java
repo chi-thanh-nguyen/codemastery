@@ -59,7 +59,7 @@ public class QuestionBankController {
     public ResponseEntity<QuestionResponse> create(@PathVariable String courseId,
             HttpServletRequest http,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) byte[] body) {
         noQuery(http);
         UUID course = id(courseId);
         QuestionRequest request = body(course, contentType, body);
@@ -94,7 +94,7 @@ public class QuestionBankController {
     public ResponseEntity<QuestionResponse> update(@PathVariable String courseId, @PathVariable String questionId,
             HttpServletRequest http,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
-            @RequestBody(required = false) String body) {
+            @RequestBody(required = false) byte[] body) {
         noQuery(http);
         UUID course = id(courseId);
         UUID question = id(questionId);
@@ -113,8 +113,8 @@ public class QuestionBankController {
      * A body that is not exactly the closed JSON object, including a non-JSON media type, is B3Invalid
      * (400). It is reported only after CT03 admission, so it never precedes 403/404.
      */
-    private QuestionRequest body(UUID course, String contentType, String body) {
-        Optional<QuestionRequest> request = isJson(contentType) ? QuestionRequest.parse(body) : Optional.empty();
+    private QuestionRequest body(UUID course, String contentType, byte[] body) {
+        Optional<QuestionRequest> request = isJson(contentType) ? QuestionRequest.parseUtf8(body) : Optional.empty();
         return request.orElseGet(() -> {
             courseAccess.requireCourseOwnership(course);
             throw invalid();

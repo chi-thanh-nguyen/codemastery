@@ -424,4 +424,68 @@ class CourseRepositoryImplTest {
         }
         org.mockito.Mockito.verifyNoInteractions(jdbc, entityManager);
     }
+
+    @Test
+    void impossibleCourseAndEnrollmentPagesStopAfterTheirMatchingCount() {
+        var counted = mock(org.springframework.jdbc.core.JdbcTemplate.class, invocation -> {
+            if (invocation.getMethod().getName().equals("queryForObject")) return 3L;
+            if (invocation.getMethod().getName().equals("query")) {
+                throw new AssertionError("An impossible page must not retrieve or aggregate data rows");
+            }
+            return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
+        });
+        var courses = new CourseRepositoryImpl(jpa, new CourseMapper(), counted, entityManager, transactionManager);
+        var enrollments = new com.codemastery.modules.course.infrastructure.persistence.repository.EnrollmentRepositoryImpl(counted);
+        for (var page : List.of(PageRequest.of(3, 1), PageRequest.of(Integer.MAX_VALUE, 100))) {
+            List<Page<?>> results = List.of(
+                    courses.findByInstructorId(INSTRUCTOR_ID, page),
+                    courses.findForAdministration("literal_%", PublishStatus.HIDDEN, page),
+                    enrollments.list(INSTRUCTOR_ID, "joined", page),
+                    enrollments.activeProgress(INSTRUCTOR_ID, page, List.of(COURSE_ID)),
+                    enrollments.enrollmentMetrics(page));
+            for (Page<?> result : results) {
+                assertTrue(result.isEmpty());
+                assertEquals(3, result.getTotalElements());
+                assertEquals(page.getPageNumber(), result.getNumber());
+                assertEquals(page.getPageSize(), result.getSize());
+            }
+        }
+    }
+
+    @Test
+    void possibleCourseAndEnrollmentLongOffsetPagesStillRetrieveRows() {
+        var page = PageRequest.of(21_474_837, 100);
+        long total = page.getOffset() + 1;
+        var member = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.MembershipCourse(
+                COURSE_ID, "T", "D", INSTRUCTOR_ID, EnrollmentStatus.ACTIVE);
+        var progress = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.ProgressSummary(
+                COURSE_ID, "T", 2, 1, null);
+        var metrics = new com.codemastery.modules.course.domain.repository.EnrollmentRepository.EnrollmentMetricsRow(
+                COURSE_ID, "T", "published", 1, 0, 0, 0);
+        var courseRow = new CourseMapper().toDomain(course(COURSE_ID, "T"));
+        var counted = mock(org.springframework.jdbc.core.JdbcTemplate.class, invocation -> {
+            if (invocation.getMethod().getName().equals("queryForObject")) return total;
+            if (invocation.getMethod().getName().equals("query")) {
+                assertTrue(java.util.Arrays.asList(invocation.getArguments()).contains(page.getOffset()),
+                        "The native query must retain the long offset");
+                String sql = invocation.getArgument(0);
+                if (sql.startsWith("WITH scope AS")) return List.of(metrics);
+                if (sql.contains("AS total_lessons")) return List.of(progress);
+                if (sql.startsWith("SELECT c.id,c.title,c.description")) return List.of(member);
+                return List.of(courseRow);
+            }
+            return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
+        });
+        var courses = new CourseRepositoryImpl(jpa, new CourseMapper(), counted, entityManager, transactionManager);
+        var enrollments = new com.codemastery.modules.course.infrastructure.persistence.repository.EnrollmentRepositoryImpl(counted);
+        List<Page<?>> results = List.of(
+                courses.findByInstructorId(INSTRUCTOR_ID, page),
+                courses.findForAdministration("literal_%", PublishStatus.HIDDEN, page),
+                enrollments.list(INSTRUCTOR_ID, "joined", page),
+                enrollments.activeProgress(INSTRUCTOR_ID, page, List.of(COURSE_ID)),
+                enrollments.enrollmentMetrics(page));
+        assertEquals(List.of(courseRow, courseRow, member, progress, metrics),
+                results.stream().map(result -> result.getContent().getFirst()).toList());
+        results.forEach(result -> assertEquals(total, result.getTotalElements()));
+    }
 }

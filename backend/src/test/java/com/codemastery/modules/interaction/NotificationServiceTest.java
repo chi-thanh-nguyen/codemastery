@@ -223,4 +223,27 @@ class NotificationServiceTest {
 
         assertEquals(3, service.markAllRead(USER));
     }
+
+    @Test
+    void notificationSyntaxPrecedesTheRepeatedIdentityLookup() {
+        var accounts = org.mockito.Mockito.mock(com.codemastery.modules.auth.application.service.UserAccountService.class);
+        var controller = new com.codemastery.modules.interaction.api.controller.NotificationController(service, accounts);
+        var providerFailure = new IllegalStateException("Controlled identity provider failure");
+        when(accounts.requireCurrentIdentity()).thenThrow(providerFailure);
+        for (String[] invalid : List.of(new String[]{"unreadOnly", "invalid"}, new String[]{"page", "bad"},
+                new String[]{"page", "2147483648"}, new String[]{"size", "0"}, new String[]{"size", "101"})) {
+            var params = new org.springframework.util.LinkedMultiValueMap<String, String>();
+            params.add(invalid[0], invalid[1]);
+            assertThrows(BusinessRuleException.class, () -> controller.list(params));
+        }
+        var duplicate = new org.springframework.util.LinkedMultiValueMap<String, String>();
+        duplicate.add("page", "0"); duplicate.add("page", "1");
+        assertThrows(BusinessRuleException.class, () -> controller.list(duplicate));
+        assertThrows(BusinessRuleException.class, () -> controller.markRead("1-1-1-1-1"));
+        verifyNoInteractions(accounts, repository);
+        assertSame(providerFailure, assertThrows(IllegalStateException.class,
+                () -> controller.list(new org.springframework.util.LinkedMultiValueMap<>())));
+        verify(accounts).requireCurrentIdentity();
+    }
+
 }

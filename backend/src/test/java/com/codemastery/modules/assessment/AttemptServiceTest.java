@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.modules.assessment.api.controller.QuizAttemptController;
 import com.codemastery.modules.assessment.api.dto.QuizRequest.PublicationRequest;
 import com.codemastery.modules.assessment.api.dto.QuizRequest.WriteQuizRequest;
 import com.codemastery.modules.assessment.application.service.QuestionSelectionService;
@@ -89,6 +90,7 @@ import java.util.List;
 import java.util.Set;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 /**
  * ADR008 §5 placement for CT23 quiz authoring and publication (AS06; ADR007 §§5–7, B3-O01/O03).
@@ -113,6 +115,20 @@ class AttemptServiceTest {
     private final List<UUID> guardedCourses = new ArrayList<>();
     private List<UUID> courseSkills;
     private QuizService service;
+
+    @Test
+    void startRejectsAnUnexpectedBodyAfterReadingOneByte() throws Exception {
+        var attempts = mock(AttemptService.class);
+        var controller = new QuizAttemptController(attempts, courseAccess);
+        var request = new MockHttpServletRequest();
+        request.setContent(new byte[]{0, 42});
+
+        assertThrows(BusinessRuleException.class, () -> controller.start(COURSE.toString(), QUIZ.toString(), request));
+
+        verify(courseAccess).requireLearnerCourseAccess(COURSE);
+        verifyNoInteractions(attempts);
+        assertEquals(42, request.getInputStream().read(), "The second body byte must remain unread");
+    }
 
     @BeforeEach
     void setUp() {
@@ -619,6 +635,33 @@ class AttemptServiceTest {
         }
 
         @Test
+        void quizUtf8BodiesRejectMalformedBytesAndPreserveValidUnicode() {
+            String valid = "{\"title\":\"T \uFFFD\uD83D\uDE00\",\"kind\":\"practice\",\"timeLimitSeconds\":60,\"questionIds\":[]}";
+            var decoded = WriteQuizRequest.parseUtf8(valid.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                    .orElseThrow();
+            assertEquals("T \uFFFD\uD83D\uDE00", decoded.title());
+            assertEquals(WriteQuizRequest.parse(valid).orElseThrow(), decoded);
+            String template = "{\"title\":\"X\",\"kind\":\"practice\",\"timeLimitSeconds\":60,\"questionIds\":[]}";
+            int marker = template.indexOf("\"X\"") + 1;
+            byte[] prefix = template.substring(0, marker).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] suffix = template.substring(marker + 1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (byte[] invalid : List.of(new byte[] {(byte) 0xC3, 0x28},
+                    new byte[] {(byte) 0xC0, (byte) 0xAF},
+                    new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80})) {
+                byte[] raw = java.nio.ByteBuffer.allocate(prefix.length + invalid.length + suffix.length)
+                        .put(prefix).put(invalid).put(suffix).array();
+                assertTrue(WriteQuizRequest.parseUtf8(raw).isEmpty());
+            }
+            assertTrue(WriteQuizRequest.parseUtf8(null).isEmpty());
+            assertTrue(WriteQuizRequest.parseUtf8(new byte[0]).isEmpty());
+            String publication = "{\"publicationStatus\":\"hidden\"}";
+            assertEquals(PublicationRequest.parse(publication),
+                    PublicationRequest.parseUtf8(publication.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertTrue(PublicationRequest.parseUtf8(new byte[] {(byte) 0xC3, 0x28}).isEmpty());
+            assertTrue(PublicationRequest.parseUtf8(null).isEmpty());
+        }
+
+        @Test
         void inputAndViewsAreDeeplyImmutableCopies() {
             List<UUID> source = new ArrayList<>(List.of(Q1));
             QuizInput copied = new QuizInput("T", "practice", 60, source);
@@ -898,6 +941,31 @@ class TimedAttempts {
             assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest.parse(
                     invalid.getBytes(java.nio.charset.StandardCharsets.UTF_8)).isEmpty(), invalid);
         }
+    }
+
+    @Test
+    void closedAnswerParserRejectsOverlongUtf8InsideUuidText() {
+        String valid = "{\"answers\":[{\"questionId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\","
+                + "\"selectedOptions\":[true,false]}]}";
+        byte[] bytes = valid.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int position = valid.indexOf("aaaaaaaa-");
+        byte[] overlong = new byte[bytes.length + 1];
+        System.arraycopy(bytes, 0, overlong, 0, position);
+        overlong[position] = (byte) 0xC1;
+        overlong[position + 1] = (byte) 0xA1;
+        System.arraycopy(bytes, position + 1, overlong, position + 2, bytes.length - position - 1);
+
+        assertThrows(java.nio.charset.CharacterCodingException.class,
+                () -> java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(overlong)));
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(bytes).isPresent());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(overlong).isEmpty());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(("\uFEFF\uFEFF" + valid).getBytes(java.nio.charset.StandardCharsets.UTF_8)).isEmpty());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(valid.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)).isEmpty());
     }
 
     @Test

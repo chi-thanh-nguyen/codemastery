@@ -101,6 +101,7 @@ public class ContentReportService {
         catch (IllegalArgumentException ex) { throw new BusinessRuleException("Invalid report status"); }
         if (status != null && !status.equals(filter.getCode())) throw new BusinessRuleException("Invalid report status");
         requireAdmin();
+        requireReadSnapshot();
         var rows = reports.findByStatus(filter, org.springframework.data.domain.PageRequest.of(page, size));
         return com.codemastery.common.api.PageResponse.from(rows.map(report -> {
             DiscussionPost post = report.getDiscussionPostId() == null ? null : posts.findById(report.getDiscussionPostId())
@@ -235,5 +236,15 @@ public class ContentReportService {
 
     private static ResourceNotFoundException unavailable() {
         return new ResourceNotFoundException("Resource not available");
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

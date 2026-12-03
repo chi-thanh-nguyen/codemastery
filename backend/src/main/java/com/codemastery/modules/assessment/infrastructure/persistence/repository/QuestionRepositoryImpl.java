@@ -65,7 +65,8 @@ public class QuestionRepositoryImpl implements QuestionRepository {
         if (skillIds.isEmpty()) {
             return List.of();
         }
-        return jpaRepository.findPageInSkills(skillIds, PageRequest.of(page, size)).stream()
+        long offset = PageRequest.of(page, size).getOffset();
+        return jpaRepository.findPageInSkills(skillIds, size, offset).stream()
                 .map(QuestionRepositoryImpl::toDomain)
                 .toList();
     }

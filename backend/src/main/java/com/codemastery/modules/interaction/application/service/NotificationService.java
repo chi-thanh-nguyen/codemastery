@@ -121,12 +121,14 @@ public class NotificationService {
     public Page<Notification> listOwn(UUID userId, boolean unreadOnly, int page, int size) {
         Objects.requireNonNull(userId, "userId");
         PageResponse.validateRequest(page, size);
+        requireReadSnapshot();
         return notifications.findOwned(userId, unreadOnly, PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public long unreadCount(UUID userId) {
         Objects.requireNonNull(userId, "userId");
+        requireReadSnapshot();
         return notifications.countUnread(userId);
     }
 
@@ -143,5 +145,15 @@ public class NotificationService {
     public int markAllRead(UUID userId) {
         Objects.requireNonNull(userId, "userId");
         return notifications.markAllRead(userId);
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

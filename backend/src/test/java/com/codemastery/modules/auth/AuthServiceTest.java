@@ -379,6 +379,10 @@ class AuthServiceTest {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
                     () -> recovery.resetPassword(canonical, "short")).getStatus());
             assertThrows(BusinessRuleException.class, () -> recovery.resetPassword(canonical, null));
+            assertThrows(BusinessRuleException.class,
+                    () -> recovery.resetPassword(canonical, "a".repeat(15) + '\uD800'));
+            assertThrows(BusinessRuleException.class,
+                    () -> recovery.resetPassword(canonical, "a".repeat(15) + '\uDC00'));
             for (String malformed : Arrays.asList(null, "", "malformed", canonical.substring(1), canonical + "A",
                     canonical + "=", canonical.substring(0, 42) + "+", noncanonical)) {
                 assertInvalidLink(() -> recovery.resetPassword(malformed, NEW_PASSWORD));
@@ -1385,7 +1389,7 @@ class AuthServiceTest {
 
         @ParameterizedTest
         @NullSource
-        @ValueSource(strings = {"", "   ", "Unit\tLearner", "Unit\u0000Learner"})
+        @ValueSource(strings = {"", "   ", "Unit\tLearner", "Unit\u0000Learner", "Unit\uD800", "Unit\uDC00"})
         void rejectsMissingBlankOrControlCharacterDisplayNames(String name) {
             assertEquals(HttpStatus.BAD_REQUEST, assertThrows(BusinessRuleException.class,
                     () -> service.register("learner@example.test", PASSWORD, name)).getStatus());
@@ -1401,7 +1405,8 @@ class AuthServiceTest {
 
         static Stream<Arguments> invalidPasswords() {
             return Stream.of(Arguments.of((Object) null), Arguments.of("a".repeat(14)),
-                    Arguments.of("a".repeat(73)), Arguments.of("\uD83D\uDE00".repeat(19)));
+                    Arguments.of("a".repeat(73)), Arguments.of("\uD83D\uDE00".repeat(19)),
+                    Arguments.of("a".repeat(15) + '\uD800'), Arguments.of("a".repeat(15) + '\uDC00'));
         }
 
         @ParameterizedTest
@@ -1480,9 +1485,14 @@ class AuthServiceTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"ascii", "supplementary"})
-        void overlongCredentialsUseGenericRejectionWithoutTruncation(String type) {
-            String password = "ascii".equals(type) ? "a".repeat(73) : "\uD83D\uDE00".repeat(19);
+        @ValueSource(strings = {"ascii", "supplementary", "unpaired-high", "unpaired-low"})
+        void unsuitableCredentialsUseGenericRejectionWithoutTruncationOrReplacement(String type) {
+            String password = switch (type) {
+                case "ascii" -> "a".repeat(73);
+                case "supplementary" -> "\uD83D\uDE00".repeat(19);
+                case "unpaired-high" -> "a".repeat(15) + '\uD800';
+                default -> "a".repeat(15) + '\uDC00';
+            };
             assertEquals("Authentication failed.", assertThrows(BadCredentialsException.class,
                     () -> service.authenticate("learner@example.test", password)).getMessage());
             verifyNoInteractions(users, transactionManager);
@@ -1838,6 +1848,31 @@ class AuthServiceTest {
                     .andExpect(jsonPath("$", aMapWithSize(1)))
                     .andExpect(jsonPath("$.message").value("Password reset. Sign in with your new password."))
                     .andExpect(jsonPath("$.accessToken").doesNotExist());
+        }
+
+        @Test
+        void resetConfirmationRejectsMalformedUtf8AndPreservesValidReplacementText() throws Exception {
+            String token = "A".repeat(43);
+            String password = "a".repeat(15) + "\uFFFD(";
+            when(resets.resetPassword(token, password)).thenReturn(
+                    new PasswordResetService.ResetCompletion("Password reset. Sign in with your new password."));
+            var malformed = new ByteArrayOutputStream();
+            malformed.writeBytes(("{\"token\":\"" + token + "\",\"password\":\"" + "a".repeat(15)).getBytes(StandardCharsets.UTF_8));
+            malformed.write(0xC3); // Not followed by a UTF-8 continuation byte.
+            malformed.write('(');
+            malformed.writeBytes("\"}".getBytes(StandardCharsets.UTF_8));
+            mvc.perform(post("/api/auth/password-resets").contentType(MediaType.APPLICATION_JSON)
+                            .content(malformed.toByteArray()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            verifyNoInteractions(resets);
+
+            // Encoded U+FFFD is valid scalar text and remains part of the exact password predicate.
+            mvc.perform(post("/api/auth/password-resets").contentType(MediaType.APPLICATION_JSON)
+                            .content(JSON.writeValueAsString(Map.of("token", token, "password", password))
+                                    .getBytes(StandardCharsets.UTF_8)))
+                    .andExpect(status().isOk());
+            verify(resets).resetPassword(token, password);
         }
 
         @Test
