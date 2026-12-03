@@ -235,8 +235,7 @@ public class QuizAttemptController {
 
     private static void requireEmptyBody(HttpServletRequest request) {
         try {
-            byte[] raw = request.getInputStream().readAllBytes();
-            if (raw.length > 0) {
+            if (request.getInputStream().read() != -1) {
                 throw new BusinessRuleException("Start attempt accepts no request body");
             }
         } catch (IOException ex) {

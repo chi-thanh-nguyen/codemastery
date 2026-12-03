@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.modules.assessment.api.controller.QuizAttemptController;
 import com.codemastery.modules.assessment.api.dto.QuizRequest.PublicationRequest;
 import com.codemastery.modules.assessment.api.dto.QuizRequest.WriteQuizRequest;
 import com.codemastery.modules.assessment.application.service.QuestionSelectionService;
@@ -89,6 +90,7 @@ import java.util.List;
 import java.util.Set;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 /**
  * ADR008 §5 placement for CT23 quiz authoring and publication (AS06; ADR007 §§5–7, B3-O01/O03).
@@ -113,6 +115,20 @@ class AttemptServiceTest {
     private final List<UUID> guardedCourses = new ArrayList<>();
     private List<UUID> courseSkills;
     private QuizService service;
+
+    @Test
+    void startRejectsAnUnexpectedBodyAfterReadingOneByte() throws Exception {
+        var attempts = mock(AttemptService.class);
+        var controller = new QuizAttemptController(attempts, courseAccess);
+        var request = new MockHttpServletRequest();
+        request.setContent(new byte[]{0, 42});
+
+        assertThrows(BusinessRuleException.class, () -> controller.start(COURSE.toString(), QUIZ.toString(), request));
+
+        verify(courseAccess).requireLearnerCourseAccess(COURSE);
+        verifyNoInteractions(attempts);
+        assertEquals(42, request.getInputStream().read(), "The second body byte must remain unread");
+    }
 
     @BeforeEach
     void setUp() {
