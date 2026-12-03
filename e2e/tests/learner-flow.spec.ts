@@ -722,19 +722,68 @@ test.describe('REST contract smoke (API only)', () => {
 });
 
 test.describe('instructor course, skill graph and assessment authoring', () => {
-    test('authors a hidden course with content, skill mapping, question bank, quiz and assignment', async ({ page }) => {
+    test('authors a hidden course with content, skill mapping, question bank, quiz and assignment', async ({ page }, info) => {
         const instructor = target.instructor;
         test.skip(!instructor, 'Needs an Instructor account (created by the disposable stack).');
         test.setTimeout(90_000);
         const tag = randomUUID().slice(0, 8);
         const courseTitle = `E2E Authoring ${tag}`;
+        const preference = info.project.name.startsWith('webkit') ? info.project.name.includes('mobile') ? 'system' : 'dark' : 'light';
+        await page.addInitScript(value => localStorage.setItem('codemastery.theme', value), preference);
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.setViewportSize(info.project.name.includes('mobile') ? { width: 390, height: 844 } : { width: 1280, height: 720 });
+        const formColumn = async (label: string) => {
+            const header = page.locator('main header').first(); await expect(header).toBeVisible();
+            const measure = () => page.evaluate(() => {
+                const el = document.querySelector('main header'), main = document.querySelector('main'); if (!el || !main) return null;
+                const r = el.getBoundingClientRect(), m = main.getBoundingClientRect();
+                return { width: r.width, left: r.left - m.left, right: m.right - r.right, gap: el.nextElementSibling!.getBoundingClientRect().top - r.bottom,
+                    fieldsInside: [...document.querySelectorAll('main input, main textarea')].every(field => { const f = field.getBoundingClientRect(); return f.width === 0 || f.left >= r.left && f.right <= r.right + 0.5; }) };
+            });
+            await expect.poll(async () => {
+                const m = await measure();
+                return !!m && Math.abs(m.width - Math.min(720, page.viewportSize()!.width - 32)) <= 0.5
+                    && Math.abs(m.gap - 32) <= 0.5 && m.fieldsInside;
+            }, { message: `${label} keeps its Form width and 32px header gap within subpixel rounding` }).toBe(true);
+            const m = (await measure())!; expect(Math.abs(m.left - m.right), `${label} is centred`).toBeLessThanOrEqual(1);
+            if (label === 'quiz' || label === 'assignment') {
+                const primary = page.getByRole('button', { name: label === 'quiz' ? 'Create quiz' : 'Create assignment', exact: true });
+                const reachable = () => primary.evaluate(el => { const r = el.getBoundingClientRect(); return { inside: r.top >= 0 && r.bottom <= innerHeight, hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+                await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                await page.evaluate(() => scrollTo(0, 0));
+                if (label === 'quiz') {
+                    await page.getByRole('textbox', { name: 'Quiz title', exact: true }).focus();
+                    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+                    const minutes = page.getByRole('textbox', { name: 'Minutes', exact: true });
+                    await expect(minutes).toBeFocused();
+                    const clear = () => minutes.evaluate(el => { const r = el.closest('.MuiInputBase-root')!.getBoundingClientRect(), b = document.querySelector('[aria-label="Save quiz"]')!.getBoundingClientRect(); return r.bottom + 4 <= b.top; });
+                    await expect.poll(clear).toBe(true);
+                    const initial = page.viewportSize()!;
+                    await page.setViewportSize(initial.width === 390 ? { width: 1280, height: 720 } : { width: 390, height: 844 });
+                    await expect(minutes).toBeFocused(); await expect.poll(clear).toBe(true);
+                    await page.setViewportSize(initial); await expect(minutes).toBeFocused(); await expect.poll(clear).toBe(true);
+                    await page.evaluate(() => scrollTo(0, 0));
+                }
+                await expect(page.locator('html')).toHaveAttribute('data-color-scheme', preference === 'light' ? 'light' : 'dark');
+                if (preference === 'system') {
+                    await page.emulateMedia({ colorScheme: 'light' });
+                    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+                    await expect.poll(reachable).toEqual({ inside: true, hit: true });
+                    await page.emulateMedia({ colorScheme: 'dark' });
+                    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+                }
+            }
+            await page.screenshot({ path: info.outputPath(`form-${label}.png`) });
+        };
 
         await signIn(page, instructor!, 'teach');
         await expect(page.getByRole('heading', { level: 1, name: 'Teaching' })).toBeVisible();
         await page.getByRole('link', { name: 'Create course' }).first().click();
         await expect(page).toHaveURL(/\/teach\/courses\/new$/);
-
         await page.getByRole('textbox', { name: 'Course title' }).fill(courseTitle);
+        await formColumn('create-course');
         await page.getByRole('textbox', { name: 'Description' }).fill('End-to-end authoring verification course.');
         await page.getByRole('button', { name: 'Create course' }).click();
         await expect(page).toHaveURL(/\/teach\/courses\/[0-9a-f-]{36}$/i);
@@ -753,6 +802,16 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await lessonDialog.getByRole('textbox', { name: 'Lesson title' }).fill('Intro to Variables');
         await lessonDialog.getByRole('button', { name: 'Add lesson' }).click();
         await expect(page.getByText('Intro to Variables')).toBeVisible();
+        const coursePath = new URL(page.url()).pathname;
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const settings = page.getByRole('heading', { name: 'Settings', exact: true }); await expect(settings).toBeVisible();
+        const settingsGeometry = await settings.evaluate(el => { const r = el.parentElement!.getBoundingClientRect(), h = document.querySelector('main header')!.getBoundingClientRect(); return { width: r.width, left: r.left - h.left }; });
+        expect(settingsGeometry.width).toBe(Math.min(720, page.viewportSize()!.width - 32)); expect(Math.abs(settingsGeometry.left)).toBeLessThanOrEqual(1);
+        await page.screenshot({ path: info.outputPath('form-settings.png') });
+        await page.goto(coursePath);
+        await page.getByRole('listitem').filter({ hasText: 'Intro to Variables' }).getByRole('button', { name: 'Edit', exact: true }).click();
+        await page.getByRole('textbox', { name: 'Lesson title', exact: true }).waitFor(); await formColumn('lesson');
+        await page.goto(coursePath);
 
         // Skills tab: create a skill and map it to the lesson.
         await page.getByRole('button', { name: 'Skills', exact: true }).click();
@@ -761,8 +820,11 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await page.getByRole('textbox', { name: 'Skill name' }).fill('Variable Binding');
         await page.locator('form').getByRole('button', { name: 'Add skill' }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Skill added.' })).toBeVisible();
+        // The receipt precedes mutation/re-read settlement; tab changes remain blocked until then.
+        await expect(page.locator('form').getByRole('button', { name: 'Save skill', exact: true })).toBeEnabled();
 
         await page.getByRole('button', { name: 'Lesson mapping', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Lesson mapping', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await page.getByRole('button', { name: 'Add skill' }).click();
         await page.getByRole('menuitem', { name: 'Variable Binding' }).click();
         await expect(page.getByRole('button', { name: 'Remove Variable Binding from Intro to Variables' })).toBeVisible();
@@ -792,6 +854,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await page.getByRole('link', { name: 'New quiz' }).click();
         await expect(page).toHaveURL(/\/quizzes\/new$/);
         await page.getByRole('textbox', { name: 'Quiz title' }).fill('Variables Check');
+        await formColumn('quiz');
         await page.getByRole('combobox', { name: /^Quiz kind/ }).click();
         await page.getByRole('option', { name: 'Practice' }).click();
         await page.getByRole('textbox', { name: 'Minutes' }).fill('5');
@@ -825,6 +888,7 @@ test.describe('instructor course, skill graph and assessment authoring', () => {
         await page.getByRole('link', { name: 'New assignment' }).click();
         await expect(page).toHaveURL(/\/assignments\/new$/);
         await page.getByRole('textbox', { name: 'Assignment title' }).fill('Lab 1: Variables');
+        await formColumn('assignment');
         await page.getByRole('textbox', { name: 'Instructions' }).fill('Submit a ZIP archive with your solution.');
         await page.getByLabel(/^Deadline/).fill('2026-12-15T18:00');
         await page.getByRole('combobox', { name: /^Related lesson/ }).click();

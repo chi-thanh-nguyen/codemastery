@@ -12,6 +12,7 @@
 // Usage (from frontend/):
 //   npm run test:browser -- --fe32 --fixture-url <isolated-fixture-url> --url <owned-production-url> --engine firefox
 //   npm run test:browser -- --fe28-remediation [--reproduce] [--case <substring>]
+//   npm run test:browser -- --layout [--case <substring>]   # width policy and spatial-balance geometry
 //   npm run test:browser -- --fe20                 # production user management, controlled REST
 //   npm run test:browser -- --fe23                 # production metrics/audit, controlled REST
 //   npm run test:browser -- --fe33                 # production Learner home, controlled REST
@@ -289,7 +290,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -2446,6 +2447,487 @@ async function runFE17Engine(playwright, engine, baseUrl) {
         for (const role of ['Learner','Administrator']) await check(`role isolation ${role}`,async()=>{const x=await open(1280,'light',role);try{await goto(x.page,gradePath);await x.page.getByRole('heading',{name:"You don't have access to this page"}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
         await check('invalid link offers Back to grading without a submission request',async()=>{const x=await open();try{await goto(x.page,`/teach/grading/${id}`);await x.page.getByRole('heading',{name:"We can't open this submission from this link."}).waitFor();assert.equal(x.state.reads.length,0);}finally{await x.context.close();}});
     } finally {await browser.close();}
+    return result;
+}
+
+/**
+ * Width policy and spatial balance (DESIGN.md › Layout › Width policy), measured from rendered rectangles:
+ * the Reader column is centred in its track and the stacked aside shares its edges; the lesson action bar
+ * settles inside the reader and never covers the stacked aside; stacked rows keep their content height on a
+ * short page; a form page's header and form share edges and are centred; the landing sections share the hero's
+ * content edges and columns. Preview screens and static production routes only, with controlled responses.
+ */
+async function runLayoutEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend (see e2e/)', 'Physical devices', 'Screen readers'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const dir = path.join(out, engine); fs.mkdirSync(dir, { recursive: true });
+    const near = (a, b, label, tolerance = 1) => assert(Math.abs(a - b) <= tolerance, `${label}: ${a} vs ${b}`);
+    const run = async (name, viewport, scheme, body, { restore = true } = {}) => {
+        if (flag('case') && !name.includes(flag('case'))) return;
+        const context = await browser.newContext({ viewport, colorScheme: scheme, reducedMotion: 'reduce' });
+        try {
+            const api = createApi(); api.state.restore = restore;
+            await context.route((u) => new URL(u).pathname.startsWith('/api/'), api.handle);
+            const page = await context.newPage(); page.setDefaultTimeout(8000);
+            page.on('pageerror', (error) => result.pageErrors.push({ name, error: String(error) }));
+            const measured = await body(page, api);
+            await page.screenshot({ path: path.join(dir, `layout-${name.replace(/[^a-z0-9]+/gi, '-')}.png`), fullPage: true });
+            result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+        } catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 1500) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`);
+            await context.pages()[0]?.screenshot({ path: path.join(dir, `FAILED-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) }).catch(() => {}); }
+        finally { await context.close(); }
+    };
+    const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); };
+    // Render the production reader, Markdown and Interaction controls with contract-shaped synthetic reads.
+    // Mutation/recovery state is deliberately controlled; real transport/authorization belongs to FE08 E2E.
+    const openLesson = async (page, api, { long = false } = {}) => {
+        const ids = [1, 2, 3].map(n => `00000000-0000-4000-8003-${String(n).padStart(12, '0')}`);
+        const state = { completed: false, failRead: false, completionPuts: 0, discussionReads: 0, holdProgress: false, releaseProgress: null };
+        const progress = () => ({ courseId: primaryId, title: 'Introduction to Programming', membershipStatus: 'active', completedLessons: state.completed ? 1 : 0,
+            totalLessons: 3, progressPercentage: state.completed ? 33 : 0, isComplete: false, nextLessonId: ids[state.completed ? 1 : 0],
+            lessons: ids.map((lessonId, i) => ({ lessonId, completed: state.completed && i === 0, masterySkipped: false })) });
+        const markdown = '# Reading\n\n' + (long ? 'A paragraph of reading content.\n\n'.repeat(40) : 'A short lesson.');
+        // The nested material section, unlike top-level Markdown with minWidth:0, exercises grid min-content sizing.
+        const materials = [{ id: '00000000-0000-4000-8004-000000000001', title: 'Code material', publicationStatus: 'published', materialType: 'text',
+            textContent: '```js\nconst longLine = "' + 'sample'.repeat(100) + '";\n```\n\nFinal reachable layout paragraph.' }];
+        await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
+            value: { writeText: async text => { window.__layoutCopiedText = text; } } }));
+        await page.route('**/api/**', async route => {
+            const request = route.request(), p = new URL(request.url()).pathname, c = `/api/courses/${primaryId}`;
+            if (p === `${c}/progress`) {
+                if (state.holdProgress) await new Promise(resolve => { state.releaseProgress = resolve; });
+                return route.fulfill(state.failRead ? problem(503, 'Synthetic reconciliation outage', p) : ok(progress()));
+            }
+            if (p === `${c}/resume`) return route.fulfill(ok({ courseId: primaryId, resumeLessonId: ids[0], nextLessonId: ids[state.completed ? 1 : 0] }));
+            if (p === `${c}/lessons/${ids[0]}`) return route.fulfill(ok({ id: ids[0], courseId: primaryId, chapterId: '00000000-0000-4000-8002-000000000001',
+                title: 'What a Program Is', contentMarkdown: markdown, materials }));
+            if (p === `${c}/lessons/${ids[0]}/completion` && request.method() === 'PUT') {
+                state.completed = true; state.failRead = true; state.completionPuts++;
+                return route.fulfill(ok(progress()));
+            }
+            if (p === `${c}/mastery-map`) return route.fulfill(ok({ courseId: primaryId, learnerId: instructorId, adaptiveEnabled: false, skills: [] }));
+            if (p === `${c}/adaptive-guidance`) return route.fulfill(ok({ courseId: primaryId, adaptiveEnabled: false, placementOffered: false,
+                placementQuizId: null, currentRecommendation: null, lessons: ids.map(lessonId => ({ lessonId, unmasteredPrerequisiteSkillIds: [] })) }));
+            if (p === `/api/lessons/${ids[0]}/discussion`) {
+                state.discussionReads++;
+                return route.fulfill(ok({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+            }
+            return route.fallback();
+        });
+        api.state.restore = true;
+        await open(page, `/courses/${primaryId}/lessons/${ids[0]}`);
+        await page.getByText('No questions yet', { exact: true }).waitFor();
+        return state;
+    };
+    const reachable = locator => locator.evaluate(el => {
+        const r = el.getBoundingClientRect(), header = document.querySelector('header').getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+            visible: r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= header.bottom && r.bottom <= innerHeight,
+            hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+    });
+    for (const width of [320, 360, 390, 768, 1024, 1280, 1440]) {
+        await run(`production code scroll and report alignment ${width}px`, { width, height: width === 1280 ? 720 : 844 }, width % 3 ? 'light' : 'dark', async (page, api) => {
+            await openLesson(page, api);
+            const code = page.locator('main article pre'), copy = page.getByRole('button', { name: 'Copy code', exact: true });
+            await code.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            const m = await code.evaluate(el => {
+                const p = el.getBoundingClientRect(), a = el.closest('article').getBoundingClientRect();
+                el.scrollLeft = el.scrollWidth;
+                return { left: p.left, right: p.right, articleLeft: a.left, articleRight: a.right, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollLeft: el.scrollLeft };
+            });
+            assert(m.left >= m.articleLeft - 0.5 && m.right <= m.articleRight + 0.5, 'code stays inside the reader');
+            assert(m.scrollWidth > m.clientWidth && m.scrollLeft > 0, 'long code scrolls internally');
+            const button = await reachable(copy); assert(button.visible && button.hit, `copy remains reachable: ${JSON.stringify(button)}`);
+            await code.focus(); await page.keyboard.press('Tab'); assert(await copy.evaluate(el => el === document.activeElement), 'copy is the next keyboard stop');
+            await page.keyboard.press('Enter'); await page.getByRole('button', { name: 'Code copied', exact: true }).waitFor();
+            assert((await page.evaluate(() => window.__layoutCopiedText)).includes('sample'.repeat(100)), 'copy receives the complete unclipped code');
+            const report = page.getByRole('button', { name: 'Report lesson', exact: true });
+            await report.scrollIntoViewIfNeeded();
+            const edges = await report.evaluate(el => {
+                const a = el.closest('aside'), r = el.getBoundingClientRect(), s = getComputedStyle(a), b = a.getBoundingClientRect();
+                return { left: r.left, right: r.right, contentLeft: b.left + Number.parseFloat(s.paddingLeft), contentRight: b.right - Number.parseFloat(s.paddingRight) };
+            });
+            near(edges.left, edges.contentLeft, 'report action starts on the aside content edge');
+            assert(edges.right < edges.contentRight - 8, 'report keeps its intrinsic width');
+            await report.click(); await page.getByRole('dialog', { name: 'Report lesson', exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+            return { code: m, copy: button, report: edges };
+        });
+    }
+    for (const long of [false, true]) {
+        await run(`production action reachability ${long ? 'long' : 'short'} lesson`, { width: 1280, height: 720 }, 'light', async (page, api) => {
+            const state = await openLesson(page, api, { long });
+            const actions = page.getByRole('region', { name: 'Lesson actions' });
+            const mark = actions.getByRole('button', { name: 'Mark as complete', exact: true });
+            const samples = [];
+            for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 1199, height: 720 }, { width: 1200, height: 720 }, { width: 1536, height: 900 }]) {
+                await page.setViewportSize(viewport);
+                await page.waitForFunction(() => {
+                    const a = document.querySelector('[aria-label="Lesson actions"]'), r = a?.getBoundingClientRect();
+                    return r && r.width > 0 && r.left >= 0 && r.right <= innerWidth;
+                });
+                for (const fraction of [0, 0.5]) {
+                    await page.evaluate(f => window.scrollTo(0, (document.querySelector('article').offsetHeight - innerHeight) * f), fraction);
+                    // ResizeObserver updates the shell's clipping path after layout; hit-test the painted frame.
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const m = await reachable(mark); assert(m.visible && m.hit, `primary action reachable ${JSON.stringify({ viewport, fraction, m })}`);
+                    samples.push({ viewport, fraction, action: m });
+                }
+            }
+            await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => scrollTo(0, 0));
+            await mark.focus(); await page.keyboard.press('Enter');
+            await actions.getByRole('alert').filter({ hasText: 'Completion saved.' }).waitFor();
+            const status = actions.getByRole('status'), refresh = actions.getByRole('button', { name: 'Refresh progress' });
+            assert(await status.evaluate(el => el === document.activeElement), 'completion focus moves to the acknowledged status');
+            const recovery = await reachable(refresh); assert(recovery.visible && recovery.hit, 'expanded recovery remains reachable');
+            const final = page.getByText('Final reachable layout paragraph.', { exact: true });
+            await final.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            const clearance = await final.evaluate(el => ({ text: el.getBoundingClientRect().bottom, bar: document.querySelector('[aria-label="Lesson actions"]').getBoundingClientRect().top }));
+            assert(clearance.text <= clearance.bar, 'final reading is clear of the expanded bar');
+            state.failRead = false; const reads = state.discussionReads;
+            const remount = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/discussion'));
+            await refresh.focus(); await page.keyboard.press('Enter'); await remount;
+            await page.waitForFunction(() => document.querySelector('[aria-label="Lesson actions"] [role="alert"]') === null);
+            await actions.getByRole('status').filter({ hasText: 'Lesson completed' }).waitFor();
+            await page.getByText('No questions yet', { exact: true }).waitFor();
+            assert(state.discussionReads > reads, 'legitimate recovery remount settled');
+            // The remount removed the activated Refresh progress button; keyboard focus returns to the acknowledged status.
+            await page.waitForFunction(() => document.activeElement?.closest('[aria-label="Lesson actions"]') && document.activeElement.getAttribute('role') === 'status', null, { timeout: 2000 })
+                .catch(() => undefined);
+            assert(await actions.getByRole('status').evaluate(el => el === document.activeElement), 'recovery returns focus to the completion status');
+            assert.equal(state.completionPuts, 1, 'recovery does not replay completion');
+            await actions.scrollIntoViewIfNeeded(); const recovered = await reachable(actions);
+            assert(recovered.visible && recovered.hit, 'settled recovery bar is reachable');
+            return { samples, recovery, clearance, recovered, completionPuts: state.completionPuts };
+        });
+    }
+    /** Reader, its track (the grid column it sits in), the aside, the action bar and the aside's controls. */
+    const reader = (page) => page.evaluate(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, height: r.height }; };
+        const article = document.querySelector('main article'), grid = article.parentElement, aside = document.querySelector('main aside');
+        const style = getComputedStyle(grid), columns = style.gridTemplateColumns.split(' ').map(Number.parseFloat), g = grid.getBoundingClientRect();
+        const trackLeft = columns.length > 1 ? g.left + columns[0] + Number.parseFloat(style.columnGap) : g.left;
+        const asideStyle = getComputedStyle(aside), last = aside.lastElementChild.getBoundingClientRect();
+        return { article: box(article), track: { left: trackLeft, right: g.right }, aside: box(aside), asideContentBottom: last.bottom + scrollY + Number.parseFloat(asideStyle.paddingBottom) };
+    });
+    for (const [width, scheme] of [[360, 'light'], [768, 'dark'], [1024, 'light'], [1199, 'dark'], [1200, 'light'], [1440, 'dark'], [1535, 'light'], [1536, 'light']]) {
+        await run(`reader column and aside ${width}px ${scheme}`, { width, height: 800 }, scheme, async (page) => {
+            await open(page, '/preview?screen=lesson');
+            const m = await reader(page);
+            assert(m.article.right - m.article.left <= 720.5, `reader width ${m.article.right - m.article.left}`);
+            near(m.article.left - m.track.left, m.track.right - m.article.right, 'reader centred in its track');
+            if (width < 1200) { near(m.aside.left, m.article.left, 'stacked aside left edge'); near(m.aside.right, m.article.right, 'stacked aside right edge'); assert(m.aside.top > m.article.bottom, 'aside stacks after the reader'); }
+            else assert(m.aside.left >= m.article.right, 'aside is a right column');
+            // At the end of the document the bar has settled inside the reader and covers nothing in the aside.
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            const end = await page.evaluate(() => {
+                const bar = document.querySelector('[aria-label="Lesson actions"]'), b = bar.getBoundingClientRect(), a = document.querySelector('main article').getBoundingClientRect(), s = document.querySelector('main aside').getBoundingClientRect();
+                const covered = [...document.querySelectorAll('main aside a, main aside button')].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.top >= 0 && r.bottom <= innerHeight)
+                    .filter((r) => bar.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))).length;
+                return { inside: b.top >= a.top - 0.5 && b.bottom <= a.bottom + 0.5, overAside: b.bottom > s.top + 0.5 && b.right > s.left && b.left < s.right && b.top < s.bottom, covered };
+            });
+            assert(end.inside, 'the action bar settles inside the reader'); assert(!end.overAside, 'the action bar does not overlap the aside'); assert.equal(end.covered, 0, 'aside controls covered by the bar');
+            return { ...m, end };
+        });
+    }
+    for (const width of [768, 1024]) {
+        await run(`stacked rows keep content height ${width}px`, { width, height: 4200 }, 'light', async (page) => {
+            await open(page, '/preview?screen=lesson');
+            const m = await reader(page);
+            // Short page on a tall viewport: the aside follows the reader by the page's bottom padding, and the aside
+            // ends at its own content instead of stretching to the canvas.
+            assert(m.aside.top - m.article.bottom <= 64, `gap above the stacked aside ${m.aside.top - m.article.bottom}`);
+            near(m.aside.bottom, m.asideContentBottom, 'stacked aside height follows its content');
+            return m;
+        });
+    }
+    for (const [width, route] of [[900, '/preview?screen=quiz'], [1024, '/preview?screen=quiz'], [1440, '/preview?screen=quiz'], [1024, '/profile'], [1440, '/profile']]) {
+        await run(`form column ${route} ${width}px`, { width, height: 900 }, 'light', async (page) => {
+            await open(page, route);
+            const m = await page.evaluate(() => {
+                const header = document.querySelector('main header'), form = header.nextElementSibling, main = document.querySelector('main');
+                const h = header.getBoundingClientRect(), f = form.getBoundingClientRect(), c = main.getBoundingClientRect();
+                return { header: { left: h.left, right: h.right }, form: { left: f.left, right: f.right }, main: { left: c.left, right: c.right } };
+            });
+            near(m.form.right - m.form.left, 720, 'form column width');
+            near(m.header.left, m.form.left, 'header and form left edges'); near(m.header.right, m.form.right, 'header and form right edges');
+            near(m.header.left - m.main.left, m.main.right - m.header.right, 'form column centred in the canvas');
+            return m;
+        });
+    }
+    for (const width of [1024, 1440]) {
+        await run(`landing sections share hero edges ${width}px`, { width, height: 900 }, 'light', async (page) => {
+            await page.goto(new URL('/', baseUrl).href); await page.locator('h1').waitFor(); await page.evaluate(() => document.fonts.ready);
+            const m = await page.evaluate(() => {
+                const r = (el) => el.getBoundingClientRect();
+                const hero = r(document.getElementById('landing-title')), steps = r([...document.querySelectorAll('h2')].find((h) => h.textContent === 'How a course works'));
+                const instructors = r(document.getElementById('landing-instructors')), map = r(document.querySelector('[aria-labelledby="landing-title"]').children[1]);
+                return { hero: hero.left, steps: steps.left, stepsTop: steps.top, instructors: instructors.left, instructorsTop: instructors.top, map: map.left };
+            });
+            near(m.steps, m.hero, 'steps heading shares the hero headline edge');
+            if (width >= 1200) { near(m.instructors, m.map, 'For instructors shares the example map edge'); near(m.instructorsTop, m.stepsTop, 'section headings share a baseline row', 2); }
+            else { near(m.instructors, m.hero, 'For instructors stacks on the same edge'); assert(m.instructorsTop > m.stepsTop, 'For instructors follows the steps'); }
+            return m;
+        }, { restore: false });
+    }
+    // Production Form editors (S18, S19) and the Lesson reader (S8): a sticky bar's range starts at the page header,
+    // so its primary action is on the first viewport whatever the title's height; the header owns its 32 px; at the
+    // end the bar settles above the page padding; keyboard focus is scrolled clear of the bar (WCAG 2.4.11).
+    const ownedCourse = '00000000-0000-4000-8000-000000000002', ownedChapter = '00000000-0000-4000-8002-000000000001';
+    const ownedLesson = '00000000-0000-4000-8003-000000000001', ownedQuiz = '00000000-0000-4000-8006-000000000001';
+    const ownedAssignment = '00000000-0000-4000-8005-000000000001', ownedSkill = '00000000-0000-4000-8007-000000000001';
+    const editors = {
+        quiz: { path: `/teach/courses/${ownedCourse}/quizzes/${ownedQuiz}`, bar: 'Save quiz', field: 'Quiz title' },
+        assignment: { path: `/teach/courses/${ownedCourse}/assignments/${ownedAssignment}`, bar: 'Save assignment', field: 'Assignment title' },
+        lesson: { path: `/teach/courses/${ownedCourse}/lessons/${ownedLesson}`, bar: 'Save lesson', field: 'Lesson title' },
+    };
+    const openEditor = async (page, api, name, title) => {
+        api.state.role = 'Instructor';
+        const lesson = { id: ownedLesson, chapterId: ownedChapter, title, contentMarkdown: '# Variables\n\n' + 'Lesson paragraph.\n\n'.repeat(30), position: 1, publicationStatus: 'hidden',
+            materials: [{ id: '00000000-0000-4000-8004-000000000001', title: 'Notes', publicationStatus: 'hidden', materialType: 'text', textContent: 'Notes.' }] };
+        const questions = Array.from({ length: 6 }, (_, i) => ({ position: i + 1, question: { id: `00000000-0000-4000-8008-${String(i + 1).padStart(12, '0')}`, skillId: ownedSkill,
+            prompt: `Question ${i + 1}: what does this loop print?`, kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] } }));
+        const reads = {
+            [`/api/instructor/courses/${ownedCourse}`]: { id: ownedCourse, title: 'Introduction to Programming', description: 'Programming', publicationStatus: 'hidden', prerequisiteDescription: null,
+                chapters: [{ id: ownedChapter, title: 'Getting Started', position: 1, lessons: [lesson] }] },
+            [`/api/instructor/courses/${ownedCourse}/skill-graph`]: { courseId: ownedCourse, skills: [{ id: ownedSkill, name: 'Loops', description: null }], prerequisites: [], mappings: [] },
+            [`/api/courses/${ownedCourse}/quizzes/${ownedQuiz}`]: { id: ownedQuiz, courseId: ownedCourse, title, kind: 'practice', timeLimitSeconds: 300, published: false, questionCount: 6, questions },
+            [`/api/courses/${ownedCourse}/owned-assignments/${ownedAssignment}`]: { id: ownedAssignment, courseId: ownedCourse, lessonId: null, title, instructions: 'Line\n'.repeat(30),
+                deadlineAt: '2026-12-15T11:00:00Z', publicationStatus: 'hidden', submissionCount: 0, gradedCount: 0 },
+        };
+        const writes = [];
+        await page.route('**/api/**', route => {
+            const request = route.request(), p = new URL(request.url()).pathname;
+            if (request.method() !== 'GET' && !p.startsWith('/api/auth/')) { writes.push(`${request.method()} ${p}`); return route.fulfill(problem(500, 'No writes in layout checks', p)); }
+            return reads[p] ? route.fulfill(ok(reads[p])) : route.fallback();
+        });
+        api.state.restore = true;
+        await open(page, editors[name].path);
+        await page.getByRole('region', { name: editors[name].bar, exact: true }).waitFor();
+        return writes;
+    };
+    /** Tab from `start` until focus enters the bar or leaves main; every focused control outside the bar is clear of it. */
+    const tabClearance = async (page, start, barLabel) => {
+        await start.focus(); const seen = [];
+        for (let i = 0; i < 30; i++) {
+            await page.keyboard.press('Tab');
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const m = await page.evaluate(label => {
+                const active = document.activeElement, bar = document.querySelector(`[aria-label="${label}"]`);
+                if (!active || !document.querySelector('main').contains(active) || bar.contains(active)) return null;
+                const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), b = bar.getBoundingClientRect();
+                const top = document.querySelector('header').getBoundingClientRect().bottom;
+                return { name: active.getAttribute('aria-label') || active.textContent.slice(0, 40) || active.tagName, top: r.top, bottom: r.bottom, barTop: b.top, headerBottom: top,
+                    // Fits above the bar: fully clear. Taller than the room: its top is in view and it fills the room.
+                    clear: r.bottom <= b.top + 0.5 || (r.height > b.top - top && r.top >= top - 0.5 && r.top <= top + 16.5) };
+            }, barLabel);
+            if (!m) break;
+            seen.push(m); assert(m.clear, `focused control clear of the sticky bar ${JSON.stringify(m)}`);
+        }
+        assert(seen.length > 0, 'keyboard reached controls before the bar');
+        return seen;
+    };
+    const long = 'Long assignment instructions and evaluation requirements '.repeat(12).trim();
+    for (const [name, viewport, title] of [['quiz', { width: 360, height: 600 }, long], ['quiz', { width: 844, height: 390 }, 'Variables check'], ['assignment', { width: 1280, height: 720 }, long],
+        ['assignment', { width: 844, height: 390 }, 'Lab 1'], ['lesson', { width: 390, height: 844 }, long], ['lesson', { width: 844, height: 390 }, 'Intro to Variables']]) {
+        await run(`production ${name} editor sticky save ${viewport.width}x${viewport.height}${title === long ? ' long title' : ''}`, viewport, viewport.width % 3 ? 'light' : 'dark', async (page, api) => {
+            const writes = await openEditor(page, api, name, title);
+            const { bar, field } = editors[name];
+            await page.evaluate(() => scrollTo(0, 0)); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const initial = await page.evaluate(label => {
+                const header = document.querySelector('main header'), h = header.getBoundingClientRect(), region = document.querySelector(`[aria-label="${label}"]`), r = region.getBoundingClientRect();
+                let next = header.nextElementSibling; while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+                const button = region.querySelector('button'), b = button.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+                return { headerHeight: h.height, gap: next.getBoundingClientRect().top - h.bottom, bar: { top: r.top, bottom: r.bottom }, viewport: innerHeight,
+                    // A disabled MUI button has pointer-events:none; its bar receives the hit.
+                    hit: button.contains(hit) || (button.disabled && region.contains(hit)) };
+            }, bar);
+            near(initial.gap, 32, 'header owns its 32 px separation');
+            assert(initial.bar.top >= 0 && initial.bar.bottom <= initial.viewport && initial.hit, `save action on the first viewport ${JSON.stringify(initial)}`);
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            const end = await page.evaluate(label => { const r = document.querySelector(`[aria-label="${label}"]`).getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect();
+                return { visible: r.top >= 0 && r.bottom <= innerHeight, below: m.bottom - r.bottom }; }, bar);
+            assert(end.visible && end.below <= 48.5, `bar settles above the page padding only ${JSON.stringify(end)}`);
+            await page.evaluate(() => scrollTo(0, 0));
+            const focus = await tabClearance(page, page.getByRole('textbox', { name: field }), bar);
+            // Backwards from the end: the sticky top bar never hides the focused control (document scroll padding).
+            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+            await page.evaluate(label => { const bar = document.querySelector(`[aria-label="${label}"]`);
+                [...document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main textarea:not([disabled]), main a[href]')].filter(el => !bar.contains(el)).at(-1).focus(); }, bar);
+            const reverse = [];
+            for (let i = 0; i < 30; i++) {
+                await page.keyboard.press('Shift+Tab');
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                const m = await page.evaluate(() => {
+                    const active = document.activeElement; if (!active || !document.querySelector('main').contains(active)) return null;
+                    const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), top = document.querySelector('header').getBoundingClientRect().bottom;
+                    const shown = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
+                    return { name: active.getAttribute('aria-label') || active.textContent.slice(0, 40) || active.tagName, top: r.top, bottom: r.bottom, headerBottom: top, shown, height: r.height };
+                });
+                if (!m) break;
+                reverse.push(m); assert(m.shown >= Math.min(44, m.height / 2), `reverse focus not hidden under the top bar ${JSON.stringify(m)}`);
+            }
+            assert.deepEqual(writes, [], 'layout checks never write');
+            return { initial, end, focus: focus.length, reverse: reverse.length };
+        });
+    }
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+        await run(`production lesson Q&A focus clear of the action bar ${viewport.width}x${viewport.height}`, viewport, 'light', async (page, api) => {
+            await openLesson(page, api);
+            const focus = await tabClearance(page, page.getByRole('button', { name: 'Copy code', exact: true }), 'Lesson actions');
+            assert(focus.some(m => m.name === 'TEXTAREA' || /question/i.test(m.name)), `Q&A controls reached ${JSON.stringify(focus.map(m => m.name))}`);
+            return { focus };
+        });
+    }
+    for (const scenario of ['success', 'pointer activation', 'interim focus', 'pointer interruption', 'keyboard interruption', 'blur', 'visibility', 'failed refresh']) await run(`lesson refresh focus ${scenario}`, { width: 390, height: 844 }, 'light', async (page, api) => {
+        const state = await openLesson(page, api);
+        await page.getByRole('button', { name: 'Mark as complete', exact: true }).click();
+        await page.getByRole('alert').filter({ hasText: 'Completion saved.' }).waitFor();
+        state.holdProgress = true; state.failRead = scenario === 'failed refresh';
+        const refresh = page.getByRole('button', { name: 'Refresh progress', exact: true });
+        if (scenario === 'pointer activation') await refresh.click();
+        else { await refresh.focus(); await page.keyboard.press('Enter'); }
+        await page.getByText('Loading lesson…', { exact: true }).waitFor();
+        await page.waitForFunction(() => document.activeElement === document.body);
+        if (scenario === 'interim focus') {
+            const shellControl = page.locator('header button:visible').first(); await shellControl.focus(); await shellControl.evaluate(el => el.blur());
+        }
+        if (scenario === 'pointer interruption') await page.mouse.click(2, 2); // Non-focusable header background.
+        if (scenario === 'keyboard interruption') await page.keyboard.press('ArrowDown');
+        if (scenario === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        if (scenario === 'visibility') await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        assert(state.releaseProgress, 'the canonical recovery read is held');
+        state.holdProgress = false; state.releaseProgress();
+        if (scenario === 'failed refresh') {
+            await page.getByText("Couldn't load lesson", { exact: true }).waitFor(); state.failRead = false;
+            await page.getByRole('button', { name: 'Try again', exact: true }).focus(); await page.keyboard.press('Enter');
+        }
+        const status = page.getByRole('status').filter({ hasText: 'Lesson completed' }); await status.waitFor();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const focused = await status.evaluate(el => el === document.activeElement);
+        assert.equal(focused, scenario === 'success' || scenario === 'pointer activation', 'only the still-owned successful refresh restores completion focus');
+        assert.equal(state.completionPuts, 1, 'recovery never replays completion');
+        return { scenario, focused, completionPuts: state.completionPuts };
+    });
+    for (const content of ['lines', 'wrapped']) await run(`tall-field active caret ${content}`, { width: 844, height: 390 }, 'light', async (page, api) => {
+        await openEditor(page, api, 'assignment', 'Instructions caret');
+        const field = page.getByRole('textbox', { name: 'Instructions', exact: true });
+        const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if (content === 'wrapped') { await field.fill('A naturally wrapping sentence with words and spaces. '.repeat(120)); await settle(); }
+        await field.evaluate(el => { el.blur(); const r = el.closest('.MuiInputBase-root').getBoundingClientRect(); scrollTo(0, scrollY + r.top + 400); });
+        await settle();
+        const measure = () => field.evaluate(el => ({ scroll: scrollY, start: el.selectionStart, end: el.selectionEnd, internal: el.scrollTop,
+            top: el.getBoundingClientRect().top, lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
+            line: el.value.slice(0, el.selectionEnd).split('\n').length - 1,
+            header: document.querySelector('[data-sticky-header]').getBoundingClientRect().bottom,
+            bar: document.querySelector('[aria-label="Save assignment"]').getBoundingClientRect().top, focused: el === document.activeElement }));
+        const box = await field.boundingBox(), before = await measure();
+        assert(await field.evaluate(el => document.elementFromPoint(el.getBoundingClientRect().left + 30, 200) === el), 'click reaches visible text');
+        await page.mouse.click(box.x + 30, 200); await settle(); const selected = await measure();
+        assert(selected.focused && selected.end > 0, 'native click selects text beyond initial entry');
+        near(selected.scroll, before.scroll, 'visible caret never jumps to the field top');
+        if (content === 'lines') {
+            const caret = selected.top + selected.line * selected.lineHeight - selected.internal;
+            assert(caret > selected.header && caret + selected.lineHeight < selected.bar, 'selected caret remains between sticky surfaces');
+        }
+        await page.getByRole('region', { name: 'Save assignment', exact: true }).evaluate(el => { el.style.paddingBottom = '24px'; });
+        await settle(); await page.setViewportSize({ width: 844, height: 370 }); await settle();
+        const retained = await measure(); near(retained.scroll, selected.scroll, 'retained accessible caret survives bar growth and resize');
+        assert.equal(retained.end, selected.end, 'selection is preserved'); assert(retained.focused, 'focus is preserved');
+        return { content, before, selected, retained };
+    });
+    // CR-03: real production textarea boxes, native focus and deferred resize handling.
+    for (const viewport of [{ width: 320, height: 600 }, { width: 390, height: 844 }, { width: 599, height: 600 },
+        { width: 600, height: 600 }, { width: 640, height: 360 }, { width: 844, height: 390 }, { width: 1280, height: 720 }]) {
+        await run(`tall-field focus clearance ${viewport.width}x${viewport.height}`, viewport, viewport.width % 2 ? 'dark' : 'light', async (page, api) => {
+            await page.addInitScript(() => {
+                window.__clearanceRegistrations = { observers: 0, resize: 0 };
+                const Observer = window.ResizeObserver;
+                window.ResizeObserver = class extends Observer { constructor(callback) { super(callback); window.__clearanceRegistrations.observers++; } };
+                const add = window.addEventListener.bind(window);
+                window.addEventListener = (type, ...args) => { if (type === 'resize') window.__clearanceRegistrations.resize++; return add(type, ...args); };
+            });
+            await openEditor(page, api, 'assignment', 'Tall instructions');
+            const field = page.getByRole('textbox', { name: 'Instructions', exact: true });
+            await field.evaluate(el => { const box = el.closest('.MuiInputBase-root'); box.style.height = '900px'; el.style.height = '860px'; });
+            const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const place = async top => {
+                await field.evaluate((el, top) => { el.focus({ preventScroll: true }); const r = el.closest('.MuiInputBase-root').getBoundingClientRect(); scrollTo(0, scrollY + r.top - top); }, top);
+                await settle();
+            };
+            const measure = () => field.evaluate(el => ({ top: el.closest('.MuiInputBase-root').getBoundingClientRect().top,
+                clearance: document.querySelector('header').getBoundingClientRect().bottom + 8, scroll: scrollY,
+                focused: el === document.activeElement, caret: el.selectionStart, internal: el.scrollTop,
+                caretTop: el.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(el).paddingTop)
+                    + (el.value.slice(0, el.selectionEnd).split('\n').length - 1) * Number.parseFloat(getComputedStyle(el).lineHeight) - el.scrollTop,
+                lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
+                barTop: document.querySelector('[aria-label="Save assignment"]').getBoundingClientRect().top }));
+            await field.focus(); await settle(); await settle();
+            await place(50); const before = await measure();
+            assert(before.scroll > 50 && before.top < before.clearance, `negative-scroll precondition is attainable ${JSON.stringify(before)}`);
+            await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await settle();
+            const negative = await measure(); near(negative.top, negative.clearance, 'CR-03 restores tall field top'); assert(negative.scroll < before.scroll, `negative adjustment actually occurred ${JSON.stringify({ before, negative })}`);
+            await page.screenshot({ path: path.join(dir, `tall-field-${viewport.width}x${viewport.height}.png`) });
+            await place(200); await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await settle();
+            const positive = await measure(); near(positive.top, positive.clearance, 'positive correction maximizes the visible field');
+            await page.evaluate(() => { for (let n = 0; n < 5; n++) window.dispatchEvent(new Event('resize')); }); await settle();
+            const stable = await measure(); near(stable.scroll, positive.scroll, 'boundary causes no repeated jump');
+            await field.press('x'); await settle(); await settle(); // Dirty-state layout and bar wrapping settle first.
+            const registrations = await page.evaluate(() => ({ ...window.__clearanceRegistrations }));
+            await page.evaluate(() => { window.__clearanceScrollCalls = []; const scroll = window.scrollBy.bind(window); window.scrollBy = (...args) => { window.__clearanceScrollCalls.push(args); return scroll(...args); }; });
+            await field.press('ArrowDown'); await field.pressSequentially('more text'); await settle();
+            const typed = await measure();
+            assert.equal(await page.evaluate(() => window.__clearanceScrollCalls.length), 0, 'typing schedules no helper scroll (native caret scrolling remains available)');
+            assert(typed.focused, 'typing retains focus');
+            assert.deepEqual(await page.evaluate(() => window.__clearanceRegistrations), registrations, 'ordinary typing adds no observers or resize listeners');
+            // A wrapping/growing bar uses its actual geometry, and resize retains the same input.
+            await page.getByRole('region', { name: 'Save assignment', exact: true }).evaluate(el => { el.style.paddingBottom = '100px'; }); await settle();
+            assert((await measure()).focused, 'bar growth preserves focus');
+            await page.setViewportSize({ width: viewport.width, height: Math.max(300, viewport.height - 40) }); await settle();
+            const resized = await measure();
+            assert(resized.caretTop >= resized.clearance - 1 && resized.caretTop + resized.lineHeight <= resized.barTop - 8 + 1,
+                `resize keeps the edited caret clear, rather than repositioning the field top ${JSON.stringify(resized)}`);
+            return { before, negative, positive, stable, typed, resized };
+        });
+    }
+    for (const [route, focus] of [['/login', false], ['/register', false], ['/forgot-password', false], ['/', false], ['/courses', false], ['/preview?screen=quiz-attempt', true]]) {
+        for (const width of [390, 599, 600, 1280]) await run(`shell scroll padding ${route} ${width}px`, { width, height: 600 }, width % 2 ? 'dark' : 'light', async (page) => {
+            await page.goto(new URL(route, baseUrl).href);
+            if (focus) await page.getByRole('button', { name: 'Submit quiz', exact: true }).waitFor();
+            else await page.locator('main h1').first().waitFor();
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const m = await page.evaluate(() => {
+                const header = [...document.querySelectorAll('header')].find(el => getComputedStyle(el).position === 'sticky');
+                return { padding: Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0,
+                    expected: header ? header.getBoundingClientRect().height + 8 : 0 };
+            });
+            near(m.padding, m.expected, 'document reserves exactly the mounted sticky header');
+            // Exercise native focus, scrollIntoView and both Tab directions against actual painted geometry.
+            const targets = await page.locator('main input, main textarea, main button, main a[href]').evaluateAll(nodes => nodes
+                .filter(el => !el.disabled && el.tabIndex >= 0 && el.getBoundingClientRect().width > 0).length);
+            const focusSamples = [];
+            if (targets) {
+                await page.locator('main').evaluate(main => {
+                    const targets = [...main.querySelectorAll('input, textarea, button, a[href]')].filter(el => !el.disabled && el.tabIndex >= 0 && el.getBoundingClientRect().width > 0);
+                    const target = targets.at(-1); target.focus(); target.scrollIntoView({ block: 'start' });
+                });
+                for (const key of [null, 'Shift+Tab', 'Tab']) {
+                    if (key) await page.keyboard.press(key);
+                    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const visible = await page.evaluate(() => {
+                        const el = document.activeElement; if (!document.querySelector('main').contains(el)) return null;
+                        const r = el.getBoundingClientRect(), header = document.querySelector('[data-sticky-header]')?.getBoundingClientRect();
+                        return { top: r.top, bottom: r.bottom, shown: Math.min(innerHeight, r.bottom) - Math.max(r.top, header?.bottom ?? 0), height: r.height };
+                    });
+                    if (visible) { assert(visible.shown >= Math.min(44, visible.height) - 1, `native shell focus remains visible ${JSON.stringify(visible)}`); focusSamples.push(visible); }
+                }
+            }
+            return { ...m, focusSamples };
+        }, { restore: false });
+    }
+    await browser.close();
     return result;
 }
 

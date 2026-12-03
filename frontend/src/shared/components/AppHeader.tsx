@@ -9,6 +9,32 @@ import type { NavItem } from './SidebarNav';
 import { focusRingOnChrome, motion, presentationTokens, radius, roles, shadow, ThemePreferenceContext, themeAnnouncement, themeButtonLabel, themeSystemCaption } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
 
+/** Reserve only the mounted sticky header's measured height, including a wrapped Focus navigator. */
+export function useStickyHeaderScrollPadding() {
+    return useCallback((header: HTMLElement | null) => {
+        if (!header) return;
+        const style = document.documentElement.style, property = '--cm-sticky-header-clearance';
+        const previous = style.getPropertyValue(property);
+        let owned = '', disposed = false;
+        const measure = () => {
+            if (disposed) return;
+            const height = header.getBoundingClientRect().height;
+            owned = `${height > 0 ? height + 8 : 0}px`;
+            style.setProperty(property, owned);
+        };
+        measure();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        observer?.observe(header);
+        window.addEventListener('resize', measure);
+        return () => {
+            disposed = true; observer?.disconnect(); window.removeEventListener('resize', measure);
+            if (style.getPropertyValue(property) === owned) {
+                if (previous) style.setProperty(property, previous); else style.removeProperty(property);
+            }
+        };
+    }, []);
+}
+
 export interface AppHeaderProps {
     /** Retained for API compatibility; the wordmark names the product. */
     title?: string;
@@ -252,6 +278,8 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     // Full role sets use the existing compact spacing; brand, labels and utilities retain their sizes.
     const denseNavigation = navItems.length >= 4;
     const bar = useRef<HTMLDivElement>(null), header = useRef<HTMLElement>(null);
+    const scrollPadding = useStickyHeaderScrollPadding();
+    const headerRef = useCallback((element: HTMLElement | null) => { header.current = element; return scrollPadding(element); }, [scrollPadding]);
     const [reach, setReach] = useState<number | null>(null);
     const [compactBrand, setCompactBrand] = useState(false);
     const measure = useCallback(() => {
@@ -304,7 +332,7 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
         WebkitMaskComposite: 'xor', maskComposite: 'exclude',
         transition: `mask-position ${motion.reach}ms ${motion.easeIn}, -webkit-mask-position ${motion.reach}ms ${motion.easeIn}`,
     } : {};
-    return <Box component="header" ref={header} data-canvas-reach={reach !== null ? '' : undefined} data-reach-for={reach !== null ? selectedNavId : undefined}
+    return <Box component="header" ref={headerRef} data-sticky-header data-canvas-reach={reach !== null ? '' : undefined} data-reach-for={reach !== null ? selectedNavId : undefined}
         data-reach-x={reach ?? undefined}
         sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: 'common.white', [theme.breakpoints.up('md')]: cut }}>
         <Box ref={bar} sx={{ position: 'relative', '--cm-mobile-header': { xs: '1', md: '0' }, display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },

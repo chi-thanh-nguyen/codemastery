@@ -14,11 +14,11 @@ import { SidebarNav, isPlainClick } from './SidebarNav';
 import { LoadingView, EmptyView, ErrorView } from './StatusViews';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageHeader } from './PageHeader';
-import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, ThemeControl } from './AppHeader';
+import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, ThemeControl, useStickyHeaderScrollPadding } from './AppHeader';
 import { BrandLogo, BrandWordmark } from './BrandLogo';
 import { CodeBlock } from './CodeBlock';
 import { AuthLayout } from '../../layouts/AuthLayout';
-import { DashboardLayout, Page, canvasOutlinePath } from '../../layouts/DashboardLayout';
+import { DashboardLayout, Page, canvasOutlinePath, useStickyBarFocusClearance } from '../../layouts/DashboardLayout';
 import { StatusPill, MasteryTag, MasteryLegend, RecommendationTag } from './StatusPill';
 import { DataTable, PaginationBar } from './DataTable';
 import { SegmentedControl } from './ViewRail';
@@ -1276,6 +1276,171 @@ describe('FE32 maximum approved role navigation uses the existing responsive she
             expect(drawer.querySelectorAll('[data-theme-control="drawer"]')).toHaveLength(1);
             expect(host.querySelector('[data-theme-control="button"]')).toBeNull();
             expect([...drawer.querySelectorAll('[role="radio"]')].map((n) => n.textContent)).toEqual(['System', 'Light', 'Dark']);
-        } finally { vi.unstubAllGlobals(); }
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+});
+
+describe('Sticky action bar focus clearance (DESIGN r14 Form and Reader bars)', () => {
+    function StickyHarness({ show, tick }: { show: boolean; tick: number }) {
+        const bar = useStickyBarFocusClearance();
+        return <div>
+            <header data-sticky-header />
+            <h1 tabIndex={-1}>Editor</h1>
+            <input aria-label="Field" data-tick={tick} readOnly />
+            {show && <div ref={bar} role="region" aria-label="Save"><button>Save changes</button></div>}
+        </div>;
+    }
+    const rect = (element: Element, top: number, bottom: number) => Object.defineProperty(element, 'getBoundingClientRect', { configurable: true,
+        value: () => ({ top, bottom, height: bottom - top, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}) }) });
+    function stubLayout() {
+        const observers: { observed: Element[]; disconnected: boolean; notify: ResizeObserverCallback }[] = [];
+        vi.stubGlobal('ResizeObserver', class { record: typeof observers[number]; constructor(notify: ResizeObserverCallback) { this.record = { observed: [], disconnected: false, notify }; observers.push(this.record); }
+            observe(target: Element) { this.record.observed.push(target); } disconnect() { this.record.disconnected = true; } unobserve() { /* unused */ } });
+        vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('min-width: 600px'), media, onchange: null,
+            addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }));
+        // Frames run when flushed, after the focus change, as in a browser.
+        let sequence = 0; const queued = new Map<number, FrameRequestCallback>();
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { queued.set(++sequence, callback); return sequence; });
+        vi.stubGlobal('cancelAnimationFrame', (id: number) => queued.delete(id));
+        const flush = () => act(async () => { const frames = [...queued.values()]; queued.clear(); frames.forEach(callback => callback(0)); });
+        vi.stubGlobal('innerHeight', 600); vi.stubGlobal('innerWidth', 1000); vi.stubGlobal('scrollY', 200);
+        vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(2600);
+        vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+        const scrollBy = vi.fn(); vi.stubGlobal('scrollBy', scrollBy);
+        return { observers, scrollBy, flush, queued };
+    }
+    it('registers one bar observer and one resize listener per bar mount, not per render, and releases both', async () => {
+        const { observers } = stubLayout();
+        const add = vi.spyOn(window, 'addEventListener'), remove = vi.spyOn(window, 'removeEventListener');
+        const resizeAdds = () => add.mock.calls.filter(([type]) => type === 'resize').length, resizeRemoves = () => remove.mock.calls.filter(([type]) => type === 'resize').length;
+        try {
+            await render(<StickyHarness show tick={0} />);
+            expect(observers).toHaveLength(1); expect(observers[0].observed).toEqual([host.querySelector('[aria-label="Save"]')]); expect(resizeAdds()).toBe(1);
+            for (const tick of [1, 2, 3]) await render(<StickyHarness show tick={tick} />);
+            expect(observers).toHaveLength(1); expect(resizeAdds()).toBe(1); expect(resizeRemoves()).toBe(0);
+            // A read-only state removes the bar: its observer and listener go with it.
+            await render(<StickyHarness show={false} tick={4} />);
+            expect(observers[0].disconnected).toBe(true); expect(resizeRemoves()).toBe(1);
+            await render(<StickyHarness show tick={5} />);
+            expect(observers).toHaveLength(2); expect(resizeAdds()).toBe(2);
+            await act(async () => root.unmount()); root = createRoot(host);
+            expect(observers[1].disconnected).toBe(true); expect(resizeRemoves()).toBe(2);
+        } finally { add.mockRestore(); remove.mockRestore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+    it('scrolls a focused control above the bar, keeps a tall control top in view and ignores route focus and bar controls', async () => {
+        const { scrollBy, flush } = stubLayout();
+        try {
+            await render(<StickyHarness show tick={0} />);
+            const field = host.querySelector('input')!, heading = host.querySelector('h1')!, bar = host.querySelector('[aria-label="Save"]')!, save = bar.querySelector('button')!;
+            rect(bar, 520, 600); rect(host.querySelector('header')!, 0, 80);
+            // A 56 px field under the bar moves 8 px above it (556 - (520 - 8) = 44).
+            rect(field, 500, 556); await act(async () => field.focus()); await flush();
+            expect(scrollBy).toHaveBeenLastCalledWith({ top: 44, behavior: 'instant' });
+            // Taller than the room above the bar: the top stops 8 px under the 80 px top bar (200 - 88 = 112).
+            await act(async () => field.blur()); rect(field, 200, 900); await act(async () => field.focus()); await flush();
+            expect(scrollBy).toHaveBeenLastCalledWith({ top: 112, behavior: 'instant' });
+            scrollBy.mockClear();
+            await act(async () => field.blur()); rect(field, 400, 500); await act(async () => field.focus()); await flush();
+            rect(heading, 480, 560); await act(async () => heading.focus()); await flush();
+            await act(async () => save.focus()); await flush();
+            expect(scrollBy).not.toHaveBeenCalled();
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+    it.each([
+        ['ordinary bottom overlap', 500, 556, 44],
+        ['control wholly below viewport', 650, 706, 194],
+        ['fractional clearance rounding', 456.4, 512.4, null],
+        ['tall top above clearance (CR-03)', 50, 900, -38],
+        ['tall top below clearance', 200, 900, 112],
+        ['tall exact top boundary', 88, 900, null],
+        ['fully clear control', 200, 256, null],
+        ['exact bottom clearance', 456, 512, null],
+        ['ordinary top overlap', 60, 116, -28],
+    ] as const)('%s uses the minimum attainable clearance', async (_name, top, bottom, delta) => {
+        const { scrollBy, flush } = stubLayout();
+        try {
+            await render(<StickyHarness show tick={0} />);
+            rect(host.querySelector('header')!, 0, 80); rect(host.querySelector('[aria-label="Save"]')!, 520, 600);
+            const field = host.querySelector('input')!; rect(field, top, bottom);
+            await act(async () => field.focus()); await flush();
+            if (delta === null) expect(scrollBy).not.toHaveBeenCalled();
+            else expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: delta, behavior: 'instant' });
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+    it('ignores an offscreen or horizontally separate bar and clamps at both document limits', async () => {
+        const { scrollBy, flush } = stubLayout();
+        try {
+            await render(<StickyHarness show tick={0} />);
+            const field = host.querySelector('input')!, bar = host.querySelector('[aria-label="Save"]')!;
+            rect(host.querySelector('header')!, 0, 80); rect(field, 500, 556);
+            rect(bar, 700, 780); await act(async () => field.focus()); await flush(); expect(scrollBy).not.toHaveBeenCalled();
+            Object.defineProperty(bar, 'getBoundingClientRect', { configurable: true, value: () => ({ top: 520, bottom: 600, height: 80, left: 200, right: 300, width: 100 }) });
+            await act(async () => window.dispatchEvent(new Event('resize'))); await flush(); expect(scrollBy).not.toHaveBeenCalled();
+            rect(bar, 520, 600); vi.stubGlobal('scrollY', 1990);
+            await act(async () => window.dispatchEvent(new Event('resize'))); await flush(); expect(scrollBy).toHaveBeenLastCalledWith({ top: 10, behavior: 'instant' });
+            scrollBy.mockClear(); vi.stubGlobal('scrollY', 0); rect(field, 50, 900);
+            await act(async () => window.dispatchEvent(new Event('resize'))); await flush(); expect(scrollBy).not.toHaveBeenCalled();
+            vi.stubGlobal('scrollY', 10);
+            await act(async () => window.dispatchEvent(new Event('resize'))); await flush(); expect(scrollBy).toHaveBeenLastCalledWith({ top: -10, behavior: 'instant' });
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+    it('reveals already retained focus when a conditional bar mounts without ResizeObserver', async () => {
+        const { scrollBy, flush } = stubLayout(); vi.stubGlobal('ResizeObserver', undefined);
+        try {
+            await render(<StickyHarness show={false} tick={0} />);
+            const field = host.querySelector('input')!; rect(field, 500, 556); rect(host.querySelector('header')!, 0, 80);
+            await act(async () => field.focus()); await render(<StickyHarness show tick={1} />);
+            rect(host.querySelector('[aria-label="Save"]')!, 520, 600); await flush();
+            expect(document.activeElement).toBe(field); expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 44, behavior: 'instant' });
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+    it('coalesces real deferred work, cancels it on disposal and survives StrictMode without stale callbacks', async () => {
+        const { observers, scrollBy, flush, queued } = stubLayout();
+        try {
+            await render(<StrictMode><StickyHarness show tick={0} /></StrictMode>);
+            const field = host.querySelector('input')!; rect(field, 500, 556);
+            rect(host.querySelector('header')!, 0, 80); rect(host.querySelector('[aria-label="Save"]')!, 520, 600);
+            await act(async () => { field.focus(); window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); });
+            expect(queued.size).toBe(1); expect(scrollBy).not.toHaveBeenCalled();
+            await flush(); expect(scrollBy).toHaveBeenCalledOnce();
+            await act(async () => window.dispatchEvent(new Event('resize'))); expect(queued.size).toBe(1);
+            await render(null); expect(queued.size).toBe(0); expect(observers.every(o => o.disconnected)).toBe(true);
+            // A queued observer delivery after disposal cannot resurrect work.
+            observers.forEach(o => o.notify([], {} as ResizeObserver)); expect(queued.size).toBe(0); await flush();
+            expect(queued.size).toBe(0); expect(scrollBy).toHaveBeenCalledOnce();
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+
+});
+
+
+describe('Mounted sticky header document clearance', () => {
+    function HeaderHarness({ show, tick }: { show: boolean; tick: number }) {
+        const header = useStickyHeaderScrollPadding();
+        return show ? <header ref={header} data-tick={tick}>Header</header> : <main>Headerless shell</main>;
+    }
+    it.each([true, false])('measures wrapping, restores headerless shells and releases resources (observer=%s)', async available => {
+        let height = 80;
+        const callbacks: ResizeObserverCallback[] = [], disconnect = vi.fn();
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ height } as DOMRect));
+        if (available) vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} disconnect = disconnect; });
+        else vi.stubGlobal('ResizeObserver', undefined);
+        const property = '--cm-sticky-header-clearance', style = document.documentElement.style;
+        const add = vi.spyOn(window, 'addEventListener'), remove = vi.spyOn(window, 'removeEventListener');
+        try {
+            await render(<StrictMode><HeaderHarness show tick={0} /></StrictMode>);
+            expect(style.getPropertyValue(property)).toBe('88px');
+            const count = callbacks.length, resize = add.mock.calls.filter(([type]) => type === 'resize').length;
+            await render(<StrictMode><HeaderHarness show tick={1} /></StrictMode>);
+            expect(callbacks).toHaveLength(count); expect(add.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(resize);
+            height = 207.5;
+            await act(async () => { if (available) callbacks.at(-1)!([], {} as ResizeObserver); else window.dispatchEvent(new Event('resize')); });
+            expect(style.getPropertyValue(property)).toBe('215.5px');
+            await render(<StrictMode><HeaderHarness show={false} tick={2} /></StrictMode>);
+            expect(style.getPropertyValue(property)).toBe('');
+            height = 300; callbacks.forEach(callback => callback([], {} as ResizeObserver));
+            expect(style.getPropertyValue(property)).toBe('');
+            expect(remove.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(resize);
+        } finally { await render(null); style.removeProperty(property); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
     });
 });

@@ -17,7 +17,7 @@ import { mapCourseLessonSkill, unmapCourseLessonSkill } from '../../skill-graph-
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, Skeleton, TextField, Typography } from '@mui/material';
-import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { Tile } from '../../../../shared/components/Tile';
@@ -121,6 +121,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
     const [confirmation, setConfirmation] = useState<{ title: string; message: string; action: () => void } | null>(null);
     const [leave, setLeave] = useState<{ go: () => void } | null>(null);
     const alive = useRef(false), cancelledUpload = useRef(false);
+    const saveBar = useStickyBarFocusClearance();
     useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
     const dirty = draft.title !== saved.title || draft.contentMarkdown !== saved.contentMarkdown;
     const reconciling = course.revalidating;
@@ -226,7 +227,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
         <CourseRefreshAlert course={course} />
         {alert && <Alert severity="warning" sx={{ mb: 2 }}>{alert}</Alert>}
         {reconciling && <Box sx={{ mb: 2 }}><Typography role="status">Checking the current lesson…</Typography></Box>}
-        <Box sx={{ display: 'grid', gap: 3, minWidth: 0, pb: 12 }}>
+        <Box sx={{ display: 'grid', gap: 3, minWidth: 0 }}>
             <Tile component="section" aria-labelledby="lesson-edit-heading" sx={{ display: 'grid', gap: 2.5 }}>
                 <Typography id="lesson-edit-heading" component="h2" variant="h3">Lesson</Typography>
                 <TextField label="Lesson title" required value={draft.title} disabled={locked} error={!!fields.title} helperText={fields.title} onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setNotice(''); }} />
@@ -267,10 +268,11 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
                     return <Chip key={skill.id} label={skill.name} component="button" type="button" clickable aria-pressed={mapped} variant={mapped ? 'filled' : 'outlined'} disabled={locked || skillGraph.loading || !!skillGraph.error} onClick={() => void toggleMapping(skill.id, mapped)} sx={{ minHeight: 44 }} />;
                 })}</Box>
             </Tile>
-            <Box role="region" aria-label="Save lesson" sx={{ position: 'sticky', bottom: 16, zIndex: 5, bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
-                <Typography role="status" sx={{ flex: '1 1 120px', color: 'text.secondary' }}>{ops.pending ? uploading ? 'Uploading…' : 'Saving…' : dirty ? 'Unsaved changes' : notice || 'All changes saved'}</Typography>
-                <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
-            </Box>
+        </Box>
+        {/* A child of the page column (not the sections grid), so its sticky range starts at the header. */}
+        <Box ref={saveBar} role="region" aria-label="Save lesson" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3, bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
+            <Typography role="status" sx={{ flex: '1 1 120px', color: 'text.secondary' }}>{ops.pending ? uploading ? 'Uploading…' : 'Saving…' : dirty ? 'Unsaved changes' : notice || 'All changes saved'}</Typography>
+            <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
         </Box>
         {material && <MaterialEditorForm {...material} locked={locked} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
             onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { setMaterial(null); setMaterialDirty(false); }} />}

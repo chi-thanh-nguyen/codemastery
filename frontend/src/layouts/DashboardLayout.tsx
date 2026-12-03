@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import { AppHeader, ThemeControl } from '../shared/components/AppHeader';
@@ -138,24 +138,119 @@ export interface PageProps {
     /** Contextual aside: a fill-150 column at >= 1200 px; stacked after the content below that. */
     aside?: ReactNode;
     asideLabel?: string;
-    /** Constrain the content column for reading or forms. */
+    /**
+     * Content column (DESIGN.md › Layout › Width policy): `wide` the workspace (`contentMax`), `reading` the narrow
+     * page column for records and results (`narrowWidth`, 960 px; not the Lesson Reader's `readingWidth`), `form`
+     * the Form archetype (`formWidth`, 720 px).
+     */
     width?: 'wide' | 'reading' | 'form';
     /** Keep the aside content in view while a long main column scrolls (>= 1200 px). */
     stickyAside?: boolean;
+    /**
+     * Below 1200 px the aside stacks after the content. A page whose content is a centred column narrower than
+     * the canvas (the Lesson reader) passes that column's width so the stacked aside shares its edges.
+     */
+    stackedAsideMaxWidth?: number;
 }
 
+/** Horizontal page padding in px per breakpoint (`presentationTokens.pagePadding` in 8 px units). */
+const PAGE_PADDING_PX = Object.fromEntries(Object.entries(presentationTokens.pagePadding).map(([key, units]) => [key, units * 8])) as Record<keyof typeof presentationTokens.pagePadding, number>;
+
 /** Page body with the standard padding rhythm and an optional contextual aside. */
-export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = false }: PageProps) {
-    const maxWidth = width === 'reading' ? 960 : width === 'form' ? 760 : presentationTokens.contentMax;
+export function Page({ children, aside, asideLabel, width = 'wide', stickyAside = false, stackedAsideMaxWidth }: PageProps) {
+    const maxWidth = width === 'reading' ? presentationTokens.narrowWidth : width === 'form' ? presentationTokens.formWidth : presentationTokens.contentMax;
     const padding = { px: presentationTokens.pagePadding, pt: { xs: 3, md: 5 }, pb: { xs: 4, md: 6 } };
+    // The padded box is capped at the column width plus that breakpoint's padding, so the content is exactly the
+    // column width at every breakpoint and children that fill it stay centred with the header.
+    const paddedMax = Object.fromEntries(Object.entries(PAGE_PADDING_PX).map(([key, px]) => [key, maxWidth + px * 2]));
     return <Box sx={{ flex: 1, display: 'grid', alignItems: 'stretch',
+        // Stacked (< 1200 px), rows keep their content height: stretching them on a short page opened a gap above
+        // the aside and padded the aside with empty fill. From 1200 px the single row fills the canvas height.
+        alignContent: aside ? { xs: 'start', lg: 'stretch' } : undefined,
         gridTemplateColumns: aside ? { xs: 'minmax(0, 1fr)', lg: `minmax(0, 1fr) ${presentationTokens.asideWidth}px`, xl: `minmax(0, 1fr) ${presentationTokens.asideWidthWide}px` } : 'minmax(0, 1fr)' }}>
-        <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : maxWidth + 80, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
+        <Box sx={{ ...padding, minWidth: 0, width: '100%', maxWidth: aside ? undefined : paddedMax, mx: aside ? 0 : 'auto', boxSizing: 'border-box',
             ...(aside && width !== 'wide' ? { '& > *': { maxWidth } } : {}) }}>{children}</Box>
         {aside && <Box component="aside" aria-label={asideLabel} sx={{ minWidth: 0, bgcolor: roles.bg.fill, boxSizing: 'border-box',
             px: { xs: 2, sm: 3 }, py: { xs: 3, lg: 5 }, mx: { xs: 2, sm: 3, md: 4, lg: 0 }, mb: { xs: 4, lg: 0 },
+            ...(stackedAsideMaxWidth ? { justifySelf: { xs: 'center', lg: 'stretch' }, width: { xs: `calc(100% - ${PAGE_PADDING_PX.xs * 2}px)`, sm: `calc(100% - ${PAGE_PADDING_PX.sm * 2}px)`, md: `calc(100% - ${PAGE_PADDING_PX.md * 2}px)`, lg: 'auto' }, maxWidth: { xs: stackedAsideMaxWidth, lg: 'none' } } : {}),
             borderRadius: { xs: `${radius.lg}px`, lg: 0 } }}>
             {stickyAside ? <Box sx={{ position: { lg: 'sticky' }, top: { lg: presentationTokens.topBarHeight + 24 } }}>{aside}</Box> : aside}
         </Box>}
     </Box>;
+}
+
+/** The active selection endpoint in a textarea, including soft wrapping and native internal scrolling. */
+function textareaCaretRect(field: HTMLTextAreaElement): { top: number; bottom: number } | null {
+    if (!field.clientWidth) return null;
+    const css = getComputedStyle(field), mirror = document.createElement('div'), marker = document.createElement('span');
+    // A hidden, out-of-flow text mirror lets the browser measure its own line wrapping.
+    Object.assign(mirror.style, { position: 'fixed', top: '0', left: '0', visibility: 'hidden', pointerEvents: 'none',
+        boxSizing: 'border-box', width: `${field.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+    for (const property of ['font', 'letterSpacing', 'wordSpacing', 'textIndent', 'textAlign', 'textTransform', 'direction', 'tabSize',
+        'wordBreak', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) mirror.style[property] = css[property];
+    const position = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
+    mirror.textContent = field.value.slice(0, position);
+    marker.textContent = field.value.slice(position) || '.';
+    mirror.append(marker); mirror.setAttribute('aria-hidden', 'true'); document.body.append(mirror);
+    try {
+        const line = marker.getClientRects()[0];
+        if (!line) return null;
+        const top = field.getBoundingClientRect().top + field.clientTop + line.top - mirror.getBoundingClientRect().top - field.scrollTop;
+        return { top, bottom: top + Math.max(line.height, Number.parseFloat(css.lineHeight) || 0) };
+    } finally { mirror.remove(); }
+}
+
+/**
+ * Keeps keyboard focus clear of a sticky bottom action bar (DESIGN.md › Accessibility, WCAG 2.4.11). Native focus
+ * scrolling treats a control under a sticky sibling as visible, so a focused control inside the bar's containing
+ * block is scrolled above the bar when focus enters it, when the bar resizes (a wrapping status or recovery
+ * message) and when the window resizes. Tall fields keep their top in view on entry, or their active caret
+ * when editing further into the text, so clearing the outline never hides an already accessible selection.
+ * Returns a callback ref for the bar: listeners exist exactly while the bar is mounted.
+ */
+export function useStickyBarFocusClearance() {
+    return useCallback((bar: HTMLElement | null) => {
+        const region = bar?.parentElement;
+        if (!bar || !region) return;
+        let frame = 0, disposed = false;
+        const reveal = () => {
+            frame = 0;
+            const active = document.activeElement;
+            // Only keyboard-reachable controls: a route focus target (tabIndex -1 heading) never moves the page.
+            if (!(active instanceof HTMLElement) || active.tabIndex < 0 || !region.contains(active) || bar.contains(active)) return;
+            // An outlined MUI field: its whole box (label and outline), not only the inner <input>.
+            const r = (active.closest('.MuiInputBase-root') ?? active).getBoundingClientRect(), b = bar.getBoundingClientRect();
+            // Only a visible bar in the control's column can obscure it.
+            if (!r.width || !r.height || !b.width || !b.height || b.bottom <= 0 || b.top >= innerHeight
+                || r.right <= b.left || r.left >= b.right) return;
+            const header = document.querySelector<HTMLElement>('[data-sticky-header]')?.getBoundingClientRect();
+            const top = header && header.bottom > 0 && header.top < innerHeight && r.right > header.left && r.left < header.right
+                ? Math.min(innerHeight, header.bottom) + 8 : 8;
+            const bottom = Math.min(innerHeight, b.top) - 8;
+            // No usable gap: moving the document cannot fit a control between these surfaces.
+            if (bottom <= top) return;
+            const tall = r.height > bottom - top;
+            const caret = tall && active instanceof HTMLTextAreaElement && active.selectionEnd > 0 ? textareaCaretRect(active) : null;
+            const target = caret ?? r;
+            // Preserve accessible editing positions; only initial tall-field entry aligns the whole box's top.
+            const delta = target.top < top || tall && !caret ? target.top - top : Math.max(0, target.bottom - bottom);
+            const documentScroller = document.scrollingElement ?? document.documentElement;
+            const limit = Math.max(0, documentScroller.scrollHeight - documentScroller.clientHeight);
+            const adjustment = Math.max(0, Math.min(limit, window.scrollY + delta)) - window.scrollY;
+            // Fractional layout/scroll rounding must not produce repeated subpixel corrections.
+            if (Math.abs(adjustment) > 0.5) window.scrollBy({ top: adjustment, behavior: 'instant' });
+        };
+        // After the browser's own focus scrolling and layout for this change.
+        const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(reveal); };
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+        observer?.observe(bar);
+        region.addEventListener('focusin', schedule);
+        window.addEventListener('resize', schedule);
+        schedule(); // Also reveal retained focus when ResizeObserver is unavailable.
+        return () => {
+            disposed = true;
+            observer?.disconnect(); region.removeEventListener('focusin', schedule); window.removeEventListener('resize', schedule);
+            if (frame) cancelAnimationFrame(frame);
+        };
+    }, []);
 }

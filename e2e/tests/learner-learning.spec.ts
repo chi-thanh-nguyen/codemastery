@@ -86,14 +86,13 @@ for(const viewport of [{width:360,height:740},{width:390,height:844}]){
             const rect=(el:Element|Range)=>{const r=el.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};};
             const elements=[...region.querySelectorAll('[role="alert"],[role="status"],button')].filter(el=>el.getBoundingClientRect().width>0);
             const text=region.querySelector('[role="alert"]')!,range=document.createRange();range.selectNodeContents(text.firstChild!);
-            return{bar:rect(region),parts:elements.map(el=>({name:el.getAttribute('aria-label')??el.textContent,rect:rect(el===text?range:el),hit:el.tagName!=='BUTTON'||(()=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()})),lines:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height})),padding:parseFloat(getComputedStyle(region.closest('article')!).paddingBottom)};
+            return{bar:rect(region),parts:elements.map(el=>({name:el.getAttribute('aria-label')??el.textContent,rect:rect(el===text?range:el),hit:el.tagName!=='BUTTON'||(()=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()})),lines:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};
         });
         const intersects=(a:{x:number;y:number;width:number;height:number},b:typeof a)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
         const bounds=(r:typeof geometry.bar,outer:typeof r)=>{expect(r.x).toBeGreaterThanOrEqual(outer.x);expect(r.y).toBeGreaterThanOrEqual(outer.y);expect(r.x+r.width).toBeLessThanOrEqual(outer.x+outer.width+0.5);expect(r.y+r.height).toBeLessThanOrEqual(outer.y+outer.height+0.5);};
         bounds(geometry.bar,{x:0,y:0,width:viewport.width,height:viewport.height});expect(geometry.parts).toHaveLength(5);
         for(const [i,part] of geometry.parts.entries()){bounds(part.rect,geometry.bar);expect(part.hit,`${part.name} is not covered`).toBe(true);for(const other of geometry.parts.slice(i+1))expect(intersects(part.rect,other.rect),`${part.name} overlaps ${other.name}`).toBe(false);}
         for(const line of geometry.lines)bounds(line,geometry.bar);
-        expect(geometry.padding).toBeGreaterThanOrEqual(geometry.bar.height+16);
         // Q&A extends the document below the reading. Start alignment can round a
         // fractional text position just above zero; center it without relaxing bounds.
         const finalParagraph=page.getByText('Final reachable lesson paragraph.',{exact:true});await finalParagraph.evaluate(el=>el.scrollIntoView({block:'center'}));await expect(finalParagraph).toBeVisible();
@@ -110,11 +109,26 @@ for(const viewport of [{width:360,height:740},{width:390,height:844}]){
                 expect(uncovered(await finalGeometry()),'detect clipped or covered final reading').toBe(false);
             }finally{await finalParagraph.evaluate((el,style)=>{if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);},originalStyle);}
         }
+        // At the end of the document the bar has settled inside the reader: it never floats over the
+        // stacked lesson aside (below 1200 px), whose visible controls stay uncovered.
+        await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+        const settled=await actions.evaluate(region=>{
+            const article=region.closest('article')!.getBoundingClientRect(),bar=region.getBoundingClientRect(),aside=document.querySelector('main aside')!.getBoundingClientRect();
+            const controls=[...document.querySelectorAll('main aside button, main aside a')].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.top>=0&&r.bottom<=innerHeight)
+                .map(r=>!region.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)));
+            return{inside:bar.top>=article.top-0.5&&bar.bottom<=article.bottom+0.5,clear:bar.bottom<=aside.top+0.5,controls};
+        });
+        expect(settled.inside,'bar settles inside the reader').toBe(true);expect(settled.clear,'bar ends above the stacked aside').toBe(true);
+        expect(settled.controls.length).toBeGreaterThan(0);expect(settled.controls.every(Boolean),'aside controls are not covered by the bar').toBe(true);
         await page.screenshot({path:info.outputPath(`recovery-${viewport.width}.png`),fullPage:true});
         // Reach each control by keyboard, then use Enter for GET-only recovery.
         await previous.focus();await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();await page.keyboard.press('Tab');await expect(previous).toBeFocused();await page.keyboard.press('Tab');await expect(next).toBeFocused();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');await expect(refresh).toBeFocused();
         const recoveryStart=traffic.length;failRead=false;await page.keyboard.press('Enter');
-        await expect(actions.getByRole('status')).toHaveText('Lesson completed');await expect(actions.getByRole('alert')).toHaveCount(0);await expect(refresh).toHaveCount(0);await expect(mark).toHaveCount(0);
+        // The recovery re-read briefly replaces the reader with "Loading lesson…" and remounts it, and the
+        // remounted reader re-reads its Q&A. Measure the recovered bar only after that remount.
+        await expect.poll(()=>traffic.slice(recoveryStart).some(r=>r.method==='GET'&&r.path.endsWith('/discussion'))).toBe(true);
+        await expect(page.getByText('No questions yet',{exact:true})).toBeVisible();
+        await expect(actions.getByRole('status')).toHaveText('Lesson completed');await expect(actions.getByRole('status')).toBeFocused();await expect(actions.getByRole('alert')).toHaveCount(0);await expect(refresh).toHaveCount(0);await expect(mark).toHaveCount(0);
         const recovery=traffic.slice(recoveryStart);expect(recovery.length).toBeGreaterThanOrEqual(3);expect(recovery.every(r=>r.method==='GET')).toBe(true);
         expect(recovery.filter(r=>r.path===`${coursePath}/progress`)).toHaveLength(1);expect(recovery.filter(r=>r.path===`${coursePath}/resume`)).toHaveLength(1);
         expect(traffic.filter(r=>r.path===completionPath&&r.method==='PUT')).toHaveLength(1);expect(traffic.filter(r=>r.path===`${coursePath}/resume`&&r.method==='PUT')).toHaveLength(1);

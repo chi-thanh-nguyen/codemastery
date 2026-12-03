@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, ListSubheader, MenuItem, TextField, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -164,6 +164,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const course = courseContext ?? sharedCtx?.course;
     const navigate = useNavigate(), location = useLocation();
     const editor = useAssignmentEditor(courseId);
+    const saveBar = useStickyBarFocusClearance();
     const creating = assignmentId === 'new';
     const listPath = assessmentsPath(courseId, 'assignments');
     const timeZone = useMemo(localTimeZone, []);
@@ -521,7 +522,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
 
     const status = editor.busy ? 'Saving…' : notice ?? (dirty ? 'Unsaved changes' : null);
 
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 860 }}>
+    // The route's Form page sets the width (DESIGN.md › Layout › Width policy), as for the quiz editor.
+    return <Box>
         <PageHeader
             title={creating ? 'New assignment' : assignment?.title ?? 'Assignment'}
             back={{ label: 'Back to assignments', href: listPath, onClick: () => go(listPath) }}
@@ -535,6 +537,10 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             actions={assignment && !gone && !noAccess && (published
                 ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy || courseReadPending} startIcon={<PresentationIcon name="eye-off" />}>Hide assignment</Button>
                 : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || courseReadPending || dirty} startIcon={<PresentationIcon name="eye" />}>Publish assignment</Button>)} />
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
+            sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
+            the first viewport whatever the title's height. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {assignment && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {alertView}
         <Box ref={form}>
@@ -606,7 +612,8 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
             </Typography>
         </Tile>
         </Box>
-        <Box role="region" aria-label="Save assignment" sx={{ position: 'sticky', bottom: 16, zIndex: 5,
+        </Box>
+        <Box ref={saveBar} role="region" aria-label="Save assignment" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
             bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
             display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
             {!noAccess && !gone && (creating

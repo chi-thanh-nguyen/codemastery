@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { Tile, CircleAction } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -13,7 +13,7 @@ import { PaginationBar } from '../../../../shared/components/DataTable';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import type { QuestionDraft, QuizDraft, SkillOption } from '../types/courseManagementTypes';
 import { difficultyLabel } from '../types/courseManagementTypes';
-import { radius, roles } from '../../../../app/theme/theme';
+import { radius, roles, shadow } from '../../../../app/theme/theme';
 import { ApiError } from '../../../../shared/types/apiTypes';
 import { MAX_TIME_LIMIT_SECONDS } from '../api/assessmentAuthoringApi';
 import type { B3Question, B3QuizOwned, B3QuizWrite, QuizKind } from '../api/assessmentAuthoringApi';
@@ -144,6 +144,8 @@ export interface QuizEditorProps {
 }
 
 export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
+    // The bar mounts only after the initial read and is absent in read-only states; the callback ref follows it.
+    const saveBar = useStickyBarFocusClearance();
     const navigate = useNavigate(), location = useLocation();
     const editor = useQuizEditor(courseId);
     const lookup = useSkillLookup(skills);
@@ -376,13 +378,18 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
         }
     })();
     const status = editor.busy ? 'Saving…' : notice ?? (dirty && !noAccess ? 'Unsaved changes' : null);
-    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px.
-    return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3, maxWidth: 960 }}>
+    // minmax(0, 1fr) columns let long prompts ellipsize instead of widening the page at 360 px. The route's Form
+    // page sets the width (DESIGN.md › Layout › Width policy).
+    return <Box>
         <PageHeader title={creating ? 'New quiz' : quiz?.title ?? 'Quiz'} back={{ label: 'Back to quizzes', href: listPath, onClick: () => go(listPath) }}
             meta={quiz && <PublicationPill published={published} />}
             actions={quiz && !gone && !noAccess && (published
                 ? <Button variant="outlined" onClick={() => setConfirm('hide')} disabled={editor.busy} startIcon={<PresentationIcon name="eye-off" />}>Hide quiz</Button>
                 : <Button variant="contained" onClick={() => setConfirm('publish')} disabled={editor.busy || dirty} startIcon={<PresentationIcon name="eye" />}>Publish quiz</Button>)} />
+        {/* The header owns its 32 px separation; the form sections keep their 24 px rhythm. The save bar follows the
+            sections but stays a child of this column, so its sticky range starts at the header and it is reachable at
+            the first viewport whatever the title's height. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
         {quiz && !published && !gone && !noAccess && dirty && <Typography variant="body2" sx={{ color: 'text.secondary', mt: -2 }}>Save your changes before publishing.</Typography>}
         {published && !gone && !noAccess && <Alert severity="info">Hide this quiz to edit it. Quizzes that learners have already started can&apos;t be edited, even when hidden.</Alert>}
         {alertView}
@@ -429,14 +436,17 @@ export function QuizEditor({ courseId, quizId, skills }: QuizEditorProps) {
             <Typography role="status" className="cm-visually-hidden">{moved}</Typography>
             {summary && <Typography variant="body2" sx={{ color: 'text.secondary' }}>{summary}</Typography>}
         </Tile>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
+        </Box>
+        {(!noAccess && (creating || gone || !published) || status) && <Box ref={saveBar} role="region" aria-label="Save quiz" sx={{ position: 'sticky', bottom: 16, zIndex: 5, mt: 3,
+            bgcolor: roles.bg.raised, borderRadius: `${radius.lg}px`, boxShadow: shadow.raised, p: 2,
+            display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
             {!noAccess && (creating
                 ? <Button variant="contained" onClick={() => void create()} disabled={editor.busy} aria-busy={editor.busy || undefined}>Create quiz</Button>
                 : gone ? <Button variant="contained" onClick={() => void create()} disabled={editor.busy}>Create a new quiz from these settings</Button>
                     : !published && <Button variant="contained" onClick={() => void save()} disabled={editor.busy || !dirty} aria-busy={editor.busy || undefined}>Save changes</Button>)}
             {quiz && !published && !gone && !noAccess && <Button variant="outlined" color="error" onClick={() => setConfirm('delete')} disabled={editor.busy} startIcon={<PresentationIcon name="trash" />}>Delete quiz</Button>}
             {status && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{status}</Typography>}
-        </Box>
+        </Box>}
         {picking && <QuestionPicker courseId={courseId} inQuiz={inQuiz} skillName={lookup.name} ensureSkills={ensure} onCancel={() => setPicking(false)}
             onAdd={(added) => { setPicking(false); change({ questions: [...draft.questions, ...added] }); }} />}
         <ConfirmDialog open={confirm === 'publish'} title="Publish quiz?" message="Learners in this course will see this quiz and can start it." confirmLabel="Publish quiz"

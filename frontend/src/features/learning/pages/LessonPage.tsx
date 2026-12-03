@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Drawer, IconButton, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { Page } from '../../../layouts/DashboardLayout';
+import { Page, useStickyBarFocusClearance } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { PresentationIcon } from '../../../shared/components/PresentationIcon';
@@ -42,6 +42,8 @@ export interface LessonPageProps {
     completing?: boolean;
     completionError?: string | null;
     onRefreshProgress?: ()=>void;
+    /** Set by the owner when an explicit Refresh progress remounts the reader; consumed on the next mount. */
+    refreshFocus?: { current: boolean };
     /** US-06: an unmastered prerequisite warns but never blocks. */
     prerequisiteWarning?: PrerequisiteWarningView;
     /** Shown when this lesson is the target of a remedial recommendation. */
@@ -57,28 +59,25 @@ export interface LessonPageProps {
 }
 
 /** S8 Lesson reader: outline, reading column, lesson aside and a sticky completion bar. */
-export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, remedialCompleted, recommendation, guidance, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress }: LessonPageProps) {
+export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpenLesson, onMarkComplete, completion, onPrevious, onNext, prerequisiteWarning, remedialReason, remedialCompleted, recommendation, guidance, onDownload, discussion, reportAction, back, liveContent, skillFeedback, lessonHref, prerequisiteSkills, completionError, onRefreshProgress, refreshFocus }: LessonPageProps) {
     const theme = useTheme();
     const wide = useMediaQuery(theme.breakpoints.up('xl'));
     const [outlineOpen, setOutlineOpen] = useState(false);
     const [warningsDismissed,setWarningsDismissed]=useState(false);
     const reader=useRef<HTMLElement>(null);
-    const actions=useRef<HTMLElement>(null);
-    const [bar,setBar]=useState({left:0,width:0,height:0});
-    const production=!!liveContent;
-    // Reserve the recovery bar's height before paint; also observe later wrapping/font changes.
-    useLayoutEffect(()=>{
-        if(!production)return;
-        const el=reader.current; if(!el)return;
-        const measure=()=>{const r=el.getBoundingClientRect();setBar({left:r.left,width:r.width,height:actions.current?.getBoundingClientRect().height??0});};
-        measure();const observer=new ResizeObserver(measure);observer.observe(el);if(actions.current)observer.observe(actions.current);window.addEventListener('resize',measure);
-        return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
-    },[production,completion,completionError]);
+    const actionBar=useStickyBarFocusClearance();
     const done = lesson.progress !== 'not-started';
     const completionStatus=useRef<HTMLElement>(null), restoreCompletionFocus=useRef(false);
     useEffect(()=>{
         if(done && restoreCompletionFocus.current){restoreCompletionFocus.current=false;if(document.activeElement===document.body)completionStatus.current?.focus();}
     },[done]);
+    // Refresh progress replaces the reader while it reloads, so its button is gone; the remounted reader returns
+    // keyboard focus to the acknowledged status, never taking it from a control the learner moved to meanwhile.
+    useEffect(()=>{
+        if(!refreshFocus?.current)return;
+        refreshFocus.current=false;
+        if(done && document.activeElement===document.body)completionStatus.current?.focus({preventScroll:true});
+    },[]); // Mount only: the flag belongs to the remount it requested.
     const outline = <CourseOutline lessonHref={lessonHref} compact chapters={chapters} view="outline" currentLessonId={lesson.id} onOpenLesson={(id) => { setOutlineOpen(false); onOpenLesson(id); }} />;
     const aside = <Box sx={{ display: 'grid', gap: 3 }}>
         {skillFeedback}
@@ -98,12 +97,13 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
             <Typography id="lesson-materials" component="h2" variant="h4" sx={{ mb: 1.5 }}>Materials</Typography>
             <MaterialList materials={lesson.materials??[]} onDownload={onDownload} />
         </Box>}
-        {reportAction}
+        {reportAction && <Box sx={{ justifySelf: 'start' }}>{reportAction}</Box>}
     </Box>;
-    return <Page aside={aside} asideLabel="Lesson details" stickyAside>
+    // The reader is centred in its track; the stacked aside (< 1200 px) shares the reader's edges.
+    return <Page aside={aside} asideLabel="Lesson details" stickyAside stackedAsideMaxWidth={presentationTokens.readingWidth}>
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: `${presentationTokens.outlineWidth}px minmax(0, 1fr)` }, alignItems: 'start' }}>
             {wide && <Box sx={{ position: 'sticky', top: 104, maxHeight: 'calc(100dvh - 140px)', overflowY: 'auto', pr: 1 }}>{outline}</Box>}
-            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, maxWidth: 720, overflowWrap:'anywhere', pb:production?`${bar.height+48}px`:12 }}>
+            <Box ref={reader} component="article" aria-labelledby="lesson-title" sx={{ minWidth: 0, width: '100%', maxWidth: presentationTokens.readingWidth, mx: 'auto', overflowWrap:'anywhere' }}>
                 <PageHeader title={lesson.title} titleId="lesson-title" back={back}
                     meta={<><Typography variant="body2" sx={{ color: 'text.secondary' }}>{courseTitle} · {chapterTitle} · Lesson {lesson.position}</Typography>
                         <LessonProgressPill progress={lesson.progress} />{lesson.markers?.map((marker) => <MarkerTag key={marker} marker={marker} />)}</>}
@@ -136,8 +136,11 @@ export function LessonPage({ courseTitle, chapterTitle, lesson, chapters, onOpen
                     </Typography>
                 </Box>}
                 {discussion && <Box sx={{ mt: 6 }}>{discussion}</Box>}
-                <Box ref={actions} role="region" aria-label="Lesson actions" sx={{
-                    ...(production?{position:'fixed',left:bar.left,width:bar.width,boxSizing:'border-box',visibility:bar.width?'visible':'hidden'}:{position:'sticky'}), bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, maxWidth: 720, bgcolor: roles.bg.raised, borderRadius: `${completion==='error'?radius.md:radius.pill}px`,
+                {/* Sticky inside the reader: it floats over the reading while the reader scrolls and settles at the
+                    reader's end, so it never covers the stacked aside and needs no reserved clearance. A keyboard-focused
+                    control in the reader (Q&A fields and actions) is scrolled clear of it. */}
+                <Box ref={actionBar} role="region" aria-label="Lesson actions" sx={{
+                    position: 'sticky', bottom: { xs: 8, sm: 16 }, zIndex: 5, mt: 6, bgcolor: roles.bg.raised, borderRadius: `${completion==='error'?radius.md:radius.pill}px`,
                     boxShadow: `${shadow.raised}, inset 0 0 0 1px ${roles.line.floating}`, p: 1, display: 'grid', gap: 1
                 }}>
                     {completion === 'error' && <Box sx={{ px:1, display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'center', gap:1 }}>
@@ -178,8 +181,24 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
     const identity=`${courseId.toLowerCase()}:${lessonId.toLowerCase()}:${generation}`;
     const [state,setState]=useState<{identity:string;data:LearnerLesson|null;loading:boolean;error:unknown}>({identity,data:null,loading:true,error:null});
     const [revision,retry]=useState(0);
-    const visited=useRef(false);
-    useLayoutEffect(()=>{visited.current=false;},[identity]);
+    const visited=useRef(false),refreshFocus=useRef(false);
+    useLayoutEffect(()=>{visited.current=false;refreshFocus.current=false;},[identity]);
+    useEffect(()=>{
+        // Capture runs before the initiating button arms intent; later interaction wins even without focusin.
+        const cancel=()=>{refreshFocus.current=false;};
+        const events=['pointerdown','keydown','input','focusin','visibilitychange'] as const;
+        for(const event of events)document.addEventListener(event,cancel,true);
+        window.addEventListener('blur',cancel);
+        return ()=>{for(const event of events)document.removeEventListener(event,cancel,true);window.removeEventListener('blur',cancel);};
+    },[]);
+    useEffect(()=>{
+        // Every terminal refusal/error/content mismatch ends this attempt before a later retry.
+        if(learning.loading||state.loading)return;
+        const lesson=state.identity===identity?state.data:null;
+        const admitted=lesson && learning.course?.syllabus.some(ch=>ch.id.toLowerCase()===lesson.chapterId.toLowerCase()
+            && ch.lessons.some(item=>item.id.toLowerCase()===lesson.id.toLowerCase()));
+        if(state.error||learning.errorMessage||!learning.progress||!admitted)refreshFocus.current=false;
+    },[learning.loading,learning.errorMessage,learning.course,learning.progress,state,identity]);
     const owner=useRef({courseId,lessonId,generation}); owner.current={courseId,lessonId,generation};
     useEffect(()=>{
         const c=new AbortController();
@@ -223,7 +242,7 @@ export function LiveLessonPage({courseId,lessonId,readers,discussion,reportActio
         remedialCompleted={projection?.recommendation?.targetCompleted}
         prerequisiteSkills={prerequisiteSkills} chapters={chapters} lessonHref={href} onOpenLesson={open}
         onPrevious={index>0?()=>open(flat[index-1].id):undefined} onNext={next?()=>open(next):undefined}
-        completionError={learning.completionError} onRefreshProgress={learning.refresh} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}
+        completionError={learning.completionError} onRefreshProgress={()=>{refreshFocus.current=true;learning.refresh();}} refreshFocus={refreshFocus} onMarkComplete={()=>void learning.markComplete(lesson.id)} completion={learning.completing?'saving':learning.completionError?'error':'idle'}
         back={{label:course.title,href:`/courses/${courseId}/learn`}}/>
         <RenderedVisit record={learning.recordVisit} lessonId={lesson.id} attempted={visited}/></>;
 }

@@ -69,7 +69,8 @@ export function ExternalVideo({title,url}:{title:string;url:string}) {
 }
 /** CT21 materials stay in response order; text is content, files use authenticated binary transport. */
 export function LiveLessonContent({markdown,materials,download,isCurrent}:{isCurrent:()=>boolean;markdown:string|null;materials:RelationalMaterial[];download:(id:string,signal:AbortSignal)=>Promise<BinaryDownload>}) {
-    return <Box sx={{display:'grid',gap:3,maxWidth:'70ch'}}>
+    // minmax(0, 1fr): a long code line scrolls inside its CodeBlock instead of widening the reading column.
+    return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0, 1fr)',gap:3,maxWidth:'70ch'}}>
         {markdown ? <MarkdownRenderer markdown={markdown} /> : materials.length===0 && <Typography sx={{color:'text.secondary'}}>No content has been added to this lesson yet.</Typography>}
         {materials.map(m=><Box component="section" key={m.id} aria-label={m.title}>
             <Typography component="h2" variant="h4" sx={{mb:1.5}}>{m.title}</Typography>
