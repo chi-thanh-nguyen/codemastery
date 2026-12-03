@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.codemastery.modules.auth.api.dto.AuthRequests.LoginRequest;
+import com.codemastery.modules.auth.api.dto.AuthRequests.PasswordResetRequest;
+import com.codemastery.modules.auth.api.dto.AuthRequests.RegisterRequest;
+import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider;
 import com.codemastery.modules.auth.application.service.RefreshSessionService;
 import com.codemastery.modules.auth.application.service.PasswordResetService.ResetEmailDelivery;
@@ -39,6 +43,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +62,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.context.event.ApplicationEventMulticaster;
+import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -96,6 +110,10 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("accountJsonConverter")
+    private HttpMessageConverter<Object> accountConverter;
 
     private MockMvc mvc;
 
@@ -341,32 +359,140 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"UTF-8", "UTF-8-BOM", "UTF-16", "UTF-16LE", "UTF-32BE", "ISO-8859-1"})
-    void accountHttpBindingPreservesExistingJsonEncodingCompatibility(String encoding) throws Exception {
+    @CsvSource({
+            "UTF-8, false, application/json", "UTF-8, true, application/json",
+            "UTF-16, false, application/json;charset=UTF-16", "UTF-16BE, false, application/json",
+            "UTF-16LE, false, application/json", "UTF-16LE, true, application/json",
+            "UTF-32BE, false, application/json", "UTF-32LE, false, application/json",
+            "UTF-32BE, true, application/json", "UTF-32LE, true, application/json",
+            "UTF-16BE, false, application/json;charset=UTF-32LE",
+            "US-ASCII, false, application/json;charset=US-ASCII",
+            "ISO-8859-1, false, application/json;charset=ISO-8859-1",
+            "UTF-8, false, application/vnd.codemastery+json"})
+    void accountHttpBindingPreservesExistingJsonEncodingCompatibility(String encoding, boolean bom,
+                                                                      String contentType) throws Exception {
         String email = newEmail();
         String password = "a".repeat(15);
         testEmails.add(email);
-        String actualEncoding = encoding.equals("UTF-8-BOM") ? "UTF-8" : encoding;
-        var charset = java.nio.charset.Charset.forName(actualEncoding);
-        String contentType = encoding.equals("UTF-16") || encoding.equals("ISO-8859-1")
-                ? "application/json;charset=" + actualEncoding : "application/json";
-        byte[] registerJson = JSON.writeValueAsString(Map.of(
-                "email", email, "password", password, "displayName", "Synthetic Learner")).getBytes(charset);
-        byte[] loginJson = JSON.writeValueAsString(Map.of("email", email, "password", password)).getBytes(charset);
-        if (encoding.equals("UTF-8-BOM")) {
-            registerJson = java.nio.ByteBuffer.allocate(registerJson.length + 3)
-                    .put((byte) 0xEF).put((byte) 0xBB).put((byte) 0xBF).put(registerJson).array();
-            loginJson = java.nio.ByteBuffer.allocate(loginJson.length + 3)
-                    .put((byte) 0xEF).put((byte) 0xBB).put((byte) 0xBF).put(loginJson).array();
-        }
+        var charset = Charset.forName(encoding);
+        String prefix = bom ? "\uFEFF" : "";
+        String name = switch (encoding) {
+            case "US-ASCII" -> "Learner";
+            case "ISO-8859-1" -> "René";
+            default -> "René 🌱";
+        };
+        byte[] registerJson = (prefix + JSON.writeValueAsString(Map.of(
+                "email", email, "password", password, "displayName", name))).getBytes(charset);
+        byte[] loginJson = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", password)))
+                .getBytes(charset);
         mvc.perform(post("/api/auth/register").contentType(contentType).content(registerJson))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value("Synthetic Learner"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.displayName").value(name));
         mvc.perform(post("/api/auth/login").contentType(contentType).content(loginJson))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"unknown", "typed", "trailing", "unsupported-charset"})
+    @CsvSource({"UTF-32BE,2", "UTF-32LE,2", "UTF-16BE,2", "UTF-8,2", "GB18030,1"})
+    void accountBindingRejectsExtraLeadingCharacters(String encoding, int markers) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        var charset = Charset.forName(encoding);
+        String prefix = "\uFEFF".repeat(markers);
+        byte[] registration = (prefix + JSON.writeValueAsString(Map.of("email", email,
+                "password", syntheticPassword(), "displayName", "Synthetic Learner"))).getBytes(charset);
+        byte[] login = (prefix + JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword())))
+                .getBytes(charset);
+        String media = "application/vnd.codemastery+json;charset=" + encoding;
+        mvc.perform(post("/api/auth/register").contentType(media).content(registration))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post("/api/auth/login").contentType(media).content(login))
+                .andExpect(status().isBadRequest()).andExpect(header().doesNotExist("Set-Cookie"));
+        assertEquals(0L, userCount(email));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-32BE", "UTF-32LE"})
+    void accountBindingRequiresCompleteUtf32Scalars(String encoding) throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String json = JSON.writeValueAsString(Map.of("email", email, "password", syntheticPassword(),
+                "displayName", "XX"));
+        byte[] valid = json.getBytes(Charset.forName(encoding));
+        byte[] surrogateWords = valid.clone();
+        int offset = json.indexOf("XX") * Integer.BYTES;
+        ByteBuffer.wrap(surrogateWords).order(encoding.endsWith("BE") ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN)
+                .putInt(offset, Character.MIN_HIGH_SURROGATE).putInt(offset + Integer.BYTES, Character.MIN_LOW_SURROGATE);
+        // Also consume and reject an incomplete word after an otherwise complete JSON object.
+        for (byte[] invalid : List.of(surrogateWords, java.util.Arrays.copyOf(valid, valid.length + 1))) {
+            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+            assertEquals(0L, userCount(email));
+        }
+    }
+
+    @Test
+    void accountConverterPrecedesTheDefaultForOnlyTheTwoJsonRequestTypes() {
+        var converters = context.getBean(RequestMappingHandlerAdapter.class).getMessageConverters();
+        for (var media : List.of(MediaType.APPLICATION_JSON, MediaType.valueOf("application/vnd.codemastery+json"))) {
+            for (var type : List.of(RegisterRequest.class, LoginRequest.class)) {
+                assertSame(accountConverter, converters.stream().filter(c -> c.canRead(type, media)).findFirst().orElseThrow());
+                assertFalse(accountConverter.canWrite(type, media));
+                assertFalse(accountConverter.canRead(type, MediaType.TEXT_PLAIN));
+            }
+            assertFalse(accountConverter.canRead(byte[].class, media));
+            assertFalse(accountConverter.canRead(PasswordResetRequest.class, media));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "UTF-16BE", "UTF-16LE", "UTF-32BE", "UTF-32LE"})
+    void accountBindingHandlesFragmentedCharactersWithoutClosingTheServletStream(String encoding) throws Exception {
+        var request = new LoginRequest(newEmail(), "🌱" + " ".repeat(14));
+        byte[] wire = ("\uFEFF" + JSON.writeValueAsString(request)).getBytes(Charset.forName(encoding));
+        var fragmented = new java.io.ByteArrayInputStream(wire) {
+            @Override public int available() { return 0; }
+            @Override public int read(byte[] target, int offset, int length) {
+                return super.read(target, offset, Math.min(1, length));
+            }
+            @Override public void close() { throw new AssertionError("The servlet owns the request stream"); }
+        };
+        var input = new MockHttpInputMessage(fragmented);
+        input.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        assertEquals(request, accountConverter.read(LoginRequest.class, input));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "US-ASCII"})
+    void accountBindingKeepsTheMappersPropertyNameByteLimit(String encoding) throws Exception {
+        int limit = context.getBean(JsonMapper.class).tokenStreamFactory().streamReadConstraints().getMaxNameLength();
+        String key = (encoding.equals("UTF-8") ? "é" : "\\u00e9").repeat(limit / 2 + 1);
+        var result = mvc.perform(post("/api/auth/register").contentType("application/json;charset=" + encoding)
+                        .content(("{\"" + key + "\":null}").getBytes(Charset.forName(encoding))))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        org.junit.jupiter.api.Assertions.assertInstanceOf(tools.jackson.core.exc.StreamConstraintsException.class,
+                org.springframework.core.NestedExceptionUtils.getMostSpecificCause(result.getResolvedException()));
+    }
+
+    @Test
+    void accountBindingKeepsEscapedInvalidPasswordsOnTheirCredentialFailurePaths() throws Exception {
+        String email = newEmail();
+        testEmails.add(email);
+        String password = syntheticPassword();
+        String fields = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\\ud800\"";
+        var registration = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(fields + ",\"displayName\":\"Learner\"}"))
+                .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(fields + "}"))
+                .andExpect(status().isUnauthorized()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andReturn();
+        assertEquals(0L, userCount(email));
+        assertFalse(registration.getResponse().getContentAsString().contains(password));
+        assertFalse(login.getResponse().getContentAsString().contains(password));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unknown", "typed", "trailing", "unsupported-charset", "text-plain"})
     void accountHttpBindingRetainsDtoAndMediaValidation(String malformed) throws Exception {
         String email = newEmail();
         testEmails.add(email);
@@ -378,13 +504,15 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
             case "trailing" -> json + " {}";
             default -> json;
         };
-        MvcResult result = mvc.perform(post("/api/auth/register")
-                        .header("Content-Type", malformed.equals("unsupported-charset")
-                                ? "application/json;charset=not-a-charset" : "application/json")
+        String media = switch (malformed) {
+            case "unsupported-charset" -> "application/json;charset=not-a-charset";
+            case "text-plain" -> "text/plain";
+            default -> "application/json";
+        };
+        MvcResult result = mvc.perform(post("/api/auth/register").header("Content-Type", media)
                         .content(json.getBytes(StandardCharsets.UTF_8))).andReturn();
         org.junit.jupiter.api.Assertions.assertAll(
-                () -> assertEquals(malformed.equals("unsupported-charset") ? 415 : 400,
-                        result.getResponse().getStatus()),
+                () -> assertEquals(media.equals("application/json") ? 400 : 415, result.getResponse().getStatus()),
                 () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
                 () -> assertEquals(0L, userCount(email)));
     }
@@ -2292,6 +2420,15 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                     .andExpect(status().isCreated()).andReturn();
             UUID attempt = UUID.fromString(JSON.readTree(started.getResponse().getContentAsString())
                     .get("attemptId").asString());
+            var submissions = new java.util.concurrent.atomic.AtomicInteger();
+            ApplicationListener<ApplicationEvent> observer = event -> {
+                if (event instanceof PayloadApplicationEvent<?> payload && payload.getPayload() instanceof
+                        QuizSubmittedEvent submitted && submitted.attemptId().equals(attempt)) {
+                    submissions.incrementAndGet();
+                }
+            };
+            var multicaster = context.getBean("applicationEventMulticaster", ApplicationEventMulticaster.class);
+            multicaster.addApplicationListener(observer);
             try {
                 String json = "{\"answers\":[{\"questionId\":\"" + fixedQuestion
                         + "\",\"selectedOptions\":[true,false]}]}";
@@ -2307,10 +2444,13 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 org.junit.jupiter.api.Assertions.assertAll(
                         () -> assertEquals(400, result.getResponse().getStatus()),
                         () -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")),
+                        () -> assertEquals(0, submissions.get()),
                         () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
-                                "SELECT submitted_at IS NULL FROM public.attempts WHERE id = ?", Boolean.class, attempt)),
+                                "SELECT submitted_at IS NULL AND score_percentage IS NULL FROM public.attempts WHERE id = ?",
+                                Boolean.class, attempt)),
                         () -> assertEquals(Boolean.TRUE, jdbc.queryForObject(
-                                "SELECT selected_options = ARRAY[false,false] FROM public.attempt_answers WHERE attempt_id = ?",
+                                "SELECT selected_options = ARRAY[false,false] AND is_correct IS NULL "
+                                        + "FROM public.attempt_answers WHERE attempt_id = ?",
                                 Boolean.class, attempt)));
                 mvc.perform(put(base + "/" + attempt + "/answers").header("Authorization", "Bearer " + bearer)
                                 .contentType(MediaType.APPLICATION_JSON).content(json))
@@ -2318,7 +2458,18 @@ class AuthorizationIntegrationTest extends AbstractIntegrationTest {
                 assertEquals(Boolean.TRUE, jdbc.queryForObject(
                         "SELECT selected_options = ARRAY[true,false] FROM public.attempt_answers WHERE attempt_id = ?",
                         Boolean.class, attempt));
+                // The pre-decoder byte parser accepted exactly one leading UTF-8 signature.
+                byte[] withBom = ("\uFEFF" + json).getBytes(StandardCharsets.UTF_8);
+                mvc.perform(request(operation.equals("answers") ? HttpMethod.PUT : HttpMethod.POST,
+                                base + "/" + attempt + "/" + operation)
+                                .header("Authorization", "Bearer " + bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(withBom))
+                        .andExpect(status().isOk());
+                assertEquals(operation.equals("submission"), jdbc.queryForObject(
+                        "SELECT submitted_at IS NOT NULL FROM public.attempts WHERE id = ?", Boolean.class, attempt));
+                assertEquals(operation.equals("submission") ? 1 : 0, submissions.get());
             } finally {
+                multicaster.removeApplicationListener(observer);
                 jdbc.update("DELETE FROM public.notifications WHERE user_id = ?", learner);
                 jdbc.update("DELETE FROM public.attempt_answers WHERE attempt_id = ?", attempt);
                 jdbc.update("DELETE FROM public.attempts WHERE id = ?", attempt);

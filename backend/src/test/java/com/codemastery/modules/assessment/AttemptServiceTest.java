@@ -946,6 +946,10 @@ class TimedAttempts {
                 .parse(bytes).isPresent());
         assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
                 .parse(overlong).isEmpty());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(("\uFEFF\uFEFF" + valid).getBytes(java.nio.charset.StandardCharsets.UTF_8)).isEmpty());
+        assertTrue(com.codemastery.modules.assessment.api.dto.SubmitAttemptRequest.AnswersWriteRequest
+                .parse(valid.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)).isEmpty());
     }
 
     @Test
