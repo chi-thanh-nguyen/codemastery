@@ -71,6 +71,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
@@ -196,6 +197,16 @@ class QuestionBankServiceTest {
                 .stream().map(Question::id).toList());
 
         verify(jpa).findPageInSkills(List.of(skillId), 100, offset);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,1", "0,0", "0,-1"})
+    void repositoryRejectsInvalidPaginationBeforeQuerying(int page, int size) {
+        var jpa = mock(com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionJpaRepository.class);
+        var repository = new com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionRepositoryImpl(jpa);
+
+        assertThrows(IllegalArgumentException.class, () -> repository.findPageInSkills(List.of(skillId), page, size));
+        verifyNoInteractions(jpa);
     }
 
     private static HttpStatus statusOf(BusinessRuleException exception) {
