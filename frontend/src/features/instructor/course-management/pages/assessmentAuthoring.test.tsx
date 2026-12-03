@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act as reactAct } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -114,11 +114,12 @@ let testActScope: TestActScope;
 function requireTestScope(scope: TestActScope) {
     if (scope.closed || scope.signal.aborted || scope !== testActScope) throw new Error('The test scope has ended.');
 }
-async function scopedAct(action: () => void | Promise<void>) {
+async function scopedAct(action: () => unknown | Promise<unknown>) {
     const scope = testActScope; requireTestScope(scope);
-    const pending = Promise.resolve(act(action)); scope.pending.add(pending);
+    const pending = Promise.resolve(reactAct(action)); scope.pending.add(pending);
     try { await pending; requireTestScope(scope); } finally { scope.pending.delete(pending); }
 }
+const act = scopedAct;
 beforeEach(context => {
     testActScope = { signal: context.signal, closed: false, pending: new Set(), timers: new Set() };
     vi.stubGlobal('ResizeObserver', class { observe() { /* jsdom */ } unobserve() { /* jsdom */ } disconnect() { /* jsdom */ } });
@@ -137,7 +138,7 @@ afterEach(async () => {
     for (const finish of [...scope.timers]) finish();
     // Drain the old act before opening an unmount act or creating the next test's root.
     await Promise.allSettled([...scope.pending]);
-    await act(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
+    await reactAct(async () => root.unmount()); host.remove(); document.body.innerHTML = '';
     vi.unstubAllGlobals(); vi.resetAllMocks();
 });
 
@@ -2677,6 +2678,21 @@ it('FE18 test harness drains an aborted act and cancels its timer before another
     } finally { testActScope = actual; }
 });
 
+it('the authoring harness owns direct act work as well as timed flushes', async () => {
+    const actual = testActScope, controller = new AbortController();
+    const ending: TestActScope = { signal: controller.signal, closed: false, pending: new Set(), timers: new Set() };
+    testActScope = ending;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const result = act(async () => { await wait; }).catch(error => error);
+    try {
+        expect(ending.pending.size).toBe(1);
+        controller.abort(); release();
+        expect(await result).toMatchObject({ message: 'The test scope has ended.' });
+        expect(ending.pending.size).toBe(0);
+    } finally { release(); await result; testActScope = actual; }
+});
+
 
 describe('FE18 mapping reconciliation ownership', () => {
     it.each(['confirmed', 'unknown'] as const)('keeps the row status through a deferred graph GET after a %s mutation', async outcome => {
@@ -2752,6 +2768,8 @@ it('FE18 retained graph sequence reports acknowledged steps and a later refusal 
 
 
 const graphNoticeDestinations = ['Content', 'Assessments', 'Q&A', 'Settings', 'Lesson mapping', 'Adaptive mode', 'Lesson editor', 'Quiz editor', 'Assignment editor'] as const;
+// The two full editor journeys measured >5s under concurrent verification. Keep every
+// assertion and the default budget elsewhere; these destinations get a local 15s budget.
 describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolation on %s', destination => {
     it.each(['acknowledged', 'refused', 'unknown'] as const)('FE18 retains %s graph settlement and never dispatches the next step after departure', async outcome => {
         const made = { id: arrays.id, name: 'Retained arrays', description: null };
@@ -2840,7 +2858,7 @@ describe.each(graphNoticeDestinations)('FE18-IR-08 retained graph notice isolati
         await click('Content'); await click('Skills');
         expect(text()).not.toContain('Saved: the skill Retained arrays');
         expect(createCourseSkill).toHaveBeenCalledTimes(1); expect(addCoursePrerequisite).toHaveBeenCalledTimes(1);
-    });
+    }, destination === 'Lesson editor' || destination === 'Assignment editor' ? 15000 : 5000);
 });
 
 
