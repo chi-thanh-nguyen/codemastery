@@ -133,6 +133,12 @@ private backend readiness → Flyway/matrix verification → private HTTPS hands
 No on-VM build/download, data reset, automatic replay or automatic restore is
 supported. Image rollback never reverses a migration.
 
+Runtime ACL reconciliation commits before private readiness. Failure containment
+stops application services but retains those grants. Before restoring service,
+including an image rollback, reconcile and verify the complete runtime matrix of
+the selected release through its authorized deployment procedure. Replacing images
+alone does not restore previous privileges; automatic ACL rollback is not provided.
+
 ### Using a release package with `deploy.sh`
 
 1. Download every asset of the release draft into one directory (write access is
@@ -619,6 +625,15 @@ This minimal compatibility record is retained because the required runtime-matri
 |---|---|---|
 | `courses` (course) | SELECT, INSERT; UPDATE (id, title, description, prerequisite_description, publication_status, adaptive_enabled, adaptive_settings) | CO14 guarded atomic settings replacement for AD08; existing CO06/root operations retained |
 
+
+### CT17-P6-PRIVILEGES-2026-12-02-r20 — IN11 user administration (2 December 2026)
+
+Delegated by the Project Leader's PR #334 full-scope implementation instruction,
+within the CT17-P6 ceiling and extension procedure. No live provisioning is authorized.
+
+| Relation | Privileges | Consumer and rationale |
+|---|---|---|
+| `users` (auth) | SELECT, INSERT; UPDATE (password_hash, role, account_status) | Existing Auth consumers retained; CT12.user ordered FOR NO KEY UPDATE locks and targeted role/status writes. Email, display_name and id updates and DELETE remain prohibited. |
 
 ## Compatibility references
 

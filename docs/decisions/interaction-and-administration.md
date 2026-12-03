@@ -98,7 +98,7 @@ Approve §3's prerequisite slices first, then the table order.
 | CP-070 | CT30.posts / #146 | `CT30-POSTS-2026-11-15-r1` | §6.2 | CP-066 |
 | CP-071 | CT30.reports / #146 | `CT30-REPORTS-2026-11-15-r1` | §6.3 | CP-066 |
 | CP-072 | CT31.read / #147 | `CT31-READ-2026-11-15-r1` | §7.3 | CP-067; §3.4 |
-| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2` | §10.1 | CP-067, CP-068; CT01 r1 |
+| CP-073 | CT12.user / [#138](https://github.com/chi-thanh-nguyen/codemastery/issues/138) | `CT12-USER-2026-11-15-r2`; r3 amendment in §10.1 | §10.1 | CP-067, CP-068; CT01 r1 |
 | CP-074 | CT13.metrics / [#139](https://github.com/chi-thanh-nguyen/codemastery/issues/139) | `CT13-METRICS-2026-11-15-r1` | §13.1 | CP-011 CT22.progress r1 |
 | CP-075 | CT26.event / [#142](https://github.com/chi-thanh-nguyen/codemastery/issues/142) | `CT26-EVENT-2026-11-15-r1` | §9.1 | CP-015 CT21.authoring r1 |
 | CP-076 | CT27.subscription / #143 | `CT27-SUBSCRIPTION-2026-11-15-r2` | §9.2 | CP-069, CP-064; §§3.2, 3.3 |
@@ -698,10 +698,93 @@ public PageResponse<AdminUserView> searchUsers(String query, String role,
         String accountStatus, int page, int size);
 public UserChange changeRole(UUID userId, String newRole);
 public UserChange changeAccountStatus(UUID userId, String newStatus);
+public void requireUserForAdministration(UUID userId);
 public record AdminUserView(UUID userId, String email, String displayName, String role,
         String accountStatus) {}
 public record UserChange(AdminUserView user, boolean changed) {}
 ```
+
+**Effective amendment: `CT12-USER-2026-12-02-r3`.** Under the Project Leader's
+explicit full-scope implementation and contract-correction delegation for
+[PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334), r3 adds a
+transaction-scoped PostgreSQL advisory mutex, `pg_advisory_xact_lock(1129136468, 12)`,
+exclusive to Auth CT12.user mutations. Acquire it before discovering Administrator
+rows; issue the ordered row-lock SELECT as a **separate statement after mutex
+admission**, so READ COMMITTED observes promotions/demotions committed while waiting.
+The mutex remains held through account/session changes, audit insertion and commit
+or rollback. No session writer, read operation or other module acquires it.
+Administrator row locks can delay unrelated Administrator session issuance until
+the mutation finishes; CT12 defines no lock-wait deadline. Production availability
+qualification and any residual-risk acceptance remain separate operational gates.
+
+R2's row locks alone admit a membership cycle: a queued mutation's SELECT snapshots
+the old admin set; a lower-ID user is promoted before it resumes; a third mutation
+locks that new admin and waits on an old admin held by the queued mutation, which
+then waits on its newly promoted target. The PostgreSQL regression in PR #334
+reproduces the deadlock. Merely re-reading membership after the old locks would
+still acquire the new lower-ID row out of order. The mutex stabilizes membership
+before row-lock discovery without a schema change, broader privileges, stronger
+row locks, table-wide exclusion of ordinary Auth writes or application retries.
+It preserves r2's FOR NO KEY UPDATE protocol and every REST shape/protection;
+no residual deadlock risk is accepted. This supersedes only r2's sufficiency claim
+for changing admin membership; its remaining decisions and approval history stay.
+
+The same delegation adds `requireUserForAdministration`: an Administrator-only,
+credential-free existence check through Auth for stage-3 resource admission before
+body validation (§12). It takes no mutation locks; mutation still revalidates the
+target and actor under the locked protocol. IN11 JSON bodies use strict UTF-8: an
+explicit non-UTF-8 or unsupported charset is 415 at stage 2; malformed UTF-8 is 400
+at stage 4. This follows the existing streaming-parser convention without a new
+payload-size policy. Independent acceptance, protected integration and production
+operations remain outside this delegation.
+
+**`CT12-SESSION-2026-12-02-r1` — DELEGATED_TECHNICAL_APPROVAL;
+DELEGATED_APPROVED.** The Project Leader's explicit ADV-05 and all-IN completion
+instruction for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334)
+authorizes this narrow credential-recovery amendment. The three IN11 operations
+retain their existing admission. Only `changeRole` and `changeAccountStatus`
+add a protected session decision: after r3's mutex, ordered Administrator rows,
+target lock and fresh actor role/status check, Auth reads the originating session
+in a fresh READ COMMITTED statement. Its ID comes exclusively from the validated
+JWT principal, bound to that actor; CT01.identity's public shape is unchanged.
+Missing context, a missing/mismatched/revoked session or `expires_at <=` the fresh
+application time yields the generic CT18 401 with `WWW-Authenticate: Bearer` and
+`no-store`, before protections, no-op return, writes or audit. Actor demotion or
+locking still takes precedence here as 403; ordinary admission/body precedence
+is unchanged. Provider failures are safe 500 with rollback.
+
+Password reset's User `FOR UPDATE` and the mutation's actor `FOR NO KEY UPDATE`
+serialize: a reset committed before this decision is observed and refuses the
+queued mutation; a mutation holding its actor lock first may finish (including
+audit/commit) before reset revokes the old sessions. No extra session lock, schema,
+privilege, retry or independent transaction is needed. Same-account sign-in
+replacement and session-cap enforcement also serialize through the actor User lock.
+Session-only logout, replay, cross-account replacement and purge remain concurrent:
+their changes visible to the session-read statement are observed, but a later revocation may commit before this mutation
+commits. This is not a global cancellation guarantee. Session expiry is sampled
+at that protected decision; later expiry does not cancel the unit. Access-JWT
+expiry remains checked at initial admission only; refresh-token idle expiry is
+not a second access-JWT admission rule. Valid no-ops require the same session
+check and never audit. Other business endpoints are unchanged. Independent
+acceptance, protected integration and residual-risk acceptance remain separate.
+
+**Account-lock recovery — `CT02-LOCK-RECOVERY-2026-12-02-r1`
+(LEADER_APPROVED).** The Project Leader's combined closure/recovery instruction
+for [PR #334](https://github.com/chi-thanh-nguyen/codemastery/pull/334) amends only
+actual `active → locked` effects. After existing admission, r3 mutex, ordered
+Administrator/target locks, fresh actor/session decisions and protections, Auth
+updates status, retires the target's outstanding reset capability, then revokes
+sessions; Admin appends the existing `user_locked` audit in that same physical
+transaction. Any storage/completion failure rolls back the entire unit. Retirement
+uses a bound user-ID DELETE inside Auth, with no extra read/lock/privilege or
+capability data exposed to Admin. Reset User `FOR UPDATE` conflicts with the
+existing `FOR NO KEY UPDATE`, preserving User-first order; no token/session writer
+acquires User afterwards. Valid no-ops, role changes and unlock retain their effects.
+Unlock cannot restore an old capability; newly eligible issuance is allowed.
+The [CT02 owning decision](authentication.md#capability-storage-and-confirmation-transaction)
+defines queued-request/delayed-email and PT1M-history limits. This newly selected
+policy supersedes no other r3/CT12-SESSION rule and claims no independent acceptance,
+operational risk acceptance or protection against arbitrary shared-runtime SQL.
 
 - **Authorization.** Each method first requires the current identity to be an
   active `admin` through CT01.identity; Admin's controller and service check it too.
@@ -713,8 +796,8 @@ public record UserChange(AdminUserView user, boolean changed) {}
   the existing API role vocabulary of `PublicUser` (ADR001 §11.3): `Learner`,
   `Instructor`, `Administrator`, mapped one to one; storage literals stay internal and
   in audit codes. **Status change.** `active` or `locked`. Same value → `changed = false`, nothing audited.
-- **Protections (r2).** An Administrator cannot change their own role or status
-  (409). Under concurrency, each mutation, before any other row lock or write, locks
+- **Protections (r3; r2 row-lock semantics retained).** An Administrator cannot change their own role or status
+  (409). Under concurrency, each mutation first acquires the r3 mutex and then, before any other row lock or write, locks
   every `admin` user row in `id` order and then the target row with
   **`FOR NO KEY UPDATE`** (one native statement each, as the existing
   `UserRepositoryImpl` locks; never `FOR UPDATE`), then, with new statements issued
@@ -888,9 +971,14 @@ operation the first failing stage decides: (1) 401 authentication; (2) 415 reque
 media type and 400 malformed path or query values; (3) 403 role, then CT03 Lesson
 admission or resource lookup (404 concealed or missing); (4) 400 body shape and
 field rules; (5) 409 lifecycle or protection rules under lock; (6) 500 provider,
-integrity, clock or transaction failure with rollback. One explicit exception: the
-403 for an Administrator who lost the role while waiting (§10.1) is decided under
-lock at stage 5.
+integrity, clock or transaction failure with rollback. Under-lock exceptions at stage 5 (§10.1) are the existing actor-role/status 403,
+then the originating-session 401 of `CT12-SESSION-2026-12-02-r1`, before lifecycle
+or protection decisions. Transaction acquisition follows decidable syntax and
+role admission. Moderation's non-locking report admission and deferred body
+validation precede mutation acquisition; that lookup may require its own read
+transaction, and its provider failure cannot be deferred past the lookup.
+Read-only REPEATABLE READ list operations reject an incompatible existing caller
+transaction rather than silently inherit its isolation or write mode.
 
 <a id="adr012-ct13-reporting"></a>
 
@@ -1014,16 +1102,20 @@ this record — Interaction and Admin @tihh647-ui, Course @TamiaoNguyen, Assessm
 on `main`. Then the Leader's implementation-start confirmation (§1) applies within each
 Issue's scope.
 
-**Still required:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
+**Consumer gates at the 15 November 2026 baseline:** IN06/IN07/IN08/IN10/IN11/IN12/IN15/IN20/IN21, CO06 (admin slice),
 CO12, CO16, AS09 (event), AS12 (unchanged), AS17, AD14 (event), AD16 (reporting),
 FE13/FE20–FE23/FE28 implementation and tests; QA06 execution of [§15](verification-and-evaluation.md#adr012-acceptance-oracles--specified-not_run) (including B7-O14–O18, §21); runtime database
 grants within the §19.2 ceiling, added per consumer as dated CT17-P6 matrix
 revisions: the four deferred Interaction/Admin tables, `users` UPDATE (role,
-account_status) for CT12.user (r2 currently denies both), `courses`/`lessons`
+account_status) for CT12.user (r2 denied both at that baseline), `courses`/`lessons`
 UPDATE (publication_status) for Administrator hiding and the cross-module SELECTs
 the reminder and CT13 reads need; operator-recorded reminder inputs (§3.5); pool
 sizing for after-commit listeners (§8); the two integration suites of §19.3. LD-09 stays open; LD-02 is resolved (§19.4). No implementation,
 deployment, migration execution or risk acceptance is implied.
+
+IN11's implementation and runtime-column extension are recorded in PR #334 and
+CT17-P6 r20; independent acceptance and protected integration remain separate gates.
+All unaffected consumer and operational gates above are retained.
 
 <a id="adr012-ld-02--notification-scope"></a>
 

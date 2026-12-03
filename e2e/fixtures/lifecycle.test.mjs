@@ -126,6 +126,35 @@ describe('polling a concurrently archived lifecycle record', () => {
     });
 });
 
+describe('CI discovery forwards cancellation to its lifecycle owner', () => {
+    for (const signal of ['SIGINT', 'SIGTERM']) test(`${signal} reaches the admitted runner and completion precedes wrapper exit`, async () => {
+        const checkout = fakeCheckout('ci-discovery-signal');
+        const bin = join(checkout.root, 'node_modules', '.bin');
+        mkdirSync(bin, { recursive: true });
+        const ready = join(checkout.root, 'ready'), received = join(checkout.root, 'signal');
+        const runner = join(bin, 'playwright');
+        writeFileSync(runner, `#!${process.execPath}\nimport fs from 'node:fs';\n`
+            + `for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{fs.writeFileSync(${JSON.stringify(received)},signal);process.exit(0)});\n`
+            + `fs.writeFileSync(${JSON.stringify(ready)},'ready');setTimeout(()=>process.exit(1),30000);\n`);
+        writeFileSync(join(checkout.root, 'package.json'), '{"type":"module"}');
+        chmodSync(runner, 0o755);
+        const module = pathToFileURL(join(here, 'ci-partitions.mjs')).href;
+        const child = spawn(process.execPath, ['--input-type=module', '-e',
+            `import {discover} from ${JSON.stringify(module)};try{await discover(${JSON.stringify(checkout.root)});process.exitCode=9}catch{process.exitCode=1}`],
+        { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+        const done = settle(child), deadline = Date.now() + 15000;
+        while (!existsSync(ready) && Date.now() < deadline) await new Promise(next => setTimeout(next, 25));
+        assert.ok(existsSync(ready), 'the admitted runner is waiting before cancellation');
+        child.kill(signal);
+        assert.equal(await done, 1, 'interrupted discovery never publishes a successful inventory');
+        assert.equal(readFileSync(received, 'utf8'), signal);
+        const record = readRecord(checkout.key);
+        assert.equal(record.state, 'complete', 'the owner finalized before its wrapper returned');
+        assert.equal(record.processes.runner.state, 'exited');
+        assert.deepEqual(sentinels(checkout), ['SENTINEL', '{"sentinel":true}']);
+    });
+});
+
 describe('ownership is taken and persisted before the runner is entered', () => {
     test('the admitted runner already sees an active record naming its own run and output roots', () => {
         const checkout = fakeCheckout('admit');

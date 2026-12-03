@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import globalSetup, { quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
+import globalSetup, { timePhase, quizExpiryCase, BUILD_FAILURE_LINES, STACK_LABEL, buildImage, buildMarker, cacheTag, confirmRecordedRunner, containerExit, markBuild, waitForBackend, waitForPreview, waitForStorageInitializer } from './local-stack.ts';
 import { hostIdentity, processIdentity } from './host-identity.mjs';
 import { readInventory, writeInventory } from './run-inventory.mjs';
 
@@ -497,4 +497,22 @@ test('disposable Quiz scheduler cases are explicit and reject ambiguous values',
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_DELAY_MS, '1000');
     assert.equal(quizExpiryCase('true').APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE, '2');
     for (const value of ['1', '', 'TRUE', 'yes']) assert.throws(() => quizExpiryCase(value), /must be true or false/);
+});
+
+// Timing must remain observational: no operation value/error can become a log field.
+test('phase timings preserve return values and failures without logging private data', async () => {
+    const original = console.log, lines = [], value = { token: 'PRIVATE TIMING SENTINEL' };
+    console.log = line => lines.push(line);
+    try {
+        assert.equal(await timePhase('backend-build', async () => value), value);
+        const failure = new Error('PRIVATE TIMING FAILURE');
+        await assert.rejects(timePhase('postgres-build', async () => { throw failure; }), error => error === failure);
+        let called = false;
+        await assert.rejects(timePhase('PRIVATE PHASE', async () => { called = true; }), /Unknown E2E timing phase/);
+        assert.equal(called, false);
+    } finally { console.log = original; }
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /^\[e2e-timing\] backend-build: \d+ms$/);
+    assert.match(lines[1], /^\[e2e-timing\] postgres-build: \d+ms$/);
+    assert.ok(!lines.join('').includes('PRIVATE'));
 });

@@ -99,14 +99,40 @@ Select a suite by the boundary it actually exercises:
 
 | Suite | Principal responsibility |
 | --- | --- |
-| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, role/resource admission, representation and no denied effects. |
+| `AuthorizationIntegrationTest` | Configured security/MVC, authentication/session/recovery, IN11 user administration, role/resource admission, representation and no denied effects. |
 | `CourseCatalogueIntegrationTest`, `EnrollmentIntegrationTest`, `repository/CourseRepositoryIntegrationTest` | Real Course queries/mappings, hidden-content filtering, progress/resume/authoring, root serialization and their distinct API/transaction boundaries. |
 | `repository/AssessmentPersistenceIntegrationTest` | Question/quiz/assignment/attempt/answer persistence, runtime privileges, clock/lock races, finalized evidence and owned worker lifecycle. |
-| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement, AD16 and real AD13 submitted-quiz atomicity, including nested suites. |
+| `AdaptiveLearningFlowIntegrationTest`, `repository/AdaptivePersistenceIntegrationTest` | Course guard, conditional Settings/readiness/bounds, graph/mastery/history, placement and AD16 reads. |
+| `MasteryProgressTransactionIntegrationTest` | QA04 production submit/expiry atomicity, fault-stage witnesses, independent committed snapshots, answer durability and consolidated AD13/AD10 transaction regressions. |
 | `FileStorageIntegrationTest` | Actual pinned MinIO and PostgreSQL, real RANDOM_PORT Tomcat transport, material/submission admission, streaming, compensation and commit uncertainty. |
-| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
+| `InteractionAdminIntegrationTest`, `InteractionReportIntakeIntegrationTest`, Interaction/Notification/Audit repository suites | Q&A/report/notification/audit persistence, real Admin user/Course/report orchestration, reminder admission/locks and the nested IN15 after-commit subscriptions. |
 | `SampleDataSeedIntegrationTest` | Real psql/Flyway, independently owned scenario databases, dataset/attestation/credential guards, rule-level evaluation and actual protected PDF consumption. |
 | `SharedRestInfrastructureIntegrationTest` | Real MVC dispatcher/advice with test-only routes; no PostgreSQL or Auth security chain. |
+
+QA04 consolidates PR #321's `Ad13QuizExecution` fixture and cases in the dedicated
+transaction suite under [ADR011 §24's placement continuation](decisions/adaptive-learning.md#adr011-ad13-execution-mapping-ancestry-and-completion--29-november-2026).
+QA03 retains guard, settings, graph, placement/guidance and read-flow coverage.
+The shared submission fixture also retains AD13/AD10 diagnostic, ordering,
+subscriber, admission and recovery regressions; they execute once. QA04 checks
+full pre-existing rows, progress insertion/update, manual completion, Enrollment
+reconciliation, uncommitted invisibility and exact V12 expiry/correctness.
+Concurrency oracles identify the physical workers and Course-root blocking chain,
+rejecting unrelated waits and downstream-first locks. Both threshold ordering cases
+check production classification and resulting progress/routing. Repeated processing
+compares complete committed rows and total quiz-publication counts; the subscriber
+allowlist observes the actual quiz envelope before dispatch and retains failures across
+rollback. A context without the recorder configuration verifies the application-selected
+multicaster and subscribers. Report ordinary publication assertions from a result callback
+after fixture teardown, so they do not falsely invalidate PostgreSQL cleanup isolation.
+Run it without unrelated suites from `backend/`:
+
+```bash
+./mvnw -B -q test-compile failsafe:integration-test failsafe:verify '-Dit.test=MasteryProgressTransactionIntegrationTest'
+```
+
+[PR #299](https://github.com/chi-thanh-nguyen/codemastery/pull/299) owns execution
+and self-audit evidence. Author verification does not establish independent QA or
+CODEOWNER acceptance.
 
 The shared base's MOCK setting does not describe every suite: FileStorage's
 RANDOM_PORT override exercises a listening Tomcat. MockMvc, direct filter calls,
@@ -174,6 +200,11 @@ lease return, and explicit physical-session oracles.
 
 Storage fixtures use the Compose-pinned MinIO/mc, private buckets and a separate
 bucket-scoped application identity. Bootstrap root credentials remain test-only.
+Concurrent logging probes retain the full event history for confidentiality checks.
+After logging workers terminate, assert configured output/filter protection before
+rebuilding output and its observer for the final application positive control;
+a sink attached during reset is not a settled observer. Reassess the pinned Logback
+snapshot-publication scheduling seam when upgrading that dependency.
 Unknown creation/deletion acknowledgments do not establish ownership or authorize
 adopting/deleting an existing bucket/user/policy. Track provisioning stages and
 actual remote settlement; synthetic provider faults are not interoperability
@@ -199,6 +230,27 @@ environment/listeners and cancellation state. Unmount and settle/cancel owned
 work, then restore globals even on failure. Avoid concurrent scenarios that share
 DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
+
+### FE23 reporting verification
+
+The colocated [API](../frontend/src/features/admin/reporting-dashboard/api/reportingApi.test.ts),
+[hook](../frontend/src/features/admin/reporting-dashboard/hooks/reportingHooks.test.tsx)
+and [screen](../frontend/src/features/admin/reporting-dashboard/pages/reportingPages.test.tsx)
+regressions cover strict CT13/CT31/CT12 reads, nullable metrics, request ownership,
+role/session loss, applied filters, paging, UTC dates and preview isolation. Existing
+route/AuthProvider tests cover Administrator activation and role start behavior.
+The optional browser harness accepts `--fe23 --engine chromium` for production
+screens with controlled HTTP responses at the DESIGN widths and theme variants.
+The focused FE23 journey in `e2e/tests/learner-flow.spec.ts` uses the existing
+disposable stack and the same generated Administrator as FE20, CT12 status changes
+and PostgreSQL-backed metrics/audit/search reads. Its catalogue-owned Courses record
+population after publication and shift metrics page membership; target Courses are
+located through server pagination. Run it from `e2e/` with
+`npm test -- --project=chromium-desktop --project=chromium-mobile --project=webkit-mobile --grep "FE23 reporting"`.
+Row assertions cover both tables and stacked lists; audit calendar bounds come
+from the generated audit timestamps. Controlled-response
+checks alone do not establish real-backend persistence; neither suite establishes
+independent QA or release acceptance.
 
 ### Browser harness and E2E suite
 
@@ -374,18 +426,50 @@ memberships/content: never target production.
 [CI Backend](../.github/workflows/ci-backend.yml) runs the offline Maven Wrapper
 pin regressions and `./mvnw verify` on Java 25. [CI Frontend](../.github/workflows/ci-frontend.yml)
 uses Node 22 and runs `npm ci`, `npm test`, `npm run build`.
-[CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24, installs locked browser/OS
-dependencies, runs lifecycle regressions and all five projects with one worker,
-external target/image/account overrides unset and the owned disposable stack.
-Its separate `always()` recovery step also fails the job when cleanup is incomplete;
-only ownership-conflict exit 2 is retried. Runner loss can prevent best-effort
-cleanup. The suite step has a 55-minute budget within the 140-minute job; explicit steps
-sum to 128 minutes with 12 minutes of outer margin. It includes source-free
-Maven dependency-layer preparation and explicitly enables quiz auto-submit.
-The eight-minute always-run recovery and two-minute summary remain bounded.
-The suite budget includes stack setup and the complete single-worker inventory,
-with headroom for runner/build variance. Per-test limits and zero retries remain
-unchanged. Configured budgets do not establish performance guarantees or cure assertion failures.
+[CI E2E](../.github/workflows/ci-e2e.yml) uses Node 24 and the
+[CT34.ci r3 execution model](decisions/verification-and-evaluation.md#adr008-ct34ci).
+A planner runs infrastructure regressions once and discovers the complete current
+inventory through lifecycle ownership. Four partitions cover all five configured
+projects: Chromium desktop/mobile together, Firefox desktop, WebKit desktop and
+WebKit mobile. Each additional WebKit project also gets its own partition.
+At most four independent hosted jobs run concurrently, with one worker
+per disposable stack. E2E dependencies are installed with lifecycle scripts
+disabled; each job installs its pinned engine and OS dependencies through the
+locked local Playwright CLI. The CI planner/qualifier uses `/usr/bin/git` and
+`/usr/bin/python3` on the qualified macOS/Ubuntu hosts. External target/image/account
+overrides are cleared. Every partition rediscovers
+the full inventory, matches the plan digest, admits its engine/project selector and verifies exact test identities,
+parameterizations, authored skips, substantive project execution and completed
+ownership/cleanup. Discovery uses only the disposable fixture's non-secret flags;
+it does not start an application stack.
+
+The sole required `E2E` aggregate runs with `always()` and requires both the planner
+and every matrix expansion to succeed. It checks the complete current-attempt
+GitHub job listing, including retained prerequisite outcomes, rather than trusting
+the matrix wrapper result alone; only this job additionally needs `actions: read`.
+`fail-fast: false` preserves failure and cleanup evidence from other partitions.
+Partial reruns retain GitHub's run/attempt provenance and rerun dependent jobs;
+each newly executed partition creates its own fresh discovery snapshot. The existing
+release verifier still authenticates the latest `E2E` job evaluation. No report artifact is shared
+between jobs; plan outputs contain only partition IDs, engines, project selectors and an inventory digest.
+If retained prerequisites are absent or inconsistent in GitHub's attempt listing,
+the gate refuses them; rerun all jobs instead of combining local evidence from attempts.
+
+Each browser suite retains its 55-minute budget within a 140-minute job. Explicit
+step budgets sum to 128 minutes, leaving 12 minutes of outer margin. The planner
+has 18 minutes of explicit steps within 30 minutes; the aggregate is bounded at
+five minutes. Both discovery and browser jobs perform independent eight-minute
+`always()` recovery; only ownership-conflict exit 2 is retried. A browser job
+additionally qualifies results after recovery. Runner loss can prevent best-effort
+cleanup. Per-test limits and zero retries remain unchanged. Source-free Maven
+layers retain their existing key and consumers; every stack still builds the
+checked-out application. Fixed-name numeric phase timings and per-project test
+durations support later workload qualification without logging operation inputs,
+results or errors. Informational summaries distinguish discovery-only evidence,
+unavailable execution reports and partial execution (including tests that did not run).
+Discovery cancellation is forwarded to its coordinator, and the wrapper waits for
+finalization; independent recovery remains bounded. Budgets and projections are
+not performance guarantees.
 
 [CI VM](../.github/workflows/ci-vm.yml) has seven jobs: deployment script;
 PostgreSQL and containment; real-backend runtime privileges; containerd image
@@ -430,8 +514,8 @@ current GitHub verdict.
   names, Surefire/Failsafe reports and skipped/failed setup. Compilation is not
   test execution; overlapping filtered runs must not be added as distinct cases.
 
-`MasteryProgressTransactionIntegrationTest`, `AdaptiveProfileScenarioTest`,
-`ScenarioLoader` and `TestClockConfig` remain empty. AD08 Settings and AD13
+`AdaptiveProfileScenarioTest`, `ScenarioLoader` and `TestClockConfig` remain empty.
+AD08 Settings and AD13
 submitted-quiz orchestration have executable owning tests, and
 [`adaptive-flow.spec.ts`](../e2e/tests/adaptive-flow.spec.ts) covers the FE12/S9
 journey; neither completes the separately owned CT35/CT36 profile scenarios.
@@ -580,6 +664,29 @@ previously captured token. Preserve that limit and backend conflict handling.
 
 ### Frontend owner reads and mutations
 
+FE20's colocated API tests exercise all three CT12 user operations through the
+actual shared HTTP transport, including exact decoding, target correspondence and
+the two allowlisted protection details. Hook and page tests cover independent
+read/write ownership, session replacement, synchronous confirmation admission,
+directory reconciliation and uncertainty retained through failed reads. A lost
+write response requires a successful read and explicit review before new writes;
+the read never proves the earlier write committed. The local 30-second liveness
+budget does not cancel a server transaction. Same-session route departures retain
+only a memory-only recovery receipt, with no account data. The colocated transport
+witnesses use the real feature client and shared HTTP client to distinguish
+session-owned refusal from obsolete data, stalled error bodies and pre-deadline
+snapshots. Deferred commits demonstrate that acknowledgment proves no server
+termination or ordering; full reload and session replacement lose the receipt.
+
+From `frontend/`, `npm run test:browser -- --fe20` uses controlled REST responses
+for S24 responsive, theme, keyboard and recovery checks. From `e2e/`,
+`npm test -- tests/admin-users.spec.ts --project=chromium-desktop --workers=1`
+exercises the production UI and IN11 on the lifecycle-owned disposable stack,
+including next-request role authority and lock/unlock session behavior. It skips
+external targets. Generated Administrator credentials stay in the runner's
+environment; they are never configuration for a shared deployment. Execution
+results and limitations belong in PR #325, not this coverage inventory.
+
 Keep last same-key/session data and drafts on unknown background-read failure;
 clear them on definitive refusal or identity/session replacement. Sent writes
 belong to the surviving Course owner, across child remounts. Pending and unknown
@@ -702,6 +809,23 @@ Native E2E imports the pinned five-project Playwright Test registry; test-side A
 waiting for expiry is separate from a browser that does not poll. Explicitly
 disabling the disposable scheduler must fail the expiry case, not skip its oracle.
 
+FE33 regressions belong in `learning/pages/LearnerHomePage.test.tsx`,
+`learning/api/learningApi.test.ts` and `mastery/api/masteryApi.test.ts`.
+Exercise the production route and real runtime decoders: bounded request counts,
+ID-based progress joins, snapshot mismatch recovery, completed Remedial guidance,
+strict identities/paging/instants, null responses, isolated retries and aborted or
+late reads across navigation and session changes. Enrichment failure must retain
+the real resume link and the approved fallback without invented titles or ordinals.
+Recommendation pagination must retain keyboard focus, expose Previous on read
+failure, reject late replaced pages and recover after population shrinkage. An
+all-null page must not claim later pages contain no recommendations. Browser
+empty-state checks must await each independently owned read's settled state.
+`npm run test:browser -- --fe33` uses controlled REST responses against an owned
+production build for S6 widths (including 1199/1200), Light/Dark/System, long
+content, keyboard links/focus and failure recovery. It needs local loopback and
+browser permission. It is not real-backend or screen-reader evidence; executed
+receipts and limitations remain in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330).
+
 FE12/S9 regressions belong in `masteryApi.test.ts` and `quiz.test.tsx`; shared
 navigation behavior belongs in `presentation.test.tsx`. Preserve coherent
 cross-read identities, D8-14 marker lifetime, graph/list parity and combined
@@ -732,6 +856,41 @@ must reject an invalid prefix before consuming the whole body and close the inpu
 materializing the JSON tree still has memory cost and adds no arbitrary body cap.
 Audit writes join/flush the caller unit, propagate failure and remain append-only;
 read metrics, actor projections and no-op action cardinality are distinct tests.
+
+IN11 witnesses require actual PostgreSQL lock waits for both session-issuance
+orders and mutual Administrator removal, plus the r3 membership and foreign-key
+counterexamples. Register concurrent fixtures before submission and settle workers
+before cleanup, including a timeout after commit. Transaction-start faults must
+preserve query/role/body admission before safe provider failures; account, session
+revocation and audit still share one READ COMMITTED unit.
+
+IN11 originating-session regression (`CT12-SESSION-2026-12-02-r1`) uses the
+production security chain and real PostgreSQL blocking PIDs: reset committed
+while a request waits on r3 must yield 401/no-store with unchanged target and no
+audit; reset waiting behind the mutation's actor lock must follow its commit.
+Cover fresh missing/revoked/expired/mismatched sessions, another valid session
+that cannot substitute, actor demotion/locking 403 precedence, no-ops and safe
+provider failure. Identity-only fixtures cannot authorize these writes. Admission
+validation and role/body decisions must survive mutation-acquisition faults;
+Admin read snapshots must refuse incompatible caller transactions.
+Moderation write guards must check physical PostgreSQL isolation and write mode,
+including callers with unspecified Spring isolation metadata; default READ COMMITTED
+callers remain supported, with completion and rollback owned by the outer caller.
+
+Account-lock recovery (`CT02-LOCK-RECOVERY-2026-12-02-r1`) requires real HTTP/
+PostgreSQL witnesses: a valid pre-lock capability is retired with sessions/status/
+audit, stays unusable after unlock and is replaced by a usable single-use new
+capability. Verify another user's row, absent/expired rows, role changes and no-ops.
+Inject retirement, later session/audit and completion failures, observe intended
+pending effects and read committed rollback from another connection. Observe actual
+blocking PIDs for issuance/confirmation versus User locks, including an old digest
+observed before lock and confirmed only after unlock. Complete a marker on the real
+asynchronous FIFO and settle owned workers before resetting mocks or cleanup, even
+after test-body failure. Unproved settlement fences shared fixtures and quarantines
+the context; automatic mock reset must not race a surviving recovery worker.
+Moderation guard witnesses also compare enlisted JDBC/JPA PID/transaction identity,
+retain a dirty entity without flushing, and fail after pending Course hide effects
+to prove caught failures cannot commit those effects.
 
 IN12 metrics use the Spring-managed `PlatformMetricsService` in
 `InteractionAdminIntegrationTest`: real Course/Assessment/Adaptive reads share one
@@ -980,7 +1139,7 @@ isolated retries do not turn failed full runs into passes.
 | Accessibility | Geometry, controlled responses and sampled contrast do not establish human screen-reader, native zoom/high-contrast or physical-device acceptance. Launch failures and NOT_EXERCISED cases are not passes. |
 | Files and persistence | CO09/AS09 real HTTP, unknown-COMMIT and restricted-role controls are separate from mocks; SH05's initially failed full run and one-connection Flyway failure remain failed despite corrected two-connection integration evidence. |
 | Seeds | SD01–04 exact keys, namespace mutations, used-quiz races and real AD16 observations do not establish integrated profile/QA acceptance. Historical client-exhaustion runs and contaminated observer sampling are not passing evidence. |
-| Adaptive | AD13's synchronous rollback and valid-hidden/foreign-mapping negatives qualify tested atomic boundaries. V12's delivered oracle checks nonnull correctness/time, not the exact boolean sequence or logical-expiry equality; supplemental reviewer probes remain separate. |
+| Adaptive | AD13's synchronous rollback and valid-hidden/foreign-mapping negatives qualify tested atomic boundaries. QA04 now delivers V12 logical-expiry equality and exact per-answer correctness in both save schedules; historical supplemental reviewer probes remain separate. |
 | Subscriber isolation | Earlier IN15 IR01/02 and CR02–06/CRDELTA01/02 closures retain scope. Overall CR01/latest CRDELTA03 is author-fixed, not independently closed; pre-dispatch, payload-identity and self-removing-listener controls remain required. |
 | Reminders | IN08 production review is separate from its later author-only test corrections. Constructor cleanup, post-INSERT locks, ambient-input masking and one-statement fan-out mutants are discriminating controls; the E2E budget increase repairs no assertion failure. |
 | Shared test lifecycle | FD01 cleanup and mark-before-close Hikari lease retirement have physical-session/worker controls. Interrupted/failed full runs, unattributed SSLRequest bytes and hosted-vs-local architecture limits retain their original dispositions; local author fixes do not establish fresh independent closure. |

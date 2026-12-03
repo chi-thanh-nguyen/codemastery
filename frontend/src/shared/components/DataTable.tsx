@@ -1,11 +1,12 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Pagination, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Box, ButtonBase, Pagination, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { radius, roles } from '../../app/theme/theme';
 
 export interface Column<T> {
     key: string;
     header: string;
+    description?: string;
     render: (row: T) => ReactNode;
     width?: number | string;
     align?: 'left' | 'right' | 'center';
@@ -52,7 +53,7 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
                         <Box sx={{ fontWeight: 600, fontSize: '1rem', mb: 1, overflowWrap: 'anywhere' }}>{primary.render(row)}</Box>
                         <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'minmax(96px, auto) minmax(0, 1fr)', columnGap: 2, rowGap: .75 }}>
                             {columns.filter((column) => column !== primary).map((column) => <Box key={column.key} sx={{ display: 'contents' }}>
-                                <Box component="dt" sx={{ fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', pt: .25 }}>{column.header}</Box>
+                                <Box component="dt" sx={{ fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', pt: .25 }}>{column.description ? <Tooltip title={column.description} describeChild><ButtonBase aria-label={`${column.header} definition`} sx={{ font: 'inherit', color: 'inherit', textAlign: 'inherit', borderRadius: '2px', '&.Mui-focusVisible': { outline: `2px solid ${roles.accent.link}`, outlineOffset: 2 } }}>{column.header}</ButtonBase></Tooltip> : column.header}</Box>
                                 <Box component="dd" sx={{ m: 0, fontSize: '0.9375rem', minWidth: 0, overflowWrap: 'anywhere' }}>{column.render(row)}</Box>
                             </Box>)}
                         </Box>
@@ -65,7 +66,7 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
                     <TableHead><TableRow>
                         {columns.map((column, index) => <TableCell key={column.key} align={column.align} sx={{ width: column.width, ...(index === 0 ? { ...stickyFirst, backgroundColor: roles.bg.surface } : {}) }}
                             sortDirection={sort?.key === column.key ? sort.direction : false}>
-                            {column.sortable && sort ? <TableSortLabel active={sort.key === column.key} direction={sort.key === column.key ? sort.direction : 'asc'} onClick={() => sort.onChange(column.key)}>{column.header}</TableSortLabel> : column.header}
+                            {column.sortable && sort ? <TableSortLabel active={sort.key === column.key} direction={sort.key === column.key ? sort.direction : 'asc'} onClick={() => sort.onChange(column.key)}>{column.header}</TableSortLabel> : column.description ? <Tooltip title={column.description} describeChild><ButtonBase aria-label={`${column.header} definition`} sx={{ font: 'inherit', color: 'inherit', textAlign: 'inherit', borderRadius: '2px', '&.Mui-focusVisible': { outline: `2px solid ${roles.accent.link}`, outlineOffset: 2 } }}>{column.header}</ButtonBase></Tooltip> : column.header}
                         </TableCell>)}
                         {actions && <TableCell align="right"><span className="cm-visually-hidden">{actionsHeader}</span></TableCell>}
                     </TableRow></TableHead>
@@ -86,6 +87,7 @@ export function DataTable<T>({ label, columns, rows, getRowId, loading = false, 
 const stickyFirst = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: 'inherit', fontWeight: 600 } as const;
 
 export interface PaginationBarProps {
+    loading?: boolean;
     /** Zero-based page as used by the API; display is one-based. */
     page: number;
     totalPages: number;
@@ -98,10 +100,10 @@ export interface PaginationBarProps {
     nounOne?: string;
 }
 /** "Showing 1–20 of 124" with previous/next and page numbers. */
-export function PaginationBar({ page, totalPages, totalItems, pageSize, itemsOnPage, onChange, noun = 'items', nounOne }: PaginationBarProps) {
+export function PaginationBar({ page, totalPages, totalItems, pageSize, itemsOnPage, onChange, noun = 'items', nounOne, loading = false }: PaginationBarProps) {
     const first = totalItems === 0 ? 0 : page * pageSize + 1, last = page * pageSize + itemsOnPage;
     return <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
-        <Typography role="status" className="cm-tabular" sx={{ color: 'text.secondary', fontSize: '0.9375rem' }}>Showing {first === last ? first : `${first}–${last}`} of {totalItems} {totalItems === 1 && nounOne ? nounOne : noun}</Typography>
+        <Typography role="status" className="cm-tabular" sx={{ color: 'text.secondary', fontSize: '0.9375rem' }}>{loading ? 'Loading page…' : <>Showing {first === last ? first : `${first}–${last}`} of {totalItems} {totalItems === 1 && nounOne ? nounOne : noun}</>}</Typography>
         {totalPages > 1 && <Pagination count={totalPages} page={page + 1} onChange={(_, value) => onChange(value - 1)} siblingCount={1} boundaryCount={1} />}
     </Box>;
 }
