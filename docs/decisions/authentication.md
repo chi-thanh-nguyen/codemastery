@@ -328,6 +328,28 @@ Original record: [CT01.core — DELEGATED_APPROVED](https://github.com/chi-thanh
 
 Registration/login email: trim outer whitespace, ASCII lowercase, require syntactically valid ASCII email with no remaining whitespace, consistent with V001 unique canonical email. Password: do not trim or normalize; minimum15 Unicode code points, maximum72 UTF-8 bytes; no character-class rules; reject overflow. displayName: trim, nonblank, maximum100 Unicode code points, no control characters. Learner self-registration only; no supplied role/status accepted. BCrypt $2b$, local work factor14: five measured verification samples median835.355ms, maximum836.828ms with Spring Security crypto7.1.1 on Java25; remeasure on target host before deployment. JJWT0.13.0 fixed HS256, hex-decoded JWT_SECRET exactly64 hexadecimal characters (32 random bytes supplied at runtime, no secret value here), issuer codemastery, audience codemastery-api, UUID subject, iat and exp required, lifetime PT15M, zero expiry clock skew; reject incorrect algorithm/signature/issuer/audience, future iat, expired token or absent claims. Effective account status and role are checked against Auth-owned data for each protected request; locked accounts cannot authenticate or use a token. POST /api/auth/register201 returns {id,displayName,role}; POST /api/auth/login200 returns {accessToken,tokenType:Bearer,expiresIn:900,user:{id,displayName,role}}. No registration auto-login. Role values Learner/Instructor/Administrator at public DTO boundary, mapped to existing learner/instructor/admin storage. Never log passwords/tokens. Generic401 for missing user, bad password or locked account; use an equally costly dummy verification for missing accounts. AuthService owns application orchestration, UserRepository stays inside Auth; transactional registration relies on DB uniqueness and safely maps races to409.
 
+**Display-name clarification — `CT01-DISPLAY-NAME-UNICODE-2026-12-03-r1`
+(DELEGATED_APPROVED).** Under the Leader's explicit PR #336 backend-finalization
+instruction, display names must contain valid Unicode scalar values: unpaired
+UTF-16 surrogates are rejected with 400 before persistence, because PostgreSQL
+cannot preserve them. Valid supplementary characters and the existing trim,
+nonblank, 100-code-point and control-character rules are unchanged. This refines
+only CT01.core's display-name representation; password policy, API fields,
+independent review and operational-risk gates are unchanged.
+
+**Credential representation amendment — `CT01-CREDENTIAL-UNICODE-2026-12-03-r1`
+(DELEGATED_APPROVED).** The same Leader delegation authorizes rejecting unpaired
+UTF-16 surrogates before credential encoding. This supersedes only their admission
+by CT01.core/CT01-2026-10-21-r1's literal length predicate and the CT02 confirmation
+consumer: Java's UTF-8 replacement would otherwise change the supplied credential,
+contradicting the no-normalization invariant. Registration and reset reject them
+with 400 before persistence; login uses the generic 401 with dummy verification.
+All well-formed Unicode passwords retain the 15-code-point/72-byte bounds, including
+space-only passwords, with no character-class rule. Existing hashes, BCrypt,
+valid credentials and API fields are unchanged. Replacement or alternate credential
+encoding was rejected because it changes input or hash compatibility. Independent
+security review, CI, protected integration and operational-risk gates remain.
+
 Rationale: 15-minute lifetime bounds stolen-token exposure while memory-only clients can reauthenticate; fixed HS256 avoids algorithm confusion. Cost14 is the strongest measured candidate under the ~1-second local verification budget. This is evidence about this machine, not a concurrency or production benchmark. Existing three roles/trust boundaries remain.
 
 Alternatives considered: HttpOnly cookie transport adds cookie/CSRF/origin policy and changes the API; localStorage persists theft exposure; refresh/revocation tables create new durable commitments. Stateless logout is simpler but does NOT immediately revoke a stolen token. HS256 suits one trust domain; asymmetric multi-service trust is unnecessary for this monolith. BCrypt remains mandated; no Argon2 substitution.

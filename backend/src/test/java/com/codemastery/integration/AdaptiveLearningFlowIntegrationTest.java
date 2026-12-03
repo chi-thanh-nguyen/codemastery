@@ -131,6 +131,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -244,6 +245,11 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
 
     /** Test hook only: lets a separate connection commit between two statements of one graph read. */
     public static class SkillGraphStatementInspector implements StatementInspector {
+        private static final Pattern QUESTION_PAGE = Pattern.compile(
+                "\\s*SELECT\\s+\\*\\s+FROM\\s+public\\.questions\\s+WHERE\\s+skill_id\\s+IN\\s*"
+                        + "\\(\\s*\\?[?,\\s]*\\)\\s+ORDER\\s+BY\\s+id\\s+ASC"
+                        + "\\s+LIMIT\\s+\\?\\s+OFFSET\\s+\\?\\s*", Pattern.CASE_INSENSITIVE);
+
         @Override
         public String inspect(String sql) {
             Runnable concurrentChange = BEFORE_PREREQUISITES.get();
@@ -252,7 +258,7 @@ class AdaptiveLearningFlowIntegrationTest extends AbstractIntegrationTest {
                 concurrentChange.run();
             }
             Runnable pageChange = BEFORE_QUESTION_PAGE.get();
-            if (pageChange != null && sql.contains("from questions") && sql.contains("order by")) {
+            if (pageChange != null && QUESTION_PAGE.matcher(sql).matches()) {
                 BEFORE_QUESTION_PAGE.remove();
                 pageChange.run();
             }

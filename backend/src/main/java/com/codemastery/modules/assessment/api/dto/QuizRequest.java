@@ -1,6 +1,10 @@
 package com.codemastery.modules.assessment.api.dto;
 
 import com.codemastery.modules.assessment.application.service.QuizService.QuizInput;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -41,6 +45,10 @@ public final class QuizRequest {
             return new QuizInput(title, kind, timeLimitSeconds, questionIds);
         }
 
+        public static Optional<WriteQuizRequest> parseUtf8(byte[] json) {
+            return decodeUtf8(json).flatMap(WriteQuizRequest::parse);
+        }
+
         /** The parsed body, or empty when it is not exactly the closed JSON shape. */
         public static Optional<WriteQuizRequest> parse(String json) {
             Optional<JsonNode> parsed = object(json);
@@ -78,6 +86,10 @@ public final class QuizRequest {
      */
     public record PublicationRequest(boolean published) {
 
+        public static Optional<PublicationRequest> parseUtf8(byte[] json) {
+            return decodeUtf8(json).flatMap(PublicationRequest::parse);
+        }
+
         /** The parsed body, or empty when it is not exactly the closed JSON shape. */
         public static Optional<PublicationRequest> parse(String json) {
             return object(json)
@@ -90,6 +102,21 @@ public final class QuizRequest {
                         case "hidden" -> Optional.of(new PublicationRequest(false));
                         default -> Optional.empty();
                     });
+        }
+    }
+
+    /** Invalid bytes remain an invalid body for the controller to reject after Course admission. */
+    private static Optional<String> decodeUtf8(byte[] json) {
+        if (json == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(json)).toString());
+        } catch (CharacterCodingException malformed) {
+            return Optional.empty();
         }
     }
 

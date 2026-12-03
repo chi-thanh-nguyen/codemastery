@@ -222,7 +222,8 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public boolean revokeRefreshSession(UUID sessionId, Instant revokedAt) {
-        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = GREATEST(?, created_at) "
+                        + "WHERE id = ? AND revoked_at IS NULL",
                 Timestamp.from(revokedAt), sessionId) == 1;
     }
 
@@ -252,7 +253,7 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public int revokeRefreshSessionsBeyond(UUID userId, int keep, Instant now, UUID issuing) {
-        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = ? WHERE id IN ("
+        return jdbc.update("UPDATE public.refresh_sessions SET revoked_at = GREATEST(?, created_at) WHERE id IN ("
                         + "SELECT id FROM public.refresh_sessions WHERE user_id = ? AND revoked_at IS NULL "
                         + "AND expires_at > ? AND id <> ? ORDER BY created_at DESC, id DESC OFFSET ?)",
                 Timestamp.from(now), userId, Timestamp.from(now), issuing, Math.max(0, keep - 1));

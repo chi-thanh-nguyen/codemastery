@@ -71,6 +71,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
@@ -179,6 +180,33 @@ class QuestionBankServiceTest {
             calls.add("lock");
             return Optional.ofNullable(question);
         });
+    }
+
+    @Test
+    void repositoryBindsTheFullLongOffsetAndRetainsMatchingRows() {
+        var jpa = mock(com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionJpaRepository.class);
+        var repository = new com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionRepositoryImpl(jpa);
+        var entity = new com.codemastery.modules.assessment.infrastructure.persistence.entity.QuestionEntity(
+                questionId, skillId, "Prompt", "single_choice", "easy",
+                new String[]{"A", "B"}, new Boolean[]{true, false});
+        int page = 21_474_837;
+        long offset = (long) page * 100;
+        when(jpa.findPageInSkills(List.of(skillId), 100, offset)).thenReturn(List.of(entity));
+
+        assertEquals(List.of(questionId), repository.findPageInSkills(List.of(skillId), page, 100)
+                .stream().map(Question::id).toList());
+
+        verify(jpa).findPageInSkills(List.of(skillId), 100, offset);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,1", "0,0", "0,-1"})
+    void repositoryRejectsInvalidPaginationBeforeQuerying(int page, int size) {
+        var jpa = mock(com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionJpaRepository.class);
+        var repository = new com.codemastery.modules.assessment.infrastructure.persistence.repository.QuestionRepositoryImpl(jpa);
+
+        assertThrows(IllegalArgumentException.class, () -> repository.findPageInSkills(List.of(skillId), page, size));
+        verifyNoInteractions(jpa);
     }
 
     private static HttpStatus statusOf(BusinessRuleException exception) {
@@ -588,6 +616,23 @@ class QuestionBankServiceTest {
         }
 
         @Test
+        void validLongOffsetPagesRetainRowsAndTheTrueCount() {
+            int pageNumber = 21_474_837;
+            int size = 100;
+            long total = (long) pageNumber * size + 1;
+            when(questions.countInSkills(List.of(skillId, otherSkillId))).thenReturn(total);
+            when(questions.findPageInSkills(List.of(skillId, otherSkillId), pageNumber, size))
+                    .thenReturn(List.of(stored(questionId, skillId)));
+
+            PageResponse<QuestionView> page = integrated().list(courseId, pageNumber, size);
+
+            assertEquals(List.of(questionId), page.content().stream().map(QuestionView::id).toList());
+            assertEquals(total, page.totalElements());
+            assertEquals(pageNumber, page.page());
+            verify(questions).findPageInSkills(List.of(skillId, otherSkillId), pageNumber, size);
+        }
+
+        @Test
         void courseWithoutSkillsHasAnEmptyBank() {
             when(questions.countInSkills(List.of())).thenReturn(0L);
             PageResponse<QuestionView> page = integrated(List.of()).list(courseId, 0, 20);
@@ -635,6 +680,31 @@ class QuestionBankServiceTest {
             assertEquals(" P ", request.prompt());
             assertEquals(List.of("A", " B"), request.options());
             assertEquals(List.of(true, false), request.correctOptions());
+        }
+
+        @Test
+        void utf8BodyRejectsMalformedBytesAndPreservesValidUnicode() {
+            String valid = body("\"" + SKILL + "\"", "\"P \uFFFD\uD83D\uDE00\"", "\"single_choice\"",
+                    "\"easy\"", "[\"A\",\"B\"]", "[true,false]");
+            var decoded = QuestionRequest.parseUtf8(valid.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                    .orElseThrow();
+            assertEquals("P \uFFFD\uD83D\uDE00", decoded.prompt());
+            assertEquals(QuestionRequest.parse(valid).orElseThrow(), decoded);
+
+            String template = body("\"" + SKILL + "\"", "\"X\"", "\"single_choice\"",
+                    "\"easy\"", "[\"A\",\"B\"]", "[true,false]");
+            int marker = template.indexOf("\"X\"") + 1;
+            byte[] prefix = template.substring(0, marker).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] suffix = template.substring(marker + 1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (byte[] invalid : List.of(new byte[] {(byte) 0xC3, 0x28},
+                    new byte[] {(byte) 0xC0, (byte) 0xAF},
+                    new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80})) {
+                byte[] raw = java.nio.ByteBuffer.allocate(prefix.length + invalid.length + suffix.length)
+                        .put(prefix).put(invalid).put(suffix).array();
+                assertTrue(QuestionRequest.parseUtf8(raw).isEmpty(), "Malformed UTF-8 must not become replacement text");
+            }
+            assertTrue(QuestionRequest.parseUtf8(null).isEmpty());
+            assertTrue(QuestionRequest.parseUtf8(new byte[0]).isEmpty());
         }
 
         static Stream<Arguments> rejectedBodies() {

@@ -1584,6 +1584,14 @@ under the existing Admin test package (`modules/admin/`):
 | `backend/src/test/java/com/codemastery/modules/admin/AdminRequestsTest.java` | Unit tests of the CT31.read query parsing in `AdminRequests`: known single-valued parameters, UUID text, RFC 3339 date-time grammar, digit-only paging |
 | `backend/src/test/java/com/codemastery/integration/repository/AuditLogRepositoryIntegrationTest.java` | Real-PostgreSQL IN10 persistence and read: insert and read-back, fixed ordering, AND filters with inclusive/exclusive time bounds, totals beyond the last page, no overwrite of an identifier, execution under a transaction-scoped role holding exactly the CT17-P6 r10 `audit_logs` row, the row `record` writes, and the read over HTTP (filters, paging, actor names); extends `AbstractIntegrationTest` |
 
+**3 December 2026 extension:** `CT14-PR336-REGRESSION-PLACEMENT-2026-12-03-r1`
+is **DELEGATED_APPROVED** under the Leader's explicit PR #336 backend-finalization
+instruction, which authorizes necessary feature-owned regression tests and their
+placement. Add `backend/src/test/java/com/codemastery/modules/admin/AuditLogRepositoryTest.java`
+for CT18/CT31 paging beyond JPA's integer offset bound; the existing repository
+integration suite checks the SQL. This extends placement only, retaining QA,
+independent review, CI and protected integration gates.
+
 The IN10 audit-atomicity cases (B7-O07, recording side) are added to the already approved
 `InteractionAdminIntegrationTest.java`, which this addition creates with only that part of its
 §19.3 scope; IN11, IN20 and IN21 add the remaining B7 cases. The CT31.read authorization,

@@ -54,6 +54,7 @@ public class DiscussionService {
         PageResponse.validateRequest(page, size);
         access.requireLessonReadAccess(lessonId);
         UUID actor = identities.requireCurrentIdentity().userId();
+        requireReadSnapshot();
         var questions = posts.findVisibleQuestions(lessonId, PageRequest.of(page, size));
         var replies = posts.findVisibleReplies(questions.stream().map(DiscussionPost::getId).collect(Collectors.toSet()));
         List<DiscussionPost> all = new ArrayList<>(questions.getContent());
@@ -136,5 +137,15 @@ public class DiscussionService {
 
     private static boolean whitespace(int cp) {
         return Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == 0x85;
+    }
+
+    /** REQUIRED must not silently inherit a weaker or writable caller snapshot (ADR012 §12). */
+    private static void requireReadSnapshot() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                && (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ).equals(
+                            org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))) {
+            throw new IllegalStateException("Interaction reads require a read-only REPEATABLE READ snapshot");
+        }
     }
 }

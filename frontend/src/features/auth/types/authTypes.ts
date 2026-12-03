@@ -7,6 +7,8 @@ export interface LoginRequest { email: string; password: string }
 export interface LoginResponse { accessToken: string; tokenType: 'Bearer'; expiresIn: 900; user: PublicUser }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const control = /[\u0000-\u001f\u007f-\u009f]/;
+// Unicode mode treats a valid surrogate pair as one supplementary code point.
+const malformedUnicode = /[\uD800-\uDFFF]/u;
 // Match the producer's Java String.strip (not JS trim's extra NBSP/BOM removal).
 export const stripInput = (value: string) => value.replace(/^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g, '');
 function invalid(field: string, message: string): never {
@@ -32,15 +34,15 @@ export function canonicalEmail(value: string) {
     }
     return email;
 }
-/** The unchanged CT01 password predicate; the exact value is never trimmed or normalized. */
+/** CT01's Unicode representation and length predicate; never trim or normalize the credential. */
 function checkPassword(password: string) {
-    if ([...password].length < 15 || new TextEncoder().encode(password).length > 72) {
+    if (malformedUnicode.test(password) || [...password].length < 15 || new TextEncoder().encode(password).length > 72) {
         invalid('password', 'Use at least 15 Unicode characters and at most 72 UTF-8 bytes.');
     }
 }
 export function registrationInput(payload: RegisterRequest): RegisterRequest {
     const email = canonicalEmail(payload.email), displayName = stripInput(payload.displayName);
-    if (!displayName || [...displayName].length > 100 || control.test(displayName)) {
+    if (!displayName || [...displayName].length > 100 || control.test(displayName) || malformedUnicode.test(displayName)) {
         return invalid('displayName', 'Use a nonblank display name of at most 100 characters without controls.');
     }
     checkPassword(payload.password);
@@ -55,7 +57,7 @@ function exactKeys(value: Record<string, unknown>, keys: string[]) {
 export function decodePublicUser(value: unknown): PublicUser {
     if (!isRecord(value) || !exactKeys(value, ['id', 'displayName', 'role']) ||
         typeof value.id !== 'string' || !uuid.test(value.id) || typeof value.displayName !== 'string' ||
-        !stripInput(value.displayName) || [...value.displayName].length > 100 || control.test(value.displayName) ||
+        !stripInput(value.displayName) || [...value.displayName].length > 100 || control.test(value.displayName) || malformedUnicode.test(value.displayName) ||
         !['Learner', 'Instructor', 'Administrator'].includes(value.role as string)) throw protocolError();
     return Object.freeze({ id: value.id, displayName: value.displayName, role: value.role as UserRole });
 }
