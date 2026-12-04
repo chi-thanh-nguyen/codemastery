@@ -101,7 +101,7 @@
       ],
       "limitations": [
         "Session credentials and cookies must never enter evidence output.",
-        "Post-logout refresh refusal is not recorded; current source checks logout and protected-read refusal, but source is not runtime evidence."
+        "Post-logout refresh revocation with the retained rotated credential and cookie deletion have source/offline checks only; no explicit runtime outcome is recorded."
       ],
       "historical_observations": [
         {
@@ -2274,12 +2274,26 @@
         "/courses/{courseId}/mastery",
         "/notifications"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical representative production Learner screens and one mobile viewport passed; the full declared workspace/state matrix remains incomplete.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "Attempts and Assignments browser checks are not recorded.",
+        "Active versus no-Enrollment cohort comparison is not recorded.",
+        "Meaningful pagination checks are not recorded.",
+        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical representative Chromium/mobile observation; the complete declared Learner matrix was not recorded."
+        }
+      ]
     },
     {
       "id": "frontend.instructor",
@@ -2322,12 +2336,25 @@
         "/teach/learners",
         "/teach/courses/{courseId}"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical representative production workspace routes passed; the full declared state, feature and responsive matrix remains incomplete.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "Complete content/Skill/assessment/settings/Q&A editor and Learner-insight browser checks are not individually recorded.",
+        "Instructor responsive browser presentation is not recorded.",
+        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical representative production browser observation; the complete declared workspace/state matrix was not recorded."
+        }
+      ]
     },
     {
       "id": "frontend.admin",
@@ -2370,12 +2397,25 @@
         "/admin/reports",
         "/admin/audit"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical representative production workspace routes passed; the full declared state, feature and responsive matrix remains incomplete.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "Populated/empty/filter/pagination browser comparisons are not individually recorded.",
+        "Administrator mobile viewport is not recorded.",
+        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical representative production browser observation; the complete declared workspace/state matrix was not recorded."
+        }
+      ]
     }
   ]
 }

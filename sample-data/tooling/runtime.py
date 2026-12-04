@@ -701,14 +701,45 @@ class Provisioner:
                 if change.get("state") == "pending":
                     change.update(state="done", result={"id": expected["id"]})
                     self.save()
-                self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
-                            reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
+                try:
+                    self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
+                                reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
+                except Refused:
+                    # Only this positively observed, journal-authorized temporary
+                    # change justifies containment. Preserve unknown outcomes;
+                    # historical completed Admin probes alone do not retire a run.
+                    unresolved = self.retire_admin_recovery()
+                    raise Refused("Temporary Admin probe could not be safely restored; installation retired. "
+                                  + ("Application shutdown unresolved for " + ", ".join(unresolved) + ". "
+                                     if unresolved else "Owned applications quiesced. ")
+                                  + "Preserve/reconcile evidence, then cleanup and use fresh custody; no replay.") from None
             elif restoration.get("state") == "pending":
                 self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
                             reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
             observed = read()
         if observed != expected:
             raise Refused("Admin recovery did not restore the exact original account.")
+
+    def retire_admin_recovery(self):
+        self.state["status"] = "retiring"
+        self.save()
+        # No deletion: keep the database, objects and pending journal as evidence.
+        # One unavailable or mismatched frontend must not leave a validated
+        # backend unattempted. Each stop uses the independently inspected full ID.
+        unresolved = []
+        for role in ("frontend", "backend"):
+            try:
+                item = self.owned(role)
+                if item["State"]["Running"]:
+                    self.docker(["stop", "--time", "30", item["Id"]], timeout=60,
+                                label="Owned unresolved Admin recovery shutdown")
+                if self.owned(role)["State"]["Running"]:
+                    raise Refused("Owned application did not quiesce.")
+            except Refused:
+                # Retirement remains durable even when shutdown is unresolved;
+                # status/cleanup retain the explicit reconciliation boundary.
+                unresolved.append(role)
+        return unresolved
 
     def load(self, catalogue, questions, resources):
         self.verify_targets()
@@ -1246,22 +1277,38 @@ done
         self.state["phases"]["api_registered_learners"] = 1
         self.save()
 
+    def require_safe_denial(self, method, path, expected, actor=None, **kwargs):
+        status, body, headers = self.request(method, path, actor, **kwargs)
+        if isinstance(body, bytes):
+            try:
+                body = json.loads(body)
+            except (ValueError, UnicodeError):
+                body = None
+        reason, detail = {401: ("Unauthorized", "Authentication failed."),
+                          403: ("Forbidden", "Access is denied.")}[expected]
+        safe = {"type": "about:blank", "title": reason, "status": expected,
+                "detail": detail, "instance": path.split("?", 1)[0]}
+        # These Auth/security-filter denials have no validation extensions or
+        # business payload. Match their actual CT18 safe ProblemDetail contract.
+        normalized = {name.lower(): value for name, value in headers.items()}
+        if (status != expected or body != safe
+                or normalized.get("content-type", "").split(";", 1)[0] != "application/problem+json"
+                or normalized.get("cache-control") != "no-store"
+                or (expected == 401 and normalized.get("www-authenticate") != "Bearer")):
+            raise Refused("Auth denial did not match the safe error contract; response withheld.")
+
+    def refresh_cookie_jar(self, actor):
+        return next(handler.cookiejar for handler in self.client(actor).handlers
+                    if isinstance(handler, urllib.request.HTTPCookieProcessor))
+
     def verify_auth_boundaries(self, catalogue, learner):
         """Non-destructive role/visibility checks and real browser-like refresh/logout."""
         locked = next(row for row in catalogue["accounts"] if row["account_status"] == "locked")
-        status, _, _ = self.request("POST", "/api/auth/login", locked["key"], body={"email": locked["email"],
+        self.require_safe_denial("POST", "/api/auth/login", 401, locked["key"], body={"email": locked["email"],
             "password": password(self.credentials["root"], locked["key"])}, authenticated=False)
-        if status != 401:
-            raise Refused("Locked showcase account was not refused by actual Auth.")
-        status, _, _ = self.request("GET", "/api/admin/users?page=0&size=20", learner)
-        if status != 403:
-            raise Refused("Learner-to-Administrator role isolation failed.")
-        status, _, _ = self.request("GET", "/api/instructor/courses?page=0&size=20", learner)
-        if status != 403:
-            raise Refused("Learner-to-Instructor role isolation failed.")
-        status, _, _ = self.request("GET", "/api/me/courses", authenticated=False)
-        if status != 401:
-            raise Refused("Anonymous protected API read was not rejected.")
+        self.require_safe_denial("GET", "/api/admin/users?page=0&size=20", 403, learner)
+        self.require_safe_denial("GET", "/api/instructor/courses?page=0&size=20", 403, learner)
+        self.require_safe_denial("GET", "/api/me/courses", 401, authenticated=False)
         hidden = next(course for course in catalogue["courses"] if course["publication_status"] == "hidden")
         status, _, _ = self.request("GET", "/api/courses/" + uid(hidden["key"]), authenticated=False)
         if status != 404:
@@ -1269,24 +1316,30 @@ done
         status, _, _ = self.request("POST", "/api/auth/password-reset-requests", body={"email": "absent@example.test"}, authenticated=False)
         if status != 202:
             raise Refused("Inactive account recovery acknowledgement failed.")
-        # This flow uses only the selected Learner's private in-memory cookie jar.
         self.token(learner)
         status, response, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
         if status != 200 or not response.get("accessToken"):
             raise Refused("Refresh-session rotation failed.")
         self.tokens[learner] = (response["accessToken"], time.monotonic())
+        jar = self.refresh_cookie_jar(learner)
+        rotated = [cookie for cookie in jar if cookie.name == "cm_refresh"]
+        if len(rotated) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{43}", rotated[0].value):
+            raise Refused("Rotated loopback refresh credential was not captured; values withheld.")
+        # Retain the rotated credential only in process memory. Logout deletion
+        # and server revocation are independent assertions, not missing-cookie 401.
+        ended_cookie = rotated[0].name + "=" + rotated[0].value
         status, _, _ = self.request("POST", "/api/auth/logout", learner, authenticated=False)
         if status != 204:
             raise Refused("Actual session logout failed.")
-        status, _, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
-        if status != 401:
-            raise Refused("Logged-out session retained refresh access.")
-        status, _, _ = self.request("GET", "/api/me/courses", learner)
-        if status != 401:
-            raise Refused("Logged-out session retained protected access.")
+        if any(cookie.name == "cm_refresh" for cookie in jar):
+            raise Refused("Logout did not clear the browser refresh cookie; values withheld.")
+        self.require_safe_denial("POST", "/api/auth/refresh", 401, learner,
+                                 authenticated=False, headers={"Cookie": ended_cookie})
+        self.require_safe_denial("GET", "/api/me/courses", 401, learner)
         self.tokens.pop(learner, None)
         self.state["phases"]["auth_boundaries"] = ("locked=401, admin=403, instructor=403, anonymous=401, "
-            "hidden=404, recovery=202, refresh=200, logout=204, ended-refresh=401, revoked=401")
+            "hidden=404, recovery=202, refresh=200, logout=204, cookie-cleared=true, "
+            "ended-refresh-credential=401, revoked=401, safe-errors=true")
         self.save()
 
     def verify_counts(self, catalogue, questions, resources):

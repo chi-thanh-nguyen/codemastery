@@ -437,9 +437,20 @@ class CapabilityRecovery(unittest.TestCase):
         catalogue = {row['key']: row for row in read('catalogue.json')['courses']}
         bound = rows['course.details']['dataset_bindings']['course_logical_keys']
         self.assertEqual(len({catalogue[key]['language'] for key in bound}), 8)
-        for key in ('auth.access', 'auth.session', 'course.details', 'assessment.submission', 'admin.moderation'):
+        for key in ('auth.access', 'auth.session', 'course.details', 'assessment.submission', 'admin.moderation', 'frontend.learner', 'frontend.instructor', 'frontend.admin'):
             self.assertEqual(rows[key]['status'], 'PARTIALLY_VERIFIED')
             self.assertTrue(rows[key]['historical_observations'])
+
+    def test_retired_custody_cannot_start_optional_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory).resolve()
+            p.private_write(state / 'inventory.json', {'schema': p.SCHEMA, 'owner': os.getuid(),
+                'checkout': str(p.REPO), 'profile': 'expanded-v1', 'status': 'retiring'})
+            p.private_write(state / 'credentials.json', {})
+            with patch.object(self.v.module.Provisioner, 'verify_targets', side_effect=AssertionError('Retired target contacted')):
+                with self.assertRaisesRegex(p.Refused, 'ready owned'):
+                    self.v.Probe(state)
+            self.assertFalse((state / 'api-capability-journal.json').exists())
 
     def test_mastery_resume_skips_prior_states_and_never_starts_duplicate_attempts(self):
         for persisted in (False, True):

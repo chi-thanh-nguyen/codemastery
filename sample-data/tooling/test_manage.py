@@ -621,11 +621,15 @@ class EndpointTransport(unittest.TestCase):
     def test_auth_verifier_requires_each_declared_denial_without_promoting_runtime_evidence(self):
         catalogue = {'accounts': [{'key': 'locked', 'email': 'locked@example.test', 'account_status': 'locked'}],
                      'courses': [{'key': 'hidden', 'publication_status': 'hidden'}]}
-        for broken in (None, 'locked', 'admin', 'instructor', 'anonymous', 'ended-refresh'):
+        for broken in (None, 'locked', 'admin', 'instructor', 'anonymous', 'ended-refresh', 'cookie-clear', 'disclosure'):
             with self.subTest(broken=broken):
                 task = self.task(); task.state['phases'] = {}; task.save = lambda: None
                 task.token = lambda actor: 'unit-token'
-                refreshes = 0
+                jar = r.http.cookiejar.CookieJar()
+                task.refresh_cookie_jar = lambda actor: jar
+                rotated = r.http.cookiejar.Cookie(0, 'cm_refresh', 'r'*43, None, False,
+                    '127.0.0.1', False, False, '/', True, False, None, True, None, None, {})
+                refreshes, retained_requests = 0, []
                 def request(method, path, actor=None, **kwargs):
                     nonlocal refreshes
                     if path == '/api/auth/login': label, status = 'locked', 401
@@ -635,18 +639,100 @@ class EndpointTransport(unittest.TestCase):
                         label, status = ('anonymous' if kwargs.get('authenticated') is False else 'revoked'), 401
                     elif path == '/api/auth/refresh':
                         refreshes += 1
-                        label, status = ('refresh', 200) if refreshes == 1 else ('ended-refresh', 401)
-                    elif path == '/api/auth/logout': label, status = 'logout', 204
-                    elif path == '/api/auth/password-reset-requests': label, status = 'recovery', 202
-                    else: label, status = 'hidden', 404
-                    return (200 if label == broken else status), {'accessToken': 'unit-token'}, {}
+                        if refreshes == 1:
+                            jar.set_cookie(rotated); return 200, {'accessToken': 'unit-token'}, {}
+                        # A missing cookie returns 401 even when revocation is broken.
+                        # Only the exact retained credential can expose that defect.
+                        sent = kwargs.get('headers', {}).get('Cookie')
+                        retained_requests.append(sent)
+                        label, status = 'ended-refresh', 200 if sent == 'cm_refresh='+'r'*43 and broken == 'ended-refresh' else 401
+                    elif path == '/api/auth/logout':
+                        if broken != 'cookie-clear': jar.clear()
+                        return 204, b'', {}
+                    elif path == '/api/auth/password-reset-requests': return 202, {}, {}
+                    else: return 404, {}, {}
+                    if label == broken and label != 'ended-refresh': status = 200
+                    reason, detail = ('Unauthorized', 'Authentication failed.') if status == 401 else ('Forbidden', 'Access is denied.')
+                    body = {'type': 'about:blank', 'title': reason, 'status': status,
+                            'detail': detail, 'instance': path.split('?', 1)[0]}
+                    if label == 'instructor' and broken == 'disclosure': body['courses'] = ['protected fixture']
+                    return status, json.dumps(body).encode(), {'Content-Type': 'application/problem+json',
+                        'Cache-Control': 'no-store', 'WWW-Authenticate': 'Bearer'}
                 task.request = request
                 if broken:
                     with self.assertRaises(d.Refused): task.verify_auth_boundaries(catalogue, 'actor')
                     self.assertNotIn('auth_boundaries', task.state['phases'])
                 else:
                     task.verify_auth_boundaries(catalogue, 'actor')
-                    self.assertIn('ended-refresh=401', task.state['phases']['auth_boundaries'])
+                    self.assertIn('ended-refresh-credential=401', task.state['phases']['auth_boundaries'])
+                    self.assertEqual(retained_requests, ['cm_refresh='+'r'*43])
+                    self.assertNotIn('r'*43, json.dumps(task.state))
+
+    def test_real_cookie_jar_replays_only_the_ended_rotated_credential_in_memory(self):
+        task = self.task(); task.state['phases'] = {}; task.save = lambda: None
+        catalogue = {'accounts': [{'key': 'locked', 'email': 'locked@example.test', 'account_status': 'locked'}],
+                     'courses': [{'key': 'hidden', 'publication_status': 'hidden'}]}
+        refreshes = []
+        def exchange(args, **kwargs):
+            raw = kwargs['input']; first, rest = raw.split(b'\r\n', 1)
+            method, target, _ = first.decode().split(' '); path = target.split('?', 1)[0]
+            headers, body = rest.split(b'\r\n\r\n', 1)
+            cookie = None
+            for line in headers.split(b'\r\n'):
+                if line.startswith(b'Cookie: '): cookie = line[8:].decode()
+            extra = {}; status = 200; value = {}
+            if path == '/api/auth/login':
+                if json.loads(body)['email'] == 'locked@example.test': status = 401
+                else:
+                    value = {'accessToken': 'unit-token'}
+                    extra['Set-Cookie'] = 'cm_refresh='+'l'*43+'; Path=/; HttpOnly; SameSite=Strict'
+            elif path.startswith(('/api/admin/', '/api/instructor/')): status = 403
+            elif path == '/api/me/courses': status = 401
+            elif path == '/api/auth/password-reset-requests': status = 202
+            elif path == '/api/auth/refresh':
+                refreshes.append(cookie)
+                if len(refreshes) == 1:
+                    self.assertEqual(cookie, 'cm_refresh='+'l'*43)
+                    value = {'accessToken': 'rotated-unit-token'}
+                    extra['Set-Cookie'] = 'cm_refresh='+'r'*43+'; Path=/; HttpOnly; SameSite=Strict'
+                else:
+                    self.assertEqual(cookie, 'cm_refresh='+'r'*43)
+                    status = 401
+            elif path == '/api/auth/logout':
+                self.assertEqual(cookie, 'cm_refresh='+'r'*43)
+                status = 204; extra['Set-Cookie'] = 'cm_refresh=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'
+            else: status = 404
+            media = 'application/json'
+            if status in (401,403):
+                reason, detail = ('Unauthorized','Authentication failed.') if status == 401 else ('Forbidden','Access is denied.')
+                value = {'type':'about:blank','title':reason,'status':status,'detail':detail,'instance':path}
+                media = 'application/problem+json'; extra['Cache-Control'] = 'no-store'
+                if status == 401: extra['WWW-Authenticate'] = 'Bearer'
+            data = b'' if status == 204 else json.dumps(value).encode()
+            response = ('HTTP/1.1 '+str(status)+' Fixture\r\n'+('Content-Type: '+media+'\r\n' if status != 204 else '')+'Content-Length: '+str(len(data))+'\r\n'+
+                        ''.join(k+': '+v+'\r\n' for k,v in extra.items())+'\r\n').encode()+data
+            return subprocess.CompletedProcess(args,0,response,b'')
+        with patch.object(r.subprocess, 'run', side_effect=exchange):
+            task.verify_auth_boundaries(catalogue, 'actor')
+        self.assertEqual(refreshes, ['cm_refresh='+'l'*43, 'cm_refresh='+'r'*43])
+        self.assertEqual(list(task.refresh_cookie_jar('actor')), [])
+        self.assertNotIn('r'*43, json.dumps(task.state))
+        self.assertNotIn('actor', task.tokens)
+
+    def test_expected_denial_status_cannot_hide_payload_or_wrong_error_contract(self):
+        task = self.task()
+        safe = {'type': 'about:blank', 'title': 'Forbidden', 'status': 403,
+                'detail': 'Access is denied.', 'instance': '/api/instructor/courses'}
+        headers = {'Content-Type': 'application/problem+json', 'Cache-Control': 'no-store'}
+        for body in ({**safe, 'courses': ['private']}, {**safe, 'detail': 'private'},
+                     {'content': ['private']}, {**safe, 'instance': '/different'}):
+            task.request = lambda *args, **kwargs: (403, body, headers)
+            with self.assertRaises(d.Refused) as failure:
+                task.require_safe_denial('GET', '/api/instructor/courses?page=0&size=20', 403, 'actor')
+            self.assertNotIn('private', str(failure.exception))
+        task.request = lambda *args, **kwargs: (403, safe, headers)
+        task.require_safe_denial('GET', '/api/instructor/courses?page=0&size=20', 403, 'actor')
+
 
 
 class LoadingRecovery(unittest.TestCase):
@@ -906,6 +992,52 @@ class LoadingRecovery(unittest.TestCase):
                 task.mutate = lambda *a, **kw: self.fail('Unrelated drift was modified')
                 with self.assertRaises(d.Refused): task.restore_admin_probe(self.catalogue, payload)
 
+    def test_unknown_temporary_admin_restoration_durably_retires_and_quiesces_without_replay(self):
+        for field, temporary, change, restore in (
+                ('role', 'instructor', 'admin/role/instructor', 'admin/role/restore-learner'),
+                ('account_status', 'locked', 'admin/status/lock', 'admin/status/restore-active')):
+            for fault in (None, 'frontend-failure', 'backend-mismatch', 'interruption'):
+                with self.subTest(field=field, fault=fault), tempfile.TemporaryDirectory() as directory:
+                    task, inventory, events = LifecycleRecovery().installation(Path(directory))
+                    task.credentials.update(self.task(Path(directory)).credentials)
+                    payload = d.build_payload(self.catalogue, self.bank, task.credentials['hashes'],
+                                              task.credentials['deadlines'], self.resources)
+                    original = next(row for row in payload['users'] if row['id'] == d.uid('user/learner-046'))
+                    observed = {**original, field: temporary}
+                    task.state['journal'] = {change: {'state': 'done'}, restore: {'state': 'pending'}}
+                    task.save()
+                    task.request = lambda *a, **kw: self.fail('Unknown restoration replayed')
+                    task.psql = lambda sql, **kw: json.dumps(observed) if sql.startswith('SELECT ') else self.fail('Mutating SQL')
+                    original_docker = task.docker
+                    if fault == 'backend-mismatch': inventory['b'*64]['Image'] = 'sha256:unrelated'
+                    def docker(args, **kwargs):
+                        if args[0] == 'stop':
+                            self.assertEqual(r.private_read(Path(directory)/'inventory.json')['status'], 'retiring')
+                            if fault == 'interruption': raise KeyboardInterrupt()
+                            if fault == 'frontend-failure' and args[-1] == 'c'*64: raise d.Refused('Controlled failure')
+                        return original_docker(args, **kwargs)
+                    task.docker = docker
+                    if fault == 'interruption':
+                        with self.assertRaises(KeyboardInterrupt): task.restore_admin_probe(self.catalogue, payload)
+                    else:
+                        with self.assertRaisesRegex(d.Refused, 'installation retired'):
+                            task.restore_admin_probe(self.catalogue, payload)
+                    resumed = r.Provisioner(Path(directory))
+                    self.assertEqual(resumed.state['status'], 'retiring')
+                    self.assertEqual(resumed.state['journal'][restore]['state'], 'pending')
+                    self.assertEqual(observed[field], temporary)
+                    self.assertFalse(any(call[0] == 'rm' for call in events))
+                    self.assertTrue(inventory['d'*64]['State']['Running'])
+                    if fault not in ('backend-mismatch', 'interruption'):
+                        self.assertFalse(inventory['b'*64]['State']['Running'])
+                    elif fault == 'backend-mismatch':
+                        self.assertTrue(inventory['b'*64]['State']['Running'])
+                        self.assertFalse(any(call[0] == 'stop' and call[-1] == 'b'*64 for call in events))
+                    for action in ('provision', 'credential'):
+                        with self.assertRaisesRegex(d.Refused, 'retired'):
+                            r.main([action, '--state-dir', str(Path(directory).resolve())])
+                    with self.assertRaises(d.Refused): resumed.request('GET', '/api/me/courses', 'actor')
+
     def test_pending_restoration_reconciles_exact_original_without_business_replay(self):
         with tempfile.TemporaryDirectory() as directory:
             task = self.task(Path(directory))
@@ -918,6 +1050,7 @@ class LoadingRecovery(unittest.TestCase):
             task.request = lambda *a, **kw: self.fail('Unknown restoration was replayed')
             task.restore_admin_probe(self.catalogue, payload)
             self.assertEqual(task.state['journal']['admin/role/restore-learner']['state'], 'done')
+            self.assertEqual(task.state['status'], 'preparing')
 
     def test_expired_unexecuted_submission_refuses_but_completed_history_is_reusable(self):
         with tempfile.TemporaryDirectory() as directory:

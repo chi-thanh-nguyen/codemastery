@@ -1875,3 +1875,34 @@ source/offline delta review do not establish formal CODEOWNER acceptance, live
 runtime acceptance, educational accuracy, protected integration or deployment.
 Final exact-head automated checks/review and independent delta outcome are
 reported on PR #347; unresolved runtime acceptance remains required regardless.
+
+### SD05 additional automated-review corrections — 4 December 2026
+
+Review `6190960938` at `1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca`
+introduced these bounded follow-up obligations; no educational content was audited.
+
+| Finding | Disposition and evidence |
+| --- | --- |
+| R20 denied-response oracle | FIXED_AND_VERIFIED offline: Auth 401/403 probes match the actual CT18 safe ProblemDetail fields, exact generic detail/path, media type, no-store and Bearer challenge where required. Expected status with extra protected payload, unsafe detail or wrong path fails without printing the response. |
+| R21 ended refresh credential | FIXED_AND_VERIFIED offline: retain the post-rotation cm_refresh value only in RAM, independently assert logout removes the cookie, then present that exact retained value through the owned transport and require safe 401. The real CookieJar/HTTP adapter fixture distinguishes missing credentials from a revoked retained credential; a broken-revocation control fails. No credential is journaled or reported. |
+| R22 Learner browser evidence | FIXED_AND_VERIFIED as a record correction: frontend.learner and adjacent Instructor/Admin workspace rows are partial; historical observations remain and unrecorded activity/cohort/pagination, full editor/insight and role-specific responsive checks are listed. No new browser execution is claimed. |
+| R23 unresolved temporary Admin recovery | FIXED_AND_VERIFIED offline: a positively observed, journal-authorized temporary role/status whose restoration refuses is durably retired before best-effort shutdown of independently owned frontend/backend IDs. Unknown outcomes, database, objects and journal remain; no HTTP/SQL replay or removal. Frontend failure does not skip backend; mismatched IDs are not stopped. Fresh reconstruction refuses provision/credential/API/optional verification; status/cleanup remain. Exact-original pending readback still settles without retirement. Shutdown failure remains explicit. An abrupt killed process can retain its temporary account until a subsequent recovery/cleanup attempt; no watchdog guarantee is claimed. |
+| R24 ID-less creation | DUPLICATE of the documented R04/R16 ownership boundary: pending creation cannot distinguish unsent from applied-with-lost-ID. Retirement/quiescence are available, deletion requires external reconciliation, and no name adoption or automatic create replay is permitted. |
+| R25 initial custody pair | DUPLICATE of the tested credentials-before-inventory manual-reconciliation boundary. The original root is retained, never rotated; daemon-unavailable initialization is a separate corrected case. No atomic two-file initialization or automatic partial-custody repair is claimed. |
+
+Executed follow-up: **57 shared + 27 expanded tests PASS**, all three admissions,
+three additional negative controls, compilation/whitespace checks, protected-input
+byte equivalence and the same six-call fixed-input SQL hash above.
+
+These corrections do not establish live Auth, PostgreSQL/MinIO, browser or recovery
+acceptance. The daemon limitation and TECHNICAL_CLOSURE_BLOCKED verdict above remain.
+Final revision, focused independent rereview and automated checks are reported on
+PR #347; original 1d2b6c8b results remain revision-bound historical evidence.
+
+Hosted `1d2b6c8b` CI completed with 19 successful checks; Chromium and the dependent
+E2E aggregate failed. Chromium recorded 99 passes, four skips and a 15-second
+new-page timeout at `e2e/tests/adaptive-flow.spec.ts:1497` (FE19 modifier-click);
+cleanup succeeded. Those frontend/E2E/application paths are unchanged, and the
+standalone SD05 runtime is not invoked by this workflow. No SD05 causal defect is
+established and no unrelated frontend/test change or old-head rerun was made.
+The corrective follow-up's exact-head results must be assessed separately.
