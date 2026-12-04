@@ -14,7 +14,7 @@ python3 sample-data/expanded-v1/provision.py credential user/learner-001
 
 The first command builds this checkout, creates a private Docker network and loopback-only application/frontend, prepares every synthetic credential automatically, loads both baselines plus the expanded catalogue, uploads real PDFs and creates business activity through existing APIs. It prints the actual local URLs and non-sensitive measurements. No individual passwords, hashes, policy values, deadlines or material uploads are entered manually.
 
-Only the explicit `credential` lookup prints a selected email/password. Use it privately; do not capture its output in logs, screenshots, Issues or PRs. `baseline/admin`, `baseline/instructor`, `baseline/learner` and `baseline/p1`–`baseline/p3` select the unchanged baseline identities in this fresh disposable installation.
+Only the explicit `credential` lookup displays a selected email/password on the controlling terminal. It refuses noninteractive execution and never writes the credential to stdout/stderr or a redirectable log pipe. Use it privately; do not capture its output in logs, screenshots, Issues or PRs. `baseline/admin`, `baseline/instructor`, `baseline/learner` and `baseline/p1`–`baseline/p3` select the unchanged baseline identities in this fresh disposable installation.
 
 ## Inventory
 

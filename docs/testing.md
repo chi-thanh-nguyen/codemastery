@@ -1649,3 +1649,14 @@ renormalized after its pinned checksum or runtime readback. All 241 dataset file
 were scanned against both runs' generated credential roots, passwords and cached
 hashes: no matching sensitive value was found. Total versioned dataset bytes:
 4,481,244 before this verification prose; no production dependency was added.
+
+
+Post-publication findings at initial head `204eb8c`: CodeQL identified redirectable
+credential stdout, and Sonar identified three quadratic list-flattening expressions
+and duplicate wrong-answer branches. Credential lookup now requires `/dev/tty`,
+refuses a missing controlling terminal and emits no secret to stdout/stderr; two
+focused regressions cover refusal and checked-terminal delivery. Flattening uses
+`itertools.chain.from_iterable`; identical branches are consolidated. No rule or
+suppression changed. The resulting 14 offline cases pass. Full runtime cost/count
+evidence above remains at the initial content-identical profile; Docker's ongoing
+unavailability prevents a fresh complete runtime rerun of this small delta.

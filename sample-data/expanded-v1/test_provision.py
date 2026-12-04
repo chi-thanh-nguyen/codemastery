@@ -11,6 +11,7 @@ import subprocess
 import time
 import sys
 import unittest
+from unittest.mock import patch
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -237,6 +238,31 @@ class Custody(unittest.TestCase):
             p.secure_directory(REPO / 'backend' / 'target' / 'custody')
 
 
+class CredentialDisplay(unittest.TestCase):
+    def test_noninteractive_lookup_emits_no_secret(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            with patch.object(p.os, 'open', side_effect=OSError('No controlling terminal')):
+                with self.assertRaises(p.Refused):
+                    p.display_credential('example@example.test', 'unit-test-only')
+        self.assertEqual(output.getvalue(), '')
+
+    def test_checked_terminal_receives_selected_value_without_stdout(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            with patch.object(p.os, 'open', return_value=123), patch.object(p.os, 'isatty', return_value=True), \
+                 patch.object(p.os, 'write', side_effect=lambda fd, data: len(data)) as write, \
+                 patch.object(p.os, 'close') as close:
+                p.display_credential('example@example.test', 'unit-test-only')
+                self.assertEqual(write.call_args.args, (123, b'example@example.test\nunit-test-only\n'))
+                close.assert_called_once_with(123)
+        self.assertEqual(output.getvalue(), '')
+
+
 class AnswerRecovery(unittest.TestCase):
     def test_pending_save_requires_exact_persisted_masks(self):
         expected = [{'questionId': '10000000-0000-5000-8000-000000000001', 'selectedOptions': [True, False]}]
@@ -357,4 +383,4 @@ if __name__ == '__main__':
         sys.argv.remove('--live')
         unittest.main(defaultTest='LiveGuards')
     else:
-        unittest.main(defaultTest=['Inventory', 'Custody', 'AnswerRecovery'])
+        unittest.main(defaultTest=['Inventory', 'Custody', 'AnswerRecovery', 'CredentialDisplay'])
