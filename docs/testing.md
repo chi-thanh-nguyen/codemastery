@@ -1676,7 +1676,7 @@ is not inferred from these results; the PR remains draft.
 | `python3 -B sample-data/manage.py validate --profile interim-v1` | PASS; two ordered seed files, only two baseline accounts; no Docker/custody |
 | Same command with `final-v1` | PASS; five ordered seed files, six baseline accounts |
 | Same command with `expanded-v1` | PASS; five baseline files, 251 resource records / 230 distinct retained files, source-snapshot checksums included |
-| `python3 -B sample-data/tooling/test_manage.py -v` | 16 tests PASS: profile isolation/order, duplicate JSON keys, nonfinite numbers, source-byte tampering, path/symlink refusal, Course-local references, credential reuse, daemon failure/retry and busy capability verifier |
+| `python3 -B sample-data/tooling/test_manage.py -v` | 20 tests PASS: profile isolation/order, duplicate JSON keys, nonfinite numbers, source-byte tampering, path/symlink refusal, Course-local references, credential reuse, daemon failure/retry, busy capability verifier and four captured-byte integrity regressions |
 | `python3 -B sample-data/expanded-v1/test_provision.py -v` | Existing 14 tests PASS through compatibility entrypoint |
 | Incoming/final payload and full load-call equivalence | 242 protected files byte-identical; generated relational JSON 1,925,217 bytes with fixed synthetic test inputs, SHA-256 `43c4fc2ce2d78c84b9f0578cb6a1ea9c37fcb43067c6a82a72a26b7870b3e67f`; all six SQL/input invocations identical, including video rows/quoting |
 | `cd backend && ./mvnw -o -B test -Dtest=MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest` | 51 tests PASS, zero failure/error/skip; initial sandbox attempt could not attach Mockito, same command outside sandbox passed |
@@ -1708,3 +1708,23 @@ Profile editing remains unavailable. SMTP delivery, deadline-reminder live execu
 and real provider video playback remain outside verified local showcase behavior.
 Run the documented live commands once Docker is healthy; do not mark them complete
 from static equivalence or CI. Default CI and infrastructure costs are unchanged.
+
+
+### SD05 Docker/CI recheck and captured-byte integrity
+
+The follow-up inspection confirmed all 21 PR #342 checks SUCCESS at `521eacdb`,
+including all CodeQL analyses/gate and SonarCloud. This is revision-bound CI evidence,
+not a live sample-data qualification. Docker still timed out after 20 seconds;
+`/_ping` and `/version` on the selected local Unix socket independently timed out
+at eight seconds each. No daemon restart or alternate target was attempted.
+
+A post-admission file edit was independently reproduced: the old payload builder
+accepted the edited Lesson without checking its pinned checksum again. The fix
+hashes the exact captured buffer used for each Lesson payload and PDF upload;
+all baseline seed buffers are captured and checked before the first SQL stage.
+There is no reopen between verification and consumption. Twenty shared-tooling
+and fourteen existing offline tests pass, including late seed/Lesson/PDF drift
+refusal and single-read buffer consumption. The same fixed-input full SQL/payload
+comparison remains identical to the incoming implementation. Protected content,
+seed bytes, schemas and business flows are unchanged. Full live qualification
+remains blocked by Docker; the follow-up commit's CI must be assessed separately.

@@ -66,8 +66,20 @@ def resource_rows(manifest):
     return [row for key in ("markdown", "pdfs", "videos", "licenses", "adaptations") for row in manifest.get(key, [])]
 
 
-def build_payload(catalogue, questions, hashes, deadlines):
+def verified_asset(path, expected_sha256):
+    """Hash the captured bytes that the caller will actually persist or upload."""
+    raw = asset(path)
+    if (not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)
+            or digest(raw) != expected_sha256):
+        raise Refused("Resource bytes changed or lack a pinned checksum; refusing this payload.")
+    return raw
+
+
+def build_payload(catalogue, questions, hashes, deadlines, resources=None):
     """Map the audited manifest onto existing physical columns, without derived outcomes."""
+    if resources is None:
+        resources = resource_rows(read_json(HERE / "resources.json"))
+    content_hashes = {row["path"]: row["sha256"] for row in resources if row.get("path")}
     tables = {name: [] for name in ("users", "courses", "chapters", "lessons", "learning_materials",
                                     "skills", "skill_prerequisites", "lesson_skills", "questions", "quizzes",
                                     "quiz_questions", "assignments")}
@@ -85,7 +97,7 @@ def build_payload(catalogue, questions, hashes, deadlines):
             tables["chapters"].append({"id": uid(chapter["key"]), "course_id": course_id,
                                        "title": chapter["title"], "position": chapter_position})
             for lesson_position, lesson in enumerate(chapter["lessons"], 1):
-                markdown = asset(lesson["content_path"]).decode("utf-8")
+                markdown = verified_asset(lesson["content_path"], content_hashes.get(lesson["content_path"])).decode("utf-8")
                 published = lesson.get("publication_status", course["publication_status"])
                 tables["lessons"].append({"id": uid(lesson["key"]), "chapter_id": uid(chapter["key"]),
                                           "title": lesson["title"], "position": lesson_position,
@@ -343,7 +355,10 @@ def load_profile(name: str):
         if name != "expanded-v1" and (not isinstance(counts, dict) or set(counts) != tables
                 or any(type(value) is not int or value < 0 for value in counts.values())):
             raise Refused("Baseline readback inventory is invalid.")
+        seed_hashes = {row["path"]: row["sha256"] for row in registry["baselineFiles"]
+                       if row["path"] in seeds}
         return {"id": name, "composition": expected_chain, "seeds": seeds, "accounts": accounts,
+                "seed_sha256": seed_hashes,
                 "counts": profiles[name]["counts"]}
     except Refused:
         raise
