@@ -3642,3 +3642,49 @@ retrieval only to a verified interactive controlling terminal (`/dev/tty`).
 Redirected stdout/stderr never receive passwords; a missing terminal fails closed.
 This corrects CodeQL's confirmed stdout-exposure finding without a suppression or
 security-gate change. Ordinary provisioning remains noninteractive.
+
+
+### CT15 SD05 dataset management modernization — 4 December 2026
+
+Revision `CT15-SD05-MANAGEMENT-2026-12-04-r1`,
+`LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`. The Project Leader's instruction
+“Evidence-Driven Dataset Architecture Modernization, Storage Rationalization &
+Unified Provisioning” authorizes bounded dataset decisions, structural amendments,
+implementation and commit/push directly in existing PR #342. It supersedes only
+the earlier tooling location and uncovered-tooling disposition above; baseline
+bytes, identities, evaluation oracles, stronger security controls, content scope,
+independent acceptance and the absolute non-merge boundary remain effective.
+
+Selected boundary: repository-local authored datasets and checksum-pinned offline
+resources; explicit composition `interim-v1` → `final-v1` → `expanded-v1`;
+shared private disposable provisioning with independently selectable profiles.
+Retain all five seed SQL files and all educational resources at their current
+paths, byte-for-byte. Generate transport payloads, credentials and runtime outcomes
+only when needed; no external artifact publication, new infrastructure or dependency.
+[Architecture and research](../../sample-data/ARCHITECTURE.md) owns the rationale.
+
+Before dependent changes, authorize this exact new inventory:
+`sample-data/manage.py`, `sample-data/profiles.json`, `sample-data/ARCHITECTURE.md`,
+`sample-data/tooling/dataset.py`, `sample-data/tooling/runtime.py`,
+`sample-data/tooling/test_manage.py`. Relocate the existing `Credentials.java` to
+`sample-data/tooling/Credentials.java`; keep the old expanded Python command as a
+compatibility entrypoint, with one implementation of runtime behavior. Existing
+expanded manifests, SQL loader, verifier, tests, notices and guides retain their
+responsibilities; relevant existing docs and `.github/CODEOWNERS` may be amended.
+No protected baseline inventory or production code is relocated or converted.
+
+The shared runner selects only the profile's approved accounts and ordered SQL;
+Final adds its protected L01 PDF, while only Expanded drives showcase activity.
+Custody binds checkout, operator, daemon, resources and selected profile. Existing
+SD05 custody with no profile field means `expanded-v1`; profile switching on the
+same custody is refused. The original expanded default state path remains valid.
+Initial daemon failure must not leave an unmatched credential file. Validate
+profile/content before creating custody or contacting Docker. No change to
+cluster-bound attestation, guard-before-lock/write, BCrypt or unknown-mutation rules.
+
+Extend CODEOWNERS by responsibility, retaining every existing rule: shared tooling
+and profile orchestration receive the existing Auth, Course, Assessment, Adaptive,
+Infrastructure and Leader reviewers; expanded content definitions retain relevant
+Course/Assessment/Adaptive owners. This assigns review routing, not approval and
+not an exception to latest-push or self-approval restrictions. SD01–SD04 Issue
+history and QA13/CT36 acceptance remain independent; keep #341 and #342 open.

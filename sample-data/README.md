@@ -37,6 +37,56 @@ and the
 Automated verification is described in
 [docs/testing.md](../docs/testing.md#sd01sd02-seed-verification--30-october-2026).
 
+
+## Unified local management
+
+The shared entrypoint manages the preserved SD01–SD04 baseline and SD05 showcase
+under [CT15-SD05-MANAGEMENT-2026-12-04-r1](../docs/decisions/verification-and-evaluation.md#ct15-sd05-dataset-management-modernization--4-december-2026).
+[Architecture](ARCHITECTURE.md) explains storage, provenance, lifecycle and research.
+The advanced manual procedures below remain valid for their explicitly attested
+disposable targets; normal fresh local preparation needs no individual passwords,
+manual hashes, PDF uploads or repeated Course setup.
+
+From the repository root (Python 3.9+, Java 25, local Unix-socket Docker and the
+checked-in Maven Wrapper; initial builds need normal package/image access):
+
+```bash
+python3 sample-data/manage.py list
+python3 sample-data/manage.py validate --profile interim-v1
+python3 sample-data/manage.py validate --profile final-v1
+python3 sample-data/manage.py validate --profile expanded-v1
+# Complete showcase; default profile is expanded-v1:
+python3 sample-data/manage.py provision --profile expanded-v1
+python3 sample-data/manage.py status --profile expanded-v1
+python3 sample-data/manage.py credential user/learner-001 --profile expanded-v1
+python3 sample-data/manage.py cleanup --profile expanded-v1
+```
+
+Replace the profile with `interim-v1` or `final-v1` for an independently usable
+academic installation; their account keys are `baseline/instructor`,
+`baseline/learner`, plus `baseline/admin` and `baseline/p1`–`baseline/p3` for Final.
+Final loads the original assessment/profile definitions and protected L01 slides;
+its approved P1–P3 learning scripts remain separate, without prefilled scores.
+Only Expanded creates the full additional showcase activity.
+
+`list`/`validate` need no Docker, credentials or custody. Default private state is
+outside the checkout: sibling `codemastery-interim-v1-state`,
+`codemastery-final-v1-state` or the preserved `sd05-expanded-v1-state`.
+An optional `--state-dir PATH` must be used consistently for the same run. Never
+switch a custody's profile, delete its private files to force a retry, or adopt an
+existing/shared target. Exact reruns reuse the original credential salts/hashes
+and deadlines. Failed/unknown mutations retain the journal and fail closed.
+`status` reports recorded phases; it does not claim live health or independent
+acceptance. Cleanup verifies ownership and quiescence and retains private custody
+and reusable build images; a retired run needs a new custody for another fresh load.
+
+Explicit account lookup emits only to the controlling private terminal, never
+stdout/stderr. Provisioning is noninteractive; no target URL or password prompt is
+accepted. The old `expanded-v1/provision.py` commands delegate to the same runtime.
+See [current verification limits](../docs/testing.md#sd05-dataset-management-modernization--4-december-2026):
+new profile workflows are implemented and offline-verified; Docker-dependent
+end-to-end qualification is still required before declaring them runtime accepted.
+
 ## Contents
 
 | Path | Content | Status |

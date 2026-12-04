@@ -160,6 +160,18 @@
 /sample-data/seed/04-questions-quizzes-assignments.sql                                               @minhtan29042006 @chi-thanh-nguyen
 /sample-data/seed/05-learner-profiles.sql                                                            @thanhtran0311 @chi-thanh-nguyen
 
+# Shared dataset management: existing module owners coordinate review; no approval implied.
+/sample-data/manage.py                                                                              @duyduyit @TamiaoNguyen @minhtan29042006 @thanhtran0311 @tihh647-ui @chi-thanh-nguyen
+/sample-data/profiles.json                                                                          @duyduyit @TamiaoNguyen @minhtan29042006 @thanhtran0311 @tihh647-ui @chi-thanh-nguyen
+/sample-data/ARCHITECTURE.md                                                                        @chi-thanh-nguyen
+/sample-data/tooling/                                                                               @duyduyit @TamiaoNguyen @minhtan29042006 @thanhtran0311 @tihh647-ui @chi-thanh-nguyen
+/sample-data/tooling/Credentials.java                                                               @duyduyit @chi-thanh-nguyen
+/sample-data/expanded-v1/                                                                           @duyduyit @TamiaoNguyen @minhtan29042006 @thanhtran0311 @tihh647-ui @chi-thanh-nguyen
+/sample-data/expanded-v1/catalogue.json                                                             @TamiaoNguyen @thanhtran0311 @chi-thanh-nguyen
+/sample-data/expanded-v1/questions.json                                                             @minhtan29042006 @chi-thanh-nguyen
+/sample-data/expanded-v1/resources.json                                                             @TamiaoNguyen @chi-thanh-nguyen
+/sample-data/expanded-v1/NOTICE.md                                                                  @TamiaoNguyen @chi-thanh-nguyen
+
 # -----------------------------------------------------------------------------
 # Documentation
 # -----------------------------------------------------------------------------

@@ -1937,3 +1937,16 @@ credential helper, verifier and guide enumerated in that decision. Imported
 resources and retained notices live in `sample-data/materials/expanded-v1/`, with
 exact paths and hashes in `resources.json`. These are explicit opt-in sample-data
 additions; existing seeds, production structure and default CI remain unchanged.
+
+
+## Unified sample-data management inventory — 4 December 2026
+
+`CT15-SD05-MANAGEMENT-2026-12-04-r1` authorizes `sample-data/manage.py` as the
+shared operator entrypoint, `profiles.json` for composition and baseline checksums,
+and `ARCHITECTURE.md` for lifecycle/storage/research decisions. Under `tooling/`,
+`dataset.py` owns pure admission/payload construction, `runtime.py` owns guarded
+private lifecycle/API orchestration, `Credentials.java` reuses application BCrypt,
+and `test_manage.py` owns focused profile and failure regressions. The original
+`expanded-v1/provision.py` remains a compatibility entrypoint. All baseline seeds,
+materials, expanded content definitions, SQL loader and scenario verifier stay at
+their approved paths; no production or evaluation artifact is reorganized.

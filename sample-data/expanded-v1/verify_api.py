@@ -12,7 +12,10 @@ OWNER='user/instructor-06'; LEARNER='user/learner-049'; OTHER='user/instructor-0
 
 class Probe:
  def __init__(self,state):
-  self.p=module.Provisioner(module.secure_directory(state));self.p.verify_targets()
+  self.p=module.Provisioner(module.secure_directory(state))
+  if self.p.state is None or self.p.state.get('status')!='ready':
+   raise module.Refused('Provision a ready owned expanded-v1 stack before capability verification.')
+  self.p.verify_targets()
   self.path=state/'api-capability-journal.json'
   self.report=module.private_read(self.path) or {'schema':1,'run':self.p.state['run'],'status':'IN_PROGRESS','operations':{},'observations':[],'extras':{},'limits':[]}
   if self.report['run']!=self.p.state['run']:raise module.Refused('Probe journal belongs to another disposable run.')
@@ -271,29 +274,30 @@ def moderation(probe,course,lessons):
 if __name__=='__main__':
  parser=argparse.ArgumentParser();parser.add_argument('--state',type=Path,required=True);parser.add_argument('--execute',action='store_true');args=parser.parse_args()
  if not args.execute:raise SystemExit('Prepared only. Explicit --execute is required after fresh readiness.')
- probe=None
- try:
-  probe=Probe(args.state);cat=module.read_json(REPO/'sample-data/expanded-v1/catalogue.json');bank={q['key']:q for q in module.read_json(REPO/'sample-data/expanded-v1/questions.json')['questions']}
-  completed=probe.report.setdefault('completed_phases',[])
-  if 'lab' not in completed:
-   lab(probe,cat);completed.append('lab');probe.save()
-  probe.p.verify_targets()
-  if 'mastery' not in completed:
-   course,lessons=mastery(probe,cat,bank);completed.append('mastery');probe.save()
-  else:
-   course=next(c for c in cat['courses'] if c['key']=='course/cpp-fundamentals');lessons=[l for ch in course['chapters'] for l in ch['lessons']]
-  probe.p.verify_targets()
-  if 'content_publication' not in completed:
-   content_publication(probe,course,lessons);completed.append('content_publication');probe.save()
-  if 'moderation' not in completed:
-   moderation(probe,course,lessons);completed.append('moderation');probe.save()
-  probe.report['limits']=['Deadline reminder live execution NOT_RUN: owned profile deliberately disables its scheduler.','SMTP delivery and Profile editing are not falsely claimed.','Browser verification is a separate parent pass.','The lab and timed-expiry boundary Quiz are extra API-created entities excluded from versioned catalogue/meaningful-assessment floors.']
-  probe.report['status']='PASS';probe.save()
-  module.private_write(args.state/'api-capability-evidence.json',probe.report)
-  print(json.dumps({'status':'PASS','checks':len(probe.report['observations']),'extras':probe.report['extras'],'journal':str(probe.path)},ensure_ascii=False))
- except Exception as error:
-  if probe:
-   probe.report['status']='FAILED_OR_INCOMPLETE';probe.report['failure_type']=type(error).__name__;probe.save()
+ with module.exclusive(module.secure_directory(args.state)):
+  probe=None
+  try:
+   probe=Probe(args.state);cat=module.read_json(REPO/'sample-data/expanded-v1/catalogue.json');bank={q['key']:q for q in module.read_json(REPO/'sample-data/expanded-v1/questions.json')['questions']}
+   completed=probe.report.setdefault('completed_phases',[])
+   if 'lab' not in completed:
+    lab(probe,cat);completed.append('lab');probe.save()
+   probe.p.verify_targets()
+   if 'mastery' not in completed:
+    course,lessons=mastery(probe,cat,bank);completed.append('mastery');probe.save()
+   else:
+    course=next(c for c in cat['courses'] if c['key']=='course/cpp-fundamentals');lessons=[l for ch in course['chapters'] for l in ch['lessons']]
+   probe.p.verify_targets()
+   if 'content_publication' not in completed:
+    content_publication(probe,course,lessons);completed.append('content_publication');probe.save()
+   if 'moderation' not in completed:
+    moderation(probe,course,lessons);completed.append('moderation');probe.save()
+   probe.report['limits']=['Deadline reminder live execution NOT_RUN: owned profile deliberately disables its scheduler.','SMTP delivery and Profile editing are not falsely claimed.','Browser verification is a separate parent pass.','The lab and timed-expiry boundary Quiz are extra API-created entities excluded from versioned catalogue/meaningful-assessment floors.']
+   probe.report['status']='PASS';probe.save()
    module.private_write(args.state/'api-capability-evidence.json',probe.report)
-  print('API verification stopped safely: '+(str(error) if isinstance(error,module.Refused) else type(error).__name__),file=sys.stderr)
-  raise SystemExit(1)
+   print(json.dumps({'status':'PASS','checks':len(probe.report['observations']),'extras':probe.report['extras'],'journal':str(probe.path)},ensure_ascii=False))
+  except Exception as error:
+   if probe:
+    probe.report['status']='FAILED_OR_INCOMPLETE';probe.report['failure_type']=type(error).__name__;probe.save()
+    module.private_write(args.state/'api-capability-evidence.json',probe.report)
+   print('API verification stopped safely: '+(str(error) if isinstance(error,module.Refused) else type(error).__name__),file=sys.stderr)
+   raise SystemExit(1)
