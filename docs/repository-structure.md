@@ -1927,3 +1927,13 @@ Existing route, AuthProvider and presentation suites retain shared integration
 coverage. The existing `user-management/api/adminUserApi.ts` owns
 `searchAdminUsers` for both Users and Actor selection, alongside FE20's role/status
 mutations; FE23 adds no user mutations or new dependencies.
+
+
+## SD05 opt-in expanded dataset inventory — 4 December 2026
+
+Under [CT15-SD05-2026-12-04-r1](decisions/verification-and-evaluation.md#ct15-sd05-expanded-catalogue-and-local-provisioning--4-december-2026),
+`sample-data/expanded-v1/` contains the bounded dataset manifests, loader, local
+credential helper, verifier and guide enumerated in that decision. Imported
+resources and retained notices live in `sample-data/materials/expanded-v1/`, with
+exact paths and hashes in `resources.json`. These are explicit opt-in sample-data
+additions; existing seeds, production structure and default CI remain unchanged.

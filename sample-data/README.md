@@ -3,8 +3,8 @@
 Synthetic English seed data for local development and disposable test databases.
 
 **Purpose and scope.** The dataset supports demonstration and verification of the
-implemented Learner slice and of the adaptive Course. It has two versions, chosen
-when you load it:
+implemented Learner slice and of the adaptive Course. It has two reproducible baseline versions, chosen
+when you load them:
 
 - **`interim-v1`** (ADR002 CT15.I-data): SD01 Instructor and Learner, SD02 Courses,
   Chapters, Lessons and text materials. Loading it is unchanged.
@@ -15,6 +15,11 @@ when you load it:
   published Quizzes, 280 ordered memberships and two published Assignments (SD04).
   The L01 PDF is uploaded
   through the application afterwards ([Step 6](#step-6--provision-the-l01-slides-final-v1)).
+
+- **`expanded-v1`** ([SD05 guide](expanded-v1/README.md)): separately opt-in curated
+  multi-language catalogue and automated local showcase provisioning. Existing
+  baseline files and CT36 oracles are preserved. Imported resources retain their
+  recorded licenses; see [third-party notices](expanded-v1/NOTICE.md).
 
 The complete content and its boundaries are listed under
 [Final dataset `final-v1`](#final-dataset-final-v1).

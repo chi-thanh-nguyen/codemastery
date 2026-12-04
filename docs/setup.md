@@ -804,3 +804,12 @@ FE10 independent incoming review and author remediation. See the [complete origi
 <a id="targeted-coderabbit-delta-remediation--30-november-2026"></a>
 
 FE10 targeted CodeRabbit delta remediation. See the [complete original record](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/setup.md#targeted-coderabbit-delta-remediation--30-november-2026).
+
+
+## SD05 opt-in local showcase
+
+The [expanded-v1 guide](../sample-data/expanded-v1/README.md) documents the isolated
+local showcase entrypoint, generated credentials and ownership-aware cleanup. It
+creates its own disposable stack; it never seeds the normal Compose database or a
+shared target. Existing interim-v1/final-v1 procedures remain in the sample-data
+guide. Imported resources retain separate licenses and notices.

@@ -1,0 +1,1399 @@
+#!/usr/bin/env python3
+"""Opt-in expanded-v1 provisioning. No production target or external API override exists."""
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import datetime as dt
+import fcntl
+import hashlib
+import hmac
+import http.cookiejar
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import stat
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+DEFAULT_STATE = REPO.parent / "sd05-expanded-v1-state"
+SCHEMA = "codemastery-expanded-v1/1"
+BASELINES = {"instructor": ("instructor@example.test", "interim-v1"),
+             "learner": ("learner@example.test", "interim-v1"),
+             **{key: (key + "@example.test", "final-v1") for key in ("admin", "p1", "p2", "p3")}}
+SCHEDULERS = {"APP_QUIZ_AUTO_SUBMIT_ENABLED": "true", "APP_QUIZ_AUTO_SUBMIT_DELAY_MS": "1000",
+              "APP_QUIZ_AUTO_SUBMIT_BATCH_SIZE": "20", "APP_DEADLINE_REMINDER_ENABLED": "false",
+              "APP_DEADLINE_REMINDER_DELAY_MS": "1000", "APP_DEADLINE_REMINDER_LEAD_MINUTES": "90",
+              "APP_DEADLINE_REMINDER_BATCH_SIZE": "20"}
+
+
+class Refused(Exception):
+    """Deliberate fail-closed refusal; text must contain no secret or response body."""
+
+
+def uid(key: str, dataset: str = "expanded-v1") -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "https://codemastery.test/" + dataset + "/" + key))
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def secure_directory(path: Path) -> Path:
+    """Custody never follows a symlink, including a symlink in its parent chain."""
+    path = Path(os.path.abspath(path))
+    if path == REPO or REPO in path.parents:
+        raise Refused("Credential custody must be outside the tracked checkout.")
+    for ancestor in [*reversed(path.parents), path]:
+        if ancestor.is_symlink():
+            raise Refused("A custody path component is a symlink.")
+    if not path.exists():
+        if not path.parent.is_dir():
+            raise Refused("The custody parent directory must already exist.")
+        path.mkdir(mode=0o700)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise Refused("Custody must be an operator-owned directory with mode 0700.")
+    return path
+
+
+def private_read(path: Path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Refused("Private state cannot be opened without following links.") from None
+    with os.fdopen(fd, "r", encoding="utf-8") as source:
+        info = os.fstat(source.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 8 * 1024 * 1024):
+            raise Refused("Private state must be a bounded owner-only single-link ordinary file.")
+        try:
+            return json.load(source)
+        except (ValueError, UnicodeError):
+            raise Refused("Private state is malformed; it has been preserved.") from None
+
+
+def private_write(path: Path, value):
+    if path.exists() or path.is_symlink():
+        private_read(path)
+    temporary = path.with_name("." + path.name + "." + secrets.token_hex(8))
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            json.dump(value, target, ensure_ascii=False, separators=(",", ":"))
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+@contextlib.contextmanager
+def exclusive(path: Path):
+    fd = os.open(path / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise Refused("Unsafe custody lock.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refused("Another SD05 operation owns this custody directory.") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def command(args, *, env=None, data=None, timeout=120, cwd=REPO, label="Local command"):
+    try:
+        result = subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, cwd=cwd, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Refused(label + " did not settle successfully; state is preserved.") from None
+    if result.returncode:
+        raise Refused(label + " failed (exit " + str(result.returncode) + "); sensitive diagnostics withheld.")
+    return result.stdout.decode("utf-8", errors="strict").strip()
+
+
+def password(root: str, key: str) -> str:
+    raw = hmac.new(base64.b64decode(root, validate=True), key.encode("utf-8"), hashlib.sha256).digest()
+    return "SD05-" + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") + "!"
+
+
+def asset(path: str) -> bytes:
+    candidate = REPO / path
+    if not candidate.resolve().is_relative_to(REPO / "sample-data"):
+        raise Refused("Resource escapes sample-data.")
+    if any(component.is_symlink() for component in [candidate, *candidate.parents] if component != REPO.parent):
+        raise Refused("A resource path follows a symlink.")
+    return candidate.read_bytes()
+
+
+def resource_rows(manifest):
+    if isinstance(manifest, list):
+        return manifest
+    if isinstance(manifest.get("resources"), list):
+        return manifest["resources"]
+    return [row for key in ("markdown", "pdfs", "videos", "licenses", "adaptations") for row in manifest.get(key, [])]
+
+
+def build_payload(catalogue, questions, hashes, deadlines):
+    """Map the audited manifest onto existing physical columns, without derived outcomes."""
+    tables = {name: [] for name in ("users", "courses", "chapters", "lessons", "learning_materials",
+                                    "skills", "skill_prerequisites", "lesson_skills", "questions", "quizzes",
+                                    "quiz_questions", "assignments")}
+    for account in catalogue["accounts"]:
+        tables["users"].append({"id": uid(account["key"]), "email": account["email"],
+                                "display_name": account["display_name"], "role": account["role"],
+                                "account_status": account["account_status"], "password_hash": hashes[account["key"]]})
+    for course in catalogue["courses"]:
+        course_id = uid(course["key"])
+        tables["courses"].append({"id": course_id, "instructor_id": uid(course["instructor"]),
+                                  **{key: course.get(key) for key in ("title", "description", "prerequisite_description",
+                                                                    "publication_status", "adaptive_enabled")},
+                                  "adaptive_settings": catalogue["policy"] if course["publication_status"] == "published" else None})
+        for chapter_position, chapter in enumerate(course["chapters"], 1):
+            tables["chapters"].append({"id": uid(chapter["key"]), "course_id": course_id,
+                                       "title": chapter["title"], "position": chapter_position})
+            for lesson_position, lesson in enumerate(chapter["lessons"], 1):
+                markdown = asset(lesson["content_path"]).decode("utf-8")
+                published = lesson.get("publication_status", course["publication_status"])
+                tables["lessons"].append({"id": uid(lesson["key"]), "chapter_id": uid(chapter["key"]),
+                                          "title": lesson["title"], "position": lesson_position,
+                                          "content_markdown": markdown, "publication_status": published})
+                tables["learning_materials"].append({"id": uid(lesson["key"] + "/material/text"),
+                    "lesson_id": uid(lesson["key"]), "title": lesson["title"] + " — reading",
+                    "material_type": "text", "publication_status": published, "text_content": markdown,
+                    "object_key": None, "original_filename": None, "external_video_url": None})
+                for skill in lesson.get("skills", []):
+                    tables["lesson_skills"].append({"id": uid(lesson["key"] + "/mapping/" + skill),
+                                                     "lesson_id": uid(lesson["key"]), "skill_id": uid(skill)})
+        for skill in course["skills"]:
+            tables["skills"].append({"id": uid(skill["key"]), "course_id": course_id,
+                                     "name": skill["name"], "description": skill.get("description")})
+            for prerequisite in skill.get("prerequisites", []):
+                tables["skill_prerequisites"].append({"id": uid(skill["key"] + "/prerequisite/" + prerequisite),
+                    "course_id": course_id, "skill_id": uid(skill["key"]), "prerequisite_skill_id": uid(prerequisite)})
+        for quiz in course["quizzes"]:
+            tables["quizzes"].append({"id": uid(quiz["key"]), "course_id": course_id,
+                **{key: quiz[key] for key in ("title", "kind", "time_limit_seconds", "publication_status")}})
+            for position, question in enumerate(quiz["questions"], 1):
+                tables["quiz_questions"].append({"id": uid(quiz["key"] + "/member/" + str(position)),
+                    "quiz_id": uid(quiz["key"]), "question_id": uid(question), "position": position})
+        for assignment in course["assignments"]:
+            tables["assignments"].append({"id": uid(assignment["key"]), "course_id": course_id,
+                "lesson_id": uid(assignment["lesson"]) if assignment.get("lesson") else None,
+                **{key: assignment[key] for key in ("title", "instructions", "publication_status")},
+                "deadline_at": deadlines[assignment["key"]]})
+    for question in questions["questions"]:
+        tables["questions"].append({"id": uid(question["key"]), "skill_id": uid(question["skill"]),
+            **{key: question[key] for key in ("prompt", "kind", "difficulty", "options", "correct_options")}})
+    return tables
+
+
+def answers_match_readback(observed, expected_answers):
+    """Settle a pending save only from the exact intended membership and answer masks."""
+    if not isinstance(observed, dict) or not isinstance(observed.get("questions"), list):
+        return False
+
+    def indexed(rows):
+        if not isinstance(rows, list) or not rows:
+            return None
+        values = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            key, mask = row.get("questionId"), row.get("selectedOptions")
+            if (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", key)
+                    or key in values or not isinstance(mask, list) or len(mask) < 2
+                    or any(type(value) is not bool for value in mask)):
+                return None
+            values[key] = mask
+        return values
+
+    expected, actual = indexed(expected_answers), indexed(observed["questions"])
+    return expected is not None and actual is not None and expected == actual
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class Provisioner:
+    def __init__(self, state_dir: Path):
+        self.path = state_dir
+        self.state = private_read(state_dir / "inventory.json")
+        self.credentials = private_read(state_dir / "credentials.json")
+        if (self.state is None) != (self.credentials is None):
+            raise Refused("Incomplete custody; retain it and reconcile manually.")
+        if self.state is not None and (self.state.get("schema") != SCHEMA or self.state.get("owner") != os.getuid()
+                                       or self.state.get("checkout") != str(REPO)):
+            raise Refused("Custody schema, operator or checkout does not match.")
+        self.tokens = {}
+        self.clients = {}
+
+    def client(self, actor):
+        # Separate browser-like cookie sessions: a login with another actor's refresh
+        # cookie would revoke that actor's session under ADR014 login replacement.
+        if actor not in self.clients:
+            self.clients[actor] = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
+                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        return self.clients[actor]
+
+    def save(self):
+        private_write(self.path / "inventory.json", self.state)
+
+    def save_credentials(self):
+        private_write(self.path / "credentials.json", self.credentials)
+
+    def docker_env(self, extra=None):
+        environment = dict(os.environ)
+        for key in list(environment):
+            if key.startswith(("DOCKER_", "PG", "CODEMASTERY_SEED_")):
+                environment.pop(key)
+        environment["DOCKER_HOST"] = self.state["docker_endpoint"]
+        environment.update(extra or {})
+        return environment
+
+    def docker(self, args, *, extra=None, data=None, timeout=120, label="Docker operation"):
+        return command(["docker", *args], env=self.docker_env(extra), data=data, timeout=timeout, label=label)
+
+    def identify_daemon(self):
+        if self.state is None:
+            endpoint = command(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                               label="Local Docker context inspection")
+            if not endpoint.startswith("unix://"):
+                raise Refused("SD05 accepts only a local Unix-socket Docker daemon.")
+            self.state = {"schema": SCHEMA, "owner": os.getuid(), "checkout": str(REPO),
+                "run": "cm-sd05-" + uuid.uuid4().hex[:20], "docker_endpoint": endpoint,
+                "resources": {}, "journal": {}, "phases": {}, "status": "preparing"}
+            self.credentials = {"root": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
+                                "hashes": {}, "deadlines": {}}
+            self.save_credentials()
+            self.state["daemon_id"] = self.docker(["info", "--format", "{{.ID}}"])
+            self.save()
+        actual = self.docker(["info", "--format", "{{.ID}}"])
+        if not actual or actual != self.state["daemon_id"]:
+            raise Refused("Docker daemon identity changed; all resources are preserved.")
+
+    def labels(self, role):
+        return ["--label", "com.codemastery.sd05.run=" + self.state["run"],
+                "--label", "com.codemastery.sd05.owner=" + str(os.getuid()),
+                "--label", "com.codemastery.sd05.role=" + role]
+
+    def owned(self, role, *, running=False):
+        record = self.state["resources"].get(role)
+        if not record or not record.get("id"):
+            raise Refused("Unsettled creation intention for " + role + "; no automatic adoption or replay.")
+        kind = record["kind"]
+        result = json.loads(self.docker(["inspect", "--type", kind, record["id"]]))
+        if len(result) != 1 or result[0]["Id"] != record["id"]:
+            raise Refused("Resource identity mismatch for " + role + ".")
+        item = result[0]
+        labels = item.get("Config", {}).get("Labels", {}) if kind == "container" else item.get("Labels", {})
+        if labels.get("com.codemastery.sd05.run") != self.state["run"] or labels.get("com.codemastery.sd05.owner") != str(os.getuid()):
+            raise Refused("Resource ownership mismatch for " + role + ".")
+        if kind == "container":
+            if item["Image"] != record["image"]:
+                raise Refused("Resource image mismatch for " + role + ".")
+            if running and not item["State"]["Running"]:
+                raise Refused("Owned service is stopped: " + role + ".")
+            if role != "initializer":
+                network = self.state["resources"]["network"]["id"]
+                connected = network in [entry["NetworkID"] for entry in item["NetworkSettings"]["Networks"].values()]
+                # Docker records NetworkMode at create, but fills NetworkID only on start.
+                # Admit the pre-start state solely with its exact recorded network ID;
+                # a running/exited container must retain the actual network attachment.
+                created_on_owned_network = (item["State"]["Status"] == "created"
+                    and item.get("HostConfig", {}).get("NetworkMode") == network)
+                if not connected and not created_on_owned_network:
+                    raise Refused("Resource left the owned network: " + role + ".")
+        return item
+
+    def create_network(self):
+        if "network" in self.state["resources"]:
+            return self.owned("network")["Id"]
+        self.state["resources"]["network"] = {"kind": "network", "state": "pending"}
+        self.save()
+        identity = self.docker(["network", "create", *self.labels("network"), self.state["run"]])
+        if not re.fullmatch(r"[0-9a-f]{64}", identity):
+            raise Refused("Network creation outcome is unknown.")
+        self.state["resources"]["network"].update(id=identity, state="created")
+        self.save()
+        return identity
+
+    def image(self, component, build_args=()):
+        key = "image_" + component
+        if key in self.state:
+            return self.state[key]
+        print("[sd05] Building " + component + " from this checkout; no target data are used.", flush=True)
+        identity_file = self.path / (component + ".iid")
+        if identity_file.exists():
+            # An image file is a non-secret build artifact, never an instruction or cleanup target.
+            identity_file.unlink()
+        context = REPO / ("infrastructure/postgres" if component == "postgres" else component)
+        self.docker(["build", "--iidfile", str(identity_file), *build_args, str(context)],
+                    timeout=1800, label=component + " image build")
+        identity = identity_file.read_text().strip()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", identity):
+            raise Refused("Build did not record a valid immutable image.")
+        self.state[key] = identity
+        self.save()
+        print("[sd05] " + component + " image ready.", flush=True)
+        return identity
+
+    def create_container(self, role, image, options=(), *, extra=None, tail=()):
+        if role not in self.state["resources"]:
+            # Resolve digest-pinned remote image to its immutable local config identity before creation.
+            if not image.startswith("sha256:"):
+                self.docker(["pull", image], timeout=600, label="Pinned storage image retrieval")
+                image = self.docker(["image", "inspect", "--format", "{{.Id}}", image])
+            self.state["resources"][role] = {"kind": "container", "state": "pending", "image": image}
+            self.save()
+            identity = self.docker(["create", "--name", self.state["run"] + "-" + role,
+                *self.labels(role), "--network", self.state["resources"]["network"]["id"],
+                *options, image, *tail], extra=extra, label=role + " container creation")
+            if not re.fullmatch(r"[0-9a-f]{64}", identity):
+                raise Refused("Container creation outcome is unknown: " + role)
+            self.state["resources"][role].update(id=identity, state="created")
+            self.save()
+        item = self.owned(role)
+        # All mounts must be Docker-created anonymous volumes associated with this recorded container.
+        if any(mount["Type"] != "volume" or not re.fullmatch(r"[0-9a-f]{64}", mount.get("Name", ""))
+               for mount in item.get("Mounts", [])):
+            raise Refused("Unexpected mount on owned container; preserve and reconcile: " + role)
+        self.state["resources"][role]["volumes"] = [mount["Name"] for mount in item.get("Mounts", [])]
+        self.save()
+        if not item["State"]["Running"] and not (role == "initializer" and item["State"]["Status"] == "exited"):
+            self.docker(["start", item["Id"]], label=role + " start")
+        return self.owned(role)
+
+    def service_secrets(self):
+        root = self.credentials["root"]
+        return {"POSTGRES_DB": "codemastery_sd05", "POSTGRES_USER": "codemastery_sd05",
+            "POSTGRES_PASSWORD": password(root, "service/postgres"),
+            "DB_NAME": "codemastery_sd05", "DB_USER": "codemastery_sd05",
+            "DB_PASSWORD": password(root, "service/postgres"),
+            "JWT_SECRET": hmac.new(base64.b64decode(root), b"service/jwt", hashlib.sha256).hexdigest(),
+            "MINIO_ROOT_USER": "sd05root" + self.state["run"][-12:],
+            "MINIO_ROOT_PASSWORD": password(root, "service/minio-root"),
+            "STORAGE_ACCESS_KEY": "sd05app" + self.state["run"][-12:],
+            "STORAGE_SECRET_KEY": password(root, "service/minio-app"), "STORAGE_BUCKET": "codemastery-sd05",
+            "STORAGE_REGION": "us-east-1", **SCHEDULERS}
+
+    def psql(self, sql, *, extra=None, timeout=180):
+        self.owned("postgres", running=True)
+        environment = {"PGPASSWORD": self.service_secrets()["POSTGRES_PASSWORD"], **(extra or {})}
+        args = ["exec", "-i"]
+        for key in environment:
+            args += ["-e", key]
+        args += [self.state["resources"]["postgres"]["id"], "psql", "-X", "-q", "-A", "-t",
+                 "-v", "ON_ERROR_STOP=1", "-U", "codemastery_sd05", "-d", "codemastery_sd05"]
+        return self.docker(args, extra=environment, data=sql.encode("utf-8"), timeout=timeout, label="Guarded seed/database operation")
+
+    def wait(self, label, probe, timeout=180):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if probe():
+                    return
+            except Refused:
+                pass
+            time.sleep(1)
+        raise Refused(label + " readiness timed out; resources retained.")
+
+    def prepare_stack(self):
+        values = self.service_secrets()
+        self.create_network()
+        self.create_container("postgres", self.image("postgres"),
+            ["--network-alias", "postgres", *sum((["-e", key] for key in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")), [])],
+            extra=values)
+        self.wait("PostgreSQL", lambda: self.psql("SELECT 1;\n") == "1")
+        config = json.loads(self.docker(["compose", "--env-file", "/dev/null", "-f",
+             str(REPO / "infrastructure/docker-compose.yml"), "config", "--format", "json"], extra=values))
+        storage, initializer = config["services"]["minio"], config["services"]["minio-init"]
+        if any(not re.search(r"@sha256:[0-9a-f]{64}$", item["image"]) for item in (storage, initializer)):
+            raise Refused("Storage image is not digest-pinned.")
+        self.create_container("minio", storage["image"], ["--network-alias", "minio", "-e", "MINIO_ROOT_USER",
+             "-e", "MINIO_ROOT_PASSWORD"], extra=values, tail=storage["command"])
+        if initializer["entrypoint"] != ["/bin/sh", "-ec"] or len(initializer["command"]) != 1:
+            raise Refused("Unsupported reviewed storage initializer.")
+        self.create_container("initializer", initializer["image"],
+            [*sum((["-e", key] for key in ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
+                                           "STORAGE_BUCKET", "STORAGE_REGION")), []), "--entrypoint", "/bin/sh"],
+            extra=values, tail=["-ec", initializer["command"][0].replace("$$", "$")])
+        self.wait("Storage initializer", lambda: self.owned("initializer")["State"]["Status"] == "exited")
+        if self.owned("initializer")["State"]["ExitCode"] != 0:
+            raise Refused("Storage initializer failed; resources retained.")
+        if "frontend_port" not in self.state:
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                self.state["frontend_port"] = listener.getsockname()[1]
+            self.save()
+        values.update({"DB_HOST": "postgres", "DB_PORT": "5432", "STORAGE_ENDPOINT": "http://minio:9000",
+                       "STORAGE_PATH_STYLE_ACCESS": "true", "CORS_ALLOWED_ORIGINS": "http://127.0.0.1:" + str(self.state["frontend_port"]),
+                       "MAX_UPLOAD_SIZE": "1MB", "SERVER_PORT": "8080"})
+        backend = self.create_container("backend", self.image("backend"),
+            ["--network-alias", "backend", "-p", "127.0.0.1::8080", *sum((["-e", key] for key in values), [])], extra=values)
+        bindings = backend["NetworkSettings"]["Ports"]["8080/tcp"]
+        if len(bindings) != 1 or bindings[0]["HostIp"] != "127.0.0.1":
+            raise Refused("Backend is not bound exclusively to loopback.")
+        api = "http://127.0.0.1:" + bindings[0]["HostPort"]
+        if self.state.get("api") not in (None, api):
+            raise Refused("Owned backend port changed; preserve the frontend binding and reconcile before any API writes.")
+        self.state["api"] = api
+        self.state["frontend"] = values["CORS_ALLOWED_ORIGINS"]
+        self.save()
+        self.wait("Backend", lambda: self.request("GET", "/actuator/health", authenticated=False)[0] == 200, timeout=240)
+        frontend_image = self.image("frontend", ["--build-arg", "VITE_API_BASE_URL=" + self.state["api"]])
+        self.create_container("frontend", frontend_image,
+            ["-p", "127.0.0.1:" + str(self.state["frontend_port"]) + ":8080"])
+        # Only the freshly created, positively identified database may be automatically attested.
+        expected = self.docker(["exec", "-u", "postgres", self.state["resources"]["postgres"]["id"], "pg_controldata"])
+        match = re.search(r"^Database system identifier:\s*([1-9][0-9]{0,19})$", expected, re.MULTILINE)
+        if not match:
+            raise Refused("Out-of-band PostgreSQL control-file identity unavailable.")
+        identifier = match[1]
+        if "system_identifier" not in self.state:
+            if self.psql("SELECT count(*) FROM public.users;\n") != "0":
+                raise Refused("Automatic attestation requires the newly owned empty database.")
+            self.state["system_identifier"] = identifier
+            self.state["attestation_pending"] = True
+            self.save()
+            self.psql("ALTER DATABASE codemastery_sd05 SET codemastery.seed_target = 'disposable:" + identifier + "';\n")
+            self.state["attestation_pending"] = False
+            self.save()
+        if identifier != self.state["system_identifier"]:
+            raise Refused("PostgreSQL cluster identity changed.")
+        self.verify_targets()
+
+    def verify_targets(self):
+        self.identify_daemon()
+        for role in ("postgres", "minio", "backend"):
+            self.owned(role, running=True)
+        values = dict(entry.split("=", 1) for entry in self.owned("backend")["Config"]["Env"])
+        ports = self.owned("backend")["NetworkSettings"]["Ports"].get("8080/tcp", [])
+        if (len(ports) != 1 or ports[0]["HostIp"] != "127.0.0.1"
+                or self.state["api"] != "http://127.0.0.1:" + ports[0]["HostPort"]):
+            raise Refused("Application loopback binding no longer matches the owned backend.")
+        expected = self.service_secrets()
+        if any(values.get(key) != expected[key] for key in ("DB_NAME", "DB_USER", "DB_PASSWORD", "STORAGE_ACCESS_KEY",
+                                                            "STORAGE_SECRET_KEY", "STORAGE_BUCKET")):
+            raise Refused("Application database or object-store identity mismatch.")
+        if values.get("DB_HOST") != "postgres" or values.get("STORAGE_ENDPOINT") != "http://minio:9000":
+            raise Refused("Application endpoints do not bind the owned services.")
+        actual = self.psql("SELECT system_identifier FROM pg_catalog.pg_control_system();\n")
+        if actual != self.state["system_identifier"]:
+            raise Refused("Connected database identity mismatches the control-file identity.")
+        attestation = self.psql("SELECT entry FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) entry "
+             "WHERE s.setdatabase=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) "
+             "AND s.setrole=0 AND entry LIKE 'codemastery.seed_target=%';\n")
+        if attestation != "codemastery.seed_target=disposable:" + actual:
+            raise Refused("Stored disposable-target attestation mismatches; it was not rewritten.")
+
+    def prepare_credentials(self, accounts):
+        mapping = {row["key"]: row["email"] for row in accounts}
+        mapping.update({"baseline/" + key: email for key, (email, _) in BASELINES.items()})
+        self.credentials["accounts"] = mapping
+        missing = [key for key in mapping if key not in self.credentials["hashes"]]
+        if missing:
+            print("[sd05] Preparing " + str(len(missing)) + " unique local credentials with application BCrypt cost 14.", flush=True)
+            classpath = REPO / "backend/target/sd05-credentials.classpath"
+            command([str(REPO / "backend/mvnw"), "-q", "dependency:build-classpath", "-Dmdep.includeScope=runtime",
+                     "-Dmdep.outputFile=target/sd05-credentials.classpath"], cwd=REPO / "backend", timeout=600,
+                    label="Backend runtime classpath resolution")
+            lines = [key + "\t" + base64.b64encode(password(self.credentials["root"], key).encode()).decode() for key in missing]
+            output = command(["java", "--class-path", classpath.read_text().strip(), str(HERE / "Credentials.java"), "hash"],
+                 data=("\n".join(lines) + "\n").encode(), timeout=600, label="Approved BCrypt generation")
+            hashes = dict(line.split("\t", 1) for line in output.splitlines())
+            if set(hashes) != set(missing) or len(set(hashes.values())) != len(hashes):
+                raise Refused("Credential helper returned an inconsistent hash inventory.")
+            self.credentials["hashes"].update(hashes)
+            self.save_credentials()
+
+    def load(self, catalogue, questions, resources):
+        self.verify_targets()
+        self.prepare_credentials(catalogue["accounts"])
+        if not self.credentials["deadlines"]:
+            now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+            self.credentials["deadlines"] = {"baseline/loops": (now + dt.timedelta(days=30)).isoformat(),
+                "baseline/files": (now + dt.timedelta(days=37)).isoformat(),
+                **{assignment["key"]: (now + dt.timedelta(days=30 + index)).isoformat()
+                   for index, assignment in enumerate(assignment for course in catalogue["courses"] for assignment in course["assignments"])}}
+            self.save_credentials()
+        environment = {"CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER": self.state["system_identifier"],
+            "CODEMASTERY_SEED_DATASET": "final-v1", "CODEMASTERY_SEED_ADAPTIVE_WEAK": "1/2",
+            "CODEMASTERY_SEED_ADAPTIVE_MASTERED": "4/5", "CODEMASTERY_SEED_ADAPTIVE_MINIMUM_QUESTIONS_PER_SKILL": "6",
+            "CODEMASTERY_SEED_ASSIGNMENT_LOOPS_DEADLINE": self.credentials["deadlines"]["baseline/loops"],
+            "CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE": self.credentials["deadlines"]["baseline/files"]}
+        for key in BASELINES:
+            environment["CODEMASTERY_SEED_" + key.upper() + "_PASSWORD_HASH"] = self.credentials["hashes"]["baseline/" + key]
+        for path in sorted((REPO / "sample-data/seed").glob("*.sql")):
+            self.psql(path.read_text(), extra=environment)
+        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"])
+        lookup = {row["id"]: row for row in resources if row.get("id")}
+        for course in catalogue["courses"]:
+            for chapter in course["chapters"]:
+                for lesson in chapter["lessons"]:
+                    for resource_id in lesson.get("videos", []):
+                        video = lookup[resource_id]
+                        payload["learning_materials"].append({"id": uid(lesson["key"] + "/material/" + resource_id),
+                            "lesson_id": uid(lesson["key"]), "title": video["title"], "material_type": "external_video",
+                            "publication_status": lesson.get("publication_status", course["publication_status"]),
+                            "text_content": None, "object_key": None, "original_filename": None,
+                            "external_video_url": video["embedUrl"]})
+        encoded = json.dumps({"dataset": "expanded-v1", **payload}, ensure_ascii=True, separators=(",", ":"))
+        # psql single-quoted meta-variable syntax; JSON has no raw newlines, CRs or NULs.
+        quoted = encoded.replace("\\", "\\\\").replace("'", "\\'")
+        self.psql("\\set expanded_payload '" + quoted + "'\n" + (HERE / "load.sql").read_text(), extra={
+            "CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER": self.state["system_identifier"]}, timeout=300)
+        self.state["phases"]["relational"] = {key: len(value) for key, value in payload.items()}
+        self.save()
+
+    def request(self, method, path, actor=None, body=None, *, authenticated=True, raw=None, content_type=None):
+        if not path.startswith("/") or path.startswith("//"):
+            raise Refused("Invalid local API path.")
+        headers = {"Origin": self.state["frontend"], "Accept": "application/json"}
+        if authenticated:
+            if actor is None:
+                raise Refused("Authenticated request requires an explicit actor.")
+            headers["Authorization"] = "Bearer " + self.token(actor)
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            content_type = "application/json"
+        if content_type:
+            headers["Content-Type"] = content_type
+        request = urllib.request.Request(self.state["api"] + path, data=raw, method=method, headers=headers)
+        try:
+            response = self.client(actor).open(request, timeout=60)
+        except urllib.error.HTTPError as failure:
+            response = failure
+        except (OSError, TimeoutError):
+            raise Refused("API outcome UNKNOWN for " + method + " " + path + "; no mutation replay.") from None
+        with response:
+            data = response.read(24 * 1024 * 1024 + 1)
+            if len(data) > 24 * 1024 * 1024:
+                raise Refused("Local API response exceeds its bound.")
+            status = response.status
+            if content_type == "application/octet-stream":
+                return status, data, dict(response.headers)
+            if "application/json" in response.headers.get("Content-Type", ""):
+                try:
+                    return status, json.loads(data), dict(response.headers)
+                except ValueError:
+                    raise Refused("API returned invalid JSON; no mutation replay.") from None
+            return status, data, dict(response.headers)
+
+    def token(self, actor):
+        cached = self.tokens.get(actor)
+        if cached and time.monotonic() - cached[1] < 600:
+            return cached[0]
+        email = self.credentials["accounts"][actor]
+        status, result, _ = self.request("POST", "/api/auth/login", actor, body={"email": email,
+            "password": password(self.credentials["root"], actor)}, authenticated=False)
+        if status != 200 or not isinstance(result.get("accessToken"), str):
+            raise Refused("Generated credential login failed for " + actor + ".")
+        self.tokens[actor] = (result["accessToken"], time.monotonic())
+        return result["accessToken"]
+
+    def get(self, path, actor):
+        status, value, _ = self.request("GET", path, actor)
+        if status != 200:
+            raise Refused("Readback failed (HTTP " + str(status) + "): " + path)
+        return value
+
+    def mutate(self, key, method, path, actor, body=None, *, raw=None, content_type=None, reconcile=None, authenticated=True):
+        entry = self.state["journal"].get(key)
+        if entry and entry["state"] == "done":
+            return entry.get("result", {})
+        if entry and entry["state"] == "pending":
+            observed = reconcile() if reconcile else None
+            if observed is None:
+                raise Refused("Mutation outcome remains UNKNOWN: " + key + ". Inspect/reconcile; no automatic replay.")
+            result = observed
+        else:
+            # Resolve authentication before recording a business mutation intention.
+            if authenticated:
+                self.token(actor)
+            self.state["journal"][key] = {"state": "pending", "method": method, "path": path}
+            self.save()
+            status, result, _ = self.request(method, path, actor, body, raw=raw, content_type=content_type, authenticated=authenticated)
+            if status not in (200, 201, 204):
+                # These contract-defined admission failures acknowledge no business write.
+                # Server/transport/redirect failures remain pending and are never replayed.
+                if status in (400, 401, 403, 404, 409, 415, 422):
+                    self.state["journal"][key].update(state="rejected", status=status)
+                    self.save()
+                raise Refused("Mutation refused (HTTP " + str(status) + "): " + key + "; journal retained.")
+        safe = {name: result[name] for name in ("id", "attemptId", "status", "submittedAt", "graded", "publicationStatus")
+                if isinstance(result, dict) and name in result}
+        self.state["journal"][key] = {"state": "done", "result": safe}
+        self.save()
+        return result
+
+    def multipart(self, fields, filename, data, media):
+        boundary = "sd05" + secrets.token_hex(16)
+        parts = []
+        for key, value in fields.items():
+            parts.append(("--" + boundary + '\r\nContent-Disposition: form-data; name="' + key + '"\r\n\r\n' + value + "\r\n").encode())
+        parts.append(("--" + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename
+                      + '"\r\nContent-Type: ' + media + "\r\n\r\n").encode() + data + b"\r\n")
+        return b"".join(parts) + ("--" + boundary + "--\r\n").encode(), "multipart/form-data; boundary=" + boundary
+
+    def upload_materials(self, catalogue, resources, memberships, phase_key="protected_pdf_materials"):
+        inventory = {row["id"]: row for row in resources if row.get("id")}
+        uploaded = 0
+        for course in catalogue["courses"]:
+            course_id, owner = uid(course["key"], course.get("dataset", "expanded-v1")), course["instructor"]
+            for chapter in course["chapters"]:
+                for lesson in chapter["lessons"]:
+                    for resource_id in lesson.get("pdfs", []):
+                        resource = inventory[resource_id]
+                        data = asset(resource["path"])
+                        title = resource["title"]
+                        lesson_id = uid(lesson["key"], course.get("dataset", "expanded-v1"))
+                        owned_path = "/api/instructor/courses/" + course_id + "/lessons/" + lesson_id
+
+                        def reconcile(path=owned_path, expected_title=title):
+                            candidates = [row for row in self.get(path, owner)["materials"]
+                                          if row["materialType"] == "file" and row["title"] == expected_title]
+                            return candidates[0] if len(candidates) == 1 else None
+
+                        body, media = self.multipart({"title": title}, Path(resource["path"]).name, data, "application/pdf")
+                        key = "pdf/" + lesson["key"] + "/" + resource_id
+                        result = self.mutate(key, "POST", owned_path + "/file-materials", owner,
+                                             raw=body, content_type=media, reconcile=reconcile)
+                        material_id = result.get("id")
+                        if not material_id or not re.fullmatch(r"[0-9a-f-]{36}", material_id):
+                            raise Refused("Uploaded PDF identity is unknown; do not upload again.")
+                        download = "/api/courses/" + course_id + "/lessons/" + lesson_id + "/materials/" + material_id + "/file"
+                        status, readback, headers = self.request("GET", download, owner)
+                        if status != 200 or not isinstance(readback, bytes) or digest(readback) != resource["sha256"]:
+                            raise Refused("PDF protected owner readback integrity failed.")
+                        if headers.get("Cache-Control") != "no-store" or headers.get("X-Content-Type-Options") != "nosniff":
+                            raise Refused("PDF protected response headers failed.")
+                        status, _, _ = self.request("GET", download, authenticated=False)
+                        if status != 401:
+                            raise Refused("Anonymous PDF access was not rejected.")
+                        status, _, _ = self.request("GET", download, "user/learner-059")
+                        if status != 403:
+                            raise Refused("Nonmember PDF access was not rejected.")
+                        foreign = "user/instructor-01" if owner != "user/instructor-01" else "user/instructor-02"
+                        status, _, _ = self.request("GET", download, foreign)
+                        if status != 403:
+                            raise Refused("Foreign Instructor PDF access was not rejected.")
+                        if lesson.get("publication_status", course["publication_status"]) == "published":
+                            self.mutate(key + "/publish", "PUT", owned_path + "/file-materials/" + material_id + "/publication",
+                                        owner, {"publicationStatus": "published"},
+                                        reconcile=lambda: reconcile() if reconcile().get("publicationStatus") == "published" else None)
+                            learners = [actor for actor, courses in memberships.items() if course in courses]
+                            if learners:
+                                status, readback, _ = self.request("GET", download, learners[0])
+                                if status != 200 or not isinstance(readback, bytes) or digest(readback) != resource["sha256"]:
+                                    raise Refused("PDF protected learner readback integrity failed.")
+                        uploaded += 1
+        self.state["phases"][phase_key] = uploaded
+        self.save()
+
+    def upload_baseline_pdf(self):
+        baseline = {"dataset": "final-v1", "key": "course/python", "instructor": "baseline/instructor",
+                    "publication_status": "published", "chapters": [{"lessons": [
+                        {"key": "course/python/chapter/1/lesson/1", "pdfs": ["baseline-slides"]}]}]}
+        resource = {"id": "baseline-slides", "title": "Slides: Variable Declaration and Naming Conventions",
+                    "path": "sample-data/materials/sample-slides.pdf",
+                    "sha256": "c4b05622b87a9b45e46563a87fba220e27c7da6a89340cd0c3f409bcadb9935d"}
+        if digest(asset(resource["path"])) != resource["sha256"]:
+            raise Refused("Existing baseline slide bytes differ from their approved digest.")
+        self.upload_materials({"courses": [baseline]}, [resource], {"baseline/p1": [baseline]},
+                              phase_key="baseline_l01_pdf_materials")
+
+    def verify_objects(self):
+        """Stat every application-produced object through the real bucket-scoped S3 identity."""
+        self.verify_targets()
+        keys = self.psql("SELECT object_key FROM public.learning_materials WHERE material_type='file' "
+                         "UNION ALL SELECT object_key FROM public.submissions ORDER BY 1;\n").splitlines()
+        if not keys or any(not re.fullmatch(r"(?:materials|submissions)/[0-9a-f-]{36}", key) for key in keys):
+            raise Refused("Application-produced object inventory is invalid.")
+        values = self.service_secrets()
+        verifier = self.create_container("storage-verifier", self.state["resources"]["initializer"]["image"],
+            ["--entrypoint", "/bin/sh", "-e", "STORAGE_ACCESS_KEY", "-e", "STORAGE_SECRET_KEY", "-e", "STORAGE_BUCKET"],
+            extra=values, tail=["-ec", "while :; do sleep 60; done"])
+        script = """set -eu
+umask 077
+export MC_CONFIG_DIR=/tmp/sd05-verify-config
+printf '%s\\n' "$STORAGE_SECRET_KEY" | mc alias set --api S3v4 --path on app http://minio:9000 "$STORAGE_ACCESS_KEY" >/dev/null 2>&1
+while IFS= read -r object; do
+    mc stat --json "app/$STORAGE_BUCKET/$object"
+done
+"""
+        # The script is fixed, and object keys are validated operands, never executable text.
+        output = self.docker(["exec", "-i", verifier["Id"], "/bin/sh", "-ec", script],
+                             data=("\n".join(keys) + "\n").encode("ascii"), label="Real MinIO object integrity readback")
+        records = [json.loads(line) for line in output.splitlines()]
+        if len(records) != len(keys) or any(row.get("status") != "success" or not isinstance(row.get("size"), int) for row in records):
+            raise Refused("MinIO object stat inventory did not verify every application file.")
+        self.state["phases"]["verified_storage_objects"] = len(records)
+        self.state["phases"]["object_storage_bytes"] = sum(row["size"] for row in records)
+        self.docker(["stop", "--time", "10", verifier["Id"]], timeout=30, label="Owned storage verifier shutdown")
+        self.save()
+
+    def run_quiz(self, actor, course, quiz, answer_bank, profile, sequence=1):
+        base = "/api/courses/" + uid(course["key"]) + "/quizzes/" + uid(quiz["key"]) + "/attempts"
+        key = "attempt/" + actor + "/" + quiz["key"] + "/" + str(sequence)
+
+        def recover_start():
+            known = {entry.get("result", {}).get("attemptId") for name, entry in self.state["journal"].items()
+                     if name.startswith("attempt/") and name.endswith("/start") and entry["state"] == "done"}
+            candidates = [row for row in self.get(base + "?page=0&size=100", actor)["content"] if row["attemptId"] not in known]
+            return candidates[0] if len(candidates) == 1 else None
+
+        started = self.mutate(key + "/start", "POST", base, actor, reconcile=recover_start)
+        attempt_id = started.get("attemptId")
+        if not attempt_id:
+            raise Refused("Quiz start identity remains unknown.")
+        attempt = self.get(base + "/" + attempt_id, actor)
+        expected = 0
+        answers = []
+        for index, question_key in enumerate(quiz["questions"]):
+            question = answer_bank[question_key]
+            correct = profile == "strong" or (profile == "developing" and index % 5 < 3) or (profile == "gap" and index % 5 == 0)
+            mask = list(question["correct_options"])
+            if not correct:
+                # A wrong answer is still a legal answer shape for its Question kind.
+                if question["kind"] in ("single_choice", "true_false"):
+                    selected = next(i for i, value in enumerate(mask) if not value)
+                    mask = [i == selected for i in range(len(mask))]
+                else:
+                    selected = next(i for i, value in enumerate(mask) if not value)
+                    mask = [i == selected for i in range(len(mask))]
+            expected += correct
+            answers.append({"questionId": uid(question_key), "selectedOptions": mask})
+        body = {"answers": answers}
+        attempt_path = base + "/" + attempt_id
+        if attempt["status"] != "submitted":
+            def recover_answers():
+                observed = self.get(attempt_path, actor)
+                return observed if answers_match_readback(observed, body["answers"]) else None
+
+            self.mutate(key + "/answers", "PUT", attempt_path + "/answers", actor, body,
+                        reconcile=recover_answers)
+            self.mutate(key + "/submit", "POST", attempt_path + "/submission", actor, body,
+                        reconcile=lambda: self.get(attempt_path, actor) if self.get(attempt_path, actor).get("status") == "submitted" else None)
+        result = self.get(attempt_path + "/result", actor)
+        expected_score = expected * 100 / len(answers)
+        if result["status"] != "submitted" or abs(float(result["scorePercentage"]) - expected_score) > 0.011:
+            raise Refused("Actual Quiz grading differs from the independently supplied answer script.")
+        if sum(row["correct"] for row in result["answers"]) != expected:
+            raise Refused("Quiz per-question correctness readback differs from the scripted profile.")
+        return result
+
+    def submissions(self, memberships):
+        total = graded = 0
+        for index, (actor, courses) in enumerate(list(memberships.items())[:30]):
+            course = courses[0]
+            assignment = next(row for row in course["assignments"] if row["publication_status"] == "published")
+            base = "/api/courses/" + uid(course["key"])
+            path = base + "/assignments/" + uid(assignment["key"])
+            # A harmless valid ZIP: no executable payload, paths, hidden files, macros or scripts.
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
+                info = zipfile.ZipInfo("README.md", date_time=(2026, 12, 4, 0, 0, 0))
+                zipped.writestr(info, "# Synthetic portfolio submission\n\n" + assignment["title"]
+                    + "\n\nDesign notes: separate input validation, normal processing and error handling.\n"
+                    + "Evidence checklist: one normal case, one empty input and one invalid input.\n"
+                    + "This local showcase artifact is intentionally not executed by the application.\n")
+            payload = archive.getvalue()
+            key = "submission/" + actor + "/" + assignment["key"]
+            raw, media = self.multipart({}, "portfolio.zip", payload, "application/zip")
+            self.mutate(key, "PUT", path + "/submission", actor, raw=raw, content_type=media,
+                reconcile=lambda: self.get(path, actor).get("submission"))
+            current = self.get(path, actor)["submission"]
+            if not current:
+                raise Refused("Submission business readback is absent.")
+            status, downloaded, _ = self.request("GET", path + "/submission/file", actor)
+            if status != 200 or not isinstance(downloaded, bytes) or digest(downloaded) != digest(payload):
+                raise Refused("Protected submission byte integrity failed.")
+            owner_path = base + "/owned-assignments/" + uid(assignment["key"]) + "/submissions"
+            rows = self.get(owner_path + "?page=0&size=100", course["instructor"])["content"]
+            matched = [row for row in rows if row["learnerId"] == uid(actor)]
+            if len(matched) != 1 or matched[0]["submittedAt"] != current["submittedAt"]:
+                raise Refused("Instructor submission identity/timestamp readback failed.")
+            if index < 20:
+                grade_path = owner_path + "/" + matched[0]["id"] + "/grade"
+                grade = 65 + index % 7 * 5
+                self.mutate(key + "/grade", "PUT", grade_path, course["instructor"],
+                    {"gradePercentage": grade, "feedback": "Clear structure and reproducible examples. Add one more boundary case to strengthen the portfolio.",
+                     "submittedAt": current["submittedAt"]},
+                    reconcile=lambda: self.get(path, actor)["submission"] if self.get(path, actor)["submission"]["graded"] else None)
+                observed = self.get(path, actor)["submission"]
+                if not observed["graded"] or float(observed["gradePercentage"]) != grade:
+                    raise Refused("Instructor grading readback failed.")
+                graded += 1
+            total += 1
+        self.state["phases"].update(assignment_submissions=total, graded_submissions=graded)
+        self.save()
+
+    def discussions(self, memberships):
+        reports = []
+        roots = replies = 0
+        for index, (actor, courses) in enumerate(list(memberships.items())[:30]):
+            course = courses[0]
+            lesson = course["chapters"][0]["lessons"][0]
+            lesson_id = uid(lesson["key"])
+            path = "/api/lessons/" + lesson_id + "/discussion"
+            content = "When practicing " + lesson["title"] + ", which boundary case best reveals an incorrect assumption? I traced the example and would like to compare an empty input with an ordinary input."
+
+            def recover_root():
+                candidates = [row for row in self.get(path + "?page=0&size=100", actor)["content"]
+                              if row["authorId"] == uid(actor) and row["content"] == content]
+                return candidates[0] if len(candidates) == 1 else None
+
+            root_key = "discussion/" + actor + "/" + lesson["key"]
+            root = self.mutate(root_key, "POST", path, actor, {"content": content, "parentPostId": None}, reconcile=recover_root)
+            reply = "Start with the invariant demonstrated in the lesson, then trace one ordinary input and the smallest valid input. Explain where the two executions diverge before changing the implementation."
+
+            def recover_reply():
+                threads = self.get(path + "?page=0&size=100", course["instructor"])["content"]
+                candidates = [row for thread in threads if thread["id"] == root["id"] for row in thread["replies"]
+                              if row["authorId"] == uid(course["instructor"]) and row["content"] == reply]
+                return candidates[0] if len(candidates) == 1 else None
+
+            self.mutate(root_key + "/reply", "POST", path, course["instructor"],
+                        {"content": reply, "parentPostId": root["id"]}, reconcile=recover_reply)
+            roots += 1
+            replies += 1
+            if index < 10:
+                report = self.mutate(root_key + "/report", "POST", "/api/lessons/" + lesson_id + "/reports", actor,
+                    {"reason": "Synthetic moderation exercise: please review the explanation of the boundary example for clarity and accessibility."})
+                reports.append(report["id"])
+        for index, report in enumerate(reports[:5]):
+            self.mutate("moderation/" + report, "PUT", "/api/admin/content-reports/" + report + "/decision", "baseline/admin",
+                        {"decision": "dismiss"})
+        self.state["phases"].update(discussion_roots=roots, discussion_replies=replies,
+                                    content_reports=len(reports), resolved_reports=min(5, len(reports)))
+        self.save()
+
+    def activities(self, catalogue, questions, resources):
+        self.verify_targets()
+        print("[sd05] Producing memberships and progress through application APIs.", flush=True)
+        published = [course for course in catalogue["courses"] if course["publication_status"] == "published"]
+        learners = [row["key"] for row in catalogue["accounts"] if row["role"] == "learner" and row["account_status"] == "active"]
+        memberships = {actor: [published[(index * 3 + offset) % len(published)] for offset in range(4)]
+                       for index, actor in enumerate(learners[:45])}
+        for index, (actor, courses) in enumerate(memberships.items()):
+            for course in courses:
+                path = "/api/courses/" + uid(course["key"])
+                self.mutate("enrollment/" + actor + "/" + course["key"], "PUT", path + "/membership", actor,
+                    reconcile=lambda: self.get(path + "/membership", actor)
+                    if self.get(path + "/membership", actor)["status"] in ("active", "completed") else None)
+            # Contrasting progress is application-produced and intentionally nonuniform.
+            course = courses[0]
+            lessons = [lesson for chapter in course["chapters"] for lesson in chapter["lessons"]]
+            path = "/api/courses/" + uid(course["key"])
+            if index < 20:
+                lesson = lessons[index % len(lessons)]
+                self.mutate("visit/" + actor + "/" + course["key"], "PUT", path + "/resume", actor,
+                            {"lessonId": uid(lesson["key"])})
+                for completed in lessons[:(len(lessons) if index == 0 else 1 + index % 3)]:
+                    self.mutate("complete/" + actor + "/" + completed["key"], "PUT",
+                        path + "/lessons/" + uid(completed["key"]) + "/completion", actor, {"completed": True})
+            if (index + 1) % 10 == 0:
+                print("[sd05] Memberships verified for " + str(index + 1) + " showcase learners.", flush=True)
+        self.state["phases"]["enrollments"] = sum(len(courses) for courses in memberships.values())
+        self.save()
+        self.upload_baseline_pdf()
+        self.upload_materials(catalogue, resources, memberships)
+        print("[sd05] Protected PDFs verified; producing real graded Quiz attempts.", flush=True)
+        answer_bank = {row["key"]: row for row in questions["questions"]}
+        attempts = 0
+        for index, (actor, courses) in enumerate(list(memberships.items())[:25]):
+            profile = ("strong", "developing", "gap")[index % 3]
+            for course in courses[:2]:
+                quizzes = [row for row in course["quizzes"] if row["publication_status"] == "published"]
+                diagnostics = [row for row in quizzes if row["kind"] == "diagnostic"]
+                practice = [row for row in quizzes if row["kind"] == "practice"]
+                finals = [row for row in quizzes if row["kind"] == "test"]
+                selected = ([diagnostics[0], practice[0], finals[0]] if diagnostics else [practice[0], practice[1], finals[0]])
+                for quiz in selected:
+                    self.run_quiz(actor, course, quiz, answer_bank, profile)
+                    attempts += 1
+                    if attempts % 25 == 0:
+                        print("[sd05] Verified " + str(attempts) + " graded Quiz attempts.", flush=True)
+        self.state["phases"]["graded_quiz_attempts"] = attempts
+        self.save()
+        print("[sd05] Producing protected submissions, grading, discussions and reports.", flush=True)
+        self.submissions(memberships)
+        self.discussions(memberships)
+        # Real notification producers above leave unread contrast; consume some through their APIs.
+        for actor in list(memberships)[:5]:
+            notifications = self.get("/api/me/notifications?page=0&size=20", actor)["content"]
+            if notifications:
+                self.mutate("notification/read/" + actor, "PUT", "/api/me/notifications/" + notifications[0]["id"] + "/read", actor)
+        first = next(iter(memberships))
+        self.mutate("notification/read-all/" + first, "PUT", "/api/me/notifications/read-all", first)
+        for actor, courses in list(memberships.items())[35:38]:
+            course = courses[-1]
+            base = "/api/courses/" + uid(course["key"]) + "/membership"
+            self.mutate("membership/leave/" + actor, "DELETE", base, actor)
+            self.mutate("membership/rejoin/" + actor, "PUT", base, actor)
+        actor, courses = list(memberships.items())[38]
+        self.mutate("membership/left-retained/" + actor, "DELETE",
+                    "/api/courses/" + uid(courses[-1]["key"]) + "/membership", actor)
+        self.admin_account_scenarios(catalogue, memberships)
+        # Source-derived readbacks across all six modules; these do not constitute independent acceptance.
+        self.get("/api/admin/users?page=0&size=20", "baseline/admin")
+        self.get("/api/admin/content-reports?page=0&size=20", "baseline/admin")
+        self.get("/api/admin/audit-logs?page=0&size=20", "baseline/admin")
+        self.get("/api/admin/metrics/courses?page=0&size=20", "baseline/admin")
+        for course in published:
+            owner = course["instructor"]
+            self.get("/api/instructor/courses/" + uid(course["key"]) + "/learners?page=0&size=20", owner)
+        for actor, courses in list(memberships.items())[:3]:
+            for course in courses[:2]:
+                if course["adaptive_enabled"]:
+                    self.get("/api/courses/" + uid(course["key"]) + "/mastery-map", actor)
+                    self.get("/api/courses/" + uid(course["key"]) + "/adaptive-guidance", actor)
+        self.get("/api/me/recommendations?page=0&size=20", first)
+        self.verify_auth_boundaries(catalogue, first)
+        self.state["phases"]["database_bytes"] = int(self.psql("SELECT pg_database_size(current_database());\n"))
+        self.verify_objects()
+        self.save()
+
+    def admin_account_scenarios(self, catalogue, memberships):
+        account = next(row for row in catalogue["accounts"] if row["role"] == "learner"
+                       and row["account_status"] == "active" and row["key"] not in memberships)
+        path = "/api/admin/users/" + uid(account["key"])
+        self.mutate("admin/role/instructor", "PUT", path + "/role", "baseline/admin", {"role": "Instructor"})
+        self.mutate("admin/role/restore-learner", "PUT", path + "/role", "baseline/admin", {"role": "Learner"})
+        self.mutate("admin/status/lock", "PUT", path + "/account-status", "baseline/admin", {"accountStatus": "locked"})
+        self.mutate("admin/status/restore-active", "PUT", path + "/account-status", "baseline/admin", {"accountStatus": "active"})
+        actual = self.get("/api/admin/users?query=" + account["email"] + "&page=0&size=20", "baseline/admin")["content"]
+        if len(actual) != 1 or actual[0]["role"] != "Learner" or actual[0]["accountStatus"] != "active":
+            raise Refused("Administrative role/status restoration readback failed.")
+        # Fresh registration is a real Auth producer, separate from deterministic SQL account identities.
+        actor = "runtime/registered-learner"
+        email = "registered.showcase@example.test"
+        self.credentials["accounts"][actor] = email
+        self.save_credentials()
+
+        def recover_registration():
+            status, response, _ = self.request("POST", "/api/auth/login", actor, body={"email": email,
+                "password": password(self.credentials["root"], actor)}, authenticated=False)
+            return {"id": response["user"]["id"]} if status == 200 else None
+
+        registered = self.mutate("auth/registration", "POST", "/api/auth/register", actor,
+            {"email": email, "password": password(self.credentials["root"], actor), "displayName": "Showcase Registration Learner"},
+            authenticated=False, reconcile=recover_registration)
+        if not registered.get("id"):
+            raise Refused("Registration did not yield a verified account identity.")
+        self.state["phases"]["api_registered_learners"] = 1
+        self.save()
+
+    def verify_auth_boundaries(self, catalogue, learner):
+        """Non-destructive role/visibility checks and real browser-like refresh/logout."""
+        locked = next(row for row in catalogue["accounts"] if row["account_status"] == "locked")
+        status, _, _ = self.request("POST", "/api/auth/login", locked["key"], body={"email": locked["email"],
+            "password": password(self.credentials["root"], locked["key"])}, authenticated=False)
+        if status != 401:
+            raise Refused("Locked showcase account was not refused by actual Auth.")
+        status, _, _ = self.request("GET", "/api/admin/users?page=0&size=20", learner)
+        if status != 403:
+            raise Refused("Learner-to-Administrator role isolation failed.")
+        hidden = next(course for course in catalogue["courses"] if course["publication_status"] == "hidden")
+        status, _, _ = self.request("GET", "/api/courses/" + uid(hidden["key"]), authenticated=False)
+        if status != 404:
+            raise Refused("Hidden showcase Course was not concealed.")
+        status, _, _ = self.request("POST", "/api/auth/password-reset-requests", body={"email": "absent@example.test"}, authenticated=False)
+        if status != 202:
+            raise Refused("Inactive account recovery acknowledgement failed.")
+        # This flow uses only the selected Learner's private in-memory cookie jar.
+        self.token(learner)
+        status, response, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
+        if status != 200 or not response.get("accessToken"):
+            raise Refused("Refresh-session rotation failed.")
+        self.tokens[learner] = (response["accessToken"], time.monotonic())
+        status, _, _ = self.request("POST", "/api/auth/logout", learner, authenticated=False)
+        if status != 204:
+            raise Refused("Actual session logout failed.")
+        status, _, _ = self.request("GET", "/api/me/courses", learner)
+        if status != 401:
+            raise Refused("Logged-out session retained protected access.")
+        self.tokens.pop(learner, None)
+        self.state["phases"]["auth_boundaries"] = "locked=401, role=403, hidden=404, recovery=202, refresh=200, logout=204, revoked=401"
+        self.save()
+
+    def verify_counts(self, catalogue, questions, resources):
+        """Read actual rows in one snapshot; intended loop counts are not delivery evidence."""
+        self.verify_targets()
+        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"])
+
+        def ids(keys):
+            identities = [uid(key) for key in keys]
+            return "(" + ",".join("'" + value + "'::uuid" for value in identities) + ")" if identities else "(NULL::uuid)"
+
+        course_ids = ids(course["key"] for course in catalogue["courses"])
+        user_ids = ids(account["key"] for account in catalogue["accounts"])
+        learner_ids = ids(account["key"] for account in catalogue["accounts"] if account["role"] == "learner")
+        lesson_ids = ids(lesson["key"] for course in catalogue["courses"] for chapter in course["chapters"] for lesson in chapter["lessons"])
+        quiz_ids = ids(quiz["key"] for course in catalogue["courses"] for quiz in course["quizzes"])
+        assignment_ids = ids(assignment["key"] for course in catalogue["courses"] for assignment in course["assignments"])
+        baseline_courses = "(" + ",".join("'" + value + "'::uuid" for value in [uid("course/intro", "interim-v1"),
+            uid("course/practice", "interim-v1"), uid("course/draft", "interim-v1"), uid("course/python", "final-v1")]) + ")"
+        baseline_users = "(" + ",".join("'" + uid("user/" + key, dataset) + "'::uuid" for key, (_, dataset) in BASELINES.items()) + ")"
+
+        def ancestry(courses):
+            chapters = "(SELECT id FROM public.chapters WHERE course_id IN " + courses + ")"
+            lessons = "(SELECT id FROM public.lessons WHERE chapter_id IN " + chapters + ")"
+            skills = "(SELECT id FROM public.skills WHERE course_id IN " + courses + ")"
+            quizzes = "(SELECT id FROM public.quizzes WHERE course_id IN " + courses + ")"
+            assignments = "(SELECT id FROM public.assignments WHERE course_id IN " + courses + ")"
+            return {"courses": "id IN " + courses, "chapters": "course_id IN " + courses,
+                "lessons": "chapter_id IN " + chapters, "learning_materials": "lesson_id IN " + lessons,
+                "skills": "course_id IN " + courses, "skill_prerequisites": "course_id IN " + courses,
+                "lesson_skills": "lesson_id IN " + lessons, "questions": "skill_id IN " + skills,
+                "quizzes": "course_id IN " + courses, "quiz_questions": "quiz_id IN " + quizzes,
+                "assignments": "course_id IN " + courses, "enrollments": "course_id IN " + courses,
+                "attempts": "quiz_id IN " + quizzes, "submissions": "assignment_id IN " + assignments}
+
+        expanded = ancestry(course_ids)
+        expanded["users"] = "id IN " + user_ids
+        baseline = ancestry(baseline_courses)
+        baseline["users"] = "id IN " + baseline_users
+        runtime = {"enrollments": ("enrollments", "user_id IN " + learner_ids + " AND course_id IN " + course_ids),
+            "graded_quiz_attempts": ("attempts", "user_id IN " + learner_ids + " AND quiz_id IN " + quiz_ids + " AND submitted_at IS NOT NULL AND score_percentage IS NOT NULL"),
+            "assignment_submissions": ("submissions", "user_id IN " + learner_ids + " AND assignment_id IN " + assignment_ids),
+            "graded_submissions": ("submissions", "user_id IN " + learner_ids + " AND assignment_id IN " + assignment_ids + " AND graded_at IS NOT NULL"),
+            "discussion_posts_and_replies": ("discussion_posts", "lesson_id IN " + lesson_ids + " AND author_id IN " + user_ids),
+            "content_reports": ("content_reports", "reporter_id IN " + learner_ids + " AND (lesson_id IN " + lesson_ids + " OR discussion_post_id IN (SELECT id FROM public.discussion_posts WHERE lesson_id IN " + lesson_ids + "))")}
+        dimensions = {
+            "published_courses": ("courses", "id IN " + course_ids + " AND publication_status='published'"),
+            "hidden_courses": ("courses", "id IN " + course_ids + " AND publication_status='hidden'"),
+            "adaptive_enabled_courses": ("courses", "id IN " + course_ids + " AND adaptive_enabled AND publication_status='published'"),
+            "nonadaptive_published_courses": ("courses", "id IN " + course_ids + " AND NOT adaptive_enabled AND publication_status='published'"),
+            "published_lessons": ("lessons", "id IN " + lesson_ids + " AND publication_status='published'"),
+            "text_materials": ("learning_materials", "lesson_id IN " + lesson_ids + " AND material_type='text'"),
+            "pdf_materials": ("learning_materials", "lesson_id IN " + lesson_ids + " AND material_type='file'"),
+            "video_materials": ("learning_materials", "lesson_id IN " + lesson_ids + " AND material_type='external_video'"),
+            "learner_accounts": ("users", "id IN " + user_ids + " AND role='learner'"),
+            "instructor_accounts": ("users", "id IN " + user_ids + " AND role='instructor'")}
+        selected = []
+
+        def group(name, entries):
+            pairs = []
+            for label, (table, where) in entries.items():
+                pairs += ["'" + label + "'", "(SELECT count(*) FROM public." + table + " WHERE " + where + ")"]
+            selected.extend(["'" + name + "'", "json_build_object(" + ",".join(pairs) + ")"])
+
+        group("baseline", {table: (table, where) for table, where in baseline.items()})
+        group("expanded", {table: (table, where) for table, where in expanded.items()})
+        group("runtime", runtime)
+        group("dimensions", dimensions)
+        all_tables = [*payload, "enrollments", "attempts", "submissions", "discussion_posts", "content_reports", "notifications", "audit_logs"]
+        group("resulting_totals", {table: (table, "true") for table in all_tables})
+        checks = {}
+        for table, rows in payload.items():
+            identities = [row["id"] for row in rows]
+            if table == "learning_materials":
+                identities += [uid(lesson["key"] + "/material/" + resource_id)
+                    for course in catalogue["courses"] for chapter in course["chapters"]
+                    for lesson in chapter["lessons"] for resource_id in lesson.get("videos", [])]
+            operand = "(" + ",".join("'" + value + "'::uuid" for value in identities) + ")" if identities else "(NULL::uuid)"
+            checks[table] = (table, "id IN " + operand)
+        group("relational_manifest_rows", checks)
+        query = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT json_build_object(" + ",".join(selected) + "); COMMIT;\n"
+        actual = json.loads(self.psql(query))
+        for table, count in actual["relational_manifest_rows"].items():
+            expected = len(payload[table])
+            if table == "learning_materials":
+                expected += sum(len(lesson.get("videos", [])) for course in catalogue["courses"]
+                                for chapter in course["chapters"] for lesson in chapter["lessons"])
+            if count != expected:
+                raise Refused("Actual relational inventory count differs from manifest: " + table)
+        floors = {"enrollments": 180, "graded_quiz_attempts": 150, "assignment_submissions": 30,
+                  "discussion_posts_and_replies": 60, "content_reports": 10}
+        for key, floor in floors.items():
+            if actual["runtime"][key] < floor:
+                raise Refused("Actual application-produced activity is below the SD05 floor: " + key)
+        floors = {"published_courses": 20, "hidden_courses": 4, "adaptive_enabled_courses": 8,
+            "nonadaptive_published_courses": 12, "published_lessons": 160, "text_materials": 160,
+            "pdf_materials": 16, "video_materials": 24, "learner_accounts": 60, "instructor_accounts": 6}
+        for key, floor in floors.items():
+            if actual["dimensions"][key] < floor:
+                raise Refused("Actual expanded dataset is below the SD05 floor: " + key)
+        self.state["phases"]["actual_counts"] = actual
+        self.save()
+
+    def cleanup(self):
+        self.identify_daemon()
+        resources = self.state["resources"]
+        if any(not record.get("id") for record in resources.values()):
+            raise Refused("Unsettled creation intention; cleanup preserves every resource.")
+        # Validate the entire inventory before the first removal, then quiesce all application writers.
+        for role, record in resources.items():
+            if record.get("state") == "deleting":
+                probe = subprocess.run(["docker", "inspect", "--type", record["kind"], record["id"]],
+                    env=self.docker_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
+                if probe.returncode and (b"No such object" in probe.stderr or b"No such container" in probe.stderr
+                                         or b"No such network" in probe.stderr):
+                    # Acknowledged absence on the same pinned daemon settles this exact deletion.
+                    record["state"] = "removed"
+                    self.save()
+                    continue
+            if record.get("state") != "removed":
+                self.owned(role)
+        for role in ("frontend", "backend", "initializer", "storage-verifier"):
+            record = resources.get(role)
+            if record and record.get("state") != "removed":
+                item = self.owned(role)
+                if item["State"]["Running"]:
+                    self.docker(["stop", "--time", "30", record["id"]], timeout=60, label="Owned application shutdown")
+                if self.owned(role)["State"]["Running"]:
+                    raise Refused("Owned writer did not quiesce; cleanup stopped.")
+        for role in ("frontend", "backend", "initializer", "storage-verifier", "minio", "postgres"):
+            record = resources.get(role)
+            if not record or record.get("state") == "removed":
+                continue
+            item = self.owned(role)
+            if item["State"]["Running"]:
+                self.docker(["stop", "--time", "30", record["id"]], timeout=60)
+            record["state"] = "deleting"
+            self.save()
+            self.docker(["rm", "-v", record["id"]], label="Owned container cleanup")
+            record["state"] = "removed"
+            self.save()
+        if resources.get("network", {}).get("state") != "removed":
+            self.owned("network")
+            resources["network"]["state"] = "deleting"
+            self.save()
+            self.docker(["network", "rm", resources["network"]["id"]], label="Owned network cleanup")
+            resources["network"]["state"] = "removed"
+        self.state["status"] = "cleaned"
+        self.save()
+        print("SD05 owned containers, anonymous volumes and network removed; private custody retained.")
+
+
+def validate_resources(rows):
+    for row in rows:
+        if row.get("path"):
+            raw = asset(row["path"])
+            if not row.get("sha256") or digest(raw) != row["sha256"]:
+                raise Refused("Curated resource integrity check failed: " + row.get("id", "unnamed"))
+
+
+def preflight(catalogue, bank, resources):
+    """Bounded manifest admission before a disposable service is created or seeded."""
+    try:
+        accounts = catalogue["accounts"]
+        courses = catalogue["courses"]
+        questions = bank["questions"]
+        policy = catalogue["policy"]
+        if policy != {"weak": {"numerator": 1, "denominator": 2},
+                      "mastered": {"numerator": 4, "denominator": 5}, "minimumQuestionsPerSkill": 6}:
+            raise Refused("Expanded dataset policy differs from its bounded CT15 authorization.")
+        known_accounts = {row["key"]: row for row in accounts}
+        if len(known_accounts) != len(accounts) or len({row["email"] for row in accounts}) != len(accounts):
+            raise Refused("Duplicate synthetic account identity.")
+        for account in accounts:
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9.+_-]*@example[.]test", account["email"])
+                    or account["role"] not in ("learner", "instructor")
+                    or account["account_status"] not in ("active", "locked")):
+                raise Refused("Account identity, role or status violates the expanded contract.")
+        if (sum(row["role"] == "learner" for row in accounts) < 60
+                or sum(row["role"] == "instructor" for row in accounts) < 6):
+            raise Refused("Expanded account delivery floors are not satisfied.")
+        published = [course for course in courses if course["publication_status"] == "published"]
+        if (len(published) < 20 or len(courses) - len(published) < 4
+                or sum(course["adaptive_enabled"] for course in published) < 8
+                or sum(not course["adaptive_enabled"] for course in published) < 12
+                or {course["language"] for course in published} != {"python", "c", "cpp", "java", "javascript", "typescript", "csharp", "sql"}):
+            raise Refused("Course, language or adaptive showcase floors are not satisfied.")
+        if len({course["title"] for course in courses}) != len(courses):
+            raise Refused("Course catalogue contains repeated titles.")
+        if (sum(len(course["chapters"]) for course in published) < 60
+                or sum(len(course["skills"]) for course in courses) < 100 or len(questions) < 600
+                or sum(len(course["quizzes"]) for course in courses) < 100
+                or sum(len(course["assignments"]) for course in courses) < 20):
+            raise Refused("Curriculum or assessment delivery floors are not satisfied.")
+        all_skills = {skill["key"] for course in courses for skill in course["skills"]}
+        coverage = {key: 0 for key in all_skills}
+        question_map = {}
+        prompts = set()
+        for question in questions:
+            mask, options = question["correct_options"], question["options"]
+            normalized = re.sub(r"\s+", " ", question["prompt"].strip().lower())
+            if (question["key"] in question_map or normalized in prompts or len(normalized) < 20
+                    or question["skill"] not in all_skills or question["kind"] not in ("single_choice", "multiple_choice", "true_false")
+                    or question["difficulty"] not in ("easy", "medium", "hard") or not question["explanation"].strip()
+                    or len(options) < 2 or len(options) != len(set(options)) or len(mask) != len(options)
+                    or any(type(value) is not bool for value in mask) or not 0 < sum(mask) < len(mask)
+                    or question["kind"] != "multiple_choice" and sum(mask) != 1
+                    or question["kind"] == "true_false" and options != ["True", "False"]):
+                raise Refused("Question identity, provenance-free original answer shape or coverage is invalid.")
+            question_map[question["key"]] = question
+            prompts.add(normalized)
+            coverage[question["skill"]] += 1
+        all_keys = list(known_accounts)
+        rendered_hashes = set()
+        published_lessons = 0
+        videos_used, pdfs_used = set(), set()
+        resource_map = {row["id"]: row for row in resources if row.get("id")}
+        for course in courses:
+            all_keys.append(course["key"])
+            if course["publication_status"] not in ("published", "hidden") or type(course["adaptive_enabled"]) is not bool:
+                raise Refused("Course lifecycle shape is invalid.")
+            if known_accounts[course["instructor"]]["role"] != "instructor":
+                raise Refused("Course ownership does not reference an Instructor.")
+            skills = {skill["key"]: skill for skill in course["skills"]}
+            if len(skills) != len(course["skills"]):
+                raise Refused("Duplicate Course skill.")
+            complete, active = set(), set()
+
+            def visit(key):
+                if key not in skills or key in active:
+                    raise Refused("Skill prerequisites are foreign or cyclic.")
+                if key not in complete:
+                    active.add(key)
+                    for parent in skills[key]["prerequisites"]:
+                        visit(parent)
+                    active.remove(key)
+                    complete.add(key)
+
+            for skill in skills:
+                visit(skill)
+                if coverage[skill] < policy["minimumQuestionsPerSkill"]:
+                    raise Refused("Course skill lacks the selected readiness question coverage.")
+            all_keys.extend(skills)
+            for chapter in course["chapters"]:
+                all_keys.append(chapter["key"])
+                for lesson in chapter["lessons"]:
+                    all_keys.append(lesson["key"])
+                    if not set(lesson["skills"]).issubset(skills):
+                        raise Refused("Lesson mapping references a foreign skill.")
+                    markdown = asset(lesson["content_path"]).decode("utf-8")
+                    published_lesson = course["publication_status"] == "published" and lesson["publication_status"] == "published"
+                    if published_lesson:
+                        published_lessons += 1
+                        text = markdown.split("## Source and license")[0]
+                        if (len(re.findall(r"\w+", text)) <= 75 or "## Source and license" not in markdown
+                                or markdown.count("```") % 2 or digest(markdown.encode()) in rendered_hashes
+                                or course["adaptive_enabled"] and not lesson["skills"]):
+                            raise Refused("Published Lesson content, attribution or adaptive mapping is incomplete.")
+                        outside_code = "\n".join(markdown.split("```")[::2])
+                        if re.search(r"(?i)<script\b|\]\(\s*javascript:|<iframe\b|<object\b|<embed\b", outside_code):
+                            raise Refused("Published Markdown contains unsafe unsupported markup.")
+                        rendered_hashes.add(digest(markdown.encode()))
+                    for resource_id in lesson.get("videos", []):
+                        row = resource_map[resource_id]
+                        verification = row["verification"]
+                        if (not re.fullmatch(r"[A-Za-z0-9_-]{11}", resource_id)
+                                or row["embedUrl"] != "https://www.youtube-nocookie.com/embed/" + resource_id
+                                or not verification.get("watchPlayableInEmbed")
+                                or verification.get("watchPlayabilityStatus") != "OK"):
+                            raise Refused("An assigned video lacks recorded embed admission evidence.")
+                        videos_used.add(resource_id)
+                    for resource_id in lesson.get("pdfs", []):
+                        row = resource_map[resource_id]
+                        if not asset(row["path"]).startswith(b"%PDF-") or row.get("pages", 0) < 1:
+                            raise Refused("An assigned PDF lacks its validated document inventory.")
+                        pdfs_used.add(resource_id)
+            for quiz in course["quizzes"]:
+                all_keys.append(quiz["key"])
+                members = quiz["questions"]
+                if (quiz["kind"] not in ("diagnostic", "practice", "test") or quiz["time_limit_seconds"] < 1
+                        or len(members) < 2 or len(set(members)) != len(members)
+                        or any(question_map[key]["skill"] not in skills for key in members)):
+                    raise Refused("Quiz eligibility or membership is invalid.")
+            all_keys.extend(assignment["key"] for assignment in course["assignments"])
+        all_keys.extend(question_map)
+        if len(set(all_keys)) != len(all_keys):
+            raise Refused("A deterministic logical identity is reused.")
+        if published_lessons < 160 or len(videos_used) < 24 or len(pdfs_used) < 16:
+            raise Refused("Published content or verified assigned media delivery floors are not satisfied.")
+        validate_resources(resources)
+    except Refused:
+        raise
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise Refused("Expanded manifest schema or references are malformed; no target writes occurred.") from None
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("provision", "status", "credential", "cleanup"))
+    parser.add_argument("account", nargs="?")
+    parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    args = parser.parse_args(argv)
+    state_dir = secure_directory(args.state_dir)
+    with exclusive(state_dir):
+        task = Provisioner(state_dir)
+        if args.action == "credential":
+            if task.credentials is None:
+                raise Refused("No prepared local credentials exist.")
+            mapping = task.credentials.get("accounts", {})
+            account = args.account
+            if account not in mapping:
+                account = next((key for key, email in mapping.items() if email == args.account), None)
+            if account is None:
+                raise Refused("Choose a known account key or canonical email.")
+            print(mapping[account] + "\n" + password(task.credentials["root"], account))
+            return
+        if args.action == "status":
+            if task.state is None:
+                print("No SD05 stack has been provisioned.")
+            else:
+                print(json.dumps({key: task.state.get(key) for key in ("status", "run", "api", "frontend", "phases")}, indent=2))
+            return
+        task.identify_daemon()
+        if args.action == "cleanup":
+            task.cleanup()
+            return
+        if task.state.get("status") == "cleaned":
+            raise Refused("This custody belongs to a cleaned stack; choose a new private state directory for a fresh run.")
+        catalogue, questions = read_json(HERE / "catalogue.json"), read_json(HERE / "questions.json")
+        resources = resource_rows(read_json(HERE / "resources.json"))
+        preflight(catalogue, questions, resources)
+        start = time.monotonic()
+        task.prepare_stack()
+        task.load(catalogue, questions, resources)
+        task.activities(catalogue, questions, resources)
+        task.verify_counts(catalogue, questions, resources)
+        task.state["status"] = "ready"
+        task.state["phases"]["duration_seconds"] = round(time.monotonic() - start, 3)
+        task.save()
+        print(json.dumps({"status": "ready", "frontend": task.state["frontend"], "api": task.state["api"],
+                          "phases": task.state["phases"]}, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refused, KeyboardInterrupt) as failure:
+        print("SD05: " + (str(failure) if isinstance(failure, Refused) else "Interrupted; resources and unknown mutation outcomes retained."), file=sys.stderr)
+        sys.exit(2)
+    except Exception:
+        print("SD05 failed; resources and private state retained. Sensitive diagnostics withheld.", file=sys.stderr)
+        sys.exit(2)

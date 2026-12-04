@@ -3526,3 +3526,110 @@ Source: [AS07 PR #287 placement, lines8967–8971](https://github.com/chi-thanh-
 ## Related records
 
 [Current guides](../testing.md) · [Decision index](README.md)
+
+
+## CT15 SD05 expanded catalogue and local provisioning — 4 December 2026
+
+Revision `CT15-SD05-2026-12-04-r1`, `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
+The Project Leader's instruction “CodeMastery — SD05 Catalogue-First Multi-Language
+Dataset Expansion, Curated Online Learning Content & Full-Feature Showcase”
+explicitly authorizes dataset-specific decisions, structure, governance records,
+curation, credentials, implementation, verification, Issue/Project synchronization,
+commit/push and exactly one open implementation PR. Codex records and implements
+these bounded decisions under that instruction; this is not personal CODEOWNER
+review, independent acceptance, protected integration, deployment or release.
+The instruction prohibits every PR merge, auto-merge and production seeding.
+
+**Scope.** `expanded-v1` is opt-in and additive, with standard URL-namespace UUIDv5
+names `https://codemastery.test/expanded-v1/<logical-key>`. Existing `interim-v1`,
+`final-v1`, their SQL bytes, IDs, credentials, Python Fundamentals and CT36 P1–P3
+oracles remain unchanged. Historical SD05 learner profiles remain part of SD03;
+the new SD05 is a separately authorized catalogue expansion, not a replacement.
+The curriculum uses only Python, C, C++, Java, JavaScript, TypeScript, C# and SQL.
+Delivery floors are 20 published/4 hidden Courses, 8 adaptive/12 published
+non-adaptive Courses, 60 Chapters, 160 complete published Lessons/text materials,
+24 verified videos, 16 valid PDFs, 100 Skills, 600 original Questions, 100 Quizzes,
+20 Assignments, 60 Learners, 6 Instructors, 180 Enrollments, 150 graded Attempts,
+30 submissions, 60 discussion messages and 10 reports. Preferred larger targets
+in the authorizing instruction are optional. Actual counts and unavailable flows
+must be reported truthfully; counts never substitute for feature coverage.
+
+**Dataset policy and credentials.** Expanded adaptive Courses explicitly select
+weak `1/2`, mastered `4/5`, minimum Questions per Skill `6`, validated against
+current readiness. These are dataset inputs, not production defaults. Generate
+unique high-entropy synthetic `example.test` account passwords automatically;
+use the application's BCrypt `$2b$`, cost 14 and actual password validation.
+Local custody is explicitly authorized in an operator-owned directory outside the
+tracked repository: directory mode 0700, files 0600, no symlinks, atomic writes,
+no credential output except an explicit selected-account lookup. Retain original
+random salts/hashes and per-run deadlines for exact reruns; detect conflicts.
+Fresh lifecycle-owned targets may also prepare existing baseline load-time inputs;
+existing targets require matching original custody and must preserve credentials.
+No new Administrator is added beyond the existing `final-v1` account.
+
+**Provisioning boundary.** Create only positively identified local lifecycle-owned
+disposable resources. Verify Docker daemon/resource identities, out-of-band
+PostgreSQL control-file identity and stored database attestation before seed locks
+or writes; verify application and MinIO identities before application mutations.
+Keep READ COMMITTED → trusted guard → locks → conflict checks → inserts semantics.
+Never attest an arbitrary or merely named database. No update/reset/truncate of
+baseline seeds. Author content relationally; produce enrollments, progress, scores,
+mastery, recommendations, notifications, moderation and audit through existing
+business APIs or approved test seams. Upload PDF and submission bytes through real
+protected storage flows. Unknown mutation outcomes require reconciliation, not
+blind replay. Cleanup requires recorded ownership and confirmed quiescence.
+
+**Content.** Import only exact resources with verified redistribution terms;
+preserve notices and provenance, pin revisions/checksums, sanitize unsupported or
+unsafe markup. Third-party content retains its own license. Videos use the current
+approved privacy-enhanced embed format and are never downloaded. Unverified
+media do not count. No new production dependencies, migration, public API,
+production behavior, deployment or security-policy change is authorized.
+
+**Authorized inventory and ownership.** Existing documents:
+`sample-data/README.md`, `docs/decisions/verification-and-evaluation.md`,
+`docs/repository-structure.md`, `docs/setup.md`, `docs/testing.md`, `README.md`.
+New paths: `sample-data/expanded-v1/README.md`, `catalogue.json`, `questions.json`,
+`resources.json`, `capabilities.json`, `provision.py`, `load.sql`, `Credentials.java`,
+`test_provision.py`, `NOTICE.md` (all relative to `sample-data/expanded-v1/`).
+Versioned imported content, PDFs and license notices belong under
+`sample-data/materials/expanded-v1/`; `resources.json` must enumerate their exact
+paths before dependent loading and records source ownership, permission, revision,
+retrieval date, transformation and SHA-256. Amend this same record and SD05 Issue
+before adding any further implementation path. Existing CODEOWNERS rules remain
+unchanged: materials retain @TamiaoNguyen with @chi-thanh-nguyen; documentation
+retains its current owners. New expanded-v1 tooling/manifests have no matching
+CODEOWNERS rule; the Leader coordinates their review with Auth, Course, Assessment,
+Adaptive and Infrastructure owners. Assignment does not transfer ownership or
+satisfy review. Do not represent an uncovered path as CODEOWNER-approved.
+
+**Verification.** Execute baseline regressions; validate content/licensing and
+assessment keys independently; full selected dataset fresh/rerun/conflict/wrong
+target/interruption/storage checks; API readbacks and production UI Learner,
+Instructor and Admin scenarios; capability matrix with expected/observed outcomes,
+explicit limitations and measured time/storage cost. Author/subagent checks are
+not formal independent acceptance. Keep SD05 open until human integration and
+required acceptance; publish exactly one open PR targeting `main`.
+
+
+### SD05 inventory refinement — curated lesson adaptations
+
+Before importing lesson adaptations, authorize exact manifest-enumerated Markdown
+paths under `sample-data/materials/expanded-v1/lessons/`. Each Lesson records a
+repository-relative `content_path`; `resources.json` records its source line ranges,
+original revision, authors, CC BY-SA 3.0 obligations, adaptation notice and hash.
+This keeps substantive reused source and visibly attributed adaptations auditable.
+No evaluation baseline or production renderer behavior changes.
+
+
+### SD05 verification entrypoint inventory refinement — 4 December 2026
+
+Before dependent authoring verification, add
+`sample-data/expanded-v1/verify_api.py` to the authorized inventory. This explicit
+opt-in verifier consumes only the existing lifecycle-owned target and private
+journal, exercises existing authoring/conditional/Adaptive/moderation APIs, and
+retains a meaningful hidden API-created authoring lab plus bounded timing/history
+examples separately from versioned catalogue counts. No schema or product behavior
+is added. Each mutation intention is recorded first; unknown outcomes stop rather
+than replay. Seeded transient visibility changes must be restored. Verification
+results remain author evidence, not independent CODEOWNER acceptance.
