@@ -27,8 +27,31 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
+import com.sun.source.util.Trees;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.ElementFilter;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.ToolProvider;
+import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -42,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -423,34 +447,26 @@ class PracticeDifficultySelectorTest {
 
             // The Assessment port keeps no production caller (ADR011 §8, ADR013 §19.2); the other
             // allowlists are asserted by PracticeQuizProfilesTest and LessonProgressServiceTest.
-            String code = code(Files.readString(Path.of("src/main/java/com/codemastery/modules/adaptive/application/"
-                    + "recommendation/RecommendationService.java")));
-            assertTrue(code.contains("readLearnerState") && code.contains("readPracticeQuizProfiles"), "comments stripped, code kept");
-            assertFalse(code.contains("PracticeDifficultyProvider"));
-            assertFalse(code.contains("ApplicationEventPublisher"));
+            Set<String> names = sourceSymbols(Files.readString(Path.of("src/main/java/com/codemastery/modules/adaptive/application/"
+                    + "recommendation/RecommendationService.java"))).identifiers();
+            assertTrue(names.contains("readLearnerState") && names.contains("readPracticeQuizProfiles"), "executable identifiers retained");
+            assertFalse(names.contains("PracticeDifficultyProvider"));
+            assertFalse(names.contains("ApplicationEventPublisher"));
         }
 
-        /** AD16 {@code readStates} takes any learner ID, so only an admitting composition may call it. */
+        /** AD16 readStates takes any learner ID, so only an admitting composition may call it. */
         @Test
         void masteryStatesHaveOnlyTheApprovedAdmittingCaller() throws Exception {
-            Path root = Path.of("src", "main", "java", "com", "codemastery");
-            Set<Path> allowed = Set.of(
-                    root.resolve("modules/adaptive/application/recommendation/RecommendationService.java"));
-            java.util.regex.Pattern call = java.util.regex.Pattern.compile("(\\.|::)\\s*readStates\\b");
-            List<Path> callers;
+            Path root = Path.of("src", "main", "java");
+            Map<Path, String> sources = new LinkedHashMap<>();
             try (var files = Files.walk(root)) {
-                callers = files.filter(file -> file.toString().endsWith(".java")).filter(file -> {
-                    try {
-                        return call.matcher(code(Files.readString(file))).find();
-                    } catch (java.io.IOException failure) {
-                        throw new java.io.UncheckedIOException(failure);
-                    }
-                }).toList();
+                for (Path file : files.filter(path -> path.toString().endsWith(".java")).sorted().toList()) {
+                    sources.put(file, Files.readString(file));
+                }
             }
-            assertEquals(List.copyOf(allowed), callers, "Unapproved AD16 mastery state callers");
-            assertTrue(call.matcher(code("class C { void r() { masteries.readStates(a, b); } }")).find());
-            assertTrue(call.matcher(code("class C { Object f = service::readStates; }")).find());
-            assertFalse(call.matcher(code("class C { // masteries.readStates(a, b)\n String s = \"x.readStates(\"; }")).find());
+            assertFalse(sources.isEmpty(), "the complete production source inventory is required");
+            assertEquals(Set.of(root.resolve("com/codemastery/modules/adaptive/application/recommendation/RecommendationService.java")),
+                    masteryStateCallers(sources), "Unapproved AD16 mastery state callers");
         }
 
         private void admitted(boolean adaptiveEnabled) {
@@ -474,69 +490,174 @@ class PracticeDifficultySelectorTest {
         }
 
         @Test
-        void callerScannerHandlesLongLiteralsWithoutRecursiveMatching() {
-            String literal = "x".repeat(100_000);
-            assertEquals("class C { String s =  ; masteries.readStates(a, b); }",
-                    code("class C { String s = \"" + literal + "\"; masteries.readStates(a, b); }"));
+        void callerScannerHandlesLongLiteralsAndPreservesTheOtherSourceAssertions() throws Exception {
+            var parsed = sourceSymbols("class C { String s = \"" + "x".repeat(100_000)
+                    + "\"; void r() { masteries.readStates(a, b); } }");
+            assertEquals(Set.of("readStates"), parsed.calls());
+            var names = sourceSymbols("class C { String s = \"PracticeDifficultyProvider ApplicationEventPublisher\"; "
+                    + "void r() { service.readLearnerState(id); service.readPracticeQuizProfiles(id, skills); } }").identifiers();
+            assertTrue(names.containsAll(Set.of("readLearnerState", "readPracticeQuizProfiles")));
+            assertFalse(names.contains("PracticeDifficultyProvider"));
+            assertFalse(names.contains("ApplicationEventPublisher"));
+            assertTrue(sourceSymbols("class C { ApplicationEventPublisher publisher; PracticeDifficultyProvider port; }")
+                    .identifiers().containsAll(Set.of("ApplicationEventPublisher", "PracticeDifficultyProvider")));
         }
 
         @Test
-        void callerScannerKeepsCodeAfterCommentMarkersInsideLiterals() {
+        void callerScannerKeepsCallsAndReferencesOutsideEveryLiteralAndCommentKind() throws Exception {
             String source = "class C { String url = \"https://example.test/* x.readStates( */\"; "
                     + "String escaped = \"\\\" // x::readStates\"; char quote = '\"'; "
-                    + "masteries.readStates(a, b); Object f = masteries::readStates; }";
-            String executable = code(source);
-            assertTrue(executable.contains("masteries.readStates(a, b)"));
-            assertTrue(executable.contains("masteries::readStates"));
-            assertFalse(executable.contains("x.readStates"));
-            assertFalse(executable.contains("x::readStates"));
+                    + "String sql = \"\"\"\n x.readStates(a, b); // \" /* bare quote \"\n\"\"\"; "
+                    + "/* x::readStates */ void r() { // x.readStates(a,b)\n"
+                    + "unauthorized /* comment */ . readStates(a, b); Object f = other::readStates; } }";
+            assertEquals(Set.of("readStates"), sourceSymbols(source).calls());
+            assertTrue(sourceSymbols("class C { String s = \"x.readStates(a,b)\"; char c = '/'; }").calls().isEmpty());
         }
 
         @Test
-        void callerScannerIgnoresTextBlocksAndCommentsButKeepsUnauthorizedCalls() {
-            String source = "class C { String sql = \"\"\"\n"
-                    + "x.readStates(a, b); // \" /* bare quote \"\n"
-                    + "\"\"\"; /* x::readStates */ // x.readStates(a,b)\n"
-                    + "unauthorized /* comment */ . readStates(a, b); Object f = other::readStates; }";
-            var call = java.util.regex.Pattern.compile("(\\.|::)\\s*readStates\\b");
-            assertEquals(2, call.matcher(code(source)).results().count());
-            assertFalse(call.matcher(code("String s = \"x.readStates(a,b)\"; char c = '/';")).find());
+        void callerScannerUsesCompilerUnicodeTranslationAndEscapeEligibility() throws Exception {
+            String slash = Character.toString(92); // Build raw escapes without this test's own Unicode translation.
+            String line = slash + "u000a", quote = slash + "u0022";
+            List<String> calls = List.of(
+                    "service.readStates(learner, java.util.Set.of());",
+                    "service /* receiver */ . /* name */ readStates(learner, java.util.Set.of());",
+                    reference("service::readStates"),
+                    "// physical comment " + line + " service.readStates(learner, java.util.Set.of());",
+                    "service.r" + slash + "u0065adStates(learner, java.util.Set.of());",
+                    "service" + slash + "u002ereadStates(learner, java.util.Set.of());",
+                    reference("service" + slash + "u003a" + slash + "u003areadStates"),
+                    "/* comment " + slash + "u002a" + slash + "u002f service.readStates(learner, java.util.Set.of());",
+                    "// ineligible pair then eligible third " + slash.repeat(3) + "u000a service.readStates(learner, java.util.Set.of());");
+            List<String> controls = List.of(
+                    "// service.readStates(learner, java.util.Set.of());",
+                    slash + "u002f" + slash + "u002f service.readStates(learner, java.util.Set.of());",
+                    "String s = " + quote + "service.readStates(learner, java.util.Set.of());" + quote + ";",
+                    "String s = \"" + slash.repeat(2) + "u000a service.readStates(learner, java.util.Set.of());\";",
+                    "// ineligible escape " + slash.repeat(2) + "u000a service.readStates(learner, java.util.Set.of());",
+                    "String s = \"" + slash + "u005c" + slash + "u0022\";",
+                    "String s = \"\"\"\nservice.readStates(learner, java.util.Set.of());\n\"\"\";");
+            Map<Path, String> sources = new LinkedHashMap<>();
+            Set<Path> expected = new HashSet<>();
+            int index = 0;
+            for (String statement : calls) {
+                String name = "Caller" + index++;
+                Path file = Path.of("probe", name + ".java");
+                sources.put(file, callerSource(name, statement)); expected.add(file);
+            }
+            for (String statement : controls) {
+                String name = "Caller" + index++;
+                sources.put(Path.of("probe", name + ".java"), callerSource(name, statement));
+            }
+            Path inherited = Path.of("probe/Inherited.java");
+            sources.put(inherited, "package probe; class Inherited extends " + MasteryQueryService.class.getCanonicalName()
+                    + " { Inherited() { super(null, null, null, null, null, null, null, null); } "
+                    + "void r(java.util.UUID learner) { readStates(learner, java.util.Set.of()); } }");
+            expected.add(inherited);
+            sources.put(Path.of("probe/Unrelated.java"), "package probe; class Unrelated { void readStates() {} "
+                    + "void r() { readStates(); Runnable f = this::readStates; } }");
+            assertEquals(expected, masteryStateCallers(sources));
         }
 
-        /** Linear lexical stripping: comment markers in literals are data, not comment openers. */
-        private static String code(String source) {
-            StringBuilder executable = new StringBuilder(source.length());
-            for (int i = 0; i < source.length();) {
-                char ch = source.charAt(i);
-                boolean line = source.startsWith("//", i), block = source.startsWith("/*", i);
-                if (line || block) {
-                    executable.append(' ');
-                    i += 2;
-                    while (i < source.length()) {
-                        if (line && (source.charAt(i) == '\n' || source.charAt(i) == '\r')) break;
-                        if (block && source.startsWith("*/", i)) { i += 2; break; }
-                        if (source.charAt(i) == '\n' || source.charAt(i) == '\r') executable.append(source.charAt(i));
-                        i++;
+        @Test
+        void callerScannerRejectsParseAndResolutionErrorsRatherThanReturningAnEmptyInventory() {
+            assertThrows(AssertionError.class, () -> masteryStateCallers(Map.of(Path.of("probe/Broken.java"), "class Broken {")));
+            assertThrows(AssertionError.class, () -> masteryStateCallers(Map.of(Path.of("probe/Missing.java"),
+                    "class Missing { void r() { absent.readStates(); } }")));
+        }
+
+        private static String reference(String expression) {
+            return "java.util.function.BiFunction<java.util.UUID, java.util.Collection<java.util.UUID>, "
+                    + "java.util.Map<java.util.UUID, com.codemastery.modules.adaptive.domain.model.MasteryState>> f = " + expression + ";";
+        }
+
+        private static String callerSource(String name, String statement) {
+            return "package probe; class " + name + " { void r("
+                    + MasteryQueryService.class.getCanonicalName() + " service, java.util.UUID learner) {\n"
+                    + statement + "\n} }";
+        }
+
+        private record SourceSymbols(Set<String> identifiers, Set<String> calls) {}
+
+        /** JDK parsing handles Unicode before comments, literals and executable tokens; no source is executed. */
+        private static SourceSymbols sourceSymbols(String source) throws IOException {
+            return inspectJava(Map.of(Path.of("probe/Source.java"), source), false, (task, units) -> {
+                Set<String> identifiers = new HashSet<>(), calls = new HashSet<>();
+                var scanner = new TreeScanner<Void, Void>() {
+                    @Override public Void visitIdentifier(IdentifierTree node, Void unused) {
+                        identifiers.add(node.getName().toString()); return super.visitIdentifier(node, unused);
                     }
-                } else if (ch == '\"' || ch == '\'') {
-                    boolean textBlock = source.startsWith("\"\"\"", i);
-                    executable.append(' ');
-                    i += textBlock ? 3 : 1;
-                    while (i < source.length()) {
-                        if (source.charAt(i) == '\\') { i = Math.min(source.length(), i + 2); continue; }
-                        if (textBlock ? source.startsWith("\"\"\"", i) : source.charAt(i) == ch) {
-                            i += textBlock ? 3 : 1;
-                            break;
-                        }
-                        if (source.charAt(i) == '\n' || source.charAt(i) == '\r') executable.append(source.charAt(i));
-                        i++;
+                    @Override public Void visitMemberSelect(MemberSelectTree node, Void unused) {
+                        identifiers.add(node.getIdentifier().toString()); return super.visitMemberSelect(node, unused);
                     }
-                } else {
-                    executable.append(ch);
-                    i++;
-                }
+                    @Override public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                        calls.add(node.getMethodSelect() instanceof MemberSelectTree member ? member.getIdentifier().toString()
+                                : ((IdentifierTree) node.getMethodSelect()).getName().toString());
+                        return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(MemberReferenceTree node, Void unused) {
+                        calls.add(node.getName().toString()); return super.visitMemberReference(node, unused);
+                    }
+                };
+                units.forEach(unit -> scanner.scan(unit, null));
+                return new SourceSymbols(Set.copyOf(identifiers), Set.copyOf(calls));
+            });
+        }
+
+        /** Resolve the actual AD16 method, including inherited calls and member references. */
+        private static Set<Path> masteryStateCallers(Map<Path, String> sources) throws IOException {
+            Map<URI, Path> paths = new LinkedHashMap<>();
+            sources.keySet().forEach(path -> paths.put(path.toAbsolutePath().toUri(), path));
+            return inspectJava(sources, true, (task, units) -> {
+                var elements = task.getElements();
+                TypeElement owner = elements.getTypeElement(MasteryQueryService.class.getCanonicalName());
+                assertNotNull(owner, "AD16 service must resolve");
+                var methods = ElementFilter.methodsIn(owner.getEnclosedElements()).stream()
+                        .filter(method -> method.getSimpleName().contentEquals("readStates")).toList();
+                assertEquals(1, methods.size(), "the approved AD16 read must resolve uniquely");
+                ExecutableElement target = methods.getFirst();
+                Trees trees = Trees.instance(task);
+                Set<Path> callers = new HashSet<>();
+                var scanner = new TreePathScanner<Void, Void>() {
+                    private void recordCall(boolean implicitSelfCall) {
+                        if (!(trees.getElement(getCurrentPath()) instanceof ExecutableElement method)
+                                || !(method.equals(target) || elements.overrides(method, target, (TypeElement) method.getEnclosingElement()))) return;
+                        // Existing admitted guidance reads its own states. This is not a new external caller.
+                        var enclosing = getCurrentPath().getParentPath();
+                        while (enclosing != null && !(enclosing.getLeaf() instanceof MethodTree)) enclosing = enclosing.getParentPath();
+                        if (implicitSelfCall && enclosing != null && trees.getElement(enclosing) instanceof ExecutableElement caller
+                                && caller.getEnclosingElement().equals(owner) && caller.getSimpleName().contentEquals("readAdaptiveGuidance")) return;
+                        Path path = paths.get(getCurrentPath().getCompilationUnit().getSourceFile().toUri());
+                        assertNotNull(path, "every parsed caller belongs to the source inventory"); callers.add(path);
+                    }
+                    @Override public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                        recordCall(node.getMethodSelect() instanceof IdentifierTree); return super.visitMethodInvocation(node, unused);
+                    }
+                    @Override public Void visitMemberReference(MemberReferenceTree node, Void unused) {
+                        recordCall(false); return super.visitMemberReference(node, unused);
+                    }
+                };
+                units.forEach(unit -> scanner.scan(unit, null));
+                return Set.copyOf(callers);
+            });
+        }
+
+        private static <T> T inspectJava(Map<Path, String> sources, boolean resolve,
+                java.util.function.BiFunction<JavacTask, List<CompilationUnitTree>, T> inspect) throws IOException {
+            var compiler = ToolProvider.getSystemJavaCompiler();
+            assertNotNull(compiler, "Caller oracles require the project's JDK");
+            var diagnostics = new DiagnosticCollector<JavaFileObject>();
+            var inputs = sources.entrySet().stream().map(entry -> new SimpleJavaFileObject(entry.getKey().toAbsolutePath().toUri(), JavaFileObject.Kind.SOURCE) {
+                @Override public CharSequence getCharContent(boolean ignoreEncodingErrors) { return entry.getValue(); }
+            }).toList();
+            try (var manager = compiler.getStandardFileManager(diagnostics, null, null)) {
+                var task = (JavacTask) compiler.getTask(null, manager, diagnostics,
+                        List.of("-proc:none", "-classpath", System.getProperty("java.class.path")), null, inputs);
+                List<CompilationUnitTree> units = new ArrayList<>(); task.parse().forEach(units::add);
+                if (resolve) task.analyze();
+                assertFalse(diagnostics.getDiagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.ERROR),
+                        () -> "Cannot inspect Java caller inventory: " + diagnostics.getDiagnostics());
+                return inspect.apply(task, units);
             }
-            return executable.toString();
         }
 
         private static PracticeQuizProfile profile(long id, String title, DifficultyLevel... levels) {

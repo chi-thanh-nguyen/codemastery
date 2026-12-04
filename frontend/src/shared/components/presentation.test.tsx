@@ -1670,6 +1670,9 @@ it('keeps Recommended practice and Remedial on matching original Lilac layers', 
 
 
 describe('paged guidance group lifecycle', () => {
+    // jsdom forgets document focus when a focused node is removed; browsers retain it.
+    beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true); });
+    afterEach(() => { vi.restoreAllMocks(); });
     const pageOf = (page: number, totalPages = 2) => ({ content: [] as never[], totalPages, page });
     const entry = () => ({ id: 'row', tone: 'sky' as const, icon: 'message' as const, type: 'Reply', body: 'Resource' });
     const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!;
@@ -1687,11 +1690,81 @@ describe('paged guidance group lifecycle', () => {
             useLayoutEffect(() => { if (changed) observed = previous(); }, [changed]);
             return null;
         }
-        const view = (changed: boolean) => <><PagedGuidanceGroup identity="A" title="Replies" read={changed && change === 'reader' ? freshRead : oldRead} isCurrent={changed ? nextSession : firstSession} entry={entry} /><CommitProbe changed={changed} /></>;
+        const view = (changed: boolean) => <><PagedGuidanceGroup identity="A" title="Replies" read={changed && change === 'reader' ? freshRead : oldRead} isCurrent={changed && change === 'session callback' ? nextSession : firstSession} entry={entry} /><CommitProbe changed={changed} /></>;
         await render(view(false));
         expect(previous()).toBe(true);
         await render(view(true));
         expect(observed).toBe(false);
+    });
+    it.each(['explicit blur', 'window blur', 'unfocused document'] as const)('relinquishes pending pager recovery after %s', async intent => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const next = button('Next'); await act(async () => next.focus()); await click(next);
+        expect(next.isConnected).toBe(true);
+        expect(document.activeElement).toBe(next);
+        await act(async () => {
+            if (intent === 'explicit blur') next.blur();
+            else if (intent === 'window blur') window.dispatchEvent(new Event('blur'));
+            else vi.mocked(document.hasFocus).mockReturnValue(false);
+        });
+        const focus = vi.spyOn(host.querySelector('h3')!, 'focus');
+        await act(async () => finish(pageOf(1, 1)));
+        expect(host.querySelector('nav')).toBeNull();
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+        expect(focus).not.toHaveBeenCalled();
+        expect(document.activeElement).not.toBe(host.querySelector('h3'));
+    });
+    it('keeps recovery ownership independent between guidance groups', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        const otherRead = vi.fn().mockResolvedValue(pageOf(0, 2));
+        await render(<><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /><PagedGuidanceGroup identity="B" title="Results" read={otherRead} entry={entry} /></>);
+        const replies = host.querySelector('section[aria-label="Replies"]')!, results = host.querySelector('section[aria-label="Results"]')!;
+        const next = replies.querySelectorAll('button')[1], otherNext = results.querySelectorAll('button')[1];
+        await act(async () => next.focus()); await click(next);
+        await act(async () => otherNext.focus());
+        await act(async () => finish(pageOf(1, 1)));
+        expect(replies.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(otherNext);
+    });
+    it.each(['pager', 'retry'] as const)('preserves recovery when the browser blurs a connected %s during committed removal', async control => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = control === 'pager'
+            ? vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, 1)).mockResolvedValue(pageOf(0, 1))
+            : vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const selected = button(control === 'pager' ? 'Next' : 'Try again');
+        await act(async () => selected.focus());
+        const heading = host.querySelector('h3')!, focus = vi.spyOn(heading, 'focus');
+        const connectedAtBlur: boolean[] = [], remove = Node.prototype.removeChild;
+        vi.spyOn(Node.prototype, 'removeChild').mockImplementation(function<T extends Node>(this: Node, child: T): T {
+            if (child.contains(selected) && document.activeElement === selected) {
+                connectedAtBlur.push(selected.isConnected); selected.blur();
+            }
+            return remove.call(this, child) as T;
+        });
+        await click(selected);
+        expect(connectedAtBlur).toEqual([true]);
+        expect(selected.isConnected).toBe(false);
+        expect(host.querySelector('h3')).toBe(heading);
+        expect(document.activeElement).toBe(heading);
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    });
+    it('releases the focus-departure listeners after Strict Mode and unmount', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const addDocument = vi.spyOn(document, 'addEventListener'), removeDocument = vi.spyOn(document, 'removeEventListener');
+        const addWindow = vi.spyOn(window, 'addEventListener'), removeWindow = vi.spyOn(window, 'removeEventListener');
+        const read = vi.fn().mockResolvedValue(pageOf(0, 2));
+        await render(<StrictMode><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /></StrictMode>);
+        const documents = addDocument.mock.calls.filter(([type, , capture]) => type === 'focusout' && capture === true);
+        const windows = addWindow.mock.calls.filter(([type]) => type === 'blur');
+        expect(documents.length).toBeGreaterThan(0); expect(windows.length).toBeGreaterThan(0);
+        await render(null);
+        for (const [type, listener, options] of documents) expect(removeDocument.mock.calls.some(([t, l, o]) => t === type && l === listener && o === options)).toBe(true);
+        for (const [type, listener, options] of windows) expect(removeWindow.mock.calls.some(([t, l, o]) => t === type && l === listener && o === options)).toBe(true);
     });
     it('does not take focus after a pointer action on an unrelated non-focusable area', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');

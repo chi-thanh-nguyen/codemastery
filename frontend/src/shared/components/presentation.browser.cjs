@@ -4633,6 +4633,33 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         } finally {
                             releasePage?.(); holdPage = null; resourceRows.replies = originalReplies;
                         }
+                        for (const intent of ['explicit blur', 'Tab']) {
+                            await goto(target);
+                            const pendingNext = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                            let acknowledgeIntent, departedFocus;
+                            const observedIntent = new Promise(resolve => { acknowledgeIntent = resolve; });
+                            holdPage = acknowledgeIntent;
+                            try {
+                                await pendingNext.focus(); await pendingNext.click(); await waitForAcknowledgement(observedIntent);
+                                assert(await pendingNext.evaluate(node => node.isConnected && document.activeElement === node), 'the pending pager still owns focus before departure');
+                                if (intent === 'explicit blur') await pendingNext.evaluate(node => node.blur());
+                                else await pendingNext.press('Tab');
+                                departedFocus = await page.evaluateHandle(() => document.activeElement);
+                                const documentFocused = await page.evaluate(() => document.hasFocus());
+                                if (intent === 'explicit blur') assert(await departedFocus.evaluate(node => node === document.body), 'explicit blur leaves focus at the document body');
+                                if (intent === 'Tab' && engine === 'chromium' && target === '/home' && width === 1440) {
+                                    assert(!documentFocused && await departedFocus.evaluate(node => node === document.body), 'desktop Home exercises Tab out of the document, not merely another control');
+                                }
+                                resourceRows.replies = originalReplies.slice(0, 1);
+                                releasePage?.(); holdPage = null;
+                                await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                                assert(await departedFocus.evaluate(node => document.activeElement === node), `${intent} relinquishes recovery without moving the departed focus`);
+                                if (!documentFocused) assert(!await page.evaluate(() => document.hasFocus()), 'committed removal never pulls focus back into the document');
+                            } finally {
+                                await departedFocus?.dispose();
+                                releasePage?.(); holdPage = null; resourceRows.replies = originalReplies;
+                            }
+                        }
                         results.push({ scheme, width, role, target, passed: true });
                     }
                     failActivity = true; await goto('/home');

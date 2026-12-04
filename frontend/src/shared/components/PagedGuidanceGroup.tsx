@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
@@ -34,6 +34,18 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
     const pager = useRef<HTMLElement>(null);
     const retry = useRef<HTMLButtonElement>(null);
     const focusOwner = useRef<HTMLElement | null>(null);
+    const removingOwner = useRef<HTMLElement | null>(null);
+    // Ref detach precedes host removal. Chromium may blur a still-connected node during removal.
+    const pagerRef = useCallback((node: HTMLElement | null) => {
+        if (!node && pager.current?.contains(focusOwner.current)) removingOwner.current = focusOwner.current;
+        if (node?.contains(removingOwner.current)) removingOwner.current = null;
+        pager.current = node;
+    }, []);
+    const retryRef = useCallback((node: HTMLButtonElement | null) => {
+        if (!node && retry.current === focusOwner.current) removingOwner.current = focusOwner.current;
+        if (node && node === removingOwner.current) removingOwner.current = null;
+        retry.current = node;
+    }, []);
     const key = `${identity}|${page}|${revision}`;
     const [state, setState] = useState<{ key: string; rows?: T[]; error?: boolean }>();
     // Page count survives a failed read of the same identity so the pager stays reachable.
@@ -42,11 +54,20 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
         const relinquish = (event: Event) => {
             if (!focusOwner.current?.contains(event.target as Node)) focusOwner.current = null;
         };
+        const relinquishBlur = (event: FocusEvent) => {
+            if (event.target === focusOwner.current && focusOwner.current?.isConnected
+                    && removingOwner.current !== focusOwner.current) focusOwner.current = null;
+        };
+        const relinquishWindow = () => { focusOwner.current = null; };
         document.addEventListener('focusin', relinquish);
         document.addEventListener('pointerdown', relinquish, true);
+        document.addEventListener('focusout', relinquishBlur, true);
+        window.addEventListener('blur', relinquishWindow);
         return () => {
             document.removeEventListener('focusin', relinquish);
             document.removeEventListener('pointerdown', relinquish, true);
+            document.removeEventListener('focusout', relinquishBlur, true);
+            window.removeEventListener('blur', relinquishWindow);
         };
     }, []);
     // Invalidate the prior committed request before another component's layout work can use it.
@@ -63,9 +84,10 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
     }, [key, identity, page, revision, read, isCurrent]);
     useLayoutEffect(() => {
         const owner = focusOwner.current;
+        removingOwner.current = null;
         if (owner && !owner.isConnected) {
             focusOwner.current = null;
-            if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+            if (document.hasFocus() && document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
         }
     });
     const visible = state?.key === key ? state : undefined;
@@ -79,11 +101,11 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
     }}>
         <Typography ref={heading} tabIndex={-1} component={headingLevel} variant="h4" sx={{ mb: 2 }}>{title}</Typography>
         {!visible ? <LoadingView message={`Loading ${label}…`} count={1} /> : visible.error
-            ? <Alert severity="warning" action={<Button ref={retry} onClick={() => {
+            ? <Alert severity="warning" action={<Button ref={retryRef} onClick={() => {
                 setSelection({ page, revision: revision + 1 });
             }}>Try again</Button>}>Couldn't load {label}.</Alert>
             : <GuidanceStack entries={entries} emptyText={emptyText} />}
-        {totalPages > 1 && <Box ref={pager} component="nav" aria-label={`${title} pages`} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mt: 2 }}>
+        {totalPages > 1 && <Box ref={pagerRef} component="nav" aria-label={`${title} pages`} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mt: 2 }}>
             <Button aria-disabled={page === 0} onClick={() => { if (page > 0) go(page - 1); }}>Previous</Button>
             <Typography role="status" variant="caption">{!visible ? `Loading page ${page + 1}…` : visible.error ? 'Page could not be loaded.' : `Page ${page + 1} of ${totalPages}`}</Typography>
             <Button aria-disabled={!visible?.rows || page + 1 >= totalPages} onClick={() => { if (visible?.rows && page + 1 < totalPages) go(page + 1); }}>Next</Button>

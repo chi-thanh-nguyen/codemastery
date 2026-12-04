@@ -217,6 +217,12 @@ pool, with test-only acquisition, statement and socket bounds. Cancel pending wo
 and prove bounded worker termination before deleting fixtures; an unsettled worker
 fences shared cleanup and subsequent tests. The exact delivery-count assertion runs
 without a competing reader; ordinary reads verify recovery after the callbacks settle.
+Gate the first admitted delivery before transaction acquisition while the other callback
+completes. Require one admission skip and no subscription failure for those event IDs;
+delivery count alone also admits an acquisition-timeout false pass. The Java caller
+allowlist uses the JDK compiler with annotation processing disabled, including Unicode
+translation and resolved invocation/member-reference identity; parse or resolution errors
+fail the oracle rather than yielding an empty caller inventory.
 
 ## Frontend validation
 
@@ -236,6 +242,8 @@ environment/listeners and cancellation state. Unmount and settle/cancel owned
 work, then restore globals even on failure. Avoid concurrent scenarios that share
 DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
+Guidance focus regressions distinguish owned committed removal from explicit blur and
+document departure; the completion harness includes Chromium Tab out of desktop Home.
 
 ### FE23 reporting verification
 

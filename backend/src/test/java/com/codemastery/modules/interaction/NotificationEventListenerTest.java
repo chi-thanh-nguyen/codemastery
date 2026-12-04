@@ -433,8 +433,8 @@ class NotificationEventListenerTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2, 5})
-    void simultaneousMixedSubscriptionsShareThePoolBudgetAndReleaseIt(int size) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"1, 0", "2, 0", "5, 0", "5, 3200"})
+    void simultaneousMixedSubscriptionsShareThePoolBudgetAndReleaseIt(int size, int controllerDelayMillis) throws Exception {
         int budget = size - 1, producers = 8;
         var entered = new java.util.concurrent.CountDownLatch(budget);
         var denied = new java.util.concurrent.CountDownLatch(producers - budget);
@@ -442,7 +442,7 @@ class NotificationEventListenerTest {
         var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenAnswer(call -> {
             entered.countDown();
-            assertTrue(release.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            release.await();
             throw new org.springframework.transaction.CannotCreateTransactionException("Synthetic acquisition failure");
         });
         try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
@@ -461,6 +461,8 @@ class NotificationEventListenerTest {
                     }));
                 }
                 assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                // Deliberately exceed the old worker-owned deadline; only the controller releases admission.
+                if (controllerDelayMillis > 0) Thread.sleep(controllerDelayMillis);
                 assertTrue(denied.await(2, java.util.concurrent.TimeUnit.SECONDS));
                 verify(manager, org.mockito.Mockito.times(budget)).getTransaction(any());
                 pool.setMaximumPoolSize(1);

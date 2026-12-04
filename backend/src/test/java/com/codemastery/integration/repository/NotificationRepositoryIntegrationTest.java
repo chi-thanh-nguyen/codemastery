@@ -12,6 +12,9 @@ import com.codemastery.modules.interaction.domain.model.NotificationDestination.
 import com.codemastery.modules.interaction.domain.model.NotificationType;
 import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository;
 import com.codemastery.modules.interaction.domain.repository.NotificationRepository;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -630,6 +633,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
         var sharedPool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
         int maximum = sharedPool.getMaximumPoolSize(), minimum = sharedPool.getMinimumIdle();
         long timeout = sharedPool.getConnectionTimeout();
+        var acquisition = new SaturationAcquisition();
         try {
             for (UUID quiz : List.of(first, second)) jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Before','practice',60,'published')", quiz, f.course());
             // Own the pool and JDBC bounds for this probe; never retune the shared datasource.
@@ -638,6 +642,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                     .withInitializer(context -> web.getBeansOfType(org.springframework.boot.context.TypeExcludeFilter.class)
                             .forEach((name, filter) -> context.getBeanFactory().registerSingleton(name, filter)))
                     .withUserConfiguration(com.codemastery.CodeMasteryApplication.class)
+                    .withBean(SaturationAcquisition.class, () -> acquisition)
                     .withPropertyValues("spring.profiles.active=test", "JWT_SECRET=" + JWT_SECRET,
                             "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                             "spring.datasource.username=" + POSTGRES.getUsername(),
@@ -650,7 +655,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             "spring.datasource.hikari.connection-init-sql=SET statement_timeout='2s'")
                     .run(context -> {
                         assertTrue(context.isRunning(), "private application must start");
-                        runSaturatedCallbacks(context.getSourceApplicationContext(), f, first, second);
+                        runSaturatedCallbacks(context.getSourceApplicationContext(), f, first, second, acquisition);
                     });
             assertEquals(maximum, sharedPool.getMaximumPoolSize());
             assertEquals(minimum, sharedPool.getMinimumIdle());
@@ -670,14 +675,15 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void runSaturatedCallbacks(org.springframework.context.ApplicationContext application,
-            ActivityFixture f, UUID first, UUID second) throws Exception {
+            ActivityFixture f, UUID first, UUID second, SaturationAcquisition acquisition) throws Exception {
         var pool = application.getBean(javax.sql.DataSource.class).unwrap(com.zaxxer.hikari.HikariDataSource.class);
         var probeJdbc = application.getBean(JdbcTemplate.class);
         var probeNotifications = application.getBean(NotificationRepository.class);
         var tx = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
         tx.setTimeout(3);
         var ready = new CountDownLatch(2);
-        var release = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        var releaseSecond = new CountDownLatch(1);
         var callbackFailures = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
         java.util.function.Consumer<UUID> publish = quiz -> tx.executeWithoutResult(status -> {
             probeJdbc.update("UPDATE quizzes SET title='Committed' WHERE id=?", quiz);
@@ -688,7 +694,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             ready.countDown();
                             try {
                                 assertEquals(STATUS_COMMITTED, outcome);
-                                assertTrue(release.await(5, TimeUnit.SECONDS));
+                                assertTrue((quiz.equals(first) ? releaseFirst : releaseSecond).await(5, TimeUnit.SECONDS));
                             } catch (Throwable failure) { callbackFailures.add(failure); }
                         }
                     });
@@ -696,21 +702,49 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                     com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind.QUIZ_PUBLISHED,
                     f.course(), quiz));
         });
-        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
-        try (var workers = boundedWorkers(Executors.newFixedThreadPool(2), java.time.Duration.ofSeconds(10))) {
-            try {
-                futures.add(workers.submit(() -> publish.accept(first)));
-                futures.add(workers.submit(() -> publish.accept(second)));
-                assertTrue(ready.await(5, TimeUnit.SECONDS));
-                assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
-                release.countDown();
-                for (var future : futures) future.get(5, TimeUnit.SECONDS);
-            } finally {
-                release.countDown();
-                futures.forEach(future -> future.cancel(true));
+        var warnings = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var logger = (Logger) org.slf4j.LoggerFactory.getLogger(
+                com.codemastery.modules.interaction.application.listener.NotificationEventListener.class);
+        var sink = new AppenderBase<ILoggingEvent>() {
+            @Override protected void append(ILoggingEvent event) {
+                String message = event.getFormattedMessage();
+                if (message.contains(first.toString()) || message.contains(second.toString())) warnings.add(message);
             }
+        };
+        sink.setContext(logger.getLoggerContext()); sink.start(); logger.addAppender(sink);
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+        acquisition.enabled = true;
+        try {
+            try (var workers = boundedWorkers(Executors.newFixedThreadPool(2), java.time.Duration.ofSeconds(10))) {
+                try {
+                    futures.add(workers.submit(() -> publish.accept(first)));
+                    var b = workers.submit(() -> { publish.accept(second); acquisition.secondOutcome.complete(true); });
+                    futures.add(b);
+                    assertTrue(ready.await(5, TimeUnit.SECONDS));
+                    assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
+                    releaseFirst.countDown();
+                    assertTrue(acquisition.started.await(5, TimeUnit.SECONDS));
+                    // The first callback owns admission but has not attempted JDBC acquisition.
+                    releaseSecond.countDown();
+                    assertTrue(acquisition.secondOutcome.get(5, TimeUnit.SECONDS),
+                            "second callback must skip before independent transaction acquisition");
+                    b.get(5, TimeUnit.SECONDS);
+                    assertEquals(1, acquisition.attempts.get());
+                    assertEquals(1, pool.getHikariPoolMXBean().getActiveConnections());
+                    acquisition.release.countDown();
+                    futures.getFirst().get(5, TimeUnit.SECONDS);
+                } finally {
+                    releaseFirst.countDown(); releaseSecond.countDown(); acquisition.release.countDown();
+                    futures.forEach(future -> future.cancel(true));
+                }
+            }
+            assertTrue(callbackFailures.isEmpty(), callbackFailures.toString());
+            assertEquals(1, warnings.stream().filter(message -> message.contains("cause=pool-admission")).count(), warnings.toString());
+            assertEquals(0, warnings.stream().filter(message -> message.startsWith("Notification subscription failed")).count(), warnings.toString());
+        } finally {
+            acquisition.enabled = false;
+            logger.detachAppender(sink); sink.stop();
         }
-        assertTrue(callbackFailures.isEmpty(), callbackFailures.toString());
         assertEquals(2, probeJdbc.queryForObject("SELECT count(*) FROM quizzes WHERE id IN (?,?) AND title='Committed'", Integer.class, first, second));
         assertEquals(1, probeNotifications.countUnread(f.learner()), "one callback skips, releasing a connection for the admitted delivery");
         // A competing read could legitimately consume the released connection until delivery
@@ -719,6 +753,35 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
         publish.accept(first);
         assertEquals(2, probeNotifications.countUnread(f.learner()));
         assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
+    }
+
+    /** Test-only gate after admission and before acquisition; never decorates the shared context. */
+    private static final class SaturationAcquisition implements org.springframework.beans.factory.config.BeanPostProcessor {
+        final CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.CompletableFuture<Boolean> secondOutcome = new java.util.concurrent.CompletableFuture<>();
+        volatile boolean enabled;
+
+        @Override public Object postProcessAfterInitialization(Object bean, String name) {
+            if (!(bean instanceof PlatformTransactionManager delegate)) return bean;
+            return new PlatformTransactionManager() {
+                @Override public org.springframework.transaction.TransactionStatus getTransaction(org.springframework.transaction.TransactionDefinition definition) {
+                    if (enabled && definition != null && definition.getPropagationBehavior()
+                            == org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW) {
+                        if (attempts.incrementAndGet() > 1) secondOutcome.complete(false);
+                        started.countDown();
+                        try { assertTrue(release.await(5, TimeUnit.SECONDS)); }
+                        catch (InterruptedException failure) {
+                            Thread.currentThread().interrupt();
+                            throw new org.springframework.transaction.CannotCreateTransactionException("Interrupted saturation gate", failure);
+                        }
+                    }
+                    return delegate.getTransaction(definition);
+                }
+                @Override public void commit(org.springframework.transaction.TransactionStatus status) { delegate.commit(status); }
+                @Override public void rollback(org.springframework.transaction.TransactionStatus status) { delegate.rollback(status); }
+            };
+        }
     }
 
     private record ActivityFixture(UUID owner, UUID learner, UUID course, UUID lesson) {}
