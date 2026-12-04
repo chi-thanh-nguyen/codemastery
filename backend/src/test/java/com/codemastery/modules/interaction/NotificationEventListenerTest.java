@@ -2,11 +2,13 @@ package com.codemastery.modules.interaction;
 
 import com.codemastery.modules.adaptive.application.event.RecommendationCreatedEvent;
 import com.codemastery.modules.adaptive.application.event.RecommendationCreatedEvent.CreatedRecommendation;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent;
 import com.codemastery.modules.assessment.application.event.QuizSubmittedEvent.AnswerEvidence;
 import com.codemastery.modules.assessment.application.service.AssignmentService;
 import com.codemastery.modules.assessment.application.service.AssignmentService.ReminderCandidate;
+import com.codemastery.modules.assessment.application.service.QuizService;
 import com.codemastery.modules.course.application.event.ContentPublishedEvent;
 import com.codemastery.modules.course.application.service.CourseCatalogueService;
 import com.codemastery.modules.course.application.service.CourseCatalogueService.CourseContext;
@@ -15,6 +17,9 @@ import com.codemastery.modules.course.application.service.EnrollmentService;
 import com.codemastery.modules.interaction.application.listener.NotificationEventListener;
 import com.codemastery.modules.interaction.application.service.NotificationService;
 import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -68,13 +74,15 @@ class NotificationEventListenerTest {
     @Mock
     private AssignmentService assignments;
     @Mock
+    private QuizService quizzes;
+    @Mock
     private EnrollmentService enrollments;
 
     private NotificationEventListener listener;
 
     @BeforeEach
     void setUp() {
-        listener = new NotificationEventListener(notifications, catalogue, assignments, enrollments);
+        listener = new NotificationEventListener(notifications, catalogue, assignments, quizzes, enrollments);
     }
 
     private static CourseContext course(String status, LessonName... lessons) {
@@ -100,7 +108,7 @@ class NotificationEventListenerTest {
         List<Method> handlers = Arrays.stream(NotificationEventListener.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(TransactionalEventListener.class)).toList();
 
-        assertEquals(Set.of("onContentPublished", "onAssignmentGraded", "onQuizSubmitted", "onRecommendationCreated"),
+        assertEquals(Set.of("onContentPublished", "onAssignmentGraded", "onQuizSubmitted", "onRecommendationCreated", "onAssessmentActivity"),
                 handlers.stream().map(Method::getName).collect(java.util.stream.Collectors.toSet()));
         assertFalse(NotificationEventListener.class.isAnnotationPresent(org.springframework.scheduling.annotation.Async.class));
         for (Method handler : handlers) {
@@ -127,6 +135,8 @@ class NotificationEventListenerTest {
 
         List<NewNotification> rows = created();
         assertEquals(2, rows.size());
+        assertEquals(new NotificationDestination(
+                Kind.LESSON, COURSE, LESSON), rows.getFirst().destination());
         assertEquals(List.of(LEARNER, LEARNER_2), rows.stream().map(NewNotification::recipientId).toList());
         assertEquals("New lesson in \"Python Basics\": \"Loops\".", rows.get(0).message());
         assertEquals(NotificationService.derivedId("content-published", LESSON.toString(), AT.toString(),
@@ -268,12 +278,15 @@ class NotificationEventListenerTest {
         when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("published")));
         UUID attempt = UUID.randomUUID();
 
-        listener.onQuizSubmitted(quiz(attempt, "diagnostic", 1));
+        var event = quiz(attempt, "diagnostic", 1);
+        listener.onQuizSubmitted(event);
 
         NewNotification row = created().get(0);
         assertEquals(LEARNER, row.recipientId());
         assertEquals("Your placement quiz result in \"Python Basics\" is ready (attempt 1).", row.message());
         assertEquals(NotificationService.derivedId("quiz-result", attempt.toString()), row.id());
+        assertEquals(new NotificationDestination(
+                Kind.QUIZ_RESULT, COURSE, attempt, event.quizId()), row.destination());
     }
 
     @Test
@@ -338,6 +351,11 @@ class NotificationEventListenerTest {
         assertEquals("You tested out of the lesson \"Variables\" in \"Python Basics\".", single.message());
         assertEquals(NotificationService.derivedId("test-out", high.toString()), single.id());
         assertEquals("You tested out of 2 lessons in \"Python Basics\".", several.message());
+        assertEquals(Kind.LESSON, single.destination().kind());
+        assertEquals(LESSON, single.destination().resourceId());
+        assertEquals(Kind.COURSE, several.destination().kind());
+        assertEquals(COURSE, several.destination().courseId());
+        assertNull(several.destination().resourceId());
         assertEquals(NotificationService.derivedId("test-out", low.toString()), several.id(),
                 "the lowest UUID among the inserted skip rows is the identity");
     }
@@ -408,4 +426,44 @@ class NotificationEventListenerTest {
     private static RecommendationCreatedEvent recommendations(CreatedRecommendation... rows) {
         return new RecommendationCreatedEvent(COURSE, LEARNER, UUID.randomUUID(), AT, List.of(rows));
     }
+    @Test void quizPublicationUsesCurrentVisibilityAndNotifiesOnlyCurrentMembers() {
+        var quizId = UUID.randomUUID();
+        var event = AssessmentActivityEvent.of(AssessmentActivityEvent.Kind.QUIZ_PUBLISHED, COURSE, quizId);
+        when(quizzes.readPublishedQuizTitle(COURSE, quizId)).thenReturn(Optional.of("New quiz"));
+        when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("published")));
+        when(enrollments.joinedLearnerIds(COURSE)).thenReturn(Set.of(LEARNER));
+        listener.onAssessmentActivity(event);
+        var row = created().getFirst();
+        assertEquals(LEARNER, row.recipientId());
+        assertEquals(NotificationType.CONTENT, row.type());
+        assertEquals(Kind.QUIZ, row.destination().kind());
+        assertEquals(quizId, row.destination().resourceId());
+        verifyNoInteractions(assignments);
+    }
+
+    @Test void hiddenQuizCannotNotifyOrReadRecipients() {
+        listener.onAssessmentActivity(AssessmentActivityEvent.of(AssessmentActivityEvent.Kind.QUIZ_PUBLISHED, COURSE, UUID.randomUUID()));
+        verifyNoInteractions(notifications, catalogue, enrollments);
+    }
+
+    @Test void submissionTaskUsesCurrentInstructorAndNeverFansOutToLearners() {
+        UUID assignment = UUID.randomUUID(), owner = UUID.randomUUID();
+        when(assignments.lockNotificationState(assignment)).thenReturn(Optional.of(new ReminderCandidate(assignment, COURSE, null, "Assignment", AT, Set.of(LEARNER))));
+        when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("published")));
+        when(catalogue.readNotificationInstructor(COURSE)).thenReturn(Optional.of(owner));
+        listener.onAssessmentActivity(AssessmentActivityEvent.of(AssessmentActivityEvent.Kind.SUBMISSION_RECEIVED, COURSE, assignment));
+        var row = created().getFirst();
+        assertEquals(owner, row.recipientId());
+        assertEquals(NotificationType.GRADING, row.type());
+        assertEquals(Kind.GRADING, row.destination().kind());
+        verifyNoInteractions(enrollments);
+    }
+
+    @Test void foreignAssignmentStateCannotNotify() {
+        UUID assignment = UUID.randomUUID();
+        when(assignments.lockNotificationState(assignment)).thenReturn(Optional.of(new ReminderCandidate(assignment, UUID.randomUUID(), null, "Foreign", AT, Set.of())));
+        listener.onAssessmentActivity(AssessmentActivityEvent.of(AssessmentActivityEvent.Kind.ASSIGNMENT_PUBLISHED, COURSE, assignment));
+        verifyNoInteractions(notifications, catalogue, enrollments);
+    }
+
 }

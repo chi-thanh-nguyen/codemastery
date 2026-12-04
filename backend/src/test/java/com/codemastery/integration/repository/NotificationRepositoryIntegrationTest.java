@@ -1,9 +1,16 @@
 package com.codemastery.integration.repository;
 
 import com.codemastery.integration.AbstractIntegrationTest;
+import com.codemastery.modules.assessment.application.service.AssignmentService;
+import com.codemastery.modules.assessment.domain.repository.AssignmentRepository;
+import com.codemastery.modules.assessment.domain.repository.LearnerActivityRepository;
 import com.codemastery.modules.interaction.application.service.NotificationService;
 import com.codemastery.modules.interaction.application.service.NotificationService.NewNotification;
 import com.codemastery.modules.interaction.domain.model.Notification;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination;
+import com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind;
+import com.codemastery.modules.interaction.domain.model.NotificationType;
+import com.codemastery.modules.interaction.domain.repository.DiscussionPostRepository;
 import com.codemastery.modules.interaction.domain.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -313,4 +320,288 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
             body.run();
         });
     }
+
+    @Test
+    void typedDestinationsSurviveBulkPersistencePagingDedupAndReadMutationsWithoutForeignAccess() {
+        inRolledBackTransaction(() -> {
+            UUID me = user(), foreign = user(), course = UUID.randomUUID();
+            var requests = java.util.Arrays.stream(Kind.values())
+                    .map(kind -> new NewNotification(UUID.randomUUID(), me, "Identical title",
+                            new NotificationDestination(kind, course,
+                                    kind == Kind.COURSE ? null : UUID.randomUUID(),
+                                    kind == Kind.QUIZ_RESULT ? UUID.randomUUID() : null), null))
+                    .toList();
+            assertEquals(7, service.create(requests));
+            assertEquals(0, service.create(requests.stream().map(row -> new NewNotification(row.id(), me, "Replacement")).toList()));
+            var rows = notifications.findOwned(me, false, PageRequest.of(0, 20));
+            assertEquals(7, rows.getTotalElements());
+            for (var request : requests) {
+                var row = rows.stream().filter(n -> n.getId().equals(request.id())).findFirst().orElseThrow();
+                assertEquals(request.destination(), row.getDestination());
+                assertEquals(request.destination(), service.markRead(me, request.id()).getDestination());
+                assertTrue(notifications.markRead(request.id(), foreign).isEmpty());
+                assertEquals("Identical title", row.getMessage());
+            }
+            assertEquals(0, service.markAllRead(me));
+            assertEquals(0, notifications.countUnread(me));
+            assertEquals(0, notifications.findOwned(foreign, false, PageRequest.of(0, 20)).getTotalElements());
+        });
+    }
+
+    @Test
+    void destinationMigrationsUpgradeAnExistingV009DatabaseWithoutRewritingLegacyRows() throws Exception {
+        String database = "notification_migration_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE DATABASE " + database);
+        String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/" + database);
+        try {
+            org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword())
+                    .target("9").load().migrate();
+            UUID user = UUID.randomUUID(), notice = UUID.randomUUID();
+            try (var connection = java.sql.DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                var fixture = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                fixture.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) VALUES (?,?,'synthetic','Migration','learner','active')", user, user + "@example.test");
+                fixture.update("INSERT INTO public.notifications (id,user_id,message,is_read,created_at) VALUES (?,?,'Legacy message',true,?::timestamptz)", notice, user, T0.toString());
+            }
+            org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).load().migrate();
+            try (var connection = java.sql.DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                var read = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                var row = read.queryForMap("SELECT * FROM public.notifications WHERE id=?", notice);
+                assertEquals("Legacy message", row.get("message")); assertEquals(true, row.get("is_read"));
+                assertEquals(T0, ((java.sql.Timestamp) row.get("created_at")).toInstant());
+                assertEquals(null, row.get("destination_kind")); assertEquals(null, row.get("destination_course_id")); assertEquals(null, row.get("destination_resource_id"));
+                assertEquals(null, row.get("destination_quiz_id"));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_quiz_id=? WHERE id=?", user, notice));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_kind='URL', destination_course_id=? WHERE id=?", user, notice));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_kind='LESSON', destination_course_id=? WHERE id=?", user, notice));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_course_id=? WHERE id=?", user, notice));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_kind='QUIZ_RESULT', destination_course_id=?, destination_resource_id=? WHERE id=?", user, user, notice));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> read.update(
+                        "UPDATE public.notifications SET destination_kind='LESSON', destination_course_id=?, destination_resource_id=?, destination_quiz_id=? WHERE id=?", user, user, user, notice));
+            }
+        } finally { jdbc.execute("DROP DATABASE " + database); }
+    }
+
+    @Test
+    void quizContextCorrectionUpgradesV011AtomicallyAndPreservesValidRows() throws Exception {
+        String database = "notification_shape_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.execute("CREATE DATABASE " + database);
+        String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/" + database);
+        try {
+            org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword())
+                    .target("11").load().migrate();
+            UUID user = UUID.randomUUID(), legacy = UUID.randomUUID(), quiz = UUID.randomUUID(), orphan = UUID.randomUUID();
+            try (var connection = java.sql.DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                var fixture = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                fixture.update("INSERT INTO public.users (id,email,password_hash,display_name,role,account_status) VALUES (?,?,'synthetic','Migration','learner','active')", user, user + "@example.test");
+                fixture.update("INSERT INTO public.notifications (id,user_id,message,is_read,created_at) VALUES (?,?,'Legacy',true,?::timestamptz)", legacy, user, T0.toString());
+                fixture.update("INSERT INTO public.notifications (id,user_id,message,is_read,created_at,destination_kind,destination_course_id,destination_resource_id,destination_quiz_id) VALUES (?,?,'Result',false,?::timestamptz,'QUIZ_RESULT',?,?,?)", quiz, user, T0.toString(), user, quiz, quiz);
+                // Negative control: the unchanged V011 CHECK admits this exact orphan through UNKNOWN.
+                assertEquals(1, fixture.update("INSERT INTO public.notifications (id,user_id,message,is_read,created_at,destination_quiz_id) VALUES (?,?,'Orphan',false,?::timestamptz,?)", orphan, user, T0.toString(), quiz));
+            }
+            assertThrows(org.flywaydb.core.api.FlywayException.class, () ->
+                    org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).load().migrate());
+            try (var connection = java.sql.DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                var fixture = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                assertEquals(3, fixture.queryForObject("SELECT count(*) FROM public.notifications", Integer.class));
+                assertEquals(0, fixture.queryForObject("SELECT count(*) FROM public.flyway_schema_history WHERE version='012'", Integer.class));
+                // Remove only the deliberately corrupt test row; the migration never performs lossy repair.
+                fixture.update("DELETE FROM public.notifications WHERE id=?", orphan);
+            }
+            org.flywaydb.core.Flyway.configure().dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).load().migrate();
+            try (var connection = java.sql.DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                var fixture = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                assertEquals(2, fixture.queryForObject("SELECT count(*) FROM public.notifications", Integer.class));
+                assertEquals(true, fixture.queryForObject("SELECT is_read FROM public.notifications WHERE id=?", Boolean.class, legacy));
+                assertEquals(quiz, fixture.queryForObject("SELECT destination_quiz_id FROM public.notifications WHERE id=?", UUID.class, quiz));
+                assertThrows(DataIntegrityViolationException.class, () -> fixture.update("UPDATE public.notifications SET destination_quiz_id=? WHERE id=?", quiz, legacy));
+                assertThrows(DataIntegrityViolationException.class, () -> fixture.update("UPDATE public.notifications SET destination_quiz_id=NULL WHERE id=?", quiz));
+                assertEquals(1, fixture.update("UPDATE public.notifications SET destination_kind='COURSE',destination_course_id=? WHERE id=?", user, legacy));
+                assertThrows(DataIntegrityViolationException.class, () -> fixture.update("UPDATE public.notifications SET destination_quiz_id=? WHERE id=?", quiz, legacy));
+            }
+        } finally { jdbc.execute("DROP DATABASE " + database); }
+    }
+
+    @Test void typedActivityFiltersBeforePagingAndPreservesOwnershipAndAcknowledgement() {
+        inRolledBackTransaction(() -> {
+            UUID me = user(), foreign = user(), course = UUID.randomUUID(), resource = UUID.randomUUID();
+            var deadline = new NotificationDestination(Kind.ASSIGNMENT, course, resource);
+            var lesson = new NotificationDestination(Kind.LESSON, course, resource);
+            var id = UUID.randomUUID();
+            service.create(List.of(new NewNotification(id, me, "Deadline reminder", deadline, NotificationType.DEADLINE),
+                    new NewNotification(UUID.randomUUID(), foreign, "Foreign", deadline, NotificationType.DEADLINE),
+                    new NewNotification(UUID.randomUUID(), me, "Untyped same words", deadline, null),
+                    new NewNotification(UUID.randomUUID(), me, "Recommendation", lesson, NotificationType.RECOMMENDATION),
+                    new NewNotification(UUID.randomUUID(), me, "Legacy")));
+            var rows = notifications.findActivity(me, PageRequest.of(0, 1));
+            assertEquals(1, rows.getTotalElements());
+            assertEquals(id, rows.getContent().getFirst().getId());
+            assertEquals(NotificationType.DEADLINE, rows.getContent().getFirst().getType());
+            assertEquals(4, notifications.countUnread(me), "A read feed does not acknowledge messages");
+            var read = notifications.markRead(id, me).orElseThrow();
+            assertEquals(NotificationType.DEADLINE, read.getType());
+            assertEquals(deadline, read.getDestination());
+            assertEquals(0, notifications.findActivity(me, PageRequest.of(0, 1)).getTotalElements());
+            assertEquals(1, notifications.findActivity(foreign, PageRequest.of(0, 1)).getTotalElements());
+        });
+    }
+
+    @Autowired private AssignmentRepository assignments;
+    @Autowired private DiscussionPostRepository discussions;
+
+    private UUID ownedCourse(UUID owner) {
+        UUID course = UUID.randomUUID();
+        jdbc.update("INSERT INTO public.courses(id,instructor_id,title,description,publication_status,adaptive_enabled) VALUES (?,?,'Attention course','Description','hidden',false)", course, owner);
+        return course;
+    }
+    private UUID assignment(UUID course) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO public.assignments(id,course_id,title,instructions,deadline_at,publication_status) VALUES (?,?,'Assignment','Instructions',?::timestamptz,'hidden')", id, course, T0.toString());
+        return id;
+    }
+    private UUID submission(UUID assignment, UUID learner) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO public.submissions(id,assignment_id,user_id,object_key,original_filename,submitted_at) VALUES (?,?,?,'synthetic-key','work.pdf',?::timestamptz)", id, assignment, learner, T0.toString());
+        return id;
+    }
+    @Test void pendingCountsAreCurrentAndCannotIncludeAnotherOwnersCourses() {
+        inRolledBackTransaction(() -> {
+            UUID owner = user(), other = user(), learner = user();
+            UUID course = ownedCourse(owner), foreign = ownedCourse(other);
+            UUID assignment = assignment(course), foreignAssignment = assignment(foreign);
+            UUID pending = submission(assignment, learner);
+            submission(foreignAssignment, learner);
+            var rows = assignments.teachingAttention(owner, PageRequest.of(0, 5));
+            assertEquals(1, rows.getTotalElements()); assertEquals(course, rows.getContent().getFirst().courseId());
+            assertEquals(1, rows.getContent().getFirst().count(), "Hidden owned assignments still need grading");
+            jdbc.update("UPDATE public.submissions SET grade_percentage=80,feedback='Reviewed',graded_at=?::timestamptz WHERE id=?", T0.plusSeconds(1).toString(), pending);
+            assertEquals(0, assignments.teachingAttention(owner, PageRequest.of(0, 5)).getTotalElements());
+            assertEquals(1, assignments.teachingAttention(other, PageRequest.of(0, 5)).getTotalElements());
+        });
+    }
+    @Test void onlyVisibleInstructorRepliesResolveVisibleQuestionsInOwnedCourses() {
+        inRolledBackTransaction(() -> {
+            UUID owner = user(), other = user(), learner = user(), course = ownedCourse(owner), foreign = ownedCourse(other);
+            UUID chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+            jdbc.update("INSERT INTO public.chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", chapter, course);
+            jdbc.update("INSERT INTO public.lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'hidden')", lesson, chapter);
+            UUID question = UUID.randomUUID(), reply = UUID.randomUUID();
+            jdbc.update("INSERT INTO public.discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES (?,?,?,null,'Question',?::timestamptz,false)", question, lesson, learner, T0.toString());
+            assertEquals(1, discussions.teachingAttention(owner, PageRequest.of(0, 5)).getContent().getFirst().count());
+            assertEquals(0, discussions.teachingAttention(other, PageRequest.of(0, 5)).getTotalElements());
+            jdbc.update("INSERT INTO public.discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES (?,?,?,?,'Reply',?::timestamptz,true)", reply, lesson, owner, question, T0.toString());
+            assertEquals(1, discussions.teachingAttention(owner, PageRequest.of(0, 5)).getTotalElements(), "Hidden reply does not answer");
+            jdbc.update("UPDATE public.discussion_posts SET is_hidden=false WHERE id=?", reply);
+            assertEquals(0, discussions.teachingAttention(owner, PageRequest.of(0, 5)).getTotalElements());
+            jdbc.update("UPDATE public.discussion_posts SET is_hidden=true WHERE id=?", question);
+            assertEquals(0, discussions.teachingAttention(owner, PageRequest.of(0, 5)).getTotalElements());
+        });
+    }
+
+    @Autowired private AssignmentService assignmentService;
+
+    @Test void publicationNotificationRequiresCommitAndIdempotentPublicationNeverDuplicates() {
+        UUID owner = user(), learner = user(), course = ownedCourse(owner), assignment = assignment(course);
+        jdbc.update("UPDATE public.users SET role='instructor' WHERE id=?", owner);
+        jdbc.update("UPDATE public.courses SET publication_status='published' WHERE id=?", course);
+        jdbc.update("INSERT INTO public.enrollments(id,user_id,course_id,status) VALUES (?,?,?,'active')", UUID.randomUUID(), learner, course);
+        var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(owner, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                assignmentService.setPublication(course, assignment, "published");
+                tx.setRollbackOnly();
+            });
+            assertEquals(0, notifications.countUnread(learner), "A rolled-back producer cannot notify");
+            assignmentService.setPublication(course, assignment, "published");
+            var rows = notifications.findOwned(learner, false, PageRequest.of(0, 10));
+            assertEquals(1, rows.getTotalElements());
+            assertEquals(NotificationType.CONTENT, rows.getContent().getFirst().getType());
+            assertEquals(assignment, rows.getContent().getFirst().getDestination().resourceId());
+            assignmentService.setPublication(course, assignment, "published");
+            assertEquals(1, notifications.countUnread(learner));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            jdbc.update("DELETE FROM public.notifications WHERE user_id IN (?,?)", owner, learner);
+            jdbc.update("DELETE FROM public.enrollments WHERE course_id=?", course);
+            jdbc.update("DELETE FROM public.assignments WHERE id=?", assignment);
+            jdbc.update("DELETE FROM public.courses WHERE id=?", course);
+            jdbc.update("DELETE FROM public.users WHERE id IN (?,?)", owner, learner);
+        }
+    }
+
+    @Autowired private LearnerActivityRepository resourceActivities;
+
+    private record ActivityFixture(UUID owner, UUID learner, UUID course, UUID lesson) {}
+    private ActivityFixture activityFixture() {
+        UUID owner = user(), learner = user(), course = ownedCourse(owner), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+        jdbc.update("UPDATE courses SET publication_status='published' WHERE id=?", course);
+        jdbc.update("INSERT INTO enrollments(id,user_id,course_id,status) VALUES (?,?,?,'completed')", UUID.randomUUID(), learner, course);
+        jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", chapter, course);
+        jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'published')", lesson, chapter);
+        return new ActivityFixture(owner, learner, course, lesson);
+    }
+    @Test void existingDeadlinesDoNotNeedNotificationsAndExcludeSubmittedExpiredHiddenForeignAndLeft() {
+        inRolledBackTransaction(() -> {
+            var f = activityFixture();
+            UUID due = assignment(f.course()), expired = assignment(f.course()), hidden = assignment(f.course());
+            jdbc.update("UPDATE assignments SET publication_status='published',deadline_at=CURRENT_TIMESTAMP+INTERVAL '2 hours',lesson_id=? WHERE id=?", f.lesson(), due);
+            jdbc.update("UPDATE assignments SET publication_status='published',deadline_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE id=?", expired);
+            jdbc.update("UPDATE assignments SET deadline_at=CURRENT_TIMESTAMP+INTERVAL '1 hour' WHERE id=?", hidden);
+            var rows = resourceActivities.deadlines(f.learner(), null, PageRequest.of(0, 3));
+            assertEquals(1, rows.getTotalElements());
+            assertEquals(due, rows.getContent().getFirst().resourceId());
+            assertEquals(0, resourceActivities.deadlines(user(), null, PageRequest.of(0, 3)).getTotalElements());
+            assertEquals(0, resourceActivities.deadlines(f.learner(), UUID.randomUUID(), PageRequest.of(0, 3)).getTotalElements());
+            jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?", f.lesson());
+            assertEquals(0, resourceActivities.deadlines(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
+            jdbc.update("UPDATE lessons SET publication_status='published' WHERE id=?", f.lesson());
+            submission(due, f.learner());
+            assertEquals(0, resourceActivities.deadlines(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
+            assertEquals(0, notifications.countUnread(f.learner()), "No notification was required or created");
+        });
+    }
+    @Test void existingResultsIncludeLatestSubmittedQuizAndGradedAssignmentEvenWithoutNotifications() {
+        inRolledBackTransaction(() -> {
+            var f = activityFixture();
+            UUID assignment = assignment(f.course()), submission = submission(assignment, f.learner()), quiz = UUID.randomUUID();
+            jdbc.update("UPDATE assignments SET publication_status='published' WHERE id=?", assignment);
+            jdbc.update("UPDATE submissions SET graded_at=?::timestamptz,grade_percentage=87.5,feedback='Existing feedback' WHERE id=?", T0.plusSeconds(10).toString(), submission);
+            jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Quiz','practice',60,'published')", quiz, f.course());
+            for (int n = 1; n <= 3; n++) jdbc.update("INSERT INTO attempts(id,user_id,quiz_id,attempt_number,started_at,expires_at,submitted_at,score_percentage) VALUES (?,?,?,?,?::timestamptz,?::timestamptz,?::timestamptz,?)", UUID.randomUUID(), f.learner(), quiz, n, T0.toString(), T0.plusSeconds(60).toString(), n == 3 ? null : T0.plusSeconds(n).toString(), n == 3 ? null : 50 * n);
+            var rows = resourceActivities.results(f.learner(), f.course(), PageRequest.of(0, 1));
+            assertEquals(2, rows.getTotalElements());
+            assertEquals(2, rows.getTotalPages());
+            var all = resourceActivities.results(f.learner(), null, PageRequest.of(0, 3));
+            assertEquals(1, all.stream().filter(r -> r.kind().equals("QUIZ_RESULT")).count());
+            assertEquals(0, all.stream().filter(r -> r.scorePercentage() == null).count());
+            jdbc.update("UPDATE enrollments SET status='left' WHERE course_id=? AND user_id=?", f.course(), f.learner());
+            assertEquals(0, resourceActivities.results(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
+            assertEquals(0, notifications.countUnread(f.learner()));
+        });
+    }
+    @Test void existingRepliesRequireVisibleOwnRootAndCurrentCourseAdmissionNotNotificationReadState() {
+        inRolledBackTransaction(() -> {
+            var f = activityFixture();
+            UUID root = UUID.randomUUID(), reply = UUID.randomUUID();
+            jdbc.update("INSERT INTO discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES (?,?,?,null,'Question',?::timestamptz,false)", root, f.lesson(), f.learner(), T0.toString());
+            jdbc.update("INSERT INTO discussion_posts(id,lesson_id,author_id,parent_post_id,content,created_at,is_hidden) VALUES (?,?,?,?,'Existing reply',?::timestamptz,false)", reply, f.lesson(), f.owner(), root, T0.toString());
+            var rows = discussions.learnerReplies(f.learner(), null, PageRequest.of(0, 3));
+            assertEquals(1, rows.getTotalElements());
+            assertEquals("Existing reply", rows.getContent().getFirst().body());
+            assertEquals(0, discussions.learnerReplies(f.owner(), null, PageRequest.of(0, 3)).getTotalElements());
+            jdbc.update("UPDATE discussion_posts SET is_hidden=true WHERE id=?", root);
+            assertEquals(0, discussions.learnerReplies(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
+            jdbc.update("UPDATE discussion_posts SET is_hidden=false WHERE id=?", root);
+            jdbc.update("UPDATE courses SET publication_status='hidden' WHERE id=?", f.course());
+            assertEquals(0, discussions.learnerReplies(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
+            assertEquals(0, notifications.countUnread(f.learner()));
+        });
+    }
+
 }

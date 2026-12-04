@@ -42,6 +42,13 @@ VM_HISTORY = [("001", "create auth schema", -1213883831), ("002", "create course
               ("006", "create interaction and audit schema", 1554721998)]
 R4_SNIPPET = "SELECT CASE WHEN count(*) = ${version} - 1\n"
 ROWS = [{"relation": "enrollments", "column": "last_visited_at", "version": 9}]
+CURRENT_ROWS = ROWS + [
+    {"relation": "notifications", "column": "destination_kind", "version": 10},
+    {"relation": "notifications", "column": "destination_course_id", "version": 10},
+    {"relation": "notifications", "column": "destination_resource_id", "version": 10},
+    {"relation": "notifications", "column": "destination_quiz_id", "version": 11},
+    {"relation": "notifications", "column": "notification_type", "version": 13},
+]
 
 
 def have_openssl3():
@@ -242,10 +249,25 @@ class FlywayAndCompatibility(unittest.TestCase):
         with open(os.path.join(ROOT, "infrastructure", "vm", "deploy.sh")) as f:
             rule, rows = ops.deferral_rule(f.read())
         self.assertEqual(rule, "prefix")
-        self.assertEqual(rows, ROWS)
+        self.assertEqual(rows, CURRENT_ROWS)
         legacy = "RUNTIME_MIGRATION_ADDED_COLUMNS='\nenrollments              last_visited_at  9\n'\n" + R4_SNIPPET
-        self.assertEqual(ops.deferral_rule(legacy)[0], "exact")
+        self.assertEqual(ops.deferral_rule(legacy), ("exact", ROWS))
         self.assertEqual(ops.deferral_rule("nothing here")[0], "none")
+
+    def test_notification_cutover_prefixes_and_old_release_rollback(self):
+        older = self.migrations[:9]
+        for version in (9, 10, 11, 12, 13):
+            with self.subTest(version=version):
+                observed = [{"version": "%03d" % m["version"], "description": m["description"],
+                             "checksum": m["checksum"], "success": True} for m in self.migrations[:version]]
+                columns = {"%s.%s" % (row["relation"], row["column"]): row["version"] <= version
+                           for row in CURRENT_ROWS}
+                current = ops.compatibility(observed, columns, self.migrations, "prefix", CURRENT_ROWS, True)
+                self.assertEqual(current["state"], "CURRENT" if version == len(self.migrations) else "UPGRADE", current)
+                previous = ops.compatibility(observed, columns, older, "prefix", ROWS, True)
+                self.assertEqual(previous["state"], "CURRENT" if version == 9 else "BLOCKED", previous)
+                if version > 9:
+                    self.assertIn("image-only rollback", " ".join(previous["blocked"]))
 
     def test_release_migrations_refuses_substituted_or_extra_files(self):
         inv = release_inventory()

@@ -182,13 +182,13 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
     }
     @Override public Page<ProgressSummary> activeProgress(UUID userId, Pageable page, List<UUID> courseIds) {
         var args = new java.util.ArrayList<Object>(); args.add(userId);
-        String predicate = " FROM public.enrollments e JOIN public.courses c ON c.id=e.course_id "
-                + "WHERE e.user_id=? AND e.status='active' AND c.publication_status='published'";
+        String from = " FROM public.enrollments e JOIN public.courses c ON c.id=e.course_id ";
+        String where = "WHERE e.user_id=? AND e.status='active' AND c.publication_status='published'";
         if (!courseIds.isEmpty()) {
-            predicate += " AND c.id IN (" + String.join(",", java.util.Collections.nCopies(courseIds.size(), "?")) + ")";
+            where += " AND c.id IN (" + String.join(",", java.util.Collections.nCopies(courseIds.size(), "?")) + ")";
             args.addAll(courseIds);
         }
-        Long total = jdbc.queryForObject("SELECT count(*)" + predicate, Long.class, args.toArray());
+        Long total = jdbc.queryForObject("SELECT count(*)" + from + where, Long.class, args.toArray());
         if (page.getOffset() >= (total == null ? 0 : total)) {
             return new PageImpl<>(List.of(), page, total == null ? 0 : total);
         }
@@ -197,12 +197,14 @@ public class EnrollmentRepositoryImpl implements EnrollmentRepository {
                 + "(SELECT count(*)" + PUBLISHED_LESSONS + ") AS total_lessons, "
                 + "(SELECT count(*)" + PUBLISHED_LESSONS + " AND EXISTS (SELECT 1 FROM public.lesson_progress p "
                 + "WHERE p.enrollment_id=e.id AND p.lesson_id=l.id AND p.completed)) AS completed_lessons, "
-                + "(SELECT l.id" + PUBLISHED_LESSONS + " AND NOT EXISTS (SELECT 1 FROM public.lesson_progress p "
-                + "WHERE p.enrollment_id=e.id AND p.lesson_id=l.id AND p.completed) "
-                + "ORDER BY ch.position ASC, l.position ASC LIMIT 1) AS next_lesson_id"
-                + predicate + " ORDER BY c.title COLLATE \"C\" ASC, c.id ASC LIMIT ? OFFSET ?",
+                + "next_lesson.id AS next_lesson_id, next_lesson.title AS next_lesson_title" + from
+                + "LEFT JOIN LATERAL (SELECT l.id, l.title" + PUBLISHED_LESSONS + " AND NOT EXISTS (SELECT 1 "
+                + "FROM public.lesson_progress p WHERE p.enrollment_id=e.id AND p.lesson_id=l.id AND p.completed) "
+                + "ORDER BY ch.position ASC, l.position ASC LIMIT 1) next_lesson ON true "
+                + where + " ORDER BY c.title COLLATE \"C\" ASC, c.id ASC LIMIT ? OFFSET ?",
                 (rs, row) -> new ProgressSummary(rs.getObject("id", UUID.class), rs.getString("title"),
-                        rs.getLong("total_lessons"), rs.getLong("completed_lessons"), rs.getObject("next_lesson_id", UUID.class)),
+                        rs.getLong("total_lessons"), rs.getLong("completed_lessons"), rs.getObject("next_lesson_id", UUID.class),
+                        rs.getString("next_lesson_title")),
                 args.toArray());
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }

@@ -5,6 +5,8 @@ import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
 import com.codemastery.infrastructure.storage.FileStorage;
 import com.codemastery.infrastructure.storage.FileStorage.ObjectNotFoundException;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind;
 import com.codemastery.modules.assessment.application.event.AssignmentGradedEvent;
 import com.codemastery.modules.assessment.application.service.AssignmentService.LearnerSubmissionView;
 import com.codemastery.modules.assessment.domain.model.Assignment;
@@ -291,6 +293,7 @@ public class SubmissionService {
                     assignments.replaceSubmissionFile(
                             existing.id(), assignmentId, learnerId, freshKey, part.originalFilename(), now);
                     flushIfManaged();
+                    eventPublisher.publishEvent(AssessmentActivityEvent.of(Kind.SUBMISSION_RECEIVED, courseId, assignmentId));
                     return new LearnerSubmissionView(part.originalFilename(), now, false, null, null, null);
                 }
 
@@ -306,6 +309,7 @@ public class SubmissionService {
                         null,
                         null));
                 flushIfManaged();
+                eventPublisher.publishEvent(AssessmentActivityEvent.of(Kind.SUBMISSION_RECEIVED, courseId, assignmentId));
                 return new LearnerSubmissionView(part.originalFilename(), now, false, null, null, null);
             });
 

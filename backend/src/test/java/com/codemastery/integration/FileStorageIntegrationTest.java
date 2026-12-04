@@ -128,8 +128,10 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         registry.add("spring.servlet.multipart.max-request-size", () -> "1KB");
         // This adapter suite needs PostgreSQL only for the approved application foundation.
         // Do not retain ten idle connections in the shared JVM's cached Spring context.
-        // Flyway holds its migration lock connection while acquiring another connection.
-        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
+        // Flyway holds its migration lock connection while acquiring another connection, and an
+        // after-commit notification subscription (ADR012 section 8) opens its REQUIRES_NEW transaction
+        // before the committing request returns its connection: two concurrent submitters need four.
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
         registry.add("spring.datasource.hikari.minimum-idle", () -> "0");
         registry.add("spring.datasource.hikari.idle-timeout", () -> "10000");
         registry.add("codemastery.storage.endpoint", FileStorageIntegrationTest::endpoint);

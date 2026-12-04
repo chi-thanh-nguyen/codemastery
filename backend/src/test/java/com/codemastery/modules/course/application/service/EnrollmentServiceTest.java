@@ -202,7 +202,8 @@ class EnrollmentServiceTest {
         var root = java.nio.file.Path.of("src/main/java/com/codemastery");
         var allowed = java.util.Set.of("modules/course/application/service/EnrollmentService.java",
                 "modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
-                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded(com.codemastery.modules.assessment.application.event.AssignmentGradedEvent)");
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssignmentGraded(com.codemastery.modules.assessment.application.event.AssignmentGradedEvent)",
+                "modules/interaction/application/listener/NotificationEventListener.java#onAssessmentActivity(com.codemastery.modules.assessment.application.event.AssessmentActivityEvent)");
         assertJoinedLearnerCallers(root, allowed);
     }
 
