@@ -1906,3 +1906,10 @@ cleanup succeeded. Those frontend/E2E/application paths are unchanged, and the
 standalone SD05 runtime is not invoked by this workflow. No SD05 causal defect is
 established and no unrelated frontend/test change or old-head rerun was made.
 The corrective follow-up's exact-head results must be assessed separately.
+
+Focused independent follow-up found one additional R20 oracle gap: permissive
+JSON parsing discarded earlier duplicate fields. Raw denial parsing now rejects
+duplicate keys/non-finite constants, including media parameters containing the
+string `application/json`, before comparison. Raw-wire safe/unsafe controls pass;
+no current backend disclosure is alleged. The final suite is **58 shared + 27
+expanded PASS**; the original 57/27 result remains bound to `8f31a303`.

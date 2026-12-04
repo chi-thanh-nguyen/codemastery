@@ -853,7 +853,7 @@ class Provisioner:
             status = response.status
             if content_type == "application/octet-stream":
                 return status, data, dict(response.headers)
-            if "application/json" in response.headers.get("Content-Type", ""):
+            if response.headers.get("Content-Type", "").partition(";")[0].strip().lower() == "application/json":
                 try:
                     return status, json.loads(data), dict(response.headers)
                 except ValueError:
@@ -1280,8 +1280,19 @@ done
     def require_safe_denial(self, method, path, expected, actor=None, **kwargs):
         status, body, headers = self.request(method, path, actor, **kwargs)
         if isinstance(body, bytes):
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError()
+                    result[key] = value
+                return result
+
+            def invalid_constant(_):
+                raise ValueError()
+
             try:
-                body = json.loads(body)
+                body = json.loads(body, object_pairs_hook=unique, parse_constant=invalid_constant)
             except (ValueError, UnicodeError):
                 body = None
         reason, detail = {401: ("Unauthorized", "Authentication failed."),
@@ -1292,7 +1303,7 @@ done
         # business payload. Match their actual CT18 safe ProblemDetail contract.
         normalized = {name.lower(): value for name, value in headers.items()}
         if (status != expected or body != safe
-                or normalized.get("content-type", "").split(";", 1)[0] != "application/problem+json"
+                or normalized.get("content-type", "").partition(";")[0].strip().lower() != "application/problem+json"
                 or normalized.get("cache-control") != "no-store"
                 or (expected == 401 and normalized.get("www-authenticate") != "Bearer")):
             raise Refused("Auth denial did not match the safe error contract; response withheld.")

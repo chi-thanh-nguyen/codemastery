@@ -733,6 +733,23 @@ class EndpointTransport(unittest.TestCase):
         task.request = lambda *args, **kwargs: (403, safe, headers)
         task.require_safe_denial('GET', '/api/instructor/courses?page=0&size=20', 403, 'actor')
 
+    def test_raw_denial_rejects_duplicate_fields_and_nonfinite_json_before_normalization(self):
+        task = self.task()
+        safe = b'{"type":"about:blank","title":"Forbidden","status":403,"detail":"Access is denied.","instance":"/api/instructor/courses"}'
+        unsafe = [safe.replace(b'"detail":', b'"detail":"protected-fixture-data","detail":'),
+                  safe.replace(b'"status":403', b'"status":NaN,"status":403')]
+        for media in ('application/problem+json', 'application/problem+json; profile="application/json"'):
+            for body in [safe, *unsafe]:
+                raw = (b'HTTP/1.1 403 Forbidden\r\nContent-Type: '+media.encode()+
+                       b'\r\nCache-Control: no-store\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
+                with patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([],0,raw,b'')):
+                    if body == safe:
+                        task.require_safe_denial('GET', '/api/instructor/courses', 403, authenticated=False)
+                    else:
+                        with self.assertRaises(d.Refused) as failure:
+                            task.require_safe_denial('GET', '/api/instructor/courses', 403, authenticated=False)
+                        self.assertNotIn('protected-fixture-data', str(failure.exception))
+
 
 
 class LoadingRecovery(unittest.TestCase):
