@@ -150,6 +150,11 @@ If the existing stack cannot pass target/input/start admission, it retires and
 attempts independently owned application shutdown instead; changed/unavailable
 daemon identity leaves shutdown unresolved. Pure source admission still happens
 before custody access, so invalid source requires an explicit operator cleanup.
+Admin restore ACKs require a separately saved successful account readback before
+startup may treat them as settled; legacy ACKs without proof are not backfilled.
+An initial daemon refusal also enters containment, with no per-ID command until
+the pinned daemon is independently verified. Reorder retries validate the original
+order even when the earlier temporary observation failed.
 Educational accuracy is excluded from the current technical qualification; stored
 answer masks are fixture inputs for application scoring and Adaptive verification.
 

@@ -61,7 +61,7 @@ class Probe:
     raise module.Refused('Publication fixture differs from its required original state; no visibility changes were sent.')
    captured.append([path,actor,temporary,observed])
   return captured
- def reversible(self,key,changes,observe,before=None,after_restore=None,*,publication=False):
+ def reversible(self,key,changes,observe,before=None,after_restore=None,*,publication=False,restore_check=None):
   """Only these bounded PUT cycles may run again, after acknowledged restoration.
 
   Unknown outcomes remain a hard boundary. Non-idempotent creates/attempts never
@@ -95,6 +95,7 @@ class Probe:
     for n,(path,actor,temporary,original) in reversed(list(enumerate(unit['captured_changes']))):
      if self.report['operations'].get(self.scope+'change/'+str(n),{}).get('state')=='done':
       self.call('restore/'+str(n),'PUT',path,actor,original)
+    if restore_check:restore_check()
     if unit['state'] in ('observed','restored'):
      unit['state']='restored';self.save()
      if publication:self.capture_publications(unit['captured_changes'])
@@ -118,6 +119,7 @@ class Probe:
     for n,path,actor,original in reversed(acknowledged):self.call('restore/'+str(n),'PUT',path,actor,original)
    unit['state']='restored';self.save()
    if publication:self.capture_publications(unit['captured_changes'])
+   if restore_check:restore_check()
    if after_restore:result=after_restore(baseline)
    unit.update(state='done',result=result);self.save()
    return result
@@ -185,12 +187,12 @@ def lab(probe,cat):
  def chapter_order(expected=ids[::-1]):
   reversed_course=p.read('lab/chapter-order-read',base,OWNER)
   p.check('lab/chapter-order-observed/'+','.join(expected),[c['id'] for c in reversed_course['chapters']]==expected,[c['id'] for c in reversed_course['chapters']],['course.structure'])
- p.reversible('lab/chapter-order',[(base+'/chapters/order',OWNER,{'orderedIds':ids[::-1]},{'orderedIds':ids})],chapter_order,after_restore=lambda _:chapter_order(ids))
+ p.reversible('lab/chapter-order',[(base+'/chapters/order',OWNER,{'orderedIds':ids[::-1]},{'orderedIds':ids})],chapter_order,restore_check=lambda:chapter_order(ids))
  lid=[l['id'] for l in lessons[:2]];order=base+'/chapters/'+chapters[0]['id']+'/lessons/order'
  def lesson_order(expected=lid[::-1]):
   read=p.read('lab/lesson-order-read',base,OWNER)
   p.check('lab/lesson-order-observed/'+','.join(expected),[l['id'] for l in read['chapters'][0]['lessons']]==expected,[l['id'] for l in read['chapters'][0]['lessons']],['course.structure'])
- p.reversible('lab/lesson-order',[(order,OWNER,{'orderedIds':lid[::-1]},{'orderedIds':lid})],lesson_order,after_restore=lambda _:lesson_order(lid))
+ p.reversible('lab/lesson-order',[(order,OWNER,{'orderedIds':lid[::-1]},{'orderedIds':lid})],lesson_order,restore_check=lambda:lesson_order(lid))
  saved={'title':lessons[0]['title'],'contentMarkdown':lessons[0]['contentMarkdown']}
  p.call('lab/lesson-edit','PUT',base+'/lessons/'+lessons[0]['id'],OWNER,{**saved,'title':saved['title']+' — owner revision'})
  p.call('lab/lesson-edit-restore','PUT',base+'/lessons/'+lessons[0]['id'],OWNER,saved)

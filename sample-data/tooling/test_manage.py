@@ -269,6 +269,7 @@ class LifecycleRecovery(unittest.TestCase):
                     else:
                         with self.assertRaises(d.Refused):task.cleanup()
                     self.assertFalse(inventory['b'*64]['State']['Running'])
+                    self.assertFalse(any(call[0]=='stop' and call[-1]=='c'*64 for call in events))
                     self.assertTrue(inventory['c'*64]['State']['Running'] is True or raw=='running')
                     self.assertFalse(any(call[0]=='rm' for call in events))
                     self.assertEqual(r.private_read(Path(temp)/'inventory.json')['status'],'retiring')
@@ -1137,7 +1138,7 @@ class LoadingRecovery(unittest.TestCase):
                 self.assertEqual(task.state['journal'][restore]['state'], 'done')
 
     def test_cli_admin_recovery_refusal_contains_before_any_stack_restart(self):
-        for fault in ('target','malformed-target','signature','pending-start','stopped-backend'):
+        for fault in ('target','malformed-target','signature','pending-start','stopped-backend','ack-before-readback'):
             with self.subTest(fault=fault),tempfile.TemporaryDirectory() as temp:
                 task,inventory,events=LifecycleRecovery().installation(Path(temp))
                 task.credentials.update(self.task(Path(temp)).credentials)
@@ -1146,6 +1147,7 @@ class LoadingRecovery(unittest.TestCase):
                 inventory['b'*64]['Config']['Env']=[key+'='+value for key,value in values.items()]
                 inventory['b'*64]['NetworkSettings']['Ports']={'8080/tcp':[{'HostIp':'127.0.0.1','HostPort':'18080'}]}
                 task.state['journal']={'admin/role/instructor':{'state':'done'},'admin/role/restore-learner':{'state':'pending'}}
+                if fault=='ack-before-readback':task.state['journal']['admin/role/restore-learner']['state']='done'
                 task.state['relational_snapshot']={'schema':1,'source_sha256':'retained-input-mismatch','rows':{}}
                 if fault=='target':inventory['b'*64]['Config']['Env'].append('DB_HOST=unrelated')
                 if fault=='malformed-target':inventory['b'*64]['Config']['Env']=None
@@ -1178,6 +1180,30 @@ class LoadingRecovery(unittest.TestCase):
             self.assertTrue(inventory['b'*64]['State']['Running'])
             self.assertTrue(inventory['c'*64]['State']['Running'])
             self.assertEqual(r.private_read(Path(temp)/'inventory.json')['phases']['retirement_shutdown_unresolved'],['frontend','backend'])
+
+    def test_initial_daemon_refusal_retires_and_independently_probes_containment(self):
+        for fault in ('transient','persistent','interrupt'):
+            with self.subTest(fault=fault),tempfile.TemporaryDirectory() as temp:
+                task,inventory,events=LifecycleRecovery().installation(Path(temp));probes=[]
+                task.state['journal']={'admin/role/instructor':{'state':'done'},'admin/role/restore-learner':{'state':'pending'}}
+                def identify():
+                    probes.append('daemon')
+                    if len(probes)==1 and fault=='interrupt':raise KeyboardInterrupt()
+                    if len(probes)==1 or fault=='persistent':raise d.Refused('Daemon unavailable')
+                task.identify_daemon=identify
+                task.load=lambda *a:self.fail('Load after initial daemon refusal')
+                task.prepare_stack=lambda:self.fail('Restart after initial daemon refusal')
+                task.save()
+                with patch.object(r,'Provisioner',return_value=task):
+                    with self.assertRaises(KeyboardInterrupt if fault=='interrupt' else d.Refused):
+                        r.main(['provision','--state-dir',str(Path(temp).resolve())])
+                self.assertEqual(len(probes),2)
+                durable=r.private_read(Path(temp)/'inventory.json')
+                self.assertEqual(durable['status'],'retiring')
+                if fault=='persistent':
+                    self.assertEqual(events,[])
+                    self.assertEqual(durable['phases']['retirement_shutdown_unresolved'],['frontend','backend'])
+                for identity in ('b'*64,'c'*64):self.assertEqual(inventory[identity]['State']['Running'],fault=='persistent')
 
     def test_admin_recovery_refuses_unjournaled_or_unrelated_drift(self):
         for kind in ('unrelated', 'unjournaled', 'already-restored'):
@@ -1270,7 +1296,7 @@ class LoadingRecovery(unittest.TestCase):
                     payload=d.build_payload(self.catalogue,self.bank,task.credentials['hashes'],task.credentials['deadlines'],self.resources)
                     original=next(row for row in payload['users'] if row['id']==d.uid('user/learner-046'))
                     task.state['journal']={'admin/role/instructor':{'state':'done'},
-                        'admin/role/restore-learner':{'state':'done' if completed else 'pending'}}
+                        'admin/role/restore-learner':{'state':'done' if completed else 'pending','readback_verified':completed}}
                     task.save()
                     task.request=lambda *a,**kw:self.fail('Uncertain Admin recovery replayed a write')
                     def read(*a,**kw):
@@ -1412,7 +1438,10 @@ class LoadingRecovery(unittest.TestCase):
         for body in responses:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
                 task,inventory,events=LifecycleRecovery().installation(Path(temp));mutations=[]
-                task.mutate=lambda *args,**kwargs:(mutations.append(args) or {'id':'unit-result'})
+                def mutate(*args,**kwargs):
+                    mutations.append(args);task.state['journal'][args[0]]={'state':'done'}
+                    return {'id':'unit-result'}
+                task.mutate=mutate
                 task.get=lambda *args:body
                 if body=={'content':[safe]}:
                     task.admin_account_scenarios(self.catalogue,memberships)
@@ -1428,18 +1457,41 @@ class LoadingRecovery(unittest.TestCase):
                     self.assertEqual(len(mutations),4)
 
     def test_pending_restoration_reconciles_exact_original_without_business_replay(self):
-        with tempfile.TemporaryDirectory() as directory:
-            task = self.task(Path(directory))
-            payload = d.build_payload(self.catalogue, self.bank, task.credentials['hashes'],
-                                      task.credentials['deadlines'], self.resources)
-            original = next(row for row in payload['users'] if row['id'] == d.uid('user/learner-046'))
-            task.psql = lambda *a, **kw: json.dumps(original)
-            task.state['journal'] = {'admin/role/instructor': {'state': 'done'},
-                                     'admin/role/restore-learner': {'state': 'pending'}}
-            task.request = lambda *a, **kw: self.fail('Unknown restoration was replayed')
-            task.restore_admin_probe(self.catalogue, payload)
-            self.assertEqual(task.state['journal']['admin/role/restore-learner']['state'], 'done')
-            self.assertEqual(task.state['status'], 'preparing')
+        for restore_state in ('pending','done'):
+            with self.subTest(restore_state=restore_state),tempfile.TemporaryDirectory() as directory:
+                task,_,events=LifecycleRecovery().installation(Path(directory))
+                task.credentials.update(self.task(Path(directory)).credentials)
+                payload = d.build_payload(self.catalogue, self.bank, task.credentials['hashes'],
+                                          task.credentials['deadlines'], self.resources)
+                original = next(row for row in payload['users'] if row['id'] == d.uid('user/learner-046'))
+                task.psql = lambda *a, **kw: json.dumps(original)
+                task.state['journal'] = {'admin/role/instructor': {'state': 'done'},
+                                         'admin/role/restore-learner': {'state': restore_state}}
+                task.save()
+                self.assertTrue(task.admin_probe_unsettled())
+                task.request = lambda *a, **kw: self.fail('Restoration was replayed')
+                task.restore_admin_probe(self.catalogue, payload)
+                resumed=r.Provisioner(Path(directory))
+                self.assertTrue(resumed.state['journal']['admin/role/restore-learner']['readback_verified'])
+                self.assertFalse(resumed.admin_probe_unsettled())
+                self.assertEqual(resumed.state['status'],'ready')
+                self.assertEqual(events,[])
+
+    def test_failed_verified_readback_checkpoint_remains_unverified_on_disk_and_in_memory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            task,inventory,_=LifecycleRecovery().installation(Path(temp))
+            task.credentials.update(self.task(Path(temp)).credentials)
+            payload=d.build_payload(self.catalogue,self.bank,task.credentials['hashes'],task.credentials['deadlines'],self.resources)
+            original=next(row for row in payload['users'] if row['id']==d.uid('user/learner-046'))
+            task.state['journal']={'admin/role/instructor':{'state':'done'},'admin/role/restore-learner':{'state':'done'}}
+            task.save();task.psql=lambda *a,**kw:json.dumps(original)
+            task.save=lambda:(_ for _ in ()).throw(OSError('Checkpoint write unavailable'))
+            task.request=lambda *a,**kw:self.fail('Known restore replayed')
+            with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(d.Refused):
+                task.restore_admin_probe(self.catalogue,payload)
+            self.assertTrue(task.admin_probe_unsettled())
+            self.assertTrue(r.Provisioner(Path(temp)).admin_probe_unsettled())
+            for identity in ('b'*64,'c'*64):self.assertFalse(inventory[identity]['State']['Running'])
 
     def test_expired_unexecuted_submission_refuses_but_completed_history_is_reusable(self):
         with tempfile.TemporaryDirectory() as directory:

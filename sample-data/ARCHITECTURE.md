@@ -133,6 +133,10 @@ independently owned application IDs. Malformed inspections or timed-out deletion
 checks keep their resource unresolved while other validated writers can stop.
 Failed shutdown-result persistence reports unresolved roles separately from
 durable retirement. Pure pre-admission failure remains outside custody access.
+Admin restoration acknowledgements require a separate durable successful readback;
+legacy missing proof preflights before startup. Initial daemon failure is contained
+only after an independently verified same-daemon probe; otherwise shutdown stays
+unresolved. Active reorder retries verify original order before another change.
 Automated HTTP exchanges use `docker exec` against the immutable owned backend
 ID, reaching `127.0.0.1:8080` inside that container. Generated credentials, bearer
 tokens and cookies travel only in stdin, never command arguments or diagnostics.

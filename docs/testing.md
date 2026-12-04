@@ -2010,3 +2010,22 @@ exact-original pending restoration settles with one preload, SELECT-only SQL and
 no HTTP or lifecycle mutation; completed history keeps normal ordering. Additional
 malformed-running-state and deletion-OSError controls retain ownership/backing/
 removal barriers. No actionable finding remains in the assessed source delta.
+
+Review `6192813021` on `2497d539` added four precise follow-ups:
+
+| Finding | Correction and offline evidence |
+| --- | --- |
+| R48 first daemon admission | FIXED_AND_VERIFIED: initial provision daemon admission is inside the unsettled-Admin failure boundary. A transient failure or Ctrl+C records retirement and a separately verified containment probe can stop owned apps. Persistent daemon refusal records both shutdowns unresolved and sends no per-ID command. Fresh admission failure still creates no custody pair. |
+| R49 restore ACK before verified checkpoint | FIXED_AND_VERIFIED: done restoration alone is insufficient. A separate readback_verified=true checkpoint follows exact canonical account readback or the identity-bound final Admin API readback. Legacy ACKs without proof preflight before startup; pending promotion stays unresolved. Atomic marker-write failure rolls RAM proof back, preserves unverified disk custody and triggers containment. Exact-original pending or done ACKs settle read-only without restore replay. |
+| R50 unverified stop oracle | FIXED_AND_VERIFIED: every malformed frontend inspection case requires absence of a frontend stop event, alongside independent backend shutdown and retained removal barriers. |
+| R51 active reorder recovery | FIXED_AND_VERIFIED: independently reproduced the bot's initially unverified report. A failed temporary observation plus ineffective restore ACK previously allowed a new reorder. Separate restore_check validates original Course order before any new cycle; wrong order refuses without another PUT. Disk-only repair/resume controls then allow the required new temporary observation. |
+
+The corrective tree passes **74 shared + 36 expanded tests**. Runtime qualification
+remains blocked; the new Admin checkpoint changes no educational input, stored
+credential, deadline, target guard, SQL insert or production API.
+Five author mutants and five independent mutants fail. Independent review passes
+10 focused checks, real CLI/load positives for pending, legacy done ACK and proven
+done journals, and real child termination immediately after a durable ineffective
+ACK. Fresh reconstruction stays unresolved and retires before prepare, without
+replay/removal. Literal-True proof and pending-promotion controls pass; no actionable
+finding remains in the assessed source delta. This is not live acceptance.

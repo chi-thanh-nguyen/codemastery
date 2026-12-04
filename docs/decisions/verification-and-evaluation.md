@@ -3743,3 +3743,6 @@ stack; refusal may contain only same-daemon, positively owned applications.
 Keep per-resource inspection/deletion uncertainty without skipping other known
 writers. Confirm actual restored publication/order before new verifier cycle
 completion; known rejected optional restorations require manual reconciliation.
+Persist verified Admin restoration readback separately from HTTP acknowledgement;
+missing legacy proof cannot authorize startup. Keep initial daemon refusal inside
+containment without permitting per-ID commands on an unverified daemon.

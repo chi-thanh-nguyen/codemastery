@@ -368,6 +368,32 @@ class CapabilityRecovery(unittest.TestCase):
         with self.assertRaises(p.Refused): probe.reversible('visibility', changes, lambda: None)
         self.assertEqual(len(calls), 1)
 
+    def test_failed_order_observation_requires_original_readback_before_another_cycle(self):
+        probe=self.probe();order=['one','two'];writes=[];repair=[False]
+        with tempfile.TemporaryDirectory() as temp:
+            journal=Path(temp)/'order.json';probe.save=lambda:p.private_write(journal,probe.report)
+            def request(method,path,actor,body=None,*args):
+                if method=='GET':return 200,{'orderedIds':order[:]},{}
+                writes.append(body['orderedIds'][:])
+                if body['orderedIds']==['two','one'] or repair[0]:order[:]=body['orderedIds']
+                return 200,{},{}
+            probe.request=request
+            changes=[('/course/chapters/order','owner',{'orderedIds':['two','one']},{'orderedIds':['one','two']})]
+            def restored():
+                actual=probe.read('original-order','/course','owner')['orderedIds']
+                probe.check('exact-original-order',actual==['one','two'],actual)
+            def failed():raise p.Refused('Temporary order read failed')
+            with self.assertRaises(p.Refused):probe.reversible('order',changes,failed,restore_check=restored)
+            durable=p.private_read(journal);probe.report.clear()
+            probe=self.probe(durable);probe.save=lambda:p.private_write(journal,probe.report);probe.request=request
+            with self.assertRaises(p.Refused):probe.reversible('order',changes,lambda:None,restore_check=restored)
+            self.assertEqual(len(writes),2)
+            self.assertEqual(probe.report['reversible_units']['order']['attempt'],1)
+            order[:]=['one','two'];repair[0]=True
+            probe.reversible('order',changes,lambda:self.assertEqual(order,['two','one']),restore_check=restored)
+            self.assertEqual(len(writes),4)
+            self.assertEqual(order,['one','two'])
+
     def test_known_rejected_restore_requires_manual_reconciliation_without_any_retry_request(self):
         probe=self.probe(actual_publication_reads=True);visibility=['published'];calls=[]
         with tempfile.TemporaryDirectory() as temp:

@@ -682,11 +682,27 @@ class Provisioner:
             raise Refused("Canonical relational readback is malformed; sensitive rows withheld.") from None
 
     def admin_probe_unsettled(self):
-        journal = self.state.get("journal", {})
+        journal = (self.state or {}).get("journal", {})
         return any(journal.get(change, {}).get("state") == "pending" or
-                   (journal.get(change, {}).get("state") == "done" and journal.get(restore, {}).get("state") != "done")
+                   (journal.get(change, {}).get("state") == "done" and
+                    (journal.get(restore, {}).get("state") != "done"
+                     or journal.get(restore, {}).get("readback_verified") is not True))
                    for change, restore in (("admin/role/instructor", "admin/role/restore-learner"),
                                            ("admin/status/lock", "admin/status/restore-active")))
+
+    def checkpoint_admin_readback(self, keys):
+        entries = [self.state["journal"][key] for key in keys]
+        if not entries:
+            return
+        previous = [entry.get("readback_verified", False) for entry in entries]
+        for entry in entries:
+            entry["readback_verified"] = True
+        try:
+            self.save()
+        except (Refused, OSError, KeyboardInterrupt):
+            for entry, value in zip(entries, previous):
+                entry["readback_verified"] = value
+            raise
 
     def restore_admin_probe(self, catalogue, payload):
         """Reconcile only the known temporary Admin fields, never arbitrary row drift."""
@@ -736,6 +752,8 @@ class Provisioner:
                 observed = read()
             if observed != expected:
                 raise Refused("Admin recovery did not restore the exact original account.")
+            self.checkpoint_admin_readback(restore for _, _, change, restore, _, _ in actions
+                if journal.get(change, {}).get("state") == "done" and journal.get(restore, {}).get("state") == "done")
             if self.admin_probe_unsettled():
                 raise Refused("Admin recovery retains an unsettled temporary mutation intention.")
         except (Refused, KeyboardInterrupt, OSError) as failure:
@@ -1323,7 +1341,7 @@ done
                 self.mutate(restore, "PUT", path + suffix, "baseline/admin", original)
             except (Refused, KeyboardInterrupt, OSError) as failure:
                 journal = self.state["journal"]
-                if journal.get(change, {}).get("state") in ("pending", "done"):
+                if journal.get(change, {}).get("state") in ("pending", "done") or self.admin_probe_unsettled():
                     unresolved = self.retire_admin_recovery()
                     if not isinstance(failure, KeyboardInterrupt):
                         raise Refused(("Original Admin probe retired; " if self.retirement_durable
@@ -1338,7 +1356,8 @@ done
                     or actual[0].get("userId") != uid(account["key"]) or actual[0].get("email") != account["email"]
                     or actual[0].get("role") != "Learner" or actual[0].get("accountStatus") != "active"):
                 raise Refused("Administrative role/status restoration readback failed.")
-        except (Refused, KeyboardInterrupt):
+            self.checkpoint_admin_readback(("admin/role/restore-learner", "admin/status/restore-active"))
+        except (Refused, KeyboardInterrupt, OSError):
             self.retire_admin_recovery()
             raise
         # Fresh registration is a real Auth producer, separate from deterministic SQL account identities.
@@ -1712,8 +1731,8 @@ def main(argv=None):
             return
         if args.action == "cleanup" and task.state is None:
             raise Refused("No recorded owned target exists; no daemon or resources were touched.")
-        task.identify_daemon()
         if args.action == "cleanup":
+            task.identify_daemon()
             task.cleanup()
             return
         _, catalogue, questions, resources = data
@@ -1723,17 +1742,19 @@ def main(argv=None):
         # retained-input guards still precede restoration writes; their refusal
         # must not prevent containment of independently owned applications.
         preloaded = False
-        if args.profile == "expanded-v1" and task.admin_probe_unsettled():
-            try:
+        try:
+            task.identify_daemon()
+            if args.profile == "expanded-v1" and task.admin_probe_unsettled():
                 if any(record["kind"] == "container" and record.get("start_state") not in ("not_submitted", "done")
                        for record in task.state["resources"].values()):
                     raise Refused("Admin recovery retains an unsettled container start; reconcile manually.")
                 task.load(catalogue, questions, resources)
                 preloaded = True
-            except (Refused, OSError, KeyboardInterrupt):
-                if task.state.get("status") != "retiring" and task.admin_probe_unsettled():
-                    task.retire_admin_recovery()
-                raise
+        except (Refused, OSError, KeyboardInterrupt):
+            if (task.state is not None and args.profile == "expanded-v1"
+                    and task.state.get("status") != "retiring" and task.admin_probe_unsettled()):
+                task.retire_admin_recovery()
+            raise
         task.prepare_stack()
         if not preloaded:
             task.load(catalogue, questions, resources)
