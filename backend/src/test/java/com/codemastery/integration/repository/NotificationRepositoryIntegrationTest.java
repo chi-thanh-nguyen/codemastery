@@ -56,7 +56,6 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void registerTestProperties(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT_SECRET);
-        registry.add("spring.datasource.hikari.connection-timeout", () -> "600");
     }
 
     @Autowired
@@ -539,7 +538,6 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @Autowired private LearnerActivityRepository resourceActivities;
 
     @Autowired private javax.sql.DataSource dataSource;
-    @Autowired private org.springframework.context.ApplicationEventPublisher events;
     @Autowired private org.springframework.web.context.WebApplicationContext web;
     @Autowired private com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider tokens;
     @Autowired private com.codemastery.modules.adaptive.application.mastery.AdaptiveSettingsService adaptive;
@@ -629,63 +627,98 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     void saturatedProducerCallbacksSkipWithoutAConnectionCycleAndThePoolRecovers() throws Exception {
         var f = activityFixture();
         UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-        var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
-        int maximum = pool.getMaximumPoolSize(), minimum = pool.getMinimumIdle();
-        long timeout = pool.getConnectionTimeout();
+        var sharedPool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int maximum = sharedPool.getMaximumPoolSize(), minimum = sharedPool.getMinimumIdle();
+        long timeout = sharedPool.getConnectionTimeout();
+        try {
+            for (UUID quiz : List.of(first, second)) jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Before','practice',60,'published')", quiz, f.course());
+            // Own the pool and JDBC bounds for this probe; never retune the shared datasource.
+            new org.springframework.boot.test.context.runner.WebApplicationContextRunner()
+                    .withInitializer(new org.springframework.boot.test.context.ConfigDataApplicationContextInitializer())
+                    .withInitializer(context -> web.getBeansOfType(org.springframework.boot.context.TypeExcludeFilter.class)
+                            .forEach((name, filter) -> context.getBeanFactory().registerSingleton(name, filter)))
+                    .withUserConfiguration(com.codemastery.CodeMasteryApplication.class)
+                    .withPropertyValues("spring.profiles.active=test", "JWT_SECRET=" + JWT_SECRET,
+                            "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                            "spring.datasource.username=" + POSTGRES.getUsername(),
+                            "spring.datasource.password=" + POSTGRES.getPassword(),
+                            "spring.datasource.hikari.maximum-pool-size=2", "spring.datasource.hikari.minimum-idle=0",
+                            "spring.datasource.hikari.connection-timeout=600",
+                            "spring.datasource.hikari.data-source-properties.socketTimeout=3",
+                            "spring.datasource.hikari.data-source-properties.connectTimeout=2",
+                            "spring.datasource.hikari.data-source-properties.cancelSignalTimeout=1",
+                            "spring.datasource.hikari.connection-init-sql=SET statement_timeout='2s'")
+                    .run(context -> {
+                        assertTrue(context.isRunning(), "private application must start");
+                        runSaturatedCallbacks(context.getSourceApplicationContext(), f, first, second);
+                    });
+            assertEquals(maximum, sharedPool.getMaximumPoolSize());
+            assertEquals(minimum, sharedPool.getMinimumIdle());
+            assertEquals(timeout, sharedPool.getConnectionTimeout());
+        } finally {
+            // Cancellation alone cannot authorize writes against fixtures owned by a live worker.
+            cleanupSharedPostgresql(() -> {
+                jdbc.update("DELETE FROM notifications WHERE user_id IN (?,?)", f.owner(), f.learner());
+                jdbc.update("DELETE FROM quizzes WHERE id IN (?,?)", first, second);
+                jdbc.update("DELETE FROM enrollments WHERE course_id=?", f.course());
+                jdbc.update("DELETE FROM lessons WHERE id=?", f.lesson());
+                jdbc.update("DELETE FROM chapters WHERE course_id=?", f.course());
+                jdbc.update("DELETE FROM courses WHERE id=?", f.course());
+                jdbc.update("DELETE FROM users WHERE id IN (?,?)", f.owner(), f.learner());
+            });
+        }
+    }
+
+    private void runSaturatedCallbacks(org.springframework.context.ApplicationContext application,
+            ActivityFixture f, UUID first, UUID second) throws Exception {
+        var pool = application.getBean(javax.sql.DataSource.class).unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        var probeJdbc = application.getBean(JdbcTemplate.class);
+        var probeNotifications = application.getBean(NotificationRepository.class);
+        var tx = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
+        tx.setTimeout(3);
         var ready = new CountDownLatch(2);
         var release = new CountDownLatch(1);
         var callbackFailures = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
-        try {
-            for (UUID quiz : List.of(first, second)) jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Before','practice',60,'published')", quiz, f.course());
-            pool.setMinimumIdle(0); pool.setMaximumPoolSize(2); pool.setConnectionTimeout(600);
-            pool.getHikariPoolMXBean().softEvictConnections();
-            var tx = new TransactionTemplate(transactionManager);
-            java.util.function.Consumer<UUID> publish = quiz -> tx.executeWithoutResult(status -> {
-                jdbc.update("UPDATE quizzes SET title='Committed' WHERE id=?", quiz);
-                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                        new org.springframework.transaction.support.TransactionSynchronization() {
-                            @Override public int getOrder() { return Integer.MIN_VALUE; }
-                            @Override public void afterCompletion(int outcome) {
-                                try {
-                                    assertEquals(STATUS_COMMITTED, outcome);
-                                    ready.countDown();
-                                    assertTrue(release.await(5, TimeUnit.SECONDS));
-                                } catch (Throwable failure) { callbackFailures.add(failure); }
-                            }
-                        });
-                events.publishEvent(com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.of(
-                        com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind.QUIZ_PUBLISHED,
-                        f.course(), quiz));
-            });
-            try (var workers = Executors.newFixedThreadPool(3)) {
-                var a = workers.submit(() -> publish.accept(first));
-                var b = workers.submit(() -> publish.accept(second));
-                try {
-                    assertTrue(ready.await(5, TimeUnit.SECONDS));
-                    assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
-                    var read = workers.submit(() -> jdbc.queryForObject("SELECT 1", Integer.class));
-                    release.countDown();
-                    a.get(5, TimeUnit.SECONDS); b.get(5, TimeUnit.SECONDS);
-                    assertEquals(1, read.get(5, TimeUnit.SECONDS));
-                } finally { release.countDown(); }
+        java.util.function.Consumer<UUID> publish = quiz -> tx.executeWithoutResult(status -> {
+            probeJdbc.update("UPDATE quizzes SET title='Committed' WHERE id=?", quiz);
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public int getOrder() { return Integer.MIN_VALUE; }
+                        @Override public void afterCompletion(int outcome) {
+                            ready.countDown();
+                            try {
+                                assertEquals(STATUS_COMMITTED, outcome);
+                                assertTrue(release.await(5, TimeUnit.SECONDS));
+                            } catch (Throwable failure) { callbackFailures.add(failure); }
+                        }
+                    });
+            application.publishEvent(com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.of(
+                    com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind.QUIZ_PUBLISHED,
+                    f.course(), quiz));
+        });
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+        try (var workers = boundedWorkers(Executors.newFixedThreadPool(2), java.time.Duration.ofSeconds(10))) {
+            try {
+                futures.add(workers.submit(() -> publish.accept(first)));
+                futures.add(workers.submit(() -> publish.accept(second)));
+                assertTrue(ready.await(5, TimeUnit.SECONDS));
+                assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
+                release.countDown();
+                for (var future : futures) future.get(5, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+                futures.forEach(future -> future.cancel(true));
             }
-            assertTrue(callbackFailures.isEmpty(), callbackFailures.toString());
-            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM quizzes WHERE id IN (?,?) AND title='Committed'", Integer.class, first, second));
-            assertEquals(1, notifications.countUnread(f.learner()), "one callback skips, releasing a connection for the admitted delivery");
-            publish.accept(first); // Control without overlapping producers must still deliver.
-            assertEquals(2, notifications.countUnread(f.learner()));
-            assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
-        } finally {
-            release.countDown();
-            pool.setMaximumPoolSize(maximum); pool.setMinimumIdle(minimum); pool.setConnectionTimeout(timeout);
-            jdbc.update("DELETE FROM notifications WHERE user_id IN (?,?)", f.owner(), f.learner());
-            jdbc.update("DELETE FROM quizzes WHERE id IN (?,?)", first, second);
-            jdbc.update("DELETE FROM enrollments WHERE course_id=?", f.course());
-            jdbc.update("DELETE FROM lessons WHERE id=?", f.lesson());
-            jdbc.update("DELETE FROM chapters WHERE course_id=?", f.course());
-            jdbc.update("DELETE FROM courses WHERE id=?", f.course());
-            jdbc.update("DELETE FROM users WHERE id IN (?,?)", f.owner(), f.learner());
         }
+        assertTrue(callbackFailures.isEmpty(), callbackFailures.toString());
+        assertEquals(2, probeJdbc.queryForObject("SELECT count(*) FROM quizzes WHERE id IN (?,?) AND title='Committed'", Integer.class, first, second));
+        assertEquals(1, probeNotifications.countUnread(f.learner()), "one callback skips, releasing a connection for the admitted delivery");
+        // A competing read could legitimately consume the released connection until delivery
+        // times out. Keep the exact delivery-count oracle free of that unrelated scheduling race.
+        assertEquals(1, probeJdbc.queryForObject("SELECT 1", Integer.class));
+        publish.accept(first);
+        assertEquals(2, probeNotifications.countUnread(f.learner()));
+        assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
     }
 
     private record ActivityFixture(UUID owner, UUID learner, UUID course, UUID lesson) {}

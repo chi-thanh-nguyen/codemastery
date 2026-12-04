@@ -212,6 +212,12 @@ proof. Keep suite-specific pools bounded and close private contexts. Flyway may
 need a second connection during initialization: SH05's attempted maximum of one
 failed before the corrected maximum of two qualified.
 
+The notification saturation probe owns a private application context and two-connection
+pool, with test-only acquisition, statement and socket bounds. Cancel pending work
+and prove bounded worker termination before deleting fixtures; an unsettled worker
+fences shared cleanup and subsequent tests. The exact delivery-count assertion runs
+without a competing reader; ordinary reads verify recovery after the callbacks settle.
+
 ## Frontend validation
 
 Use Node.js satisfying `^22.12.0 || ^24.0.0` and the committed npm lockfile:

@@ -4617,6 +4617,22 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
                         assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
                         resourceRows.replies = originalReplies;
+                        await goto(target);
+                        const nextAgain = repliesRegion.getByRole('button', { name: 'Next', exact: true });
+                        let acknowledge;
+                        const observed = new Promise(resolve => { acknowledge = resolve; });
+                        holdPage = acknowledge;
+                        try {
+                            await nextAgain.focus(); await nextAgain.click(); await waitForAcknowledgement(observed);
+                            await resultsRegion.getByText('Existing result', { exact: true }).click();
+                            resourceRows.replies = originalReplies.slice(0, 1);
+                            releasePage?.(); holdPage = null;
+                            await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                            assert(!await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node),
+                                'pointer intent on unrelated non-focusable content cancels focus recovery');
+                        } finally {
+                            releasePage?.(); holdPage = null; resourceRows.replies = originalReplies;
+                        }
                         results.push({ scheme, width, role, target, passed: true });
                     }
                     failActivity = true; await goto('/home');

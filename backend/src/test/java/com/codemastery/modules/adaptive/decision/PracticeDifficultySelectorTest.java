@@ -423,9 +423,8 @@ class PracticeDifficultySelectorTest {
 
             // The Assessment port keeps no production caller (ADR011 §8, ADR013 §19.2); the other
             // allowlists are asserted by PracticeQuizProfilesTest and LessonProgressServiceTest.
-            String code = Files.readString(Path.of("src/main/java/com/codemastery/modules/adaptive/application/"
-                    + "recommendation/RecommendationService.java"))
-                    .replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\n]*", " ").replaceAll("\"(?:\\\\.|[^\"\\\\])*\"", "\"\"");
+            String code = code(Files.readString(Path.of("src/main/java/com/codemastery/modules/adaptive/application/"
+                    + "recommendation/RecommendationService.java")));
             assertTrue(code.contains("readLearnerState") && code.contains("readPracticeQuizProfiles"), "comments stripped, code kept");
             assertFalse(code.contains("PracticeDifficultyProvider"));
             assertFalse(code.contains("ApplicationEventPublisher"));
@@ -474,10 +473,70 @@ class PracticeDifficultySelectorTest {
                     new LessonSkill(new UUID(4, 3), L2, OTHER_SKILL), new LessonSkill(new UUID(4, 4), new UUID(2, 7), LOOPS)));
         }
 
-        /** Source without comments and string literals, so only code is scanned. */
+        @Test
+        void callerScannerHandlesLongLiteralsWithoutRecursiveMatching() {
+            String literal = "x".repeat(100_000);
+            assertEquals("class C { String s =  ; masteries.readStates(a, b); }",
+                    code("class C { String s = \"" + literal + "\"; masteries.readStates(a, b); }"));
+        }
+
+        @Test
+        void callerScannerKeepsCodeAfterCommentMarkersInsideLiterals() {
+            String source = "class C { String url = \"https://example.test/* x.readStates( */\"; "
+                    + "String escaped = \"\\\" // x::readStates\"; char quote = '\"'; "
+                    + "masteries.readStates(a, b); Object f = masteries::readStates; }";
+            String executable = code(source);
+            assertTrue(executable.contains("masteries.readStates(a, b)"));
+            assertTrue(executable.contains("masteries::readStates"));
+            assertFalse(executable.contains("x.readStates"));
+            assertFalse(executable.contains("x::readStates"));
+        }
+
+        @Test
+        void callerScannerIgnoresTextBlocksAndCommentsButKeepsUnauthorizedCalls() {
+            String source = "class C { String sql = \"\"\"\n"
+                    + "x.readStates(a, b); // \" /* bare quote \"\n"
+                    + "\"\"\"; /* x::readStates */ // x.readStates(a,b)\n"
+                    + "unauthorized /* comment */ . readStates(a, b); Object f = other::readStates; }";
+            var call = java.util.regex.Pattern.compile("(\\.|::)\\s*readStates\\b");
+            assertEquals(2, call.matcher(code(source)).results().count());
+            assertFalse(call.matcher(code("String s = \"x.readStates(a,b)\"; char c = '/';")).find());
+        }
+
+        /** Linear lexical stripping: comment markers in literals are data, not comment openers. */
         private static String code(String source) {
-            return source.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\n]*", " ")
-                    .replaceAll("\"(?:\\\\.|[^\"\\\\])*\"", "\"\"");
+            StringBuilder executable = new StringBuilder(source.length());
+            for (int i = 0; i < source.length();) {
+                char ch = source.charAt(i);
+                boolean line = source.startsWith("//", i), block = source.startsWith("/*", i);
+                if (line || block) {
+                    executable.append(' ');
+                    i += 2;
+                    while (i < source.length()) {
+                        if (line && (source.charAt(i) == '\n' || source.charAt(i) == '\r')) break;
+                        if (block && source.startsWith("*/", i)) { i += 2; break; }
+                        if (source.charAt(i) == '\n' || source.charAt(i) == '\r') executable.append(source.charAt(i));
+                        i++;
+                    }
+                } else if (ch == '\"' || ch == '\'') {
+                    boolean textBlock = source.startsWith("\"\"\"", i);
+                    executable.append(' ');
+                    i += textBlock ? 3 : 1;
+                    while (i < source.length()) {
+                        if (source.charAt(i) == '\\') { i = Math.min(source.length(), i + 2); continue; }
+                        if (textBlock ? source.startsWith("\"\"\"", i) : source.charAt(i) == ch) {
+                            i += textBlock ? 3 : 1;
+                            break;
+                        }
+                        if (source.charAt(i) == '\n' || source.charAt(i) == '\r') executable.append(source.charAt(i));
+                        i++;
+                    }
+                } else {
+                    executable.append(ch);
+                    i++;
+                }
+            }
+            return executable.toString();
         }
 
         private static PracticeQuizProfile profile(long id, String title, DifficultyLevel... levels) {

@@ -432,6 +432,74 @@ class NotificationEventListenerTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2, 5})
+    void simultaneousMixedSubscriptionsShareThePoolBudgetAndReleaseIt(int size) throws Exception {
+        int budget = size - 1, producers = 8;
+        var entered = new java.util.concurrent.CountDownLatch(budget);
+        var denied = new java.util.concurrent.CountDownLatch(producers - budget);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenAnswer(call -> {
+            entered.countDown();
+            assertTrue(release.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            throw new org.springframework.transaction.CannotCreateTransactionException("Synthetic acquisition failure");
+        });
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setMaximumPoolSize(size);
+            var guarded = new NotificationEventListener(notifications, catalogue, assignments, quizzes, enrollments, manager, pool);
+            var workers = java.util.concurrent.Executors.newFixedThreadPool(producers);
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            try {
+                for (int n = 0; n < producers; n++) {
+                    int kind = n % 3;
+                    futures.add(workers.submit(() -> {
+                        if (kind == 0) guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1));
+                        else if (kind == 1) guarded.onContentPublished(new ContentPublishedEvent(COURSE, LESSON, AT, List.of(LEARNER)));
+                        else guarded.onAssessmentActivity(AssessmentActivityEvent.of(AssessmentActivityEvent.Kind.QUIZ_PUBLISHED, COURSE, UUID.randomUUID()));
+                        denied.countDown();
+                    }));
+                }
+                assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(denied.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                verify(manager, org.mockito.Mockito.times(budget)).getTransaction(any());
+                pool.setMaximumPoolSize(1);
+                guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1));
+                verify(manager, org.mockito.Mockito.times(budget)).getTransaction(any());
+                release.countDown();
+                for (var future : futures) future.get(2, java.util.concurrent.TimeUnit.SECONDS);
+                pool.setMaximumPoolSize(2);
+                guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1));
+                verify(manager, org.mockito.Mockito.times(budget + 1)).getTransaction(any());
+                var count = (java.util.concurrent.atomic.AtomicInteger) org.springframework.test.util.ReflectionTestUtils.getField(guarded, "deliveries");
+                assertEquals(0, count.get());
+                verifyNoInteractions(notifications, catalogue, assignments, quizzes, enrollments);
+            } finally {
+                release.countDown();
+                futures.forEach(future -> future.cancel(true));
+                workers.shutdownNow();
+                assertTrue(workers.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void handlerRollbackReleasesAdmissionForSubsequentDelivery() {
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenAnswer(call -> new org.springframework.transaction.support.SimpleTransactionStatus());
+        when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("published")));
+        when(notifications.create(anyCollection())).thenThrow(new IllegalStateException("Synthetic write failure")).thenReturn(1);
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setMaximumPoolSize(2);
+            var guarded = new NotificationEventListener(notifications, catalogue, assignments, quizzes, enrollments, manager, pool);
+            guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1));
+            guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1));
+            verify(manager).rollback(any());
+            verify(manager).commit(any());
+            verify(notifications, org.mockito.Mockito.times(2)).create(anyCollection());
+        }
+    }
+
     // ------------------------------------------------------------------------------- fixtures
 
     private static QuizSubmittedEvent quiz(UUID attempt, String kind, int number) {

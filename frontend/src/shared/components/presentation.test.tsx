@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, startTransition, StrictMode, Suspense, useState } from 'react';
+import { act, startTransition, StrictMode, Suspense, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -1673,6 +1673,36 @@ describe('paged guidance group lifecycle', () => {
     const pageOf = (page: number, totalPages = 2) => ({ content: [] as never[], totalPages, page });
     const entry = () => ({ id: 'row', tone: 'sky' as const, icon: 'message' as const, type: 'Reply', body: 'Resource' });
     const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!;
+    it.each(['reader', 'session callback'])('invalidates the previous %s at commit before sibling layout effects run', async change => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let previous!: () => boolean;
+        let observed: boolean | undefined;
+        const oldRead = vi.fn((_page: number, options: { isCurrent: () => boolean }) => {
+            previous ??= options.isCurrent;
+            return new Promise<ReturnType<typeof pageOf>>(() => {});
+        });
+        const freshRead = vi.fn().mockResolvedValue(pageOf(0, 0));
+        const firstSession = () => true, nextSession = () => true;
+        function CommitProbe({ changed }: { changed: boolean }) {
+            useLayoutEffect(() => { if (changed) observed = previous(); }, [changed]);
+            return null;
+        }
+        const view = (changed: boolean) => <><PagedGuidanceGroup identity="A" title="Replies" read={changed && change === 'reader' ? freshRead : oldRead} isCurrent={changed ? nextSession : firstSession} entry={entry} /><CommitProbe changed={changed} /></>;
+        await render(view(false));
+        expect(previous()).toBe(true);
+        await render(view(true));
+        expect(observed).toBe(false);
+    });
+    it('does not take focus after a pointer action on an unrelated non-focusable area', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<><div data-outside>Unrelated content</div><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /></>);
+        const next = button('Next'); next.focus(); await click(next);
+        await act(async () => host.querySelector('[data-outside]')!.dispatchEvent(new Event('pointerdown', { bubbles: true })));
+        await act(async () => finish(pageOf(1, 1)));
+        expect(document.activeElement).not.toBe(host.querySelector('h3'));
+    });
     it('keeps the committed request current through an abandoned Suspense render', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         let finish!: (value: { content: string[]; totalPages: number }) => void;
@@ -1737,6 +1767,18 @@ describe('paged guidance group lifecycle', () => {
         await click(next);
         expect(host.querySelector('nav')).toBeNull();
         expect(document.activeElement).toBe(host.querySelector('h3'));
+    });
+    it.each(['Previous', 'Next'])('recovers focused %s only after its controls are removed', async control => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 3)).mockResolvedValueOnce(pageOf(1, 3)).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next'));
+        const selected = button(control); await act(async () => selected.focus());
+        const focus = vi.spyOn(host.querySelector('h3')!, 'focus');
+        await click(selected);
+        expect(host.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     });
     it('does not take focus back after the user leaves a shrinking pager', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');

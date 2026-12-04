@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { GuidanceStack, type GuidanceEntryData } from './GuidanceStack';
@@ -32,33 +32,54 @@ function GuidancePages<T>({ identity, title, read, entry, isCurrent, emptyText =
     const { page, revision } = selection;
     const heading = useRef<HTMLHeadingElement>(null);
     const pager = useRef<HTMLElement>(null);
+    const retry = useRef<HTMLButtonElement>(null);
+    const focusOwner = useRef<HTMLElement | null>(null);
     const key = `${identity}|${page}|${revision}`;
     const [state, setState] = useState<{ key: string; rows?: T[]; error?: boolean }>();
     // Page count survives a failed read of the same identity so the pager stays reachable.
     const [paging, setPaging] = useState<{ identity: string; totalPages: number }>();
-    useEffect(() => {
+    useLayoutEffect(() => {
+        const relinquish = (event: Event) => {
+            if (!focusOwner.current?.contains(event.target as Node)) focusOwner.current = null;
+        };
+        document.addEventListener('focusin', relinquish);
+        document.addEventListener('pointerdown', relinquish, true);
+        return () => {
+            document.removeEventListener('focusin', relinquish);
+            document.removeEventListener('pointerdown', relinquish, true);
+        };
+    }, []);
+    // Invalidate the prior committed request before another component's layout work can use it.
+    useLayoutEffect(() => {
         const controller = new AbortController();
         const valid = () => !controller.signal.aborted && (isCurrent?.() ?? true);
         new Promise<GuidancePage<T>>(resolve => resolve(read(page, { signal: controller.signal, isCurrent: valid }))).then(data => {
             if (!valid()) return;
             if (page > 0 && data.totalPages <= page) { setSelection({ page: Math.max(0, data.totalPages - 1), revision }); return; }
-            // Move only focus owned by the disappearing pager, before React removes its controls.
-            if (data.totalPages <= 1 && pager.current?.contains(document.activeElement)) heading.current?.focus();
             setPaging({ identity, totalPages: data.totalPages });
             setState({ key, rows: data.content });
         }, () => { if (valid()) setState({ key, error: true }); });
         return () => controller.abort();
     }, [key, identity, page, revision, read, isCurrent]);
+    useLayoutEffect(() => {
+        const owner = focusOwner.current;
+        if (owner && !owner.isConnected) {
+            focusOwner.current = null;
+            if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+        }
+    });
     const visible = state?.key === key ? state : undefined;
     const totalPages = paging?.identity === identity ? paging.totalPages : 0;
     const go = (target: number) => setSelection({ page: target, revision });
     const entries = visible?.rows?.flatMap(row => entry(row) ?? []) ?? [];
     const label = title.toLowerCase();
-    return <Box component="section" aria-label={title} sx={{ mt: 3 }}>
+    return <Box component="section" aria-label={title} sx={{ mt: 3 }} onFocusCapture={event => {
+        const target = event.target as HTMLElement;
+        focusOwner.current = pager.current?.contains(target) || retry.current === target ? target : null;
+    }}>
         <Typography ref={heading} tabIndex={-1} component={headingLevel} variant="h4" sx={{ mb: 2 }}>{title}</Typography>
         {!visible ? <LoadingView message={`Loading ${label}…`} count={1} /> : visible.error
-            ? <Alert severity="warning" action={<Button onClick={event => {
-                if (event.currentTarget === document.activeElement) heading.current?.focus();
+            ? <Alert severity="warning" action={<Button ref={retry} onClick={() => {
                 setSelection({ page, revision: revision + 1 });
             }}>Try again</Button>}>Couldn't load {label}.</Alert>
             : <GuidanceStack entries={entries} emptyText={emptyText} />}
