@@ -16,6 +16,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -626,8 +628,9 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    @Test
-    void saturatedProducerCallbacksSkipWithoutAConnectionCycleAndThePoolRecovers() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void saturatedProducerCallbacksSkipWithoutAConnectionCycleAndThePoolRecovers(boolean delayedController) throws Exception {
         var f = activityFixture();
         UUID first = UUID.randomUUID(), second = UUID.randomUUID();
         var sharedPool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
@@ -655,7 +658,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             "spring.datasource.hikari.connection-init-sql=SET statement_timeout='2s'")
                     .run(context -> {
                         assertTrue(context.isRunning(), "private application must start");
-                        runSaturatedCallbacks(context.getSourceApplicationContext(), f, first, second, acquisition);
+                        runSaturatedCallbacks(context.getSourceApplicationContext(), f, first, second, acquisition, delayedController);
                     });
             assertEquals(maximum, sharedPool.getMaximumPoolSize());
             assertEquals(minimum, sharedPool.getMinimumIdle());
@@ -675,7 +678,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void runSaturatedCallbacks(org.springframework.context.ApplicationContext application,
-            ActivityFixture f, UUID first, UUID second, SaturationAcquisition acquisition) throws Exception {
+            ActivityFixture f, UUID first, UUID second, SaturationAcquisition acquisition, boolean delayedController) throws Exception {
         var pool = application.getBean(javax.sql.DataSource.class).unwrap(com.zaxxer.hikari.HikariDataSource.class);
         var probeJdbc = application.getBean(JdbcTemplate.class);
         var probeNotifications = application.getBean(NotificationRepository.class);
@@ -694,7 +697,10 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             ready.countDown();
                             try {
                                 assertEquals(STATUS_COMMITTED, outcome);
-                                assertTrue((quiz.equals(first) ? releaseFirst : releaseSecond).await(5, TimeUnit.SECONDS));
+                                (quiz.equals(first) ? releaseFirst : releaseSecond).await();
+                            } catch (InterruptedException failure) {
+                                Thread.currentThread().interrupt();
+                                callbackFailures.add(failure);
                             } catch (Throwable failure) { callbackFailures.add(failure); }
                         }
                     });
@@ -724,6 +730,11 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                     assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
                     releaseFirst.countDown();
                     assertTrue(acquisition.started.await(5, TimeUnit.SECONDS));
+                    if (delayedController) {
+                        // Deliberately outlive the former worker deadlines while both controller-owned
+                        // gates stay closed. This is a scheduling regression, not an async readiness wait.
+                        new CountDownLatch(1).await(6, TimeUnit.SECONDS);
+                    }
                     // The first callback owns admission but has not attempted JDBC acquisition.
                     releaseSecond.countDown();
                     assertTrue(acquisition.secondOutcome.get(5, TimeUnit.SECONDS),
@@ -770,7 +781,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
                             == org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW) {
                         if (attempts.incrementAndGet() > 1) secondOutcome.complete(false);
                         started.countDown();
-                        try { assertTrue(release.await(5, TimeUnit.SECONDS)); }
+                        try { release.await(); }
                         catch (InterruptedException failure) {
                             Thread.currentThread().interrupt();
                             throw new org.springframework.transaction.CannotCreateTransactionException("Interrupted saturation gate", failure);

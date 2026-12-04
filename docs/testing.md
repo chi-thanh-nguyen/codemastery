@@ -218,7 +218,9 @@ and prove bounded worker termination before deleting fixtures; an unsettled work
 fences shared cleanup and subsequent tests. The exact delivery-count assertion runs
 without a competing reader; ordinary reads verify recovery after the callbacks settle.
 Gate the first admitted delivery before transaction acquisition while the other callback
-completes. Require one admission skip and no subscription failure for those event IDs;
+completes. Callback and acquisition gates wait interruptibly for controller-owned release;
+the delayed-controller case outlives the former worker deadlines without expiring them.
+Require one admission skip and no subscription failure for those event IDs;
 delivery count alone also admits an acquisition-timeout false pass. The Java caller
 allowlist uses the JDK compiler with annotation processing disabled, including Unicode
 translation and resolved invocation/member-reference identity; parse or resolution errors

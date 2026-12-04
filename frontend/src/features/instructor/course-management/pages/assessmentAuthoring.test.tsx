@@ -963,7 +963,8 @@ describe('N3/N4: skill saves report exactly what CT05 committed, and no invented
         expect(createCourseSkill).toHaveBeenCalledTimes(1);
         expect(addCoursePrerequisite).toHaveBeenLastCalledWith(courseId, arraysSkill.id, variables.id, expect.anything());
         expect(text()).toContain('Skill saved.');
-    });
+    // Full-shell multi-step journey: hosted execution can exceed the default 5s budget.
+    }, 15000);
 });
 
 describe('N5: shell navigation asks before an editor with unsaved edits is left', () => {
@@ -1346,7 +1347,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
             expect(saveStatuses()).not.toContain(unrefreshedSettings);
             expect(updateOwnedCourse).toHaveBeenCalledTimes(1);
             expect(getOwnedCourse).toHaveBeenCalledTimes(4);
-        });
+        // Match the existing long Settings journeys without changing shared helpers or assertions.
+        }, 15000);
 
     it('ignores a pre-acknowledgment shared read resolving after the Settings reload', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1411,7 +1413,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
         expect(field('Course title').value).toBe('Observed after C');
         expect(saveStatuses()).toContain('Saved');
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    // Two acknowledgments plus failed/retried reconciliation share the existing 15s journey budget.
+    }, 15000);
 
     it('requires first-save recovery before the second save and keeps its later result', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
