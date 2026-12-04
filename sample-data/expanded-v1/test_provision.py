@@ -440,7 +440,7 @@ class CapabilityRecovery(unittest.TestCase):
                 probe.request=request
                 changes=[(path,'owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'}) for path in states]
                 with self.assertRaisesRegex(p.Refused,'required original state'):
-                    probe.reversible('visibility',changes,lambda:None)
+                    probe.reversible('visibility',changes,lambda:None,publication=True)
                 self.assertEqual(writes,[])
                 self.assertEqual(probe.report['operations'],{})
 
@@ -465,14 +465,14 @@ class CapabilityRecovery(unittest.TestCase):
                     reached=unit is not None if boundary=='snapshot' else probe.report['operations'].get('visibility/1/change/0',{}).get('state')=='done'
                     if reached and not crashed: crashed=True; raise Interrupted()
                 probe.request=request; probe.save=save
-                with self.assertRaises(Interrupted):probe.reversible('visibility',changes,lambda:None)
+                with self.assertRaises(Interrupted):probe.reversible('visibility',changes,lambda:None,publication=True)
                 durable=p.private_read(journal)
                 self.assertEqual(durable['reversible_units']['visibility']['captured_changes'],json.loads(json.dumps(changes)))
                 if boundary=='hide':self.assertEqual(states[lesson],'hidden')
                 probe.report.clear()
                 resumed=self.probe(durable,actual_publication_reads=True);resumed.request=request
                 resumed.save=lambda:p.private_write(journal,resumed.report)
-                resumed.reversible('visibility',changes,lambda:self.assertTrue(all(v=='hidden' for v in states.values())))
+                resumed.reversible('visibility',changes,lambda:self.assertTrue(all(v=='hidden' for v in states.values())),publication=True)
                 self.assertTrue(all(v=='published' for v in states.values()))
                 first_put=next(i for i,c in enumerate(calls) if c[0]=='PUT')
                 self.assertGreaterEqual(first_put,2)
@@ -483,17 +483,38 @@ class CapabilityRecovery(unittest.TestCase):
         changes=[('/api/instructor/courses/course/lessons/lesson/publication','owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'})]
         bindings=json.loads(json.dumps(changes))
         variants=[{'state':'active','attempt':1},
-                  {'state':'active','attempt':1,'bindings':bindings,'captured_changes':[]},
-                  {'state':'active','attempt':1,'bindings':[[*bindings[0][:3],{'publicationStatus':'hidden'}]],'captured_changes':bindings}]
+                  {'state':'active','attempt':1,'publication':True,'bindings':bindings,'captured_changes':[]},
+                  {'state':'active','attempt':1,'publication':True,'bindings':[[*bindings[0][:3],{'publicationStatus':'hidden'}]],'captured_changes':bindings}]
         for unit in variants:
             probe=self.probe(actual_publication_reads=True)
             probe.report['reversible_units']={'visibility':unit}
             probe.request=lambda *a,**kw:self.fail('Unbound restoration or original read was sent')
-            with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:None)
+            with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:None,publication=True)
         probe=self.probe(actual_publication_reads=True)
         probe.report['reversible_units']={'visibility':{'state':'done','attempt':1,'result':'historical'}}
         probe.request=lambda *a,**kw:self.fail('Completed history replayed')
-        self.assertEqual(probe.reversible('visibility',changes,lambda:None),'historical')
+        self.assertEqual(probe.reversible('visibility',changes,lambda:None,publication=True),'historical')
+
+    def test_reorder_cycles_keep_real_course_readbacks_without_publication_gets(self):
+        probe=self.probe(actual_publication_reads=True)
+        base='/api/instructor/courses/course'
+        chapter_path=base+'/chapters/order';lesson_path=base+'/chapters/chapter/lessons/order'
+        states={chapter_path:['chapter-1','chapter-2'],lesson_path:['lesson-1','lesson-2']};calls=[]
+        def request(method,path,actor,body=None,*args):
+            calls.append((method,path))
+            if method=='PUT':states[path]=body['orderedIds'];return 200,{},{}
+            self.assertEqual(path,base,'Reorder sent an unsupported publication-state GET')
+            return 200,{'chapters':states[chapter_path][:],'lessons':states[lesson_path][:]},{}
+        probe.request=request
+        for key,path,field in [('lab/chapter-order',chapter_path,'chapters'),('lab/lesson-order',lesson_path,'lessons')]:
+            original=states[path][:]
+            def observe(field=field,original=original):
+                value=probe.read('order-read',base,'owner')
+                self.assertEqual(value[field],original[::-1])
+            probe.reversible(key,[(path,'owner',{'orderedIds':original[::-1]},{'orderedIds':original})],observe)
+            self.assertEqual(states[path],original)
+        self.assertEqual(sum(method=='PUT' for method,_ in calls),4)
+        self.assertEqual(sum(method=='GET' for method,_ in calls),2)
 
     def test_authoring_consumes_only_the_captured_verified_lesson_buffer(self):
         _, catalogue, _, resources = p.validate_profile('expanded-v1')

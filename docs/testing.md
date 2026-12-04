@@ -1949,3 +1949,13 @@ six fixed-input fresh SQL calls remain equivalent; protected resource bytes are
 unchanged. The prior `5d224a6c` head completed all 21 hosted checks successfully;
 its final CodeRabbit review is the source of R26–R33 above. New-head automated
 results remain separate.
+
+Independent pre-publication review of `48f123e4` found two further causal gaps:
+R34 applied publication capture to unrelated chapter/lesson reorder cycles; R35
+let malformed Admin page/row shapes escape retirement via KeyError/TypeError.
+Publication capture is now an explicit mode only for the two visibility cycles;
+real-helper reorder controls preserve the existing Course readbacks. Admin final
+readback validates its page/list/row shape and actual userId/email/role/status,
+with malformed/wrong-target results converted to contained refusal. No application
+API or educational input changes. The corrected suite is **64 shared + 32 expanded
+PASS**; restoring either defect fails its focused regression.

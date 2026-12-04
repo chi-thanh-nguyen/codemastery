@@ -1282,8 +1282,11 @@ done
                              else "owned applications quiesced") + "; journal/resources retained.") from None
                 raise
         try:
-            actual = self.get("/api/admin/users?query=" + account["email"] + "&page=0&size=20", "baseline/admin")["content"]
-            if len(actual) != 1 or actual[0]["role"] != "Learner" or actual[0]["accountStatus"] != "active":
+            page = self.get("/api/admin/users?query=" + account["email"] + "&page=0&size=20", "baseline/admin")
+            actual = page.get("content") if isinstance(page, dict) else None
+            if (not isinstance(actual, list) or len(actual) != 1 or not isinstance(actual[0], dict)
+                    or actual[0].get("userId") != uid(account["key"]) or actual[0].get("email") != account["email"]
+                    or actual[0].get("role") != "Learner" or actual[0].get("accountStatus") != "active"):
                 raise Refused("Administrative role/status restoration readback failed.")
         except (Refused, KeyboardInterrupt):
             self.retire_admin_recovery()
@@ -1368,6 +1371,7 @@ done
         status, response, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
         if (status != 200 or not isinstance(response, dict)
                 or not isinstance(response.get("accessToken"), str) or not response["accessToken"]
+                or not isinstance(response.get("user"), dict)
                 or response.get("user", {}).get("id") != uid(learner)
                 or response.get("user", {}).get("role") != "Learner"):
             raise Refused("Refresh-session identity/credential failed; values withheld.")

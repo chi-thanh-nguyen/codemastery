@@ -708,7 +708,7 @@ class EndpointTransport(unittest.TestCase):
     def test_auth_verifier_requires_each_declared_denial_without_promoting_runtime_evidence(self):
         catalogue = {'accounts': [{'key': 'locked', 'email': 'locked@example.test', 'account_status': 'locked'}],
                      'courses': [{'key': 'hidden', 'publication_status': 'hidden'}]}
-        for broken in (None, 'locked', 'admin', 'instructor', 'anonymous', 'ended-refresh', 'cookie-clear', 'disclosure', 'rotation-missing', 'bad-bearer', 'wrong-identity', 'wrong-course'):
+        for broken in (None, 'locked', 'admin', 'instructor', 'anonymous', 'ended-refresh', 'cookie-clear', 'disclosure', 'rotation-missing', 'bad-bearer', 'wrong-identity', 'wrong-course', 'bad-refresh-user'):
             with self.subTest(broken=broken):
                 task = self.task(); task.state['phases'] = {}; task.save = lambda: None
                 task.token = lambda actor: 'unit-token'
@@ -731,7 +731,7 @@ class EndpointTransport(unittest.TestCase):
                         refreshes += 1
                         if refreshes == 1:
                             if broken != 'rotation-missing': jar.set_cookie(rotated)
-                            return 200, {'accessToken': 'rotated-unit-token', 'user': {'id': d.uid('actor'), 'role': 'Learner'}}, {}
+                            return 200, {'accessToken': 'rotated-unit-token', 'user': None if broken == 'bad-refresh-user' else {'id': d.uid('actor'), 'role': 'Learner'}}, {}
                         # A missing cookie returns 401 even when revocation is broken.
                         # Only the exact retained credential can expose that defect.
                         sent = kwargs.get('headers', {}).get('Cookie')
@@ -1215,6 +1215,31 @@ class LoadingRecovery(unittest.TestCase):
                     if failure=='promotion-unknown':
                         changes=[body for _,body in calls if field in body]
                         self.assertEqual(len(changes),1)
+
+    def test_original_admin_readback_shape_and_identity_cannot_bypass_containment(self):
+        active=[a for a in self.catalogue['accounts'] if a['role']=='learner' and a['account_status']=='active']
+        memberships={row['key']:[] for row in active[:45]};account=active[45]
+        safe={'userId':d.uid(account['key']),'email':account['email'],'role':'Learner','accountStatus':'active'}
+        responses=[{},None,{'content':None},{'content':[{'role':'Learner'}]},
+                   {'content':[{**safe,'userId':d.uid('other')}]}, {'content':[{**safe,'email':'other@example.test'}]},
+                   {'content':[safe]}]
+        for body in responses:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
+                task,inventory,events=LifecycleRecovery().installation(Path(temp));mutations=[]
+                task.mutate=lambda *args,**kwargs:(mutations.append(args) or {'id':'unit-result'})
+                task.get=lambda *args:body
+                if body=={'content':[safe]}:
+                    task.admin_account_scenarios(self.catalogue,memberships)
+                    self.assertEqual(task.state['status'],'ready')
+                    self.assertEqual(len(mutations),5)
+                    self.assertFalse(any(call[0]=='stop' for call in events))
+                else:
+                    with self.assertRaises(d.Refused):task.admin_account_scenarios(self.catalogue,memberships)
+                    self.assertEqual(r.private_read(Path(temp)/'inventory.json')['status'],'retiring')
+                    self.assertFalse(inventory['b'*64]['State']['Running'])
+                    self.assertFalse(inventory['c'*64]['State']['Running'])
+                    self.assertFalse(any(call[0]=='rm' for call in events))
+                    self.assertEqual(len(mutations),4)
 
     def test_pending_restoration_reconciles_exact_original_without_business_replay(self):
         with tempfile.TemporaryDirectory() as directory:

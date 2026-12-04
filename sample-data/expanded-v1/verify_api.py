@@ -61,7 +61,7 @@ class Probe:
     raise module.Refused('Publication fixture differs from its required original state; no visibility changes were sent.')
    captured.append([path,actor,temporary,observed])
   return captured
- def reversible(self,key,changes,observe,before=None,after_restore=None):
+ def reversible(self,key,changes,observe,before=None,after_restore=None,*,publication=False):
   """Only these bounded PUT cycles may run again, after acknowledged restoration.
 
   Unknown outcomes remain a hard boundary. Non-idempotent creates/attempts never
@@ -72,7 +72,11 @@ class Probe:
   unit=units.get(key);bindings=json.loads(json.dumps(changes))
   if unit and 'bindings' in unit and unit['bindings']!=bindings:
    raise module.Refused('Publication target/original bindings changed; no restoration was sent.')
+  if unit and 'publication' in unit and unit['publication']!=publication:
+   raise module.Refused('Reversible cycle interpretation changed; reconcile manually.')
   if unit and unit['state']=='done':return unit.get('result')
+  if unit and publication and unit.get('publication') is not True:
+   raise module.Refused('Active legacy publication cycle lacks its original-state mode; reconcile manually.')
   if unit and ('captured_changes' not in unit or 'bindings' not in unit):
    raise module.Refused('Active legacy publication cycle lacks captured originals; reconcile manually.')
   if unit and unit['captured_changes']!=bindings:
@@ -90,8 +94,8 @@ class Probe:
      if self.report['operations'].get(self.scope+'change/'+str(n),{}).get('state')=='done':
       self.call('restore/'+str(n),'PUT',path,actor,original)
    finally:self.scope=previous
-  captured=json.loads(json.dumps(self.capture_publications(changes)))
-  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1,'bindings':bindings,'captured_changes':captured};units[key]=unit;self.save()
+  captured=json.loads(json.dumps(self.capture_publications(changes))) if publication else bindings
+  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1,'bindings':bindings,'captured_changes':captured,'publication':publication};units[key]=unit;self.save()
   self.scope=key+'/'+str(unit['attempt'])+'/'
   acknowledged=[]
   try:
@@ -289,7 +293,7 @@ def mastery(probe,cat,bank):
   fallback=p.read('practice/fallback',path,LEARNER)
   p.check('practice/fallback-observed',bool(eligible) and fallback['recommendation'] is not None and fallback['recommendation']['fallback'] is True and fallback['recommendation']['difficulty']=='medium',fallback,['adaptive.practice'])
  changes=[(api+'/quizzes/'+module.uid(q['key'])+'/publication',owner,{'publicationStatus':'hidden'},{'publicationStatus':'published'}) for q in eligible]
- p.reversible('practice/fallback-cycle',changes,fallback_readback)
+ p.reversible('practice/fallback-cycle',changes,fallback_readback,publication=True)
  weak=attempt('weak-final',final,0)
  p.check('mastery/weak',all(s['state']=='weak' for s in weak['skills']),[s['state'] for s in weak['skills']])
  learning=attempt('learning-final',final,2)
@@ -340,7 +344,7 @@ def content_publication(probe,course,lessons):
   message='New lesson in "'+course['title']+'": "'+lesson['title']+'".'
   created=[row for row in after['content'] if row['id'] not in before_ids and row.get('message')==message]
   p.check('genuine-recipient',bool(created),{'restored_lesson':lesson['key'],'new_notification_ids':[row['id'] for row in created]},['interaction.notification-producers','course.structure'])
- p.reversible('content-publication/cycle',[(path,owner,{'publicationStatus':'hidden'},{'publicationStatus':'published'})],hidden,before,restored)
+ p.reversible('content-publication/cycle',[(path,owner,{'publicationStatus':'hidden'},{'publicationStatus':'published'})],hidden,before,restored,publication=True)
 
 def moderation(probe,course,lessons):
  p=probe;owner=course['instructor'];lid=module.uid(lessons[-1]['key']);base='/api/lessons/'+lid
