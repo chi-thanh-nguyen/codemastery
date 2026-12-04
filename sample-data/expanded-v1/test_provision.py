@@ -356,7 +356,7 @@ class CapabilityRecovery(unittest.TestCase):
                 with self.assertRaises(Interrupted): probe.reversible('visibility', changes, lambda: None)
                 resumed = self.probe(durable['report']); resumed.request = request
                 resumed.reversible('visibility', changes, lambda: self.assertEqual(visibility[0], 'hidden'))
-                self.assertEqual(writes, ['hidden', 'published', 'hidden', 'published'])
+                self.assertEqual(writes, ['hidden', 'published'] * (2 if point == 'change/0' else 1))
                 self.assertEqual(visibility[0], 'published')
 
     def test_unknown_reversible_outcome_blocks_all_replay(self):
@@ -383,11 +383,15 @@ class CapabilityRecovery(unittest.TestCase):
             probe.call('create', 'POST', '/courses', 'owner', {'title': 'different'}, (201,))
 
     def test_publication_notification_requires_exact_lesson_and_recovers(self):
-        probe = self.probe(actual_publication_reads=True); notifications = []; visibility = ['published']; fail_after_restore = [True]
+        probe = self.probe(actual_publication_reads=True); notifications = []; visibility = ['published']; fail_after_restore = [True]; writes = []
+        directory = tempfile.TemporaryDirectory(); self.addCleanup(directory.cleanup)
+        journal = Path(directory.name)/'notification-journal.json'
+        probe.save = lambda: p.private_write(journal,probe.report)
         course = {'key': 'course/fixture', 'title': 'Fixture course', 'instructor': 'owner'}
         lesson = {'key': 'course/fixture/lesson/1', 'title': 'Fixture lesson'}
         def request(method, path, actor, body=None, *args):
             if method == 'PUT':
+                writes.append(body['publicationStatus'])
                 visibility[0] = body['publicationStatus']
                 if visibility[0] == 'published': notifications.append({'id': str(len(notifications)), 'message': 'Unrelated event'})
                 return 200, {}, {}
@@ -403,17 +407,20 @@ class CapabilityRecovery(unittest.TestCase):
         with self.assertRaises(p.Refused): self.v.content_publication(probe, course, [lesson])
         self.assertEqual(visibility[0], 'published')
         self.assertIn('content-publication/cycle/1/baseline', probe.report['inputs'])
+        durable = p.private_read(journal); probe.report.clear()
+        probe = self.probe(durable, actual_publication_reads=True)
+        probe.save = lambda: p.private_write(journal,probe.report)
+        probe.request = request
         with self.assertRaises(p.Refused): self.v.content_publication(probe, course, [lesson])
-        original = request
-        def matching(method, path, actor, body=None, *args):
-            result = original(method, path, actor, body, *args)
-            if method == 'PUT' and body['publicationStatus'] == 'published':
-                notifications[-1]['message'] = 'New lesson in "Fixture course": "Fixture lesson".'
-            return result
-        probe.request = matching
+        self.assertEqual(writes, ['hidden', 'published'])
+        # The original producer event becomes visible later. Retrying only reads
+        # must keep the initial baseline and must never publish another event.
+        notifications.append({'id': 'delayed', 'message': 'New lesson in "Fixture course": "Fixture lesson".'})
         self.v.content_publication(probe, course, [lesson])
         self.assertEqual(visibility[0], 'published')
-        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['attempt'], 3)
+        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['attempt'], 1)
+        self.assertEqual(writes, ['hidden', 'published'])
+        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['baseline'], [])
 
     def test_publication_requires_exclusive_ack_before_custody_or_target_access(self):
         with patch.object(self.v.module, 'validate_profile', side_effect=AssertionError('Admission touched')), \
@@ -587,12 +594,17 @@ class CapabilityRecovery(unittest.TestCase):
         cat = {'courses': [course], 'policy': policy}
         state = {'mastery': 'unknown', 'hard_hidden': False, 'timer_hidden': False,
                  'attempts': {}, 'initial_reads': 0}
-        probe = self.probe()
+        probe = self.probe(actual_publication_reads=True)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         journal = Path(directory.name) / 'journal.json'
         crashed = False
+        owner_quiz_reads = []
         def request(method, path, actor, body=None, headers=None, authenticated=True):
+            if method == 'GET' and path.endswith('/quizzes/' + self.v.module.uid('quiz/hard')):
+                owner_quiz_reads.append(actor)
+                self.assertEqual(actor, 'owner')
+                return 200, {'published': not state['hard_hidden']}, {}
             if method == 'GET' and path.endswith('/mastery-map') and '/instructor/' not in path:
                 if state['mastery'] == 'unknown': state['initial_reads'] += 1
                 return 200, {'skills': [{'state': state['mastery']}]}, {}
@@ -637,6 +649,7 @@ class CapabilityRecovery(unittest.TestCase):
                 raise Interrupted()
         probe.request = request; probe.save = save
         with self.assertRaises(Interrupted): self.v.mastery(probe, cat, bank)
+        self.assertEqual(owner_quiz_reads, ['owner'])
         self.assertEqual(state['mastery'], 'weak' if point == 'weak-final' else 'learning')
         self.assertEqual(len(state['attempts']), 2 if point == 'weak-final' else 4)
         durable = p.private_read(journal)
@@ -647,7 +660,7 @@ class CapabilityRecovery(unittest.TestCase):
         # Discard all process memory. Only server effects and the last successful
         # atomic journal write survive, including an unresolved mutation intention.
         probe.report.clear()
-        resumed = self.probe(durable); resumed.request = request
+        resumed = self.probe(durable, actual_publication_reads=True); resumed.request = request
         resumed.save = lambda: p.private_write(journal, resumed.report)
         if point == 'timer-hide' and not persisted:
             with self.assertRaisesRegex(p.Refused, 'reconcile before retry'):

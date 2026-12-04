@@ -134,6 +134,13 @@ Durable subscenario checkpoints retain completed evidence without repeating
 non-idempotent activity. Reversible visibility/order checks restore their original
 state and retain the original notification baseline; every newly executed request
 must satisfy its assertion. Unknown mutation outcomes still require reconciliation.
+Once the temporary-state observation and restoration are checkpointed, retries
+perform only post-restore reads against that baseline, without republishing.
+Active legacy cycles without these checkpoints require manual reconciliation.
+Admin recovery contains failed initial reads and contradictory restore readbacks.
+If private-journal writes fail, it still attempts both owned application shutdowns;
+`retirement persistence UNVERIFIED` requires manual reconciliation before any
+further command. Permanent filesystem failure cannot provide durable fencing.
 Educational accuracy is excluded from the current technical qualification; stored
 answer masks are fixture inputs for application scoring and Adaptive verification.
 

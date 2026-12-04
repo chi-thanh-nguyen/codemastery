@@ -3731,3 +3731,10 @@ owned disposable stack, including recovery; concurrent browser/API/Docker edits 
 outside that qualification. Capture publication originals before changes and retain
 target bindings. This is an operator precondition, not a new publication CAS/ETag
 contract or authority to overwrite an intervening external decision.
+Checkpoint successful temporary-state observation and restoration separately so
+post-restore notification retries remain read-only against the original baseline.
+An unsettled temporary Admin journal requires containment even if the first
+recovery read fails; actual temporary readback overrides a completed restore ACK.
+If custody persistence fails, attempt both positively owned application shutdowns
+and report durability as unverified; permanent filesystem failure requires manual
+reconciliation before further commands and provides no durable-fencing guarantee.

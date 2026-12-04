@@ -23,8 +23,8 @@ class Probe:
   if self.report['run']!=self.p.state['run']:raise module.Refused('Probe journal belongs to another disposable run.')
   if self.report.get('schema')!=2:
    raise module.Refused('Legacy capability journal has no safe scenario checkpoints. Retain it for reconciliation; use a fresh disposable installation for this verifier.')
-  if any(unit.get('state')!='done' and ('bindings' not in unit or 'captured_changes' not in unit) for unit in self.report.get('reversible_units',{}).values()):
-   raise module.Refused('Active legacy publication cycle lacks captured originals; retain it for manual reconciliation.')
+  if any(unit.get('state')!='done' and (unit.get('cycle_version')!=2 or 'bindings' not in unit or 'captured_changes' not in unit) for unit in self.report.get('reversible_units',{}).values()):
+   raise module.Refused('Active legacy reversible cycle lacks observation checkpoints; retain it for manual reconciliation.')
   self.report['exclusive_use_acknowledged']=True
   self.scope=''
   self.save()
@@ -75,6 +75,8 @@ class Probe:
   if unit and 'publication' in unit and unit['publication']!=publication:
    raise module.Refused('Reversible cycle interpretation changed; reconcile manually.')
   if unit and unit['state']=='done':return unit.get('result')
+  if unit and unit.get('cycle_version')!=2:
+   raise module.Refused('Active legacy reversible cycle lacks observation checkpoints; reconcile manually.')
   if unit and publication and unit.get('publication') is not True:
    raise module.Refused('Active legacy publication cycle lacks its original-state mode; reconcile manually.')
   if unit and ('captured_changes' not in unit or 'bindings' not in unit):
@@ -88,24 +90,32 @@ class Probe:
     entries=[entry for name,entry in self.report['operations'].items() if name.startswith(self.scope)]
     if any(entry['state'] in ('pending','unknown') for entry in entries):
      raise module.Refused('Reversible verification outcome UNKNOWN; reconcile the retained journal before retry: '+key)
-    # A process may have stopped after a successful hide, or partway through
-    # restoration. Finish only acknowledged writes before opening a new cycle.
+    # Finish only acknowledged restoration. A durably observed hidden state
+    # resumes its post-restore reads against the original notification baseline.
     for n,(path,actor,temporary,original) in reversed(list(enumerate(unit['captured_changes']))):
      if self.report['operations'].get(self.scope+'change/'+str(n),{}).get('state')=='done':
       self.call('restore/'+str(n),'PUT',path,actor,original)
+    if unit['state'] in ('observed','restored'):
+     unit['state']='restored';self.save()
+     result=after_restore(unit.get('baseline')) if after_restore else unit.get('result')
+     unit.update(state='done',result=result);self.save()
+     return result
    finally:self.scope=previous
   captured=json.loads(json.dumps(self.capture_publications(changes))) if publication else bindings
-  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1,'bindings':bindings,'captured_changes':captured,'publication':publication};units[key]=unit;self.save()
+  unit={'cycle_version':2,'state':'active','attempt':unit['attempt']+1 if unit else 1,'bindings':bindings,'captured_changes':captured,'publication':publication};units[key]=unit;self.save()
   self.scope=key+'/'+str(unit['attempt'])+'/'
   acknowledged=[]
   try:
    baseline=self.remembered('baseline',before) if before else None
+   unit['baseline']=baseline;self.save()
    try:
     for n,(path,actor,temporary,original) in enumerate(unit['captured_changes']):
      self.call('change/'+str(n),'PUT',path,actor,temporary);acknowledged.append((n,path,actor,original))
     result=observe()
+    unit.update(state='observed',result=result);self.save()
    finally:
     for n,path,actor,original in reversed(acknowledged):self.call('restore/'+str(n),'PUT',path,actor,original)
+   unit['state']='restored';self.save()
    if after_restore:result=after_restore(baseline)
    unit.update(state='done',result=result);self.save()
    return result

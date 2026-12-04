@@ -118,6 +118,13 @@ After known application writers quiesce, cleanup also stops positively owned
 PostgreSQL/MinIO before refusing deletion for a late ambiguous storage verifier.
 Unresolved application shutdown keeps the backing services; mismatched resources
 are never stopped or removed.
+Admin recovery contains an unsettled temporary change even if its first read
+fails; a temporary database value overrides a completed restoration acknowledgement.
+It attempts both owned application shutdowns even when retirement cannot be saved.
+Permanent custody-write failure is reported as durability UNVERIFIED and requires
+manual reconciliation before further commands; no durable fencing is claimed.
+Capability cycles checkpoint successful temporary-state observation and restoration
+so a post-restore notification retry only reads against its original baseline.
 Automated HTTP exchanges use `docker exec` against the immutable owned backend
 ID, reaching `127.0.0.1:8080` inside that container. Generated credentials, bearer
 tokens and cookies travel only in stdin, never command arguments or diagnostics.

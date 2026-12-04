@@ -691,17 +691,23 @@ class Provisioner:
                 row = json.loads(raw)
             except (TypeError, ValueError):
                 raise Refused("Admin recovery account readback is unavailable.") from None
-            if not isinstance(row, dict):
+            if not isinstance(row, dict) or set(row) != set(expected):
                 raise Refused("Admin recovery account readback is unavailable.")
             return row
 
-        observed = read()
-        if {key: value for key, value in observed.items() if key not in ("role", "account_status")} != {
-                key: value for key, value in expected.items() if key not in ("role", "account_status")}:
-            raise Refused("Admin recovery account has unrelated drift; no restoration was attempted.")
         actions = (("role", "instructor", "admin/role/instructor", "admin/role/restore-learner", "/role", {"role": "Learner"}),
                    ("account_status", "locked", "admin/status/lock", "admin/status/restore-active", "/account-status", {"accountStatus": "active"}))
+        observed = None
+        def unsettled():
+            return any(journal.get(change, {}).get("state") == "pending" or
+                       (journal.get(change, {}).get("state") == "done" and
+                        journal.get(restore, {}).get("state") != "done")
+                       for _, _, change, restore, _, _ in actions)
         try:
+            observed = read()
+            if {key: value for key, value in observed.items() if key not in ("role", "account_status")} != {
+                    key: value for key, value in expected.items() if key not in ("role", "account_status")}:
+                raise Refused("Admin recovery account has unrelated drift; no restoration was attempted.")
             for field, temporary, change_key, restore_key, suffix, body in actions:
                 change, restoration = journal.get(change_key, {}), journal.get(restore_key, {})
                 if observed[field] != expected[field]:
@@ -719,22 +725,31 @@ class Provisioner:
                 observed = read()
             if observed != expected:
                 raise Refused("Admin recovery did not restore the exact original account.")
-        except (Refused, KeyboardInterrupt) as failure:
-            unsettled_temporary = any(
-                observed[field] == temporary and journal.get(change, {}).get("state") in ("pending", "done")
-                and journal.get(restore, {}).get("state") != "done"
+            if unsettled():
+                raise Refused("Admin recovery retains an unsettled temporary mutation intention.")
+        except (Refused, KeyboardInterrupt, OSError) as failure:
+            observed_temporary = any(
+                isinstance(observed, dict) and observed.get(field) == temporary
+                and journal.get(change, {}).get("state") in ("pending", "done")
                 for field, temporary, change, restore, _, _ in actions)
-            if self.state.get("status") != "retiring" and unsettled_temporary:
+            if self.state.get("status") != "retiring" and (unsettled() or observed_temporary):
                 unresolved = self.retire_admin_recovery()
                 if not isinstance(failure, KeyboardInterrupt):
-                    raise Refused("Temporary Admin recovery did not settle; installation retired; "
+                    raise Refused("Temporary Admin recovery did not settle; "
+                                  + ("installation retired" if self.retirement_durable else "retirement persistence UNVERIFIED") + "; "
                                   + ("shutdown unresolved for " + ", ".join(unresolved) if unresolved
                                      else "owned applications quiesced") + ".") from None
             raise
 
     def retire_admin_recovery(self):
         self.state["status"] = "retiring"
-        self.save()
+        self.retirement_durable = False
+        interrupted = False
+        try:
+            self.save()
+            self.retirement_durable = True
+        except (OSError, Refused, KeyboardInterrupt) as failure:
+            interrupted = isinstance(failure, KeyboardInterrupt)
         # No deletion: keep the database, objects and pending journal as evidence.
         # One unavailable or mismatched frontend must not leave a validated
         # backend unattempted. Each stop uses the independently inspected full ID.
@@ -747,12 +762,20 @@ class Provisioner:
                                 label="Owned unresolved Admin recovery shutdown")
                 if self.owned(role)["State"]["Running"]:
                     raise Refused("Owned application did not quiesce.")
-            except Refused:
-                # Retirement remains durable even when shutdown is unresolved;
-                # status/cleanup retain the explicit reconciliation boundary.
+            except (Refused, OSError, KeyboardInterrupt) as failure:
                 unresolved.append(role)
+                interrupted = interrupted or isinstance(failure, KeyboardInterrupt)
         self.state.setdefault("phases", {})["retirement_shutdown_unresolved"] = unresolved
-        self.save()
+        try:
+            self.save()
+            self.retirement_durable = True
+        except (OSError, Refused, KeyboardInterrupt) as failure:
+            interrupted = interrupted or isinstance(failure, KeyboardInterrupt)
+        if not self.retirement_durable:
+            print("[sd05] Retirement persistence UNVERIFIED; application shutdown attempted. "
+                  "Retain custody and reconcile manually before any further command.", file=sys.stderr)
+        if interrupted:
+            raise KeyboardInterrupt()
         return unresolved
 
     def load(self, catalogue, questions, resources):
@@ -1271,13 +1294,13 @@ done
             try:
                 self.mutate(change, "PUT", path + suffix, "baseline/admin", temporary)
                 self.mutate(restore, "PUT", path + suffix, "baseline/admin", original)
-            except (Refused, KeyboardInterrupt) as failure:
+            except (Refused, KeyboardInterrupt, OSError) as failure:
                 journal = self.state["journal"]
-                if (journal.get(change, {}).get("state") in ("pending", "done")
-                        and journal.get(restore, {}).get("state") != "done"):
+                if journal.get(change, {}).get("state") in ("pending", "done"):
                     unresolved = self.retire_admin_recovery()
                     if not isinstance(failure, KeyboardInterrupt):
-                        raise Refused("Original Admin probe retired; " +
+                        raise Refused(("Original Admin probe retired; " if self.retirement_durable
+                                       else "Original Admin probe retirement persistence UNVERIFIED; ") +
                             ("application shutdown unresolved for " + ", ".join(unresolved) if unresolved
                              else "owned applications quiesced") + "; journal/resources retained.") from None
                 raise

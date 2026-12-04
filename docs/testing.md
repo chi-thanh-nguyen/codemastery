@@ -1959,3 +1959,31 @@ readback validates its page/list/row shape and actual userId/email/role/status,
 with malformed/wrong-target results converted to contained refusal. No application
 API or educational input changes. The corrected suite is **64 shared + 32 expanded
 PASS**; restoring either defect fails its focused regression.
+
+The `36cf44c5` CodeRabbit review `6192181049` identified six further scoped gaps;
+its architectural initial-read concern duplicates R37 below. These corrections
+supersede the affected R14/R23/R28/R31 source mechanisms, without changing the
+earlier revision-bound measurements or runtime limitations.
+
+| Finding | Correction and offline oracle |
+| --- | --- |
+| R36 mastery fixture owner read | Use the actual publication-capture helper, model owner Quiz GET with its real published boolean, and require that GET before every injected mastery/timer interruption. Bypassing capture fails the fixture. |
+| R37 initial recovery read | First SQL read, malformed rows and unrelated drift are inside containment. An unsettled journal triggers retirement/shutdown on read refusal or Ctrl+C; completed history with no observed temporary state does not. Exact-original pending restoration still reconciles without retirement. |
+| R38 restore acknowledgement | A readback showing the journaled temporary role/status triggers containment even when restoration is marked done. An acknowledged-but-ineffective restore is never replayed; role/status controls retain the temporary row and stop both owned applications. |
+| R39 journal persistence failure | Catch OSError after a temporary Admin change may have been submitted; attempt retirement persistence and each owned application shutdown even if persistence fails. Transient/permanent failures after promotion and restoration are injected. Permanent write failure reports retirement persistence UNVERIFIED and requires manual reconciliation before further commands; durable fencing cannot be guaranteed by an unwritable filesystem. No deletion or mutation replay. |
+| R40 interruption oracle | The recovery-read Ctrl+C case now explicitly requires a backend stop attempt and stopped readback, alongside frontend containment. Interrupted shutdown and mismatched ownership retain their separate limitations. |
+| R41 post-restore notification resume | Persist observed/restored cycle phases, result and original baseline. Reconstruction resumes only post-restore reads after successful observation/restoration, including delayed genuine notification visibility, with exactly one hide/restore pair. A failed temporary-state observation may open a distinct cycle after acknowledged restoration; unknown writes still refuse. Active legacy cycles lack this proof and require manual reconciliation. |
+
+Executed **67 shared + 32 expanded tests PASS** on this corrective tree. All six
+restored-defect mutants fail their targeted regression. The three profile
+admissions pass; all 239 protected inputs and the six fixed-input mutating SQL
+calls remain identical to incoming. Python compilation and whitespace checks pass.
+These are source/offline corrections; real PostgreSQL/Docker/MinIO/application
+qualification remains blocked. This does not establish runtime acceptance,
+independent CODEOWNER approval, educational acceptance or merge authority.
+Independent delta review ran 11 focused checks, rejected six independently built
+mutants, and terminated child processes after real atomic observed/restored
+checkpoint writes. Disk-only reconstruction retained a nonempty original baseline,
+attempt 1 and exactly one hide/publish pair, including a completed rerun. No
+reproducible actionable finding remained in this assessed source delta; runtime
+acceptance and formal review remain open.
