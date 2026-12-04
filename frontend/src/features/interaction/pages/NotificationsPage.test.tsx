@@ -5,7 +5,11 @@ import type { Root } from 'react-dom/client';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthContext } from '../../../app/providers/AuthProvider';
+import type { AuthContextValue } from '../../../app/providers/AuthProvider';
 import { appTheme } from '../../../app/theme/theme';
+import { notificationHref } from '../components/NotificationItem';
+import type { NotificationDestination } from '../api/notificationApi';
 import { NotificationBell } from '../components/NotificationBell';
 import { LiveNotificationsPage, NotificationsPage, notificationDay } from './NotificationsPage';
 import type { NotificationsState } from '../hooks/useNotifications';
@@ -20,9 +24,9 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
 async function render() {
-    await act(async () => root.render(<ThemeProvider theme={appTheme}><MemoryRouter><Routes><Route element={<Outlet context={state} />}>
+    await act(async () => root.render(<ThemeProvider theme={appTheme}><AuthContext.Provider value={{ user: { id, role: 'Learner', displayName: 'Synthetic' }, generation: 1, isAuthenticated: true, isCurrent: () => true } as unknown as AuthContextValue}><MemoryRouter><Routes><Route element={<Outlet context={state} />}>
         <Route path="/" element={<><NotificationBell unread={state.unreadCount ?? 0} current href="/notifications" /><LiveNotificationsPage /></>} />
-    </Route></Routes></MemoryRouter></ThemeProvider>));
+    </Route></Routes></MemoryRouter></AuthContext.Provider></ThemeProvider>));
 }
 async function click(text: string) { const button = [...host.querySelectorAll('button')].find((node) => node.textContent === text)!; expect(button).toBeTruthy(); await act(async () => button.click()); }
 
@@ -121,4 +125,37 @@ it('gives keyboard retry the same stable owner and preserves the error announcem
     const retry = [...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === 'Try again')!;
     retry.focus(); await act(async () => retry.click()); expect(document.activeElement?.id).toBe('notification-updates');
     expect(state.reload).toHaveBeenCalledOnce(); expect(host.querySelector('[role="alert"]')?.textContent).toContain('Unable to connect.');
+});
+
+it.each([
+    ['COURSE', '/courses/C/learn'], ['LESSON', '/courses/C/lessons/R'],
+    ['ASSIGNMENT', '/courses/C/assignments/R'], ['QUIZ_RESULT', '/courses/C/attempts/R?quizId=Q'],
+    ['DISCUSSION', '/courses/C/lessons/R#discussion'],
+] as const)('maps %s through the canonical learner registry and suppresses wrong roles', (kind, expected) => {
+    const destination = { kind, courseId: 'C', resourceId: kind === 'COURSE' ? null : 'R', ...(kind === 'QUIZ_RESULT' ? { quizId: 'Q' } : {}) } as NotificationDestination;
+    expect(notificationHref(destination, 'Learner')).toBe(expected);
+    expect(notificationHref(destination, 'Administrator')).toBeUndefined();
+    expect(notificationHref(destination)).toBeUndefined();
+    expect(notificationHref(destination, 'Instructor')).toBe(kind === 'DISCUSSION' ? '/teach/courses/C/qa?lessonId=R' : undefined);
+});
+it.each([false, true])('renders an authoritative native link independently of explicit read state (%s)', async read => {
+    const destination = { kind: 'QUIZ_RESULT' as const, courseId: id, resourceId: id, quizId: id };
+    state.notifications = [{ ...row, read, destination }]; await render();
+    const link = host.querySelector<HTMLAnchorElement>('li a')!;
+    expect(link.getAttribute('href')).toBe(`/courses/${id}/attempts/${id}?quizId=${id}`);
+    expect(link.getAttribute('aria-label')).toBe(row.message); expect(link.querySelector('time')?.getAttribute('datetime')).toBe(row.createdAt); expect(link.querySelector('img,button')).toBeNull();
+    for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
+        const event = new MouseEvent('click', { button: 0, bubbles: true, cancelable: true, [modifier]: true });
+        await act(async () => { link.dispatchEvent(event); }); expect(event.defaultPrevented).toBe(false);
+    }
+    expect(state.markRead).not.toHaveBeenCalled(); expect(state.markAllRead).not.toHaveBeenCalled();
+    if (!read) { await click('Mark as read'); expect(state.markRead).toHaveBeenCalledWith(id); expect(host.querySelector('li a')).toBe(link); }
+});
+it('identical messages resolve by authoritative resource identity, with legacy rows remaining plain text', async () => {
+    const other = '00000000-0000-4000-8000-000000000002';
+    state.notifications = [{ ...row, destination: { kind: 'LESSON', courseId: id, resourceId: id } },
+        { ...row, id: other, destination: { kind: 'LESSON', courseId: id, resourceId: other } },
+        { ...row, id: '00000000-0000-4000-8000-000000000003' }];
+    await render(); expect([...host.querySelectorAll('li a')].map(a => a.getAttribute('href'))).toEqual([`/courses/${id}/lessons/${id}`, `/courses/${id}/lessons/${other}`]);
+    expect(host.querySelectorAll('ul[aria-label$="notifications"] > li')).toHaveLength(3); expect(state.markRead).not.toHaveBeenCalled();
 });

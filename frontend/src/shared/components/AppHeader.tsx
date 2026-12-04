@@ -6,7 +6,7 @@ import type { PresentationIconName } from './PresentationIcon';
 import { BrandWordmark } from './BrandLogo';
 import { isPlainClick } from './SidebarNav';
 import type { NavItem } from './SidebarNav';
-import { focusRingOnChrome, motion, presentationTokens, radius, roles, shadow, ThemePreferenceContext, themeAnnouncement, themeButtonLabel, themeSystemCaption } from '../../app/theme/theme';
+import { focusRingOnChrome, interactionTransition, motion, presentationTokens, radius, roles, shadow, ThemePreferenceContext, themeAnnouncement, themeButtonLabel, themeSystemDescription, identitySlot } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
 
 /** Reserve only the mounted sticky header's measured height, including a wrapped Focus navigator. */
@@ -43,7 +43,7 @@ export interface AppHeaderProps {
     navItems?: NavItem[];
     selectedNavId?: string;
     onNavSelect?: (id: string) => void;
-    /** Page utilities left of the Theme button (for example the notification bell). */
+    /** Page utilities after Theme and before session actions (for example the notification bell). */
     utilities?: ReactNode;
     /** Session actions right of the Theme button: the account menu, or Sign in and Create account. */
     actions?: ReactNode;
@@ -107,7 +107,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
         setPreference(next);
     };
     const status = <Box component="span" role="status" aria-live="polite" aria-atomic="true" className="cm-visually-hidden">{announcement}</Box>;
-    const caption = themeSystemCaption(systemScheme);
+    const systemDescription = <span id={`${menuId}-system`} className="cm-visually-hidden">{themeSystemDescription(systemScheme)}</span>;
 
     if (variant === 'drawer') {
         const onRadioKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -128,12 +128,12 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                 {themeOptions.map((option, index) => {
                     const active = index === checkedIndex;
                     return <ButtonBase key={option.value} ref={(element: HTMLButtonElement | null) => { optionRefs.current[index] = element; }}
-                        role="radio" aria-checked={active} tabIndex={active ? 0 : -1} onClick={() => choose(option.value)}
+                        role="radio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} tabIndex={active ? 0 : -1} onClick={() => choose(option.value)}
                         onKeyDown={(event) => onRadioKeyDown(event, index)}
                         sx={{ position: 'relative', zIndex: 0, flex: '1 1 0', minWidth: 0, height: 44, gap: .5, borderRadius: `${radius.pill}px`,
                             color: active ? roles.control.onChrome.text : roles.chrome.muted, fontSize: '0.8125rem', fontWeight: active ? 600 : 500,
                             // The visible pill is 36 px tall, inset by the 4 px track padding.
-                            '&::before': { content: '""', position: 'absolute', zIndex: -1, inset: 4, borderRadius: `${radius.pill}px`,
+                            '&::before': { content: '""', position: 'absolute', zIndex: -1, inset: 4, transition: interactionTransition, borderRadius: `${radius.pill}px`,
                                 bgcolor: active ? roles.control.onChrome.background : 'transparent' },
                             '&:hover': active ? {} : { color: roles.text.onChrome, '&::before': { bgcolor: roles.chrome.hover } },
                             '&.Mui-focusVisible, &:focus-visible': { ...focusRingOnChrome, outlineOffset: -2 }, '& svg': { fontSize: 16, flexShrink: 0 } }}>
@@ -141,7 +141,7 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                     </ButtonBase>;
                 })}
             </Box>
-            {preference === 'system' && <Typography variant="caption" sx={{ display: 'block', mt: 1, color: roles.chrome.muted }}>{caption}</Typography>}
+            {systemDescription}
             {status}
         </Box>;
     }
@@ -213,20 +213,19 @@ export function ThemeControl({ variant = 'button' }: { variant?: 'button' | 'dra
                         <Box role="group" aria-label="Theme">
                             {themeOptions.map((option, index) => {
                                 const active = index === checkedIndex;
-                                return <MenuItem key={option.value} component="div" role="menuitemradio" aria-checked={active} selected={active}
+                                return <MenuItem key={option.value} component="div" role="menuitemradio" aria-checked={active} aria-describedby={option.value === 'system' ? `${menuId}-system` : undefined} selected={active}
                                     onClick={(event) => { choose(option.value); event.currentTarget.focus(); }}
                                     sx={{ minHeight: 44, color: roles.text.primary }}>
                                     <PresentationIcon name={option.icon} sx={{ fontSize: 20, color: roles.text.secondary, flexShrink: 0 }} />
                                     <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
                                         <Box component="span" sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 'inherit' }}>{option.label}</Box>
-                                        {option.value === 'system' && <Box component="span" sx={{ display: 'block', fontSize: '0.8125rem', fontWeight: 500, lineHeight: 1.4,
-                                            color: roles.text.secondary, whiteSpace: 'normal' }}>{caption}</Box>}
                                     </Box>
                                     {active && <PresentationIcon name="check" sx={{ fontSize: 20, flexShrink: 0 }} />}
                                 </MenuItem>;
                             })}
                         </Box>
                     </MenuList>
+                    {systemDescription}
                 </Paper>
             </ClickAwayListener>
         </Popper>
@@ -282,10 +281,11 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     const headerRef = useCallback((element: HTMLElement | null) => { header.current = element; return scrollPadding(element); }, [scrollPadding]);
     const [reach, setReach] = useState<number | null>(null);
     const [compactBrand, setCompactBrand] = useState(false);
+    const [compactNavigation, setCompactNavigation] = useState(false);
     const measure = useCallback(() => {
         const host = bar.current, frame = header.current, active = host?.querySelector<HTMLElement>('[data-nav-item][aria-current="page"]');
-        // The mobile brand slot receives the space left by the real menu and utility targets.
-        // Measure the full text even while compact, so a resize or text-size change can restore it.
+        // The brand receives the space left by the real navigation and utility targets.
+        // Measure natural text while compact so any viewport or text-size change can restore it.
         const slot = host?.querySelector<HTMLElement>('[data-brand-slot]');
         const word = slot?.querySelector<HTMLElement>('[data-wordmark]');
         const mark = slot?.querySelector('img');
@@ -294,32 +294,61 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             if (typeof range.getBoundingClientRect === 'function') {
                 const lockup = word.parentElement!;
                 const home = getComputedStyle(lockup.parentElement!);
-                const required = mark.getBoundingClientRect().width + parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + parseFloat(home.paddingLeft) + parseFloat(home.paddingRight);
-                setCompactBrand(getComputedStyle(host).getPropertyValue('--cm-mobile-header').trim() === '1' && required > slot.getBoundingClientRect().width + .5);
+                const required = mark.getBoundingClientRect().width + Number.parseFloat(getComputedStyle(lockup).columnGap) + range.getBoundingClientRect().width + Number.parseFloat(home.paddingLeft) + Number.parseFloat(home.paddingRight);
+                const style = getComputedStyle(host);
+                const siblings = [...host.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== slot && node.getBoundingClientRect().width > 0);
+                // A desktop nav flexes into spare room; its list supplies its natural budget.
+                const navigation = host.querySelector<HTMLElement>('nav'), list = navigation?.querySelector<HTMLElement>('ul');
+                const other = siblings.filter(node => node !== navigation);
+                const navigationBudget = host.getBoundingClientRect().width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+                    - other.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0)
+                    - (Number.parseFloat(style.columnGap) || 0) * siblings.length - Number.parseFloat(getComputedStyle(slot).minWidth);
+                const items = list ? [...list.querySelectorAll<HTMLElement>('[data-nav-item]')] : [];
+                const fullLabel = items.find(item => item.dataset.navIconOnly !== 'true');
+                const fullStyle = fullLabel ? getComputedStyle(fullLabel) : null;
+                const fullPadding = fullStyle ? Number.parseFloat(fullStyle.paddingLeft) + Number.parseFloat(fullStyle.paddingRight) : null;
+                const fullLabels = items.reduce((sum, item) => {
+                    const label = item.querySelector<HTMLElement>('[data-nav-label]');
+                    if (!label) return sum + item.getBoundingClientRect().width;
+                    const text = document.createRange(); text.selectNodeContents(label);
+                    const icon = item.querySelector('svg'), badge = item.querySelector<HTMLElement>('[data-nav-badge]'), itemStyle = getComputedStyle(item);
+                    // MUI spacing may be calc(...); read resolved padding instead of parsing that expression.
+                    const padding = fullPadding ?? (Number.parseFloat(itemStyle.paddingLeft) + Number.parseFloat(itemStyle.paddingRight)) * (2 / 1.5);
+                    return sum + text.getBoundingClientRect().width + padding
+                        + (icon ? icon.getBoundingClientRect().width + (Number.parseFloat(itemStyle.columnGap) || 0) : 0)
+                        + (badge ? badge.getBoundingClientRect().width + (Number.parseFloat(itemStyle.columnGap) || 0) : 0);
+                }, 0) + (list ? (Number.parseFloat(getComputedStyle(list).columnGap) || 0) * Math.max(0, items.length - 1) : 0);
+                setCompactNavigation(wide && fullLabels > navigationBudget + .5);
+                const reserved = siblings.reduce((sum, node) => node.hasAttribute('data-header-spacer') ? sum : sum + (node.matches('nav') ? node.querySelector('ul') ?? node : node).getBoundingClientRect().width, 0);
+                const available = host.getBoundingClientRect().width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+                    - reserved - (Number.parseFloat(style.columnGap) || 0) * siblings.length;
+                setCompactBrand(required > available + .5);
             }
         }
         if (!host || !frame || !active || active.offsetParent === null) { setReach(null); return; }
         // Relative to the header element, which carries the mask (the bar is centred inside it).
         const a = active.getBoundingClientRect(), h = frame.getBoundingClientRect();
         setReach(Math.round(a.left - h.left + a.width / 2 - REACH / 2));
-    }, []);
+    }, [wide]);
     useLayoutEffect(() => {
-        measure();
+        let disposed = false;
+        const update = () => { if (!disposed) measure(); };
+        update();
         const host = bar.current;
         // Web fonts swap in after first paint and change item widths, so remeasure when they finish loading.
         const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-        fonts?.addEventListener?.('loadingdone', measure);
-        void fonts?.ready?.then(measure);
+        fonts?.addEventListener?.('loadingdone', update);
+        void fonts?.ready?.then(update);
         if (!host || typeof ResizeObserver === 'undefined') {
-            window.addEventListener('resize', measure);
-            return () => { window.removeEventListener('resize', measure); fonts?.removeEventListener?.('loadingdone', measure); };
+            window.addEventListener('resize', update);
+            return () => { disposed = true; window.removeEventListener('resize', update); fonts?.removeEventListener?.('loadingdone', update); };
         }
         // The item list moves without resizing when a sibling changes width (for example when the
         // wordmark face swaps in), so observe the bar, every slot in it and the list itself.
-        const observer = new ResizeObserver(measure); observer.observe(host);
+        const observer = new ResizeObserver(update); observer.observe(host);
         if (header.current) observer.observe(header.current);
-        for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark]')]) observer.observe(slot);
-        return () => { observer.disconnect(); fonts?.removeEventListener?.('loadingdone', measure); };
+        for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark], [data-wordmark-measure]')]) observer.observe(slot);
+        return () => { disposed = true; observer.disconnect(); fonts?.removeEventListener?.('loadingdone', update); };
     }, [measure, selectedNavId, navItems, wide]);
     const brand = <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />;
     // Canvas reach: the bar's own ink is cut by the bell (mask-composite: exclude), so the shape is a real
@@ -341,18 +370,18 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             // A full count can need more space than the circle. Use the existing compact lockup
             // on phones rather than abbreviating the count or shrinking neighbouring hit targets.
             '@media (max-width:599.95px)': { '&:has([data-wide-header-badge])': { gap: .5,
-                '& [data-wordmark]': { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
+                '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } },
             // FE18-HEADER-2026-11-29-r1: the complete signed-in phone header cannot
             // fit its wordmark, bell and 52px account target at 360px. Reuse the
             // existing compact lockup instead of shrinking the account hit area.
             '@media (max-width:389.95px)': { '&:has([data-header-utility]):has([data-account-menu]) [data-wordmark]': {
-                position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)',
+                position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)',
             } } }}>
             {onMenuToggle && <IconButton aria-label="Toggle navigation" aria-expanded={!!menuOpen} onClick={onMenuToggle}
                 sx={{ display: { md: 'none' }, color: 'common.white', '&:hover': { bgcolor: roles.chrome.raised } }}><PresentationIcon name="menu" /></IconButton>}
-            <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 0 auto' }, minWidth: 44, display: 'flex',
-                // A clipped wordmark keeps its natural geometry for ResizeObserver and restoration.
-                ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: 'max-content', clipPath: 'inset(50%)' } } : {}) }}>
+            <Box data-brand-slot sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 44, display: 'flex',
+                // Range measurement retains the natural text width while this one-pixel box prevents scroll overflow.
+                ...(compactBrand ? { '& [data-wordmark]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' } } : {}) }}>
                 {brandHref ? <ButtonBase component="a" href={brandHref} aria-label="CodeMastery home"
                     onClick={(event: MouseEvent) => { if (!onBrandSelect || !isPlainClick(event)) return; event.preventDefault(); onBrandSelect(); }}
                     sx={{ borderRadius: `${radius.sm}px`, p: .5, minWidth: 44, minHeight: 44 }}>{brand}</ButtonBase> : brand}
@@ -360,24 +389,23 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
             {navItems.length > 0 && <Box component="nav" aria-label="Main navigation" sx={{ display: { xs: 'none', md: 'flex' }, flex: '1 0 auto', justifyContent: 'center', minWidth: 'max-content' }}>
                 <Box component="ul" sx={{ display: 'flex', gap: denseNavigation ? 0 : .5, m: 0, p: 0, listStyle: 'none' }}>
                     {navItems.map((item) => <Box component="li" key={item.id}>
-                        <TopNavItem item={item} current={item.id === selectedNavId} iconOnly={!wide && item.id !== selectedNavId && !!item.icon} onSelect={onNavSelect} />
+                        <TopNavItem item={item} current={item.id === selectedNavId} iconOnly={(!wide || compactNavigation) && item.id !== selectedNavId && !!item.icon} onSelect={onNavSelect} />
                     </Box>)}
                 </Box>
             </Box>}
-            {navItems.length === 0 && <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
+            {navItems.length === 0 && <Box data-header-spacer sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />}
             {search && <Box sx={{ flex: '0 1 320px', minWidth: 0, display: { xs: 'none', md: 'block' } }}>{search}</Box>}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 1 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: denseNavigation ? .5 : 1 }, flex: '0 0 auto', minWidth: 0, ml: { xs: 'auto', md: 0 },
                 ...(denseNavigation ? { '& [data-account-menu]': { gap: .5, pr: 1 } } : {}) }}>
-                {/* Brand → navigation → [utilities] → Theme → session actions (DESIGN.md › Top bar, D13-3): the Theme
-                    button sits right before the account menu, or before Sign in and Create account for visitors. */}
-                {utilities}{desktop && <ThemeControl />}{actions}
+                {/* DESIGN r15: Theme → page utilities → session actions, in visual and keyboard order. */}
+                {desktop && <ThemeControl />}{utilities}{actions}
             </Box>
         </Box>
     </Box>;
 }
 
 function TopNavItem({ item, current, iconOnly, onSelect }: { item: NavItem; current: boolean; iconOnly: boolean; onSelect?: (id: string) => void }) {
-    const content = <ButtonBase component={item.href ? 'a' : 'button'} href={item.href} data-nav-item aria-current={current ? 'page' : undefined}
+    const content = <ButtonBase component={item.href ? 'a' : 'button'} href={item.href} data-nav-item data-nav-icon-only={iconOnly || undefined} aria-current={current ? 'page' : undefined}
         onClick={(event: MouseEvent) => {
             // A link is routed in-app only when a handler exists and the click is plain; otherwise the
             // browser follows the href natively (including Cmd/Ctrl-click into a new tab).
@@ -389,29 +417,30 @@ function TopNavItem({ item, current, iconOnly, onSelect }: { item: NavItem; curr
             color: current ? 'common.white' : roles.chrome.muted, whiteSpace: 'nowrap', transition: `background-color ${motion.fast}ms, color ${motion.fast}ms`,
             '&:hover': { bgcolor: roles.chrome.raised, color: 'common.white' }, '& svg': { fontSize: 20 } }}>
         {item.icon}
-        <Box component="span" className={iconOnly ? 'cm-visually-hidden' : undefined}>{item.label}</Box>
-        {item.badge !== undefined && item.badge !== '' && item.badge !== 0 && <Box component="span" sx={{ minWidth: 20, px: .625, borderRadius: `${radius.pill}px`,
+        <Box component="span" data-nav-label className={iconOnly ? 'cm-visually-hidden' : undefined}>{item.label}</Box>
+        {item.badge !== undefined && item.badge !== '' && item.badge !== 0 && <Box component="span" data-nav-badge sx={{ minWidth: 20, px: .625, borderRadius: `${radius.pill}px`,
             bgcolor: roles.brand.badge, color: 'common.white', fontSize: '0.8125rem', fontWeight: 600, lineHeight: '20px', textAlign: 'center' }}>{item.badge}</Box>}
     </ButtonBase>;
-    return iconOnly ? <Tooltip title={item.label}>{content}</Tooltip> : content;
+    // Keep the control mounted when measurement changes its presentation, preserving focus.
+    return <Tooltip describeChild title={iconOnly ? item.label : ''}>{content}</Tooltip>;
 }
 
 export interface AccountMenuProps {
+    userId?: string;
     displayName: string;
     role: string;
     /** Menu entries (rendered as MenuItem children). Receives a close callback. */
     renderItems: (close: () => void) => ReactNode;
 }
 /** Monogram account button with a menu. Shows only display name and role (CT16-PROFILE P2). */
-export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps) {
+export function AccountMenu({ userId, displayName, role, renderItems }: AccountMenuProps) {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-    const initial = Array.from(displayName.trim())[0]?.toUpperCase() ?? '?';
     return <>
         <ButtonBase data-account-menu aria-haspopup="menu" aria-expanded={!!anchor} aria-label={`Account menu, ${displayName}, ${role}`}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 0 }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
+            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: { xs: 52, md: 'min-content' }, flexShrink: { xs: 0, md: 1 }, maxWidth: '100%', height: 52, pl: .75, pr: { xs: .75, md: 1.5 }, borderRadius: `${radius.pill}px`, color: 'common.white',
                 '&:hover': { bgcolor: roles.chrome.raised } }}>
-            <Monogram name={displayName} initial={initial} tone="brand" />
+            <Monogram name={displayName} userId={userId} />
             <Box sx={{ display: { xs: 'none', md: 'block' }, textAlign: 'left', width: 180, minWidth: 'min-content', maxWidth: 180, flex: '1 1 auto' }}>
                 {/* The role supplies the minimum width; a long name may use the existing ellipsis. */}
                 <Typography component="span" sx={{ display: 'block', width: 0, minWidth: '100%', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</Typography>
@@ -426,11 +455,16 @@ export function AccountMenu({ displayName, role, renderItems }: AccountMenuProps
     </>;
 }
 
-/** `brand` (solid Deep Logo Blue) is the signed-in account's own avatar (top bar, profile); `ink` marks other people (Q&A authors). */
-export function Monogram({ name, initial, size = 40, tone = 'chrome' }: { name: string; initial?: string; size?: number; tone?: 'chrome' | 'ink' | 'brand' }) {
-    const letter = initial ?? Array.from(name.trim())[0]?.toUpperCase() ?? '?';
-    return <Box component="span" aria-hidden data-monogram={tone} sx={{ width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0,
-        bgcolor: tone === 'brand' ? roles.brand.identity : tone === 'chrome' ? roles.chrome.raised : roles.bg.frame, color: 'common.white', fontSize: size * 0.42, fontWeight: 600 }}>{letter}</Box>;
+/** Decorative identity: the adjacent name/control supplies its accessible name. No identifier enters the DOM. */
+export function Monogram({ name, userId, size = 40 }: { name: string; userId?: string | null; size?: number }) {
+    const text = name.trim().normalize('NFC');
+    const first = (value: string) => typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(value)[Symbol.iterator]().next().value?.segment
+        : Array.from(value)[0];
+    const letter = first((first(text) ?? '?').toUpperCase()) ?? '?';
+    const slot = identitySlot(userId);
+    return <Box component="span" aria-hidden data-monogram={slot} sx={{ width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0,
+        bgcolor: roles.identity[slot], color: roles.identity.text, fontSize: `${size * 0.42 / 16}rem`, lineHeight: 1, fontWeight: 600 }}>{letter}</Box>;
 }
 
 export function AccountMenuDivider() { return <Divider sx={{ my: .5 }} />; }

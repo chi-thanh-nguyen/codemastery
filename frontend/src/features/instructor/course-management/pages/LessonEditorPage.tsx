@@ -285,6 +285,7 @@ function ProductionLessonForm({ lesson }: { lesson: OwnedLesson }) {
             <Button variant="contained" disabled={locked || !dirty} onClick={() => void save()}>Save changes</Button>
         </Box>
         {material && <MaterialEditorForm {...material} locked={locked} pending={ops.pending} uploading={uploading} message={alert} fields={fields} onDirty={setMaterialDirty} onSubmit={saveMaterial}
+            onFileChange={() => { setFields(current => { const next = { ...current }; delete next.file; return next; }); setAlert(null); }}
             onCancelUpload={() => { cancelledUpload.current = true; ops.cancel(); }} onCancel={() => { restoreAfterMaterial.current = true; setMaterial(null); setMaterialDirty(false); }} />}
         <ConfirmDialog open={confirmation !== null} title={confirmation?.title ?? ''} message={confirmation?.message ?? ''} confirmLabel={confirmation?.title.replace('?', '') ?? 'Confirm'} onCancel={() => setConfirmation(null)} onConfirm={() => { const action = confirmation!.action; setConfirmation(null); action(); }} />
         <ConfirmDialog open={leave !== null} title="Leave without saving?" message="Your unsaved changes will be lost. An upload already sent may still complete." confirmLabel="Leave" cancelLabel="Keep editing" isDestructive onCancel={() => setLeave(null)} onConfirm={() => { const go = leave!.go; setLeave(null); go(); }} />

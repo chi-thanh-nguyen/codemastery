@@ -223,7 +223,7 @@ function Post({ item, onReport }: { item: DiscussionReplyView; onReport?: (id: s
 
     return (
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
-            <Monogram name={authorName} size={36} tone="ink" />
+            <Monogram name={item.author} userId={item.authorId} size={36} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                     <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{authorName}</Typography>
@@ -355,7 +355,7 @@ export function discussionTime(createdAt: string, now = Date.now()) {
 }
 export function discussionView(thread: DiscussionThread, now: number): DiscussionPostView {
     const post = (item: DiscussionThread | DiscussionThread['replies'][number]): DiscussionReplyView => ({
-        id: item.id, author: item.authorDisplayName ?? 'Unknown user', role: item.authorRole === 'Instructor' ? 'Instructor' : 'Learner',
+        id: item.id, authorId: item.authorId, author: item.authorDisplayName ?? '', role: item.authorRole === 'Instructor' ? 'Instructor' : 'Learner',
         mine: item.mine, body: item.content, createdAtLabel: discussionTime(item.createdAt, now),
     });
     return { ...post(thread), replies: thread.replies.map(post) };

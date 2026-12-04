@@ -56,6 +56,7 @@ export interface CourseProgressSummary {
     progressPercentage: number;
     isComplete: boolean;
     nextLessonId: string | null;
+    nextLessonTitle?: string | null;
 }
 
 export interface CourseProgress extends CourseProgressSummary {

@@ -13,7 +13,7 @@ export interface DashboardLayoutProps {
     navItems: NavItem[];
     selectedNavId?: string;
     onNavSelect: (id: string) => void;
-    /** Page utilities placed left of the Theme button (for example the notification bell). */
+    /** Page utilities after Theme and before the account menu (for example the notification bell). */
     headerUtilities?: ReactNode;
     /** Session actions right of the Theme button: the account menu, or Sign in and Create account. */
     headerActions?: ReactNode;
@@ -111,7 +111,7 @@ export function DashboardLayout({ navItems, selectedNavId, onNavSelect, headerUt
         target?.focus();
     }, [desktop, mobileOpen]);
     return <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: roles.bg.frame }}>
-        <Box component="a" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}
+        <Box component="a" className="cm-skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}
             sx={{ position: 'absolute', left: 16, top: -80, zIndex: 'tooltip', px: 2.5, py: 1.5, borderRadius: `${radius.pill}px`, bgcolor: roles.control.onChrome.background, color: roles.control.onChrome.text,
                 fontWeight: 600, textDecoration: 'none', '&:focus': { top: 12 } }}>
             Skip to main content
@@ -204,7 +204,7 @@ function textareaCaretRect(field: HTMLTextAreaElement): { top: number; bottom: n
  * Keeps keyboard focus clear of a sticky bottom action bar (DESIGN.md › Accessibility, WCAG 2.4.11). Native focus
  * scrolling treats a control under a sticky sibling as visible, so a focused control inside the bar's containing
  * block is scrolled above the bar when focus enters it, when the bar resizes (a wrapping status or recovery
- * message) and when the window resizes. Tall fields keep their top in view on entry, or their active caret
+ * message), when the window resizes and after editing or moving the active caret. Tall fields keep their top in view on entry, or their active caret
  * when editing further into the text, so clearing the outline never hides an already accessible selection.
  * Returns a callback ref for the bar: listeners exist exactly while the bar is mounted.
  */
@@ -213,6 +213,7 @@ export function useStickyBarFocusClearance() {
         const region = bar?.parentElement;
         if (!bar || !region) return;
         let frame = 0, disposed = false;
+        let caretField: HTMLTextAreaElement | null = null;
         const reveal = () => {
             frame = 0;
             const active = document.activeElement;
@@ -230,7 +231,8 @@ export function useStickyBarFocusClearance() {
             // No usable gap: moving the document cannot fit a control between these surfaces.
             if (bottom <= top) return;
             const tall = r.height > bottom - top;
-            const caret = tall && active instanceof HTMLTextAreaElement && active.selectionEnd > 0 ? textareaCaretRect(active) : null;
+            const caret = tall && active instanceof HTMLTextAreaElement && (active === caretField || active.selectionEnd > 0)
+                ? textareaCaretRect(active) : null;
             const target = caret ?? r;
             // Preserve accessible editing positions; only initial tall-field entry aligns the whole box's top.
             const delta = target.top < top || tall && !caret ? target.top - top : Math.max(0, target.bottom - bottom);
@@ -244,12 +246,31 @@ export function useStickyBarFocusClearance() {
         const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(reveal); };
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
         observer?.observe(bar);
-        region.addEventListener('focusin', schedule);
+        // Initial zero-position entry still exposes the label/outline; once editing starts, zero is a real caret too.
+        const edit = (event: Event) => {
+            const field = event.target;
+            if (field instanceof HTMLTextAreaElement && !(event instanceof KeyboardEvent && event.key === 'Tab')) caretField = field;
+            if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) schedule();
+        };
+        const selection = () => {
+            const field = document.activeElement;
+            if (field instanceof HTMLTextAreaElement && region.contains(field) && field.selectionEnd > 0) caretField = field;
+            if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && region.contains(field)) schedule();
+        };
+        const focus = () => { caretField = null; schedule(); };
+        region.addEventListener('focusin', focus);
+        // Autosizing and moving a caret can obscure it without another focus or bar-resize event.
+        region.addEventListener('input', edit);
+        region.addEventListener('keyup', edit);
+        region.addEventListener('select', edit, true);
+        document.addEventListener('selectionchange', selection);
         window.addEventListener('resize', schedule);
         schedule(); // Also reveal retained focus when ResizeObserver is unavailable.
         return () => {
             disposed = true;
-            observer?.disconnect(); region.removeEventListener('focusin', schedule); window.removeEventListener('resize', schedule);
+            observer?.disconnect(); region.removeEventListener('focusin', focus); window.removeEventListener('resize', schedule);
+            region.removeEventListener('input', edit); region.removeEventListener('keyup', edit); region.removeEventListener('select', edit, true);
+            document.removeEventListener('selectionchange', selection);
             if (frame) cancelAnimationFrame(frame);
         };
     }, []);

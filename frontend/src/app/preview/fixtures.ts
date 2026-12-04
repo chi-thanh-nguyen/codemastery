@@ -18,9 +18,9 @@ import type { AdminCourseRow } from '../../features/admin/course-management/type
 import type { ReportRow } from '../../features/admin/content-reports/types/contentReportTypes';
 
 export const SAMPLE_TIMEZONE = 'ICT (UTC+7)';
-export const sampleLearner = { name: 'Linh Pham', role: 'Learner' };
-export const sampleInstructor = { name: 'Instructor Demo', role: 'Instructor' };
-export const sampleAdmin = { name: 'Admin Demo', role: 'Administrator' };
+export const sampleLearner = { id: '00000000-0000-4000-9000-000000000001', name: 'Linh Pham', role: 'Learner' };
+export const sampleInstructor = { id: '00000000-0000-4000-9000-000000000002', name: 'Instructor Demo', role: 'Instructor' };
+export const sampleAdmin = { id: '00000000-0000-4000-9000-000000000003', name: 'Admin Demo', role: 'Administrator' };
 export const COURSE_TITLE = 'Introduction to Programming';
 /**
  * One description per sample course, shared by every workspace, so a course shows the same
@@ -101,10 +101,10 @@ export const lessonMaterials: Record<string, LessonMaterialView[]> = {
 };
 
 export const discussionPosts: DiscussionPostView[] = [
-    { id: 'p1', author: 'Quang Le', role: 'Learner', createdAtLabel: 'Wed 4 Nov, 19:40', body: 'Why does range(1, 5) stop at 4 and not 5?', replies: [
-        { id: 'p1r1', author: 'Instructor Demo', role: 'Instructor', createdAtLabel: 'Wed 4 Nov, 20:05', body: 'The stop value is excluded. range(1, 5) gives 1, 2, 3 and 4 — four numbers. Use range(1, 6) to include 5.' },
+    { id: 'p1', authorId: '00000000-0000-4000-9000-000000000004', author: 'Quang Le', role: 'Learner', createdAtLabel: 'Wed 4 Nov, 19:40', body: 'Why does range(1, 5) stop at 4 and not 5?', replies: [
+        { id: 'p1r1', authorId: sampleInstructor.id, author: 'Instructor Demo', role: 'Instructor', createdAtLabel: 'Wed 4 Nov, 20:05', body: 'The stop value is excluded. range(1, 5) gives 1, 2, 3 and 4 — four numbers. Use range(1, 6) to include 5.' },
     ] },
-    { id: 'p2', author: 'Linh Pham', role: 'Learner', createdAtLabel: 'Thu 5 Nov, 08:15', body: 'Can I change the list while looping over it?', replies: [] },
+    { id: 'p2', authorId: sampleLearner.id, author: 'Linh Pham', role: 'Learner', createdAtLabel: 'Thu 5 Nov, 08:15', body: 'Can I change the list while looping over it?', replies: [] },
 ];
 
 // ── Learner: assessments ───────────────────────────────────────────────────

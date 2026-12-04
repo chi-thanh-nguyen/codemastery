@@ -20,7 +20,7 @@ import { errorMessage } from './QuestionBankPage';
 export const courseEditorPath = (courseId: string) => `/teach/courses/${encodeURIComponent(courseId)}`;
 
 /** S17 Teaching home (production): owned courses with publication pills, create action and pagination. */
-export function TeachingHomePage() {
+export function TeachingHomePage({ attention }: { attention?: import('react').ReactNode } = {}) {
     const navigate = useNavigate();
     const [page, setPage] = useState(0);
     const courses = useOwnedCourses(page);
@@ -33,7 +33,7 @@ export function TeachingHomePage() {
     }
 
     const data = courses.data;
-    return <Page>
+    return <Page aside={attention} asideLabel="Needs attention">
         <PageHeader title="Teaching"
             actions={<Button component={Link} to="/teach/courses/new" variant="contained" startIcon={<PresentationIcon name="plus" />}>Create course</Button>} />
         {courses.error

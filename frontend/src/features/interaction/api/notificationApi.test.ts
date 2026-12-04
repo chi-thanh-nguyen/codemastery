@@ -75,3 +75,60 @@ describe('CT11 consumption', () => {
         await expect(markAllNotificationsRead()).rejects.toMatchObject({ status: 401 }); expect(invalidate).toHaveBeenCalledWith(1); expect(fetcher).toHaveBeenCalledTimes(1);
     });
 });
+
+it.each(['COURSE', 'LESSON', 'ASSIGNMENT', 'QUIZ_RESULT', 'DISCUSSION'])('decodes the authoritative %s destination without inspecting message text', async kind => {
+    const destination = { kind, courseId: id, resourceId: kind === 'COURSE' ? null : '00000000-0000-4000-8000-000000000002', ...(kind === 'QUIZ_RESULT' ? { quizId: id } : {}) };
+    fetcher.mockResolvedValueOnce(json(page([{ ...row, destination }]))).mockResolvedValueOnce(json({ ...row, read: true, destination }));
+    expect((await listMyNotifications()).content[0].destination).toEqual(destination);
+    expect((await markNotificationRead(id)).destination).toEqual(destination);
+});
+it.each([
+    { kind: 'QUIZ_RESULT', courseId: id, resourceId: id },
+    { kind: 'QUIZ_RESULT', courseId: id, resourceId: id, quizId: 'bad' },
+    null, {}, { kind: 'URL', courseId: id, resourceId: id },
+    { kind: 'LESSON', courseId: '//evil.test', resourceId: id },
+    { kind: 'LESSON', courseId: id, resourceId: '../other' },
+    { kind: 'LESSON', courseId: id, resourceId: null },
+    { kind: 'COURSE', courseId: id, resourceId: id },
+    { kind: 'LESSON', courseId: id, resourceId: id, url: 'https://evil.test' },
+])('refuses malformed destination metadata without a link or message-based fallback: %j', async destination => {
+    fetcher.mockResolvedValue(json(page([{ ...row, destination }])));
+    await expect(listMyNotifications()).rejects.toMatchObject({ kind: 'protocol' });
+});
+
+import { readNotificationActivity } from './notificationApi';
+
+describe('typed owner activity contract', () => {
+    const courseId = '10000000-0000-4000-8000-000000000001';
+    const destination = { kind: 'ASSIGNMENT', courseId, resourceId: id };
+    it('reads one unfiltered owner page and preserves classification; never marks read', async () => {
+        fetcher.mockResolvedValue(json(page([{ ...row, type: 'DEADLINE', destination }], { size: 5 })));
+        const result = await readNotificationActivity();
+        expect(result.content[0]).toMatchObject({ type: 'DEADLINE', destination, read: false });
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const url = new URL(fetcher.mock.calls[0][0]);
+        expect(url.pathname).toBe('/api/me/notifications/activity');
+        expect([...url.searchParams.keys()].sort()).toEqual(['page', 'size']);
+        expect(fetcher.mock.calls[0][1].method).toBe('GET');
+    });
+    it.each([
+        { ...row }, { ...row, type: 'DEADLINE' }, { ...row, type: 'DEADLINE', destination, read: true },
+        { ...row, type: 'RESULT', destination: { kind: 'DISCUSSION', courseId, resourceId: id } },
+        { ...row, type: 'RECOMMENDATION', destination: { kind: 'LESSON', courseId, resourceId: id } },
+    ])('fails closed on legacy, read or mismatched activity rows', async value => {
+        fetcher.mockResolvedValue(json(page([value], { size: 5 })));
+        await expect(readNotificationActivity()).rejects.toMatchObject({ kind: 'protocol' });
+    });
+    it('rejects an invalid page without a request', async () => {
+        await expect(readNotificationActivity(-1)).rejects.toMatchObject({ kind: 'validation' });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+    it('supports exact QUIZ and GRADING targets but rejects orphan Quiz context', async () => {
+        for (const kind of ['QUIZ', 'GRADING']) {
+            fetcher.mockResolvedValue(json(page([{ ...row, type: kind === 'QUIZ' ? 'CONTENT' : 'GRADING', destination: { kind, courseId, resourceId: id } }], { size: 5 })));
+            expect((await readNotificationActivity()).content[0].destination?.kind).toBe(kind);
+        }
+        fetcher.mockResolvedValue(json(page([{ ...row, type: 'CONTENT', destination: { kind: 'QUIZ', courseId, resourceId: id, quizId: id } }], { size: 5 })));
+        await expect(readNotificationActivity()).rejects.toMatchObject({ kind: 'protocol' });
+    });
+});
