@@ -393,6 +393,7 @@ Home composition: filtered Course progress and canonical Next lesson links,
 authoritative most-recent resume with one public syllabus enrichment, and
 Mastery-owned learner recommendation pages composed by the route. These reads
 fail and retry independently. See [the composition binding](decisions/frontend.md#fe33-composition-binding--2-december-2026).
+Home, Course and Lesson pages add [existing-resource Up next](decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1); the Teaching home adds [Needs attention](decisions/frontend.md#teaching-attention--ct16-teaching-attention-2026-12-03-r1). They need V013 and its schema inventory, and no new environment variable or dependency.
 PR delivery does not establish protected integration or independent acceptance.
 See [Mastery Map and diagnostic handoffs](decisions/frontend.md#mastery-map-and-diagnostic-handoffs)
 for lifecycle rules and the unchanged exposure gate. No additional environment

@@ -145,7 +145,7 @@ guards never replace backend authorization.
 ### Database and migration guidelines
 
 Flyway owns schema evolution in `backend/src/main/resources/db/migration/`.
-V001–V009 are present. Never edit a migration that may already have been applied;
+V001–V013 are present. Never edit a migration that may already have been applied;
 use a new versioned migration for an authorized schema change. Keep migrations,
 JPA mappings, repositories, constraints and [the data model](docs/data-model.md)
 consistent. Test persistence, transactions and database privileges against

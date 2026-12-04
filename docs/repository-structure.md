@@ -1927,3 +1927,31 @@ Existing route, AuthProvider and presentation suites retain shared integration
 coverage. The existing `user-management/api/adminUserApi.ts` owns
 `searchAdminUsers` for both Users and Actor selection, alongside FE20's role/status
 mutations; FE23 adds no user mutations or new dependencies.
+
+### PR #340 additions — 3 December 2026
+
+The Leader's explicit PR #340 instructions authorize the notification, Up next and
+Teaching attention extensions and their supporting files. All of them sit in
+existing module, layer, feature and migration directories; no module, top-level
+directory, dependency or immutable reference changes.
+
+- Shared kernel: `backend/src/main/java/com/codemastery/common/api/QueryParameters.java`
+  (strict query-key, page and UUID parsing beside `PageResponse`).
+- Assessment: `api/controller/LearnerActivityController.java`,
+  `api/controller/TeachingAssessmentController.java`,
+  `application/event/AssessmentActivityEvent.java`,
+  `application/service/LearnerActivityService.java`,
+  `domain/repository/LearnerActivityRepository.java` and
+  `infrastructure/persistence/repository/LearnerActivityRepositoryImpl.java`.
+- Adaptive: `api/controller/TeachingReadinessController.java`.
+- Interaction: `domain/model/NotificationDestination.java`; the reply and
+  unanswered-question reads extend the existing discussion controller, service and
+  repository.
+- Flyway: `V010__add_notification_destinations.sql`,
+  `V011__add_notification_quiz_context.sql`,
+  `V012__close_notification_quiz_context_shape.sql` and
+  `V013__add_typed_notification_activity.sql`.
+- Frontend: `shared/components/PagedGuidanceGroup.tsx` (the one paged Guidance
+  group used by Up next, Teaching attention and task updates),
+  `features/interaction/components/NotificationActivity.tsx` and the
+  `shared/types/apiTypes.test.ts` decoder suite.

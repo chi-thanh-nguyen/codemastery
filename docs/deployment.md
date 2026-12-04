@@ -478,6 +478,15 @@ on the VM, curl and Python on the workstation.
 
 This minimal compatibility record is retained because the required runtime-matrix contract test reads this exact path and revision headings. [Runtime and storage decisions](decisions/runtime-and-storage.md#ct17-runtime-privilege-policy) own authority, rationale, security limits and extension rules; the tables here are the single owner of the dated grant rows. Apply r1 and only the named replacements/additions below; r9 changes no row. This record authorizes no live grant or deployment.
 
+The notification columns use the existing exact-predecessor mechanism: V010 adds
+the three destination columns, V011 the Quiz context and V013 `notification_type`;
+V012 changes only a CHECK. Pre-migration provisioning defers only absent reviewed
+columns on a successful contiguous predecessor history, so V009–V012 restart points
+can reach Flyway; post-migration verification requires the complete matrix.
+Notification runtime grants remain SELECT/INSERT and UPDATE(is_read). A binary
+built before these migrations is not compatible with the extended schema; recovery
+keeps the schema/image compatibility checks in [Recovery](recovery.md).
+
 | Relation (owner) | Approved runtime privilege | Consumer and operation | Status / basis |
 | --- | --- | --- | --- |
 | `users` (auth) | SELECT, INSERT | Registration email check and insert; login; JWT current-account check; CT01.identity instructor names | GRANTED — CT01.core, CT01.identity |

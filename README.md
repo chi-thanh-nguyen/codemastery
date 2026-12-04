@@ -25,8 +25,8 @@ and remaining delivery boundaries are listed below.
 - Quiz submission connects rule-based mastery updates, test-out progress and
   explainable recommendations in one backend transaction. The Learner Mastery Map
   and placement-diagnostic screens are implemented; Course/Lesson views and quiz results
-  consume adaptive reads. Remaining FE09 guidance/practice and adaptive Home
-  remain separate; operational-risk acceptance is pending.
+  consume adaptive reads, and production routes compose guidance, practice and
+  adaptive Home; operational-risk acceptance is pending.
 - Lesson Q&A, content reporting, in-app notifications and deadline reminders have
   backend implementations. Production screens support Q&A, notifications,
   Administrator Course hiding, report moderation, per-course metrics and filterable audit.
@@ -57,17 +57,22 @@ publication and deployment are separate states.
 | --- | --- | --- |
 | Authentication | Registration, BCrypt passwords, locked-account rejection, memory-only access JWTs, rotating HttpOnly refresh cookies, logout and password recovery | Account administration; operational recovery-delivery binding. See [ADR014](docs/decisions/authentication.md). |
 | Course | Catalogue/membership, authoring and publication, protected materials, Course workspace and Lesson reader, progress/resume; Instructor content and skill/settings workflows | Broader product and seeded-profile acceptance remain separate from delivered routes. |
-| Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; remaining FE09 guidance/practice composition. |
-| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | FE33 protected integration; comparative evaluation and operational-risk acceptance. |
+| Assessment | Question-bank/quiz authoring, timed attempts with server-owned deadlines and expiry finalization, results/history, Learner placement-diagnostic entry, protected Assignment submissions and Instructor grading | Independent end-to-end acceptance; guidance/practice composition is implemented. |
+| Adaptive | Guarded settings/enablement, graph/mapping validation, exact mastery, quiz-driven progress/history, placement initialization, admitted map/insight/guidance reads, Learner Mastery Map and Instructor insights UI | Comparative evaluation and operational-risk acceptance. |
 | Interaction and admin | Lesson Q&A/reporting, after-commit notifications, reminder scheduler, User administration, Course hiding, moderation, transactional audit and platform metrics reporting | Timely notification delivery and pool-capacity qualification. |
-| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Overview/Users/Course/report/audit routes; Light, Dark and System themes | Remaining views under `/preview` are presentations, not production integration. Learner Home adds progress, resume and recommendation composition in [PR #330](https://github.com/chi-thanh-nguyen/codemastery/pull/330), pending protected integration and independent acceptance. |
-| Data and storage | Flyway V001–V009, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
+| Frontend | Authentication/Profile, catalogue/membership/learning, quiz/Assignment, Learner Map/diagnostic, Instructor authoring/grading/skills/settings/insights, notifications and Administrator Overview/Users/Course/report/audit routes; Light, Dark and System themes | Production adapters and Home composition are integrated; `/preview` keeps sample presentations. Independent acceptance remains separate. |
+| Data and storage | Flyway V001–V013, protected MinIO file delivery and Final-v1 synthetic Course/skill/question/learner-profile seeds | Seed loading requires an explicitly disposable target; [sample slides](sample-data/README.md#sample-materials) remain repository-only. |
 
 [OpenAPI](docs/api/openapi.yaml) includes future operations as well as implemented
 ones. Confirm controllers, [security route rules](backend/src/main/java/com/codemastery/modules/auth/infrastructure/security/SecurityConfig.java)
 and execution evidence before depending on an operation. Detailed boundaries live
 in [Setup](docs/setup.md), [Adaptive learning](docs/adaptive-learning.md) and the
 [data model](docs/data-model.md).
+
+Learner Up next shows existing deadlines, finalized results and discussion replies
+independently of notification state; the Teaching home lists ungraded submissions,
+unanswered questions, adaptive readiness and unread task updates. Notifications
+link to their resource without granting access or marking themselves read.
 
 ### Releases and deployment
 

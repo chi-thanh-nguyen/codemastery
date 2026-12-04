@@ -1188,3 +1188,9 @@ Instructor-only configuration guard unchanged; they authorize no learner REST wr
 ## Related references
 
 [Decision index](README.md) · [Architecture](../architecture.md) · [Implementation and verification](../testing.md)
+
+### Next Lesson title projection — CT22-NEXT-TITLE-2026-12-03-r1
+
+Under the Leader's expanded PR #340 completion instruction (necessary contract additions authorized), CourseProgressSummary now includes nullable nextLessonTitle from the same published canonical Lesson and REPEATABLE READ snapshot as nextLessonId. Null exactly when no next Lesson exists. This is one set-based progress read, with no per-row browser enrichment or adaptive selection. Single-Course CourseProgress and resume shapes remain unchanged. Legacy frontend summaries without the new field retain the generic label; current server emits it. Independent acceptance and protected integration remain separate.
+
+CT22 joinedLearnerIds caller allowlist additionally admits only NotificationEventListener.onAssessmentActivity for the above publication events; no other caller or enrollment behavior changes.
