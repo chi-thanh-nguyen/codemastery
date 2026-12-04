@@ -15,6 +15,7 @@
 //   npm run test:browser -- --exploratory            # all production routes; populated controlled REST visual ledger
 //   npm run test:browser -- --refinement             # DESIGN r15 production/shared regressions
 //   npm run test:browser -- --layout [--case <substring>]   # width policy and spatial-balance geometry
+//   npm run test:browser -- --navigation [--case <substring>]   # back links, history restoration, canvas outline and reach motion
 //   npm run test:browser -- --fe20                 # production user management, controlled REST
 //   npm run test:browser -- --fe23                 # production metrics/audit, controlled REST
 //   npm run test:browser -- --fe33                 # production Learner home, controlled REST
@@ -303,7 +304,7 @@ async function main() {
         for (const engine of engines) {
             const fixtureUrl = flag('fixture-url');
             if (args.includes('--fe32') && !fixtureUrl) throw new Error('--fe32 requires --fixture-url serving createFE32Fixture output; never activate production routes.');
-            const result = args.includes('--completion') ? await runCompletionEngine(playwright, engine, baseUrl) : args.includes('--exploratory') ? await runExploratoryEngine(playwright, engine, baseUrl) : args.includes('--refinement') ? await runRefinementEngine(playwright, engine, baseUrl) : args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
+            const result = args.includes('--navigation') ? await runNavigationEngine(playwright, engine, baseUrl) : args.includes('--completion') ? await runCompletionEngine(playwright, engine, baseUrl) : args.includes('--exploratory') ? await runExploratoryEngine(playwright, engine, baseUrl) : args.includes('--refinement') ? await runRefinementEngine(playwright, engine, baseUrl) : args.includes('--layout') ? await runLayoutEngine(playwright, engine, baseUrl) : args.includes('--fe20') ? await require('../../features/admin/user-management/pages/UserManagementPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe23') ? await require('../../features/admin/reporting-dashboard/pages/ReportingDashboardPage.browser.cjs')({ playwright, engine, baseUrl, out }) : args.includes('--fe33') ? await require('../../features/learning/pages/LearnerHomePage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case') }) : args.includes('--fe22-targeted') ? await runFE22TargetedEngine(playwright, engine, baseUrl) : args.includes('--fe21') ? await require('../../features/admin/course-management/pages/AdminCoursesPage.browser.cjs')({ playwright, engine, baseUrl, out, caseFilter: flag('case'), focusPaint }) : args.includes('--fe17') ? await runFE17Engine(playwright, engine, baseUrl) : args.includes('--fe28-remediation') ? await runFE28RemediationEngine(playwright, engine, baseUrl) : args.includes('--fe28') ? await runFE28Engine(playwright, engine, baseUrl) : args.includes('--fe32') ? await runFE32Engine(playwright, engine, baseUrl, fixtureUrl) : await runEngine(playwright, engine, baseUrl);
             if (!result.launchError && result.passed.length + result.failed.length === 0) {
                 result.failed.push({ name: 'case selection', error: flag('case') ? `No scenarios matched --case ${JSON.stringify(flag('case'))}.` : 'No browser scenarios were executed.' });
             }
@@ -3510,6 +3511,241 @@ async function runFE22TargetedEngine(playwright, engine, baseUrl) {
 }
 
 // R15 regressions reuse the owned build and closed synthetic transport above.
+// PR #345 navigation regressions: back-link semantics, in-app navigation, history restoration, canvas outline and
+// canvas reach motion (DESIGN.md › Navigation semantics, Top bar › Canvas reach motion), on the owned build with
+// the closed synthetic transport above.
+async function runNavigationEngine(playwright, engine, baseUrl) {
+    const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend persistence/authorization (see lifecycle-managed e2e/)', 'Screen readers', 'Physical devices', 'Web-font swap timing (fonts are local and load before measurement)'] };
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); } catch (error) { result.launchError = String(error); return result; }
+    result.version = browser.version();
+    const c = `/courses/${primaryId}`, title = 'Introduction to Programming';
+    const run = async (name, { role = 'Learner', viewport = { width: 1280, height: 900 }, colorScheme = 'light', reducedMotion = 'no-preference', delay = null, options = {} }, body) => {
+        if (flag('case') && !name.includes(flag('case'))) return;
+        const context = await browser.newContext({ viewport, colorScheme, reducedMotion });
+        try {
+            const api = createExploratoryApi(role, options);
+            // A delayed transport (`delay.test(path)` held for `delay.ms`) exercises restoration behind loading states.
+            await context.route(u => new URL(u).pathname.startsWith('/api/'), async route => {
+                if (delay?.active && delay.test.test(new URL(route.request().url()).pathname)) await new Promise(r => setTimeout(r, delay.ms));
+                return api.handle(route);
+            });
+            const page = await context.newPage(); page.setDefaultTimeout(8000);
+            page.on('pageerror', error => result.pageErrors.push({ name, error: String(error) }));
+            const measured = await body(page, { api, context, delay });
+            assert.deepEqual(api.unexpected, [], `${name}: no unexpected requests`);
+            result.measurements.push({ name, measured }); result.passed.push(name); console.log(`PASS [${engine}] ${name}`);
+        } catch (error) { result.failed.push({ name, error: String(error.message || error).slice(0, 2000) }); console.log(`FAIL [${engine}] ${name}: ${String(error.message || error).split('\n')[0]}`); }
+        finally { await context.close(); }
+    };
+    const settle = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(350); };
+    const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
+    const mark = page => page.evaluate(() => { window.__cmDocument = Math.random(); return window.__cmDocument; });
+    const sameDocument = (page, value) => page.evaluate(v => window.__cmDocument === v, value);
+    const length = page => page.evaluate(() => history.length);
+    const path = page => new URL(page.url()).pathname;
+    const back = page => page.locator('main header a').first();
+    const backState = async page => ({ label: (await back(page).innerText()).trim(), href: await back(page).getAttribute('href') });
+    const pressed = (page, name) => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
+    const scrollY = page => page.evaluate(() => Math.round(window.scrollY));
+    // rAF samples of the header mask; each frame records the bell's x, height and its offset below the bar edge.
+    const reachSampler = page => page.evaluate(() => {
+        window.__frames = []; window.__sampling = true;
+        const read = () => {
+            const h = document.querySelector('header[data-sticky-header]'), s = getComputedStyle(h);
+            const size = (s.maskSize || s.webkitMaskSize || ''), position = (s.maskPosition || s.webkitMaskPosition || '');
+            const layer = position.split(',')[1]?.trim() ?? '', height = Number.parseFloat(size.split(',')[1]?.trim().split(' ')[1] ?? 'NaN');
+            const offset = /calc\(100% \+ ([\d.e-]+)px\)/.exec(layer)?.[1] ?? (/^\S+ 100%$/.test(layer) ? '0' : null);
+            return { x: Number.parseFloat(layer), height, offset: offset === null ? null : Number(offset), layer, masked: (s.maskImage || s.webkitMaskImage || 'none') !== 'none' };
+        };
+        const tick = () => { if (!window.__sampling) return; window.__frames.push(read()); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+    });
+    const reachFrames = async page => { await page.waitForTimeout(450); return page.evaluate(() => { window.__sampling = false; return window.__frames; }); };
+    const distinct = frames => frames.filter((f, i) => i === 0 || JSON.stringify(f) !== JSON.stringify(frames[i - 1]));
+    const assertAttached = (frames, label) => {
+        // The bell keeps its 1 px overlap in proportion to its height (15 px tall: 1 px), so its shoulders stay on the bar edge.
+        for (const f of frames.filter(f => f.masked && f.height > 0)) assert(f.offset !== null && Math.abs(f.offset - f.height / 15) < 0.06, `${label}: bell attached to the edge ${JSON.stringify(f)}`);
+    };
+    const navLink = (page, name) => page.locator('header nav').getByRole('link', { name, exact: true });
+
+    await run('a back link returns to the page it came from with a history step, without a document load or a new entry', {}, async page => {
+        await open(page, `${c}/learn`); const doc = await mark(page), before = await length(page);
+        await page.locator('main').getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        const link = await backState(page);
+        assert.equal(link.label, 'Course path'); assert.equal(link.href, `${c}/learn`);
+        await back(page).click(); await heading(page, title);
+        assert.equal(path(page), `${c}/learn`); assert(await sameDocument(page, doc), 'no document load');
+        assert.equal(await length(page), before + 1, 'Back stepped through history instead of adding an entry');
+        await page.goForward(); await heading(page, 'Assessments'); assert(await sameDocument(page, doc), 'Forward stays in the document');
+        return { link };
+    });
+    await run('contextual returns across Mastery Map, Assessments and the workspace restore each view', {}, async page => {
+        await open(page, `${c}/learn`); const doc = await mark(page), before = await length(page);
+        await page.getByRole('button', { name: 'Outline', exact: true }).click(); assert.equal(await pressed(page, 'Outline'), 'true');
+        await page.locator('main').getByRole('link', { name: 'Mastery Map', exact: true }).click(); await heading(page, 'Mastery Map');
+        assert.equal((await backState(page)).label, title);
+        await page.getByRole('button', { name: 'List view', exact: true }).click(); assert.equal(await pressed(page, 'List view'), 'true');
+        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        const fromMap = await backState(page);
+        assert.equal(fromMap.label, 'Mastery Map', 'Assessments returns to the Mastery Map it was opened from'); assert.equal(fromMap.href, `${c}/mastery`);
+        await back(page).click(); await heading(page, 'Mastery Map');
+        assert.equal(await pressed(page, 'List view'), 'true', 'the Mastery Map view is restored');
+        await back(page).click(); await heading(page, title);
+        assert.equal(await pressed(page, 'Outline'), 'true', 'the workspace view is restored');
+        assert(await sameDocument(page, doc), 'no document load'); assert.equal(await length(page), before + 2, 'no entry added by the returns');
+        return { fromMap };
+    });
+    await run('direct entry and reload use the canonical parent; an upward step never loops back', {}, async page => {
+        await open(page, `${c}/assessments`); const doc = await mark(page), before = await length(page);
+        assert.deepEqual(await backState(page), { label: 'Course path', href: `${c}/learn` });
+        await back(page).click(); await heading(page, title);
+        assert.equal(await length(page), before + 1, 'the canonical parent is a new entry');
+        assert.deepEqual(await backState(page), { label: 'My courses', href: '/my-courses' }, 'an upward step records no origin, so it cannot loop');
+        await back(page).click(); await heading(page, 'My courses'); assert(await sameDocument(page, doc));
+        await page.goBack(); await heading(page, title); await page.goBack(); await heading(page, 'Assessments');
+        assert(await sameDocument(page, doc), 'browser Back stays in the document');
+        await open(page, `${c}/mastery`);
+        await page.getByRole('group', { name: 'Course sections' }).getByRole('button', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        assert.equal((await backState(page)).label, 'Mastery Map');
+        await page.reload(); await heading(page, 'Assessments');
+        assert.deepEqual(await backState(page), { label: 'Course path', href: `${c}/learn` }, 'after a reload the origin is unknown');
+    });
+    await run('Assessments keeps its tab when a quiz returns to it', {}, async page => {
+        await open(page, `${c}/assessments`); const before = await length(page);
+        await page.getByRole('button', { name: 'Quizzes', exact: true }).click(); assert.equal(await pressed(page, 'Quizzes'), 'true');
+        await page.locator('main').getByRole('link', { name: 'Open', exact: true }).first().click(); await heading(page, 'Checkpoint: variables and decisions');
+        assert.deepEqual(await backState(page), { label: 'Assessments', href: `${c}/assessments` });
+        await back(page).click(); await heading(page, 'Assessments');
+        assert.equal(await pressed(page, 'Quizzes'), 'true', 'the tab is restored'); assert.equal(await length(page), before + 1);
+    });
+    for (const delayed of [false, true]) await run(`catalogue scroll, page and search return with Back${delayed ? ' behind a delayed read' : ''}; a new page starts at the top`, { viewport: { width: 1280, height: 700 }, delay: { active: false, test: /^\/api\/courses$/, ms: 900 } }, async (page, { delay: hold }) => {
+        await open(page, '/courses'); const doc = await mark(page), tile = page.locator('main [data-tile-link]', { hasText: title });
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150);
+        const saved = await scrollY(page); assert(saved > 50, `the catalogue scrolled (${saved})`);
+        await tile.click(); await heading(page, title);
+        await settle(page); assert.equal(await scrollY(page), 0, 'a new page starts at the top');
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H1', 'route focus is on the heading');
+        hold.active = delayed;
+        await page.goBack(); await heading(page, 'Course catalogue'); await tile.waitFor(); await page.waitForTimeout(delayed ? 400 : 200);
+        hold.active = false;
+        const restored = await scrollY(page);
+        assert(Math.abs(restored - saved) <= 2, `Back restores the scroll position (${restored} vs ${saved})`);
+        await page.getByRole('button', { name: 'Go to page 2' }).click(); await page.getByText(/Showing 21 of 21/).waitFor();
+        await navLink(page, 'My courses').click(); await heading(page, 'My courses');
+        hold.active = delayed; await page.goBack(); await heading(page, 'Course catalogue'); await page.getByText(/Showing 21 of 21/).waitFor(); hold.active = false;
+        await page.getByRole('searchbox', { name: 'Search courses' }).fill('Intro'); await page.getByRole('button', { name: 'Search', exact: true }).click();
+        await page.getByText('1 course', { exact: true }).waitFor();
+        await tile.click(); await heading(page, title);
+        assert.deepEqual(await backState(page), { label: 'Catalogue', href: '/courses' });
+        await back(page).click(); await heading(page, 'Course catalogue'); await page.getByText('1 course', { exact: true }).waitFor();
+        assert.equal(await page.getByRole('searchbox', { name: 'Search courses' }).inputValue(), 'Intro', 'the submitted search is restored');
+        assert(await sameDocument(page, doc), 'no document load');
+        return { saved, restored };
+    });
+    await run('back links keep modified clicks, keyboard activation and native Back', {}, async (page, { context }) => {
+        await open(page, `${c}/learn`); await page.locator('main').getByRole('link', { name: 'Assessments', exact: true }).click(); await heading(page, 'Assessments');
+        const opened = context.waitForEvent('page', { timeout: 5000 }).catch(() => null);
+        await back(page).click({ modifiers: ['ControlOrMeta'] });
+        const tab = await opened; assert(tab, 'a modified click opens the destination in a new tab');
+        await tab.waitForLoadState(); assert.equal(new URL(tab.url()).pathname, `${c}/learn`); await tab.close();
+        assert.equal(path(page), `${c}/assessments`, 'the current tab did not navigate');
+        await back(page).focus(); await page.keyboard.press('Enter'); await heading(page, title);
+        await page.goForward(); await heading(page, 'Assessments');
+        await page.goBack(); await heading(page, title);
+    });
+    await run('the canvas outline follows the page height in the same frame', {}, async page => {
+        await open(page, '/home');
+        // Observers run in creation order: this one runs after the shell's, so it sees what is painted.
+        await page.evaluate(() => {
+            const main = document.querySelector('main'); window.__outline = [];
+            new ResizeObserver(() => { const all = [...getComputedStyle(main).clipPath.matchAll(/V\s*(\d+(?:\.\d+)?)/g)].map(x => +x[1]); window.__outline.push({ height: main.offsetHeight, bottom: Math.max(...all) }); }).observe(main);
+        });
+        await navLink(page, 'Catalogue').click(); await heading(page, 'Course catalogue'); await page.waitForTimeout(300);
+        await navLink(page, 'Home').click(); await page.waitForTimeout(500);
+        const rows = await page.evaluate(() => window.__outline);
+        assert(rows.length >= 3, 'the page height changed');
+        for (const row of rows) assert.equal(row.bottom, row.height - 32, `outline matches the painted height ${JSON.stringify(row)}`);
+        return rows;
+    });
+    await run('canvas reach rises in place, sinks in place and slides between items', {}, async page => {
+        await open(page, '/profile');
+        await reachSampler(page); await navLink(page, 'Home').click(); const rise = distinct(await reachFrames(page));
+        const shown = rise.filter(f => f.masked && f.height > 0), final = shown.at(-1);
+        assert.equal(final.height, 15); assert(shown.every(f => f.x === final.x), `rises at the target, never from the side ${JSON.stringify(shown.slice(0, 3))}`);
+        assert(shown.filter(f => f.height > 0 && f.height < 15).length >= 3, 'the rise animates');
+        assert(shown.every((f, i) => i === 0 || f.height >= shown[i - 1].height), 'the rise grows monotonically'); assertAttached(rise, 'rise');
+        await reachSampler(page); await navLink(page, 'Catalogue').click(); const slide = distinct(await reachFrames(page));
+        assert(slide.every(f => f.height === 15), 'a slide keeps the full bell'); const xs = slide.map(f => f.x);
+        assert(xs.at(-1) > xs[0] && xs.every((x, i) => i === 0 || x >= xs[i - 1]) && new Set(xs).size >= 4, `slides horizontally ${xs.join(',')}`);
+        await page.locator('main [data-tile-link]', { hasText: title }).click(); await heading(page, title);
+        await reachSampler(page); await page.goBack(); await heading(page, 'Course catalogue'); const same = distinct(await reachFrames(page));
+        assert.equal(same.length, 1, 'the same destination never restarts the reach');
+        await reachSampler(page); await page.getByRole('button', { name: /Account menu/ }).click(); await page.getByRole('menuitem', { name: 'Profile' }).click(); await heading(page, 'Profile');
+        const sink = distinct(await reachFrames(page)), sinking = sink.filter(f => f.masked);
+        assert(sinking.every(f => f.x === sinking[0].x), 'sinks in place'); assert(sinking.every((f, i) => i === 0 || f.height <= sinking[i - 1].height), 'sinks monotonically');
+        assert(sinking.filter(f => f.height > 0 && f.height < 15).length >= 3, 'the sink animates'); assert.equal(sinking.at(-1).height, 0); assertAttached(sink, 'sink');
+        assert.equal(await page.locator('header[data-canvas-reach]').count(), 0);
+        await reachSampler(page); await navLink(page, 'Home').click(); await page.waitForTimeout(60); await navLink(page, 'My courses').click(); const rapid = distinct(await reachFrames(page));
+        const settledX = await page.locator('header[data-sticky-header]').getAttribute('data-reach-x');
+        assert.equal(rapid.at(-1).x, Number(settledX), 'an interrupted rise settles on the latest item'); assertAttached(rapid, 'interrupted');
+        return { rise: rise.length, slide: xs, sink: sinking.length, rapid: rapid.length };
+    });
+    for (const colorScheme of ['light', 'dark']) await run(`a mid-rise frame stays one opening connected to the canvas (${colorScheme})`, { colorScheme }, async page => {
+        await open(page, '/profile'); await page.evaluate(() => {
+            const poll = () => { const h = document.querySelector('header[data-canvas-reach]'), running = h?.getAnimations() ?? [];
+                if (!running.length) { requestAnimationFrame(poll); return; } for (const a of running) { a.pause(); a.currentTime = 90; } window.__paused = running.length; };
+            requestAnimationFrame(poll);
+        });
+        await navLink(page, 'Home').click(); await page.waitForFunction(() => window.__paused > 0); await settle(page);
+        const g = await page.evaluate(() => {
+            const h = document.querySelector('header[data-sticky-header]'), s = getComputedStyle(h), r = h.getBoundingClientRect();
+            return { x: r.left + Number(h.dataset.reachX) + 44, bottom: r.bottom, height: Number.parseFloat((s.maskSize || s.webkitMaskSize).split(',')[1].trim().split(' ')[1]) };
+        });
+        assert(g.height > 3 && g.height < 14, `paused mid-rise (${g.height})`);
+        const png = (await page.screenshot()).toString('base64');
+        const [inside, crestBelow, above, shoulderL, shoulderR] = await page.evaluate(async ({ png, g }) => {
+            const img = new Image(); img.src = `data:image/png;base64,${png}`; await img.decode();
+            const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight; const x = cv.getContext('2d'); x.drawImage(img, 0, 0);
+            const k = img.naturalWidth / innerWidth, at = (px, py) => [...x.getImageData(Math.round(px * k), Math.round(py * k), 1, 1).data].slice(0, 3).join(',');
+            return [at(g.x, g.bottom - 1), at(g.x, g.bottom - (g.height - 1) * 0.6), at(g.x, g.bottom - g.height - 3), at(g.x - 40, g.bottom - 2), at(g.x + 40, g.bottom - 2)];
+        }, { png, g });
+        const canvas = await page.evaluate(() => getComputedStyle(document.querySelector('main')).backgroundColor.match(/\d+/g).slice(0, 3).join(','));
+        const frame = await page.evaluate(() => getComputedStyle(document.querySelector('header[data-sticky-header]')).backgroundColor.match(/\d+/g).slice(0, 3).join(','));
+        const near = (a, b) => a.split(',').every((v, i) => Math.abs(+v - +b.split(',')[i]) <= 12);
+        assert(!near(canvas, frame), `the canvas and the bar are distinguishable (${canvas} / ${frame})`);
+        assert(near(inside, canvas) && near(crestBelow, canvas), `the opening shows the canvas, joined to it (${inside}, ${crestBelow} vs ${canvas})`);
+        assert(near(above, frame), `above the bell is the bar (${above} vs ${frame})`);
+        assert(near(shoulderL, frame) && near(shoulderR, frame), `the shoulders meet the bar edge tangentially, no detached gap (${shoulderL}, ${shoulderR})`);
+        return { g, inside, crestBelow, above };
+    });
+    await run('canvas reach jumps without motion on first paint, resize and breakpoints', {}, async page => {
+        await page.addInitScript(() => {
+            window.__first = [];
+            const tick = () => { const h = document.querySelector('header[data-sticky-header]'); if (h) { const s = getComputedStyle(h); window.__first.push(s.maskSize || s.webkitMaskSize); } if (window.__first.length < 150) requestAnimationFrame(tick); };
+            requestAnimationFrame(tick);
+        });
+        await open(page, '/home');
+        const first = (await page.evaluate(() => window.__first)).filter(size => /,/.test(size));
+        assert(first.length > 0 && first.every(size => /88px 15px$/.test(size)), `first paint shows the settled bell ${first.slice(0, 3).join(' | ')}`);
+        await reachSampler(page); await page.setViewportSize({ width: 1100, height: 900 }); const resized = distinct(await reachFrames(page));
+        assert(new Set(resized.map(f => f.x)).size <= 2 && resized.every(f => f.height === 15), `a re-centre jumps ${JSON.stringify(resized.map(f => [f.x, f.height]))}`);
+        await page.setViewportSize({ width: 800, height: 900 }); await page.waitForTimeout(200);
+        assert.equal(await page.locator('header[data-canvas-reach]').count(), 0, 'no reach below 900 px');
+        await reachSampler(page); await page.setViewportSize({ width: 1280, height: 900 }); const restored = distinct(await reachFrames(page)).filter(f => f.masked);
+        assert(restored.every(f => f.height === 15 || f.height === 0) && restored.at(-1).height === 15, `crossing the breakpoint shows the bell without a rise ${JSON.stringify(restored.map(f => f.height))}`);
+    });
+    await run('canvas reach is instant with reduced motion', { reducedMotion: 'reduce' }, async page => {
+        await open(page, '/profile'); await reachSampler(page); await navLink(page, 'Home').click(); const rise = distinct(await reachFrames(page)).filter(f => f.masked);
+        assert(rise.every(f => f.height === 0 || f.height === 15), `no intermediate frames ${JSON.stringify(rise.map(f => f.height))}`);
+        await reachSampler(page); await navLink(page, 'Catalogue').click(); const slide = distinct(await reachFrames(page));
+        assert(new Set(slide.map(f => f.x)).size <= 2, 'no sliding frames');
+    });
+    await browser.close();
+    return result;
+}
+
 async function runRefinementEngine(playwright, engine, baseUrl) {
     const result = { engine, passed: [], failed: [], measurements: [], pageErrors: [], notExercised: ['Real backend persistence/authorization', 'Screen readers', 'Physical devices'] };
     let browser;

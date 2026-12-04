@@ -7,6 +7,7 @@ import {
 } from '../api/learnerInsightsApi';
 import type { InsightsRequestOptions } from '../api/learnerInsightsApi';
 import type { LearnerAttemptResponse } from '../types/learnerInsightsTypes';
+import { useEntryState } from '../../../../shared/hooks/useNavigationHistory';
 
 /** CT16 owner-read pattern, with render-time identity masking and an operation token.
  * Each effect owns success, error and loading together; cleanup invalidates even a mock ignoring abort.
@@ -64,7 +65,8 @@ const message = (error: unknown) => error ? error instanceof ApiError ? error.me
 export function useCourseLearnersInsights(courseId: string | undefined, pageSize = 20) {
     const auth = useAuth();
     const scope = `${auth.generation}|${auth.isAuthenticated}|${auth.user?.role}|${courseId}`;
-    const [selection, select] = useState({ scope, page: 0 });
+    // Kept with the history entry; the page applies only within the same session, role and course.
+    const [selection, select] = useEntryState('courseLearners.selection', { scope, page: 0 });
     const page = selection.scope === scope ? selection.page : 0;
     const read = useInsightRead(courseId ? `insight-learners|${courseId}|${page}|${pageSize}` : null,
         options => listCourseLearners(courseId!, page, pageSize, options));

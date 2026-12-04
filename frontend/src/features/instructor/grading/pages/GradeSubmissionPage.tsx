@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, TextField, Typography } from '@mui/material';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { Page, useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
 import { FactList, Tile } from '../../../../shared/components/Tile';
@@ -75,7 +76,7 @@ export function ProductionGradeSubmissionPage() {
         courseId={courseId.toLowerCase()} assignmentId={assignmentId.toLowerCase()} submissionId={submissionId.toLowerCase()} state={location.state} />;
 }
 function GradeController({ courseId, assignmentId, submissionId, state }: { courseId: string; assignmentId: string; submissionId: string; state: unknown }) {
-    const auth = useAuth(), navigate = useNavigate();
+    const auth = useAuth(), returnTo = useReturnTo();
     const [context] = useState(() => readReviewedState(state, auth.generation, courseId, assignmentId, submissionId));
     const read = useReviewedSubmission(courseId, assignmentId, submissionId, context?.row ?? null);
     const assignment = useOwnerRead(context?.title && context.title !== 'Assignment' ? null : `grading-title|${courseId}|${assignmentId}`, options => readOwnedAssignment(courseId, assignmentId, options));
@@ -108,7 +109,8 @@ function GradeController({ courseId, assignmentId, submissionId, state }: { cour
     const dirty = !!draft && !!row && (draft.grade !== (row.graded ? String(row.gradePercentage) : '') || draft.feedback !== (row.feedback ?? ''));
     useNavigationGuard(proceed => { if (!dirty && !operation.busy) return false; setLeave(() => proceed); return true; });
     const back = gradingPath(courseId, assignmentId);
-    const goBack = () => { if (dirty || operation.busy) setLeave(() => () => navigate(back)); else navigate(back); };
+    // The submission list is a return: a history step when grading was opened from it, keeping its selection.
+    const goBack = () => { if (dirty || operation.busy) setLeave(() => () => returnTo(back)); else returnTo(back); };
     useEffect(() => {
         if (!dirty && !operation.busy) return;
         const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };

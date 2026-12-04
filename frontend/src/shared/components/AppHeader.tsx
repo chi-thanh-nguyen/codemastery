@@ -267,7 +267,26 @@ const REACH_PATH = canvasReachPath(REACH, REACH_RISE);
  * header, so the bar itself is cut and the surface underneath (the canvas, or content scrolling under the
  * sticky bar) shows through. Nothing is painted to fake the cut-out.
  */
-export const REACH_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${REACH}" height="${REACH_RISE + 1}" viewBox="0 0 ${REACH} ${REACH_RISE + 1}"><path d="${REACH_PATH}"/></svg>`)}")`;
+export const REACH_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${REACH}" height="${REACH_RISE + 1}" viewBox="0 0 ${REACH} ${REACH_RISE + 1}" preserveAspectRatio="none"><path d="${REACH_PATH}"/></svg>`)}")`;
+
+/** Where the reach sits (px from the header's left edge), whether it is raised, and whether the change animates. */
+export interface ReachShape { x: number; open: boolean; animate: boolean }
+
+/**
+ * The next canvas-reach shape (DESIGN.md › Top bar › Canvas reach motion). `selected` is true when the active
+ * destination changed (navigation or history). A different destination slides the raised bell; a newly active one
+ * rises in place, so `rise` asks for a closed bell at the target first and the rise starts from zero height there;
+ * losing the active destination sinks the bell where it is. The first placement, breakpoint and navigation-set
+ * changes and re-measurement (resize, fonts) move without motion. The same destination never restarts it.
+ */
+export function nextReachShape(previous: ReachShape | null, target: number | null, selected: boolean): { shape: ReachShape | null; rise: boolean } {
+    if (target === null) return { shape: previous?.open ? { x: previous.x, open: false, animate: selected } : previous, rise: false };
+    // Back at a sinking (or sunk) bell's own item: it rises again from its current height, in place.
+    if (selected && previous && !previous.open && previous.x === target) return { shape: { x: target, open: true, animate: true }, rise: false };
+    if (selected && !previous?.open) return { shape: { x: target, open: false, animate: false }, rise: true };
+    if (previous?.open && previous.x === target) return { shape: previous, rise: false };
+    return { shape: { x: target, open: true, animate: selected && !!previous?.open }, rise: false };
+}
 
 /** Ink top bar with the "canvas reach" under the active destination (DESIGN.md › Top bar). */
 export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId, onNavSelect, utilities, actions, search, brandHref, onBrandSelect }: AppHeaderProps) {
@@ -279,7 +298,33 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
     const bar = useRef<HTMLDivElement>(null), header = useRef<HTMLElement>(null);
     const scrollPadding = useStickyHeaderScrollPadding();
     const headerRef = useCallback((element: HTMLElement | null) => { header.current = element; return scrollPadding(element); }, [scrollPadding]);
-    const [reach, setReach] = useState<number | null>(null);
+    const [reach, setReach] = useState<ReachShape | null>(null);
+    const reachRef = useRef<ReachShape | null>(null), rising = useRef(false);
+    // What the last placement saw: the active destination, and the navigation set and breakpoint it was measured in.
+    const placedFor = useRef<{ selection: string; layout: string } | null>(null);
+    const placement = { selection: selectedNavId ?? '', layout: `${navItems.map((item) => item.id).join('|')}:${desktop}` };
+    const placementRef = useRef(placement);
+    placementRef.current = placement;
+    const place = useCallback((target: number | null) => {
+        const now = placementRef.current, before = placedFor.current;
+        placedFor.current = now;
+        const selected = !!before && before.layout === now.layout && before.selection !== now.selection;
+        const { shape, rise } = nextReachShape(reachRef.current, target, selected);
+        rising.current = rise;
+        if (shape === reachRef.current) return;
+        reachRef.current = shape; setReach(shape);
+    }, []);
+    // A rise starts from the closed bell at its target: commit that, flush its style so it is the transition's
+    // starting value, then raise it before the frame paints.
+    useLayoutEffect(() => {
+        if (!rising.current || !reach || reach.open) return;
+        rising.current = false;
+        if (header.current) void getComputedStyle(header.current).getPropertyValue('mask-size');
+        const raised = { ...reach, open: true, animate: true };
+        reachRef.current = raised; setReach(raised);
+    }, [reach]);
+    const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+    const reducedMotion = theme.motion?.reducedMotion === 'always' || (theme.motion?.reducedMotion !== 'never' && prefersReducedMotion);
     const [compactBrand, setCompactBrand] = useState(false);
     const [compactNavigation, setCompactNavigation] = useState(false);
     const measure = useCallback(() => {
@@ -325,11 +370,11 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
                 setCompactBrand(required > available + .5);
             }
         }
-        if (!host || !frame || !active || active.offsetParent === null) { setReach(null); return; }
+        if (!host || !frame || !active || active.offsetParent === null) { place(null); return; }
         // Relative to the header element, which carries the mask (the bar is centred inside it).
         const a = active.getBoundingClientRect(), h = frame.getBoundingClientRect();
-        setReach(Math.round(a.left - h.left + a.width / 2 - REACH / 2));
-    }, [wide]);
+        place(Math.round(a.left - h.left + a.width / 2 - REACH / 2));
+    }, [wide, place]);
     useLayoutEffect(() => {
         let disposed = false;
         const update = () => { if (!disposed) measure(); };
@@ -349,20 +394,28 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
         if (header.current) observer.observe(header.current);
         for (const slot of [...host.children, ...host.querySelectorAll('nav ul, [data-wordmark], [data-wordmark-measure]')]) observer.observe(slot);
         return () => { disposed = true; observer.disconnect(); fonts?.removeEventListener?.('loadingdone', update); };
-    }, [measure, selectedNavId, navItems, wide]);
+    }, [measure, selectedNavId, navItems, wide, desktop]);
     const brand = <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />;
     // Canvas reach: the bar's own ink is cut by the bell (mask-composite: exclude), so the shape is a real
     // opening in the header, not a painted patch. Below 900 px there is no reach (the drawer marks the page).
-    const cut = reach !== null ? {
+    // It rises and sinks by height alone: the bell scales vertically (preserveAspectRatio="none") from the bar
+    // edge, keeping its tangential shoulders, and its 1 px overlap below the edge scales with it, so size and
+    // position move together on one timing and the shoulders stay on the edge at every frame.
+    const raised = !!reach?.open;
+    const reachSize = `100% 100%, ${REACH}px ${raised ? REACH_RISE + 1 : 0}px`;
+    const reachPosition = reach ? `0 0, ${reach.x}px calc(100% + ${raised ? 1 : 0}px)` : undefined;
+    const cut = reach ? {
         maskImage: `linear-gradient(#000, #000), ${REACH_MASK}`, WebkitMaskImage: `linear-gradient(#000, #000), ${REACH_MASK}`,
-        maskSize: `100% 100%, ${REACH}px ${REACH_RISE + 1}px`, WebkitMaskSize: `100% 100%, ${REACH}px ${REACH_RISE + 1}px`,
+        maskSize: reachSize, WebkitMaskSize: reachSize,
         maskRepeat: 'no-repeat', WebkitMaskRepeat: 'no-repeat',
-        maskPosition: `0 0, ${reach}px calc(100% + 1px)`, WebkitMaskPosition: `0 0, ${reach}px calc(100% + 1px)`,
+        maskPosition: reachPosition, WebkitMaskPosition: reachPosition,
         WebkitMaskComposite: 'xor', maskComposite: 'exclude',
-        transition: `mask-position ${motion.reach}ms ${motion.easeIn}, -webkit-mask-position ${motion.reach}ms ${motion.easeIn}`,
+        transition: reach.animate && !reducedMotion
+            ? ['mask-size', 'mask-position', '-webkit-mask-size', '-webkit-mask-position'].map((property) => `${property} ${motion.reach}ms ${raised ? motion.easeIn : motion.easeOut}`).join(', ')
+            : 'none',
     } : {};
-    return <Box component="header" ref={headerRef} data-sticky-header data-canvas-reach={reach !== null ? '' : undefined} data-reach-for={reach !== null ? selectedNavId : undefined}
-        data-reach-x={reach ?? undefined}
+    return <Box component="header" ref={headerRef} data-sticky-header data-canvas-reach={raised ? '' : undefined} data-reach-for={raised ? selectedNavId : undefined}
+        data-reach-x={raised ? reach?.x : undefined}
         sx={{ position: 'sticky', top: 0, zIndex: 'appBar', bgcolor: roles.bg.frame, color: 'common.white', [theme.breakpoints.up('md')]: cut }}>
         <Box ref={bar} sx={{ position: 'relative', '--cm-mobile-header': { xs: '1', md: '0' }, display: 'flex', alignItems: 'center', gap: { xs: 1, md: denseNavigation ? 1 : 2 },
             height: { xs: presentationTokens.topBarHeightCompact, sm: presentationTokens.topBarHeight }, px: { xs: 1.5, sm: 2.5, md: denseNavigation ? 1.5 : 3 },

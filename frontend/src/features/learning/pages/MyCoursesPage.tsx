@@ -20,6 +20,7 @@ import { CourseTile, ProgressLine } from '../../../shared/components/Tile';
 import { isPlainClick } from '../../../shared/components/SidebarNav';
 import { isDestinationLive } from '../../../routes/routePaths';
 import { control } from '../../../app/theme/theme';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 
 const failure = (error: unknown) => error instanceof ApiError ? error.message : 'The request could not be completed. Please try again.';
 
@@ -152,7 +153,7 @@ export function MyCoursesPage() {
     const filter = membershipFilterFromQuery(params.get('status'));
     // The page index belongs to the current filter: any filter change (control, URL or history) starts at
     // page 0. The reset happens during render, so no request is ever made for the previous filter's page.
-    const [paging, setPaging] = useState<{ filter: MembershipFilter; page: number }>({ filter, page: 0 });
+    const [paging, setPaging] = useEntryState<{ filter: MembershipFilter; page: number }>('myCourses.paging', { filter, page: 0 });
     if (paging.filter !== filter) setPaging({ filter, page: 0 });
     const page = paging.filter === filter ? paging.page : 0;
     const setPage = (next: number) => setPaging({ filter, page: next });

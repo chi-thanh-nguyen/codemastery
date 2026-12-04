@@ -771,7 +771,8 @@ codemastery/
 │           │   └── presentation.test.tsx
 │           ├── hooks/
 │           │   ├── useDebounce.ts
-│           │   └── useDebounce.test.tsx
+│           │   ├── useDebounce.test.tsx
+│           │   └── useNavigationHistory.tsx
 │           ├── api/
 │           │   └── httpClient.ts
 │           ├── types/
@@ -1983,3 +1984,15 @@ and `test_manage.py` owns focused profile and failure regressions. The original
 `expanded-v1/provision.py` remains a compatibility entrypoint. All baseline seeds,
 materials, expanded content definitions, SQL loader and scenario verifier stay at
 their approved paths; no production or evaluation artifact is reorganized.
+
+
+## PR #345 navigation addition — 5 December 2026
+
+The Leader's explicit PR #345 instruction of 5 December 2026 authorizes the files
+genuinely needed for system-wide navigation consistency. One file is added, in the
+existing shared hooks directory: `frontend/src/shared/hooks/useNavigationHistory.tsx`,
+the single in-memory owner of history-entry origins, presentation state and scroll
+restoration ([CT16-NAVIGATION r1](decisions/frontend.md#pr-345-navigation--ct16-navigation-2026-12-05-r1)).
+Its tests extend the existing `routes/index.test.tsx`, `presentation.test.tsx` and
+`presentation.browser.cjs`. No directory, dependency, module or immutable reference
+changes.

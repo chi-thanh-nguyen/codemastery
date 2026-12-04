@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import type { Crumb } from '../../../shared/components/PageHeader';
 import { ViewRail } from '../../../shared/components/ViewRail';
 import { GuidanceStack } from '../../../shared/components/GuidanceStack';
@@ -95,7 +96,8 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
 export function LiveCourseLearningPage({ courseId, readers, renderPlacement, activity }: { courseId: string; readers: LearningReaders; activity?: ReactNode; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
     const navigate = useNavigate();
     const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
-    const [view, setView] = useState<'path' | 'outline'>('path');
+    // Path or Outline belongs to this history entry, so Back restores the reader's choice.
+    const [view, setView] = useEntryState<'path' | 'outline'>('workspace.view', 'path');
     const { course, progress, resume, loading, errorStatus, errorMessage, refresh, projection, projectionError, refreshProjection, projectionLoading, practice, practiceError, practiceLoading, refreshPractice } = useCourseLearning(courseId, readers);
 
     if (loading) {
@@ -153,7 +155,7 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement, act
             <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined">Assessments</Button>
         </Box>}
         mapHref={mapLive ? mapHref : undefined}
-        back={{ label: 'My courses', href: '/my-courses' }}
+        back={{ label: 'My courses', href: '/my-courses', contextual: true }}
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
         projectionFeedback={projectionLoading || projectionError || practiceLoading || practiceError ? <LearningAdviceFeedback loading={projectionLoading} error={projectionError} retry={refreshProjection}
             practiceLoading={practiceLoading} practiceError={practiceError} retryPractice={refreshPractice}/> : undefined}

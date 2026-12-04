@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { Page } from '../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import type { Crumb } from '../../../shared/components/PageHeader';
@@ -83,7 +83,7 @@ export function LiveAssignmentDetailPage() {
     return <AssignmentSessionPage key={`${auth.generation}|${courseId}|${assignmentId}`} courseId={courseId} assignmentId={assignmentId} />;
 }
 function AssignmentSessionPage({ courseId, assignmentId }: { courseId?: string; assignmentId?: string }) {
-    const auth = useAuth(), navigate = useNavigate();
+    const auth = useAuth();
     const state = useAssignment(courseId, assignmentId), assignment = state.assignment;
     const [pending, setPending] = useState<{ file: File; submittedAt: string; originalFilename: string } | null>(null);
     const [selectionError, setSelectionError] = useState(''), [now, setNow] = useState(Date.now);
@@ -98,7 +98,7 @@ function AssignmentSessionPage({ courseId, assignmentId }: { courseId?: string; 
     }, [assignment?.deadlineAt, assignment?.open]);
     useEffect(() => { if (!state.canSubmit || pending && (pending.submittedAt !== assignment?.submission?.submittedAt || pending.originalFilename !== assignment?.submission?.originalFilename)) setPending(null); }, [state.canSubmit, assignment?.submission?.submittedAt, assignment?.submission?.originalFilename]);
     const backPath = `/courses/${encodeURIComponent(courseId ?? '')}/assessments`;
-    const back = { label: 'Assessments', href: backPath, onClick: () => navigate(backPath) };
+    const back = { label: 'Assessments', href: backPath, contextual: true };
     const heading = <PageHeader title="Assignment" back={back} />;
     if (state.loading && !assignment) return <Page><LoadingView message="Loading assignment details…" /></Page>;
     if (state.error?.status === 403) return <Page>{heading}<SystemStateView icon="lock" title="Rejoin the course to see this assignment." message="Your submission and grade are kept."

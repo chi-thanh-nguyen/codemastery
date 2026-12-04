@@ -3,6 +3,7 @@ import { Alert, Box, Button, Skeleton, TextField } from '@mui/material';
 import { Link, useNavigate } from 'react-router';
 import { Page, useNavigationGuard } from '../../../../layouts/DashboardLayout';
 import { PageHeader } from '../../../../shared/components/PageHeader';
+import { useEntryState, useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { GuidanceStack } from '../../../../shared/components/GuidanceStack';
 import type { GuidanceEntryData } from '../../../../shared/components/GuidanceStack';
 import { CourseTile, Tile } from '../../../../shared/components/Tile';
@@ -22,7 +23,7 @@ export const courseEditorPath = (courseId: string) => `/teach/courses/${encodeUR
 /** S17 Teaching home (production): owned courses with publication pills, create action and pagination. */
 export function TeachingHomePage({ attention }: { attention?: import('react').ReactNode } = {}) {
     const navigate = useNavigate();
-    const [page, setPage] = useState(0);
+    const [page, setPage] = useEntryState('teaching.coursePage', 0);
     const courses = useOwnedCourses(page);
     const status = failureStatus(courses.error);
 
@@ -92,9 +93,10 @@ export function CreateCoursePage() {
         return () => window.removeEventListener('beforeunload', warn);
     }, [dirty]);
 
+    const returnTo = useReturnTo();
     const goBack = () => {
-        if (dirtyRef.current) setLeaveTarget({ go: () => navigate('/teach') });
-        else navigate('/teach');
+        if (dirtyRef.current) setLeaveTarget({ go: () => returnTo('/teach') });
+        else returnTo('/teach');
     };
 
     async function submit() {

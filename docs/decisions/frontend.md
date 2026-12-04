@@ -638,6 +638,50 @@ acceptance, protected integration or deployment authorization.
 No public REST, persistence, security policy, dependency or route change is
 selected by this slice.
 
+### PR #345 navigation — CT16-NAVIGATION-2026-12-05-r1
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #345 instruction of
+5 December 2026 authorizes this CT16.shell refinement;
+[DESIGN r16](../../DESIGN.md#design-decisions-of-r16-5-december-2026) (D16-1–D16-5)
+and [Navigation semantics](../../DESIGN.md#navigation-semantics) own the behavior.
+Author verification does not establish independent acceptance, protected
+integration or deployment authorization.
+
+- **One owner, memory only.** `shared/hooks/useNavigationHistory.tsx` records, for
+  each history entry of the current document, its in-app origin entry, presentation
+  state and scroll position. `AppRouter` provides it keyed by the Auth generation
+  and user, so a session change clears it. Nothing is written to the URL, history
+  state or storage; a reload starts empty. The declarative `BrowserRouter`
+  (CT16.shell) is kept: no data router, blocker or new dependency.
+- **Returns.** `PageHeader` back links and breadcrumbs, and workflow returns
+  (`useReturnTo`) after their unsaved-edit confirmation, navigate in the
+  application. They take `navigate(-n)` only to a recorded origin entry that still
+  exists (a replaced entry is dropped) and otherwise push the canonical path as an
+  upward step that records no origin. Contextual targets come from the route
+  registry (`returnPlace`): live for the role, same `courseId`, outside the current
+  page's lineage and never an attempt, form or editor. Labels come from that
+  registry, not from history data; only same-origin application paths qualify.
+  Authored Markdown links to application paths (`MarkdownRenderer`) navigate in
+  the application on a plain primary click; `CircleAction` and every such link keep
+  native modified, middle and new-tab clicks.
+- **Restoration.** `useEntryState` keeps plain presentation values per entry; pages
+  read their server data again. While the provider is mounted,
+  `history.scrollRestoration` is `manual`: a pushed page scrolls to the top, and
+  Back/Forward re-apply the saved position while the page renders, until it
+  settles, the reader scrolls or presses a key, or a bounded time passes. Route
+  focus keeps its intent rules and focuses the heading with `preventScroll`
+  (the `#discussion` fragment still scrolls to its target).
+- **Shell rendering.** The canvas outline is written to the element in its
+  ResizeObserver callback (before paint) instead of through React state. The
+  canvas reach is a small state machine (`nextReachShape`): slide, in-place rise
+  (closed at the target, style flushed, then raised) and in-place sink by mask
+  height with a proportional edge overlap; jumps for first placement, layout,
+  breakpoint and navigation-set changes; no transition with reduced motion.
+
+Timed Quiz and Diagnostic identity, answer durability, cancellation, session
+generations and unsaved-editor guards are unchanged. No public REST,
+persistence, security policy, dependency or route path is added.
+
 <a id="ct16-delegated-technical-approval--24-october-2026"></a>
 
 ## CT16 transport, shell and dependency approval

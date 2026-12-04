@@ -103,7 +103,11 @@ export function CircleAction({ label, icon, onClick, href, variant = 'fill', dis
             : { color: roles.text.strongSecondary, '&:hover': { bgcolor: roles.bg.fill } };
     return <Tooltip title={label}>
         <span style={{ display: 'inline-flex' }}>
-            <IconButton aria-label={label} onClick={(event: MouseEvent) => { if (href && onClick) event.preventDefault(); onClick?.(); }} disabled={disabled}
+            <IconButton aria-label={label} onClick={(event: MouseEvent) => {
+                // A real destination keeps native modified clicks (a new tab or window).
+                if (href && !isPlainClick(event)) return;
+                if (href && onClick) event.preventDefault(); onClick?.();
+            }} disabled={disabled}
                 {...(href ? { component: 'a', href } : {})} {...aria}
                 sx={{ width: s, height: s, flexShrink: 0, ...palette, '&.Mui-disabled': { bgcolor: variant === 'plain' ? 'transparent' : variant === 'fill' ? roles.bg.surface : roles.bg.fill, color: variant === 'plain' ? roles.line.hairline : roles.text.disabled }, '& svg': { fontSize: 20 } }}>
                 <PresentationIcon name={icon} />

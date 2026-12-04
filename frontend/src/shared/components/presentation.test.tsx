@@ -14,7 +14,7 @@ import { SidebarNav, isPlainClick } from './SidebarNav';
 import { LoadingView, EmptyView, ErrorView } from './StatusViews';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageHeader } from './PageHeader';
-import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, ThemeControl, useStickyHeaderScrollPadding } from './AppHeader';
+import { AccountMenu, AppHeader, HeaderIconButton, Monogram, REACH_MASK, canvasReachPath, nextReachShape, ThemeControl, useStickyHeaderScrollPadding } from './AppHeader';
 import { BrandLogo, BrandWordmark } from './BrandLogo';
 import { CodeBlock } from './CodeBlock';
 import { AuthLayout } from '../../layouts/AuthLayout';
@@ -441,6 +441,28 @@ describe('Lit Path design-system primitives', () => {
         const svg = decodeURIComponent(REACH_MASK.match(/^url\("data:image\/svg\+xml,(.+)"\)$/)![1]);
         expect(svg).toContain('viewBox="0 0 88 15"'); expect(svg).toContain(`d="${canvasReachPath(88, 14)}"`);
         expect(svg).not.toMatch(/fill="#|fill="white|fill="rgb/);
+        // Rising and sinking scale the bell vertically only, so its shoulders stay tangential at every height.
+        expect(svg).toContain('preserveAspectRatio="none"');
+    });
+    it('moves the reach by its own rules: rise and sink in place, slide between items, jump on layout', () => {
+        const open = { x: 100, open: true, animate: false };
+        // First placement and re-measurement (resize, fonts, breakpoint) jump without motion.
+        expect(nextReachShape(null, 100, false)).toEqual({ shape: open, rise: false });
+        expect(nextReachShape(open, 140, false)).toEqual({ shape: { x: 140, open: true, animate: false }, rise: false });
+        expect(nextReachShape(open, null, false)).toEqual({ shape: { x: 100, open: false, animate: false }, rise: false });
+        // The same item never restarts: the previous shape object is kept.
+        expect(nextReachShape(open, 100, true).shape).toBe(open);
+        // A different item slides the raised bell.
+        expect(nextReachShape(open, 300, true)).toEqual({ shape: { x: 300, open: true, animate: true }, rise: false });
+        // Losing the active item sinks it where it is.
+        expect(nextReachShape(open, null, true)).toEqual({ shape: { x: 100, open: false, animate: true }, rise: false });
+        const sunk = { x: 100, open: false, animate: true };
+        expect(nextReachShape(sunk, null, true).shape).toBe(sunk);
+        // A newly active item rises at its own position: closed there first, never slid in from elsewhere.
+        expect(nextReachShape(null, 300, true)).toEqual({ shape: { x: 300, open: false, animate: false }, rise: true });
+        expect(nextReachShape(sunk, 300, true)).toEqual({ shape: { x: 300, open: false, animate: false }, rise: true });
+        // Returning to a sinking bell's item reverses it in place.
+        expect(nextReachShape(sunk, 100, true)).toEqual({ shape: { x: 100, open: true, animate: true }, rise: false });
     });
     it('outlines the canvas so it reaches under the bar and its visible corners start at the bar edge', () => {
         const d = canvasOutlinePath(1264, 900, 14, 32, 32);
@@ -449,6 +471,21 @@ describe('Lit Path design-system primitives', () => {
         expect(d).toContain('V868 A32 32 0 0 1 1232 900 H32 A32 32 0 0 1 0 868 V46 A32 32 0 0 1 32 14 Z');
         // Phones: 24 px top corners, square bottom.
         expect(canvasOutlinePath(390, 600, 14, 24, 0)).toBe('M24 0 H366 V14 A24 24 0 0 1 390 38 V600 L390 600 H0 L0 600 V38 A24 24 0 0 1 24 14 Z');
+    });
+    it('writes the canvas outline inside the observer callback, so a taller page never paints the old clip', async () => {
+        const observers: { target?: Element; notify: ResizeObserverCallback }[] = [];
+        vi.stubGlobal('ResizeObserver', class { record: typeof observers[number]; constructor(notify: ResizeObserverCallback) { this.record = { notify }; observers.push(this.record); }
+            observe(target: Element) { this.record.target ??= target; } disconnect() {} });
+        try {
+            await render(<DashboardLayout navItems={[{ id: 'a', label: 'Alpha' }]} selectedNavId="a" onNavSelect={vi.fn()}><h1>Fixture</h1></DashboardLayout>);
+            const main = host.querySelector<HTMLElement>('main')!, outline = observers.find((o) => o.target === main)!;
+            expect(main.style.clipPath).toMatch(/^path\('M/);
+            Object.defineProperty(main, 'offsetWidth', { configurable: true, value: 1264 });
+            Object.defineProperty(main, 'offsetHeight', { configurable: true, value: 2536 });
+            // No React render runs between the callback and the assertion: the element is updated synchronously.
+            outline.notify([], {} as ResizeObserver);
+            expect(main.style.clipPath).toBe(`path("${canvasOutlinePath(1264, 2536, 14, 24, 0)}")`.replace(/"/g, "'"));
+        } finally { vi.unstubAllGlobals(); }
     });
     it('keeps one UI face, a dedicated code face and a wordmark face in the theme', async () => {
         expect(fontStack.split(',')[0]).toBe('"Google Sans Flex"'); expect(codeFontStack.split(',')[0]).toBe('"JetBrains Mono"');

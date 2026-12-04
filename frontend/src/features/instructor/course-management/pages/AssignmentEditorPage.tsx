@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Alert, Box, Button, ListSubheader, MenuItem, TextField, Typography } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useNavigationGuard, useStickyBarFocusClearance } from '../../../../layouts/DashboardLayout';
+import { useReturnTo } from '../../../../shared/hooks/useNavigationHistory';
 import { Tile } from '../../../../shared/components/Tile';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { StatusPill } from '../../../../shared/components/StatusPill';
@@ -166,7 +167,7 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
     const editor = useAssignmentEditor(courseId);
     const saveBar = useStickyBarFocusClearance();
     const creating = assignmentId === 'new';
-    const listPath = assessmentsPath(courseId, 'assignments');
+    const listPath = assessmentsPath(courseId, 'assignments'), returnTo = useReturnTo();
     const timeZone = useMemo(localTimeZone, []);
 
     const [assignment, setAssignment] = useState<B5OwnedAssignment | null>(null);
@@ -273,12 +274,14 @@ export function AssignmentEditor({ courseId, assignmentId, courseContext }: Assi
         return () => window.removeEventListener('beforeunload', warn);
     }, [dirty]);
 
+    // The list is a return: a history step when the editor was opened from it (S19 "Back to assignments").
+    const move = (to: string) => (to === listPath ? returnTo(to) : navigate(to));
     const go = (to: string) => {
         if (dirtyRef.current) {
-            setLeaveTo({ go: () => navigate(to) });
+            setLeaveTo({ go: () => move(to) });
             setConfirm('leave');
         } else {
-            navigate(to);
+            move(to);
         }
     };
     // Shell navigation (Teaching, Catalogue, the home link, Profile) asks through the same confirmation (S19).

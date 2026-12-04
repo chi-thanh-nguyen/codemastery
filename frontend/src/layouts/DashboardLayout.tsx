@@ -90,13 +90,14 @@ export function DashboardLayout({ navItems, selectedNavId, onNavSelect, headerUt
     const theme = useTheme();
     const desktop = useMediaQuery(theme.breakpoints.up('md')), inset = useMediaQuery(theme.breakpoints.up('sm'));
     const canvas = useRef<HTMLElement>(null);
-    const [outline, setOutline] = useState<string | undefined>();
-    // The canvas reaches up under the bar; its own outline (clip-path) shapes the visible corners.
+    // The canvas reaches up under the bar; its own outline (clip-path) shapes the visible corners. The outline is
+    // written to the element in the observer callback, which runs after layout and before paint, so a page whose
+    // height changes never paints a frame clipped to the previous height (a state update renders a frame later).
     useLayoutEffect(() => {
         const element = canvas.current;
         if (!element) return;
         const top = inset ? radius.xl : radius.lg, bottom = inset ? radius.xl : 0;
-        const update = () => setOutline(`path('${canvasOutlinePath(element.offsetWidth, element.offsetHeight, RISE, top, bottom)}')`);
+        const update = () => { element.style.clipPath = `path('${canvasOutlinePath(element.offsetWidth, element.offsetHeight, RISE, top, bottom)}')`; };
         update();
         if (typeof ResizeObserver === 'undefined') return;
         const observer = new ResizeObserver(update); observer.observe(element);
@@ -124,7 +125,7 @@ export function DashboardLayout({ navItems, selectedNavId, onNavSelect, headerUt
         <Box component="main" id="main-content" tabIndex={-1} ref={canvas} sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', bgcolor: roles.bg.canvas,
             mx: { xs: 0, sm: `${presentationTokens.canvasInset}px` }, mb: { xs: 0, sm: `${presentationTokens.canvasInset}px` },
             // Starts RISE px under the sticky bar (padding keeps content where it was); the bar's reach opening shows it.
-            mt: `-${RISE}px`, pt: `${RISE}px`, clipPath: outline,
+            mt: `-${RISE}px`, pt: `${RISE}px`,
             borderRadius: { xs: `${radius.lg}px ${radius.lg}px 0 0`, sm: `${radius.xl}px` }, overflow: 'clip', width: { xs: '100%', sm: `calc(100% - ${presentationTokens.canvasInset * 2}px)` },
             maxWidth: { xl: 1600 - presentationTokens.canvasInset * 2 }, alignSelf: 'center', boxSizing: 'border-box' }}>
             {banner}

@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useEntryState } from '../../../shared/hooks/useNavigationHistory';
 import { getPublishedCourses } from '../api/catalogueApi';
 import type { CourseSummary } from '../types/catalogueTypes';
 import { ApiError } from '../../../shared/types/apiTypes';
 
 export function useCourseCatalogue(initialPage = 0, initialSize = 20) {
     const [courses, setCourses] = useState<CourseSummary[]>([]);
-    const [page, setPage] = useState(initialPage);
-    const [filters, setFilters] = useState<{ q: string; prerequisites: 'any' | 'none' | 'described' }>({ q: '', prerequisites: 'any' });
+    // The applied filters and page belong to this history entry: Back restores them and the list is read again.
+    const [page, setPage] = useEntryState('catalogue.page', initialPage);
+    const [filters, setFilters] = useEntryState<{ q: string; prerequisites: 'any' | 'none' | 'described' }>('catalogue.filters', { q: '', prerequisites: 'any' });
     const [size] = useState(initialSize);
     const [totalPages, setTotalPages] = useState(0);
     const [totalElements, setTotalElements] = useState(0);
