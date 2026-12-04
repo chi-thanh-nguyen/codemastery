@@ -663,7 +663,8 @@ test('FE09 closure canonical recovery admission and responsive targets',{tag:'@c
     const refused403=page.waitForResponse(r=>canonicalPaths.includes(new URL(r.url()).pathname)&&r.status()===403);await retry.click();await refused403;
     await expect(page.getByRole('heading',{name:'Rejoin the course to continue.'})).toBeVisible();await expect(content).toHaveCount(0);await expect(page.getByRole('button',{name:'Mark as complete',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Report lesson',exact:true})).toHaveCount(0);expect(writes.length).toBe(before);
-    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();await page.getByRole('link',{name:'Go to course',exact:true}).click();
+    await page.getByRole('link',{name:'View course details',exact:true}).click();await page.getByRole('button',{name:'Re-enroll',exact:true}).click();
+    const openCourse=page.getByRole('link',{name:'Open course',exact:true});await expect(openCourse).toHaveAttribute('href',`${learn}/learn`);await openCourse.click();
     for(const width of [360,1280,360]){await page.setViewportSize({width,height:900});await expectLearningTarget(page.getByRole('link',{name:'Resume',exact:true}),true);await expectLearningTarget(page.locator('main header a').first());}
     await page.goto(new URL(`${learn}/lessons/${lesson.id}`,target.base).href);await expect(content).toBeVisible();await expect(retry).toBeVisible();const restored=writes.length;
     expect((await request.put(url(`${base}/publication`),{headers:teacher,data:{publicationStatus:'hidden'}})).status()).toBe(200);
@@ -948,7 +949,9 @@ async function enrollAdaptiveLearner(page: Page, request: APIRequestContext, fx:
     await page.goto(`/courses/${fx.courseId}`);
     await page.getByRole('button', { name: 'Enroll in course', exact: true }).click();
     await expect(page.getByText('Membership: Active', { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Go to course', exact: true }).click();
+    const openCourse = page.getByRole('link', { name: 'Open course', exact: true });
+    await expect(openCourse).toHaveAttribute('href', `/courses/${fx.courseId}/learn`);
+    await openCourse.click();
     await expect(page).toHaveURL(`${target.base}/courses/${fx.courseId}/learn`);
     await expect(page.getByRole('heading', { name: 'Take a short placement diagnostic', exact: true })).toBeVisible();
     return { ...auth, account };
@@ -1632,3 +1635,195 @@ test('FE19 owner learner insights, shared map and submitted result sheet', { tag
     await info.attach('fe19-text-contrast-and-semantics', { body: JSON.stringify(accessibility), contentType: 'application/json' });
     await info.attach('fe19-real-owner-evidence', { body: JSON.stringify({ courseId, learnerId, authoritative, history, reads }), contentType: 'application/json' });
 });
+
+/** PR #340: producer-backed destinations and course-specific navigation, using only owned disposable resources. */
+test('PR340 course Learners context and authoritative notification destinations', { tag: '@catalogue-writer' }, async ({ page, request, catalogue, browser }, info) => {
+    test.skip(!target.fixture, 'Requires this run’s lifecycle-owned disposable stack.');
+    test.setTimeout(210_000);
+    const api = (path: string) => new URL(`/api${path}`, target.api).href;
+    const session = async (account: { email: string; password: string }) => {
+        const context = await playwrightRequest.newContext();
+        try {
+            const response = await context.post(api('/auth/login'), { data: { email: account.email, password: account.password } });
+            expect(response.status()).toBe(200); const body = await response.json();
+            return { headers: { Authorization: `Bearer ${body.accessToken}` }, id: body.user.id as string };
+        } finally { await context.dispose(); }
+    };
+    const teacher = await session(target.instructor!), accounts = [newAccount('PR340-A'), newAccount('PR340-B')];
+    for (const account of accounts) await registerThroughApi(request, account);
+    const learners = await Promise.all(accounts.map(session));
+    const courses: { id: string; title: string; lessons: string[] }[] = [];
+    const read = async (path: string, headers: typeof teacher.headers) => {
+        const response = await request.get(api(path), { headers }); expect(response.status()).toBe(200); return response.json();
+    };
+    const create = async (path: string, data: unknown, headers = teacher.headers) => {
+        const response = await request.post(api(path), { headers, data }); expect(response.status()).toBe(201); return response.json();
+    };
+    const publication = async (path: string, published: boolean) => {
+        expect((await request.put(api(path), { headers: teacher.headers, data: { publicationStatus: published ? 'published' : 'hidden' } })).status()).toBe(200);
+    };
+    for (let index = 0; index < 2; index++) {
+        const course = await create('/instructor/courses', { title: `PR340-${index} ${randomUUID()}`, description: 'Disposable scoped navigation.', prerequisiteDescription: null });
+        catalogue.track(course.id, teacher.headers);
+        const owner = `/instructor/courses/${course.id}`;
+        const chapter = await create(`${owner}/chapters`, { title: 'Chapter' });
+        const lessons: string[] = [];
+        for (let n = 0; n < 2; n++) lessons.push((await create(`${owner}/chapters/${chapter.id}/lessons`, { title: 'Identical lesson title', contentMarkdown: '# Resource identified by UUID' })).id);
+        await publication(`${owner}/publication`, true);
+        expect((await request.put(api(`/courses/${course.id}/membership`), { headers: learners[index].headers })).status()).toBe(200);
+        for (const lessonId of lessons) await publication(`${owner}/lessons/${lessonId}/publication`, true);
+        courses.push({ id: course.id, title: course.title, lessons });
+    }
+    await catalogue.recordPopulation();
+    const [course] = courses, own = learners[0].headers, base = `/courses/${course.id}`;
+    const skill = await create(`${base}/skills`, { name: 'Notification skill', description: null });
+    const question = await create(`${base}/questions`, { skillId: skill.id, prompt: 'Specific quiz', kind: 'single_choice', difficulty: 'easy', options: ['A', 'B'], correctOptions: [true, false] });
+    const quiz = await create(`${base}/quizzes`, { title: 'Identical quiz title', kind: 'test', timeLimitSeconds: 600, questionIds: [question.id] });
+    await publication(`${base}/quizzes/${quiz.id}/publication`, true);
+    const activityBefore = await read('/me/notifications/activity?size=100&page=0', own);
+    expect(activityBefore.content).toContainEqual(expect.objectContaining({ type: 'CONTENT', destination: { kind: 'QUIZ', courseId: course.id, resourceId: quiz.id } }));
+    const assignment = await create(`${base}/assignments`, { title: 'Activity assignment', instructions: 'Submit the PDF.', deadlineAt: new Date(Date.now() + 86400000).toISOString(), lessonId: course.lessons[0] });
+    await publication(`${base}/owned-assignments/${assignment.id}/publication`, true);
+    const publishedActivity = await read('/me/notifications/activity?size=100&page=0', own);
+    expect(publishedActivity.content).toContainEqual(expect.objectContaining({ type: 'CONTENT', destination: { kind: 'ASSIGNMENT', courseId: course.id, resourceId: assignment.id } }));
+    await publication(`${base}/owned-assignments/${assignment.id}/publication`, true);
+    expect((await read('/me/notifications/activity?size=100&page=0', own)).totalElements).toBe(publishedActivity.totalElements);
+    expect((await request.put(api(`${base}/assignments/${assignment.id}/submission`), { headers: own, multipart: { file: { name: 'activity.pdf', mimeType: 'application/pdf', buffer: completionPdf() } } })).status()).toBe(201);
+    const pending = await read('/me/teaching/grading?size=100&page=0', teacher.headers);
+    expect(pending.content).toContainEqual({ courseId: course.id, courseTitle: course.title, count: 1 });
+    expect((await read('/me/notifications/activity?size=100&page=0', teacher.headers)).content).toContainEqual(expect.objectContaining({ type: 'GRADING', destination: { kind: 'GRADING', courseId: course.id, resourceId: assignment.id } }));
+    for (const path of ['/me/teaching/grading', '/me/teaching/questions', '/me/teaching/readiness']) {
+        expect((await request.get(api(path), { headers: own })).status()).toBe(403);
+        expect((await request.get(api(path + '?page=-1'), { headers: teacher.headers })).status()).toBe(400);
+    }
+    const outstanding = await create(`${base}/assignments`, { title: 'Existing upcoming deadline', instructions: 'Not submitted yet.', deadlineAt: new Date(Date.now()+86400000).toISOString(), lessonId: course.lessons[0] });
+    await publication(`${base}/owned-assignments/${outstanding.id}/publication`, true);
+    const attempt = await create(`${base}/quizzes/${quiz.id}/attempts`, undefined, own);
+    const submitted = await request.post(api(`${base}/quizzes/${quiz.id}/attempts/${attempt.attemptId}/submission`), { headers: own, data: { answers: [{ questionId: question.id, selectedOptions: [true, false] }] } });
+    expect(submitted.status()).toBe(200);
+    const discussionPath = `/lessons/${course.lessons[0]}/discussion`;
+    const asked = await create(discussionPath, { content: 'Learner question', parentPostId: null }, own);
+    expect((await read('/me/teaching/questions?size=100&page=0', teacher.headers)).content).toContainEqual({ courseId: course.id, courseTitle: course.title, count: 1 });
+    await create(discussionPath, { content: 'Instructor reply', parentPostId: asked.id });
+    expect((await read('/me/teaching/questions?size=100&page=0', teacher.headers)).content.some((row: { courseId: string }) => row.courseId === course.id)).toBe(false);
+    const teacherQuestion = await create(discussionPath, { content: 'Instructor question', parentPostId: null });
+    await create(discussionPath, { content: 'Learner reply', parentPostId: teacherQuestion.id }, own);
+    const notifications = async (headers = own) => (await read('/me/notifications?size=100&page=0&unreadOnly=false', headers)).content as { id: string; message: string; read: boolean; destination?: { kind: string; courseId: string; resourceId: string | null; quizId?: string } }[];
+    const rows = await notifications();
+    const contentRows = rows.filter(n => n.destination?.kind === 'LESSON');
+    expect(contentRows).toHaveLength(2); expect(new Set(contentRows.map(n => n.message)).size).toBe(1);
+    expect(new Set(contentRows.map(n => n.destination!.resourceId))).toEqual(new Set(course.lessons));
+    const result = rows.find(n => n.destination?.kind === 'QUIZ_RESULT')!;
+    expect(result.destination).toEqual({ kind: 'QUIZ_RESULT', courseId: course.id, resourceId: attempt.attemptId, quizId: quiz.id });
+    const reply = rows.find(n => n.destination?.kind === 'DISCUSSION')!;
+    expect(reply.destination).toEqual({ kind: 'DISCUSSION', courseId: course.id, resourceId: course.lessons[0] });
+    expect((await notifications(learners[1].headers)).some(n => n.destination?.courseId === course.id)).toBe(false);
+    expect((await request.put(api(`/me/notifications/${result.id}/read`), { headers: learners[1].headers })).status()).toBe(404);
+    expect([403, 404]).toContain((await request.get(api(`${base}/quizzes/${quiz.id}/attempts/${attempt.attemptId}/result`), { headers: learners[1].headers })).status());
+    // Actual course tab and shared frame, both owned populations, direct entry, reload, detail and Back.
+    await signIn(page, target.instructor!, 'teach');
+    for (let index = 0; index < courses.length; index++) {
+        const current = courses[index], scoped = `/teach/courses/${current.id}/learners`;
+        await page.goto(`/teach/courses/${current.id}`);
+        await page.getByRole('group', { name: 'Course editor sections', exact: true }).getByRole('button', { name: 'Learners', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+        await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: `Open ${accounts[1 - index].displayName}`, exact: true })).toHaveCount(0);
+        await page.reload(); await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
+        await page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`${scoped}/${learners[index].id}$`));
+        await page.locator('main').getByRole('link', { name: 'Learners', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+        await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}/${learners[index].id}$`));
+    }
+    await page.goto('/teach');
+    await expect(page.getByRole('region', { name: 'Ungraded submissions', exact: true }).locator('[data-card]').filter({ hasText: course.title }).getByText('1 waiting', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`)).toHaveAttribute('href', `/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}`);
+    await page.getByRole('region', { name: 'Task updates', exact: true }).locator(`a[href="/teach/grading?courseId=${course.id}&assignmentId=${assignment.id}"]`).click();
+    await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toHaveText(course.title);
+    await expect(page.getByText('activity.pdf', { exact: true })).toBeVisible();
+    await page.goto('/teach/learners'); await expect(page.getByRole('combobox', { name: 'Course', exact: true })).toBeVisible();
+    const teacherReply = (await notifications(teacher.headers)).find(n => n.destination?.kind === 'DISCUSSION' && n.destination.courseId === course.id)!;
+    expect(teacherReply).toBeTruthy();
+    await page.goto('/notifications');
+    await page.locator(`main a[href="/teach/courses/${course.id}/qa?lessonId=${course.lessons[0]}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/teach/courses/${course.id}/qa\\?lessonId=${course.lessons[0]}$`));
+    await expect(page.getByRole('combobox', { name: 'Lesson', exact: true })).toHaveText('Identical lesson title');
+    await signOut(page, target.instructor!);
+    await signIn(page, accounts[0]);
+    const beforeSingleRead = (await read('/me/notifications/unread-count', own)).unreadCount;
+    await page.goto('/notifications');
+    const resultRow = page.locator('li').filter({ has: page.getByRole('link', { name: result.message, exact: true }) });
+    await resultRow.getByRole('button', { name: 'Mark as read', exact: true }).click();
+    await expect(resultRow.getByRole('button', { name: 'Mark as read', exact: true })).toHaveCount(0);
+    expect((await notifications()).find(n => n.id === result.id)?.read).toBe(true);
+    expect((await read('/me/notifications/unread-count', own)).unreadCount).toBe(beforeSingleRead - 1);
+    expect((await request.put(api('/me/notifications/read-all'), { headers: own })).status()).toBe(200);
+    const countBefore = (await read('/me/notifications/unread-count', own)).unreadCount;
+    expect(countBefore).toBe(0);
+    for (const group of ['deadlines','results','replies']) {
+        const data = await read(`/me/up-next/${group}?page=0&size=3&courseId=${course.id}`, own);
+        expect(data.totalElements).toBeGreaterThan(0);
+        expect(data.content.every((row: {courseId:string}) => row.courseId===course.id)).toBe(true);
+        expect((await request.get(api(`/me/up-next/${group}`), { headers: teacher.headers })).status()).toBe(403);
+        expect((await request.get(api(`/me/up-next/${group}?page=-1`), { headers: own })).status()).toBe(400);
+    }
+    await page.goto('/home');
+    await expect(page.getByRole('region', { name: 'Results', exact: true }).getByRole('link', { name: 'View result', exact: true })).toHaveAttribute('href', `${base}/attempts/${attempt.attemptId}?quizId=${quiz.id}`);
+    await expect(page.getByRole('region', { name: 'Deadlines', exact: true }).getByText(outstanding.title, { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Replies', exact: true }).getByText('Instructor reply', { exact: true })).toBeVisible();
+    await page.goto(`${base}/lessons/${course.lessons[0]}`);
+    await expect(page.getByRole('region', { name: 'Results', exact: true }).getByRole('link', { name: 'View result', exact: true })).toBeVisible();
+    expect((await request.get(api('/me/notifications/activity?size=100&page=0&courseId=' + courses[1].id), { headers: own })).status()).toBe(400);
+    for (const preference of ['light', 'dark']) {
+        await page.evaluate(value => localStorage.setItem('codemastery.theme', value), preference);
+        await page.goto('/notifications');
+        const link = page.getByRole('link', { name: result.message, exact: true });
+        await expect(link).toHaveAttribute('href', `${base}/attempts/${attempt.attemptId}?quizId=${quiz.id}`);
+        await link.focus(); await expect(link).toBeFocused();
+        await info.attach(`pr340-notifications-${preference}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+        await link.press('Enter');
+        await expect(page).toHaveURL(new RegExp(`${base}/attempts/${attempt.attemptId}\\?quizId=${quiz.id}$`));
+        await expect(page.getByRole('heading', { name: 'Quiz result', exact: true })).toBeVisible();
+        await page.reload(); await expect(page.getByRole('heading', { name: 'Quiz result', exact: true })).toBeVisible();
+        expect((await read('/me/notifications/unread-count', own)).unreadCount).toBe(countBefore);
+    }
+    await page.goto('/notifications');
+    const [nativeTab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: result.message, exact: true }).click({ modifiers: ['ControlOrMeta'] })]);
+    try { await expect(nativeTab).toHaveURL(new RegExp(`${base}/attempts/${attempt.attemptId}\\?quizId=${quiz.id}$`)); await expect(nativeTab.getByRole('heading', { name: 'Quiz result', exact: true })).toBeVisible(); }
+    finally { await nativeTab.close(); }
+    await page.getByRole('link', { name: reply.message, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${base}/lessons/${course.lessons[0]}#discussion$`));
+    await expect(page.locator('#discussion').getByText('Instructor reply', { exact: true })).toBeVisible();
+    await expect(page.locator('#discussion')).toBeFocused();
+    await publication(`/instructor/courses/${course.id}/publication`, false);
+    await page.goto(`${base}/lessons/${course.lessons[0]}`);
+    await expect(page.getByRole('heading', { name: /not available|unavailable|couldn't|can't/i }).first()).toBeVisible();
+    await expect(page.getByText('Resource identified by UUID', { exact: true })).toHaveCount(0);
+    await publication(`/instructor/courses/${course.id}/publication`, true);
+    expect((await request.delete(api(`${base}/membership`), { headers: own })).status()).toBe(200);
+    await page.goto(`${base}/attempts/${attempt.attemptId}?quizId=${quiz.id}`);
+    await expect(page.getByRole('heading', { name: /not available|unavailable|couldn't|can't|join|access denied/i }).first()).toBeVisible();
+    await expectNoPageOverflow(page);
+});
+
+function completionPdf() {
+    const payload = Buffer.from(`BT /F1 12 Tf 72 720 Td (CodeMastery L-N3 activity) Tj ET\n% synthetic completion fixture\n`, 'latin1');
+    const parts: Buffer[] = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
+    const offsets: number[] = [];
+    const add = (body: Buffer | string) => {
+        offsets.push(parts.reduce((size, part) => size + part.length, 0));
+        parts.push(typeof body === 'string' ? Buffer.from(body, 'latin1') : body);
+    };
+    add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    add('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n');
+    add(Buffer.concat([Buffer.from(`4 0 obj\n<< /Length ${payload.length} >>\nstream\n`, 'latin1'), payload, Buffer.from('\nendstream\nendobj\n', 'latin1')]));
+    add('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+    const xref = parts.reduce((size, part) => size + part.length, 0);
+    parts.push(Buffer.from(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`
+        + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1'));
+    return Buffer.concat(parts);
+}

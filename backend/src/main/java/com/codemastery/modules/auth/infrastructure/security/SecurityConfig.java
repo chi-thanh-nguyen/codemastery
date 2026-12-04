@@ -105,6 +105,7 @@ public class SecurityConfig {
     private static final RequestMatcher NOTIFICATION_OPERATIONS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications/unread-count"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/me/notifications/activity"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/{notificationId}/read"),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/me/notifications/read-all"));
 
@@ -334,6 +335,11 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_OPERATIONS).permitAll()
                         // CT11.read: all active account roles, with authentication before MVC validation.
                         .requestMatchers(NOTIFICATION_OPERATIONS).authenticated()
+                        // CT16 Up next and Teaching attention: role-scoped reads; services re-check the role.
+                        .requestMatchers(HttpMethod.GET, "/api/me/up-next/deadlines", "/api/me/up-next/results",
+                                "/api/me/up-next/replies").hasRole("LEARNER")
+                        .requestMatchers(HttpMethod.GET, "/api/me/teaching/grading", "/api/me/teaching/questions",
+                                "/api/me/teaching/readiness").hasRole("INSTRUCTOR")
                         // CT33: authenticate, validate request syntax, then apply Course admission.
                         .requestMatchers(CT33_OPERATIONS).authenticated()
                         // CT17 P4: nondetailed health for the private operator probe only. Ingress does not

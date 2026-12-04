@@ -1,6 +1,7 @@
 package com.codemastery.modules.interaction.api.controller;
 
 import com.codemastery.common.api.PageResponse;
+import com.codemastery.common.api.QueryParameters;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.modules.auth.application.service.UserAccountService;
 import com.codemastery.modules.interaction.api.dto.InteractionResponses.MarkedCountResponse;
@@ -49,6 +50,15 @@ public class NotificationController {
         int size = pageValue(params, "size", PageResponse.DEFAULT_SIZE);
         PageResponse.validateRequest(page, size);
         var result = notifications.listOwn(currentUserId(), "true".equals(unreadOnly), page, size);
+        return noStore(PageResponse.from(result.map(NotificationResponse::from)));
+    }
+
+    /** Unread typed activity (CT11); read-only, never acknowledges or looks up a target. */
+    @GetMapping("/activity")
+    public ResponseEntity<PageResponse<NotificationResponse>> activity(@RequestParam MultiValueMap<String, String> params) {
+        QueryParameters.allowOnly(params, "page", "size");
+        var page = QueryParameters.page(params, PageResponse.DEFAULT_SIZE);
+        var result = notifications.listActivity(currentUserId(), page.page(), page.size());
         return noStore(PageResponse.from(result.map(NotificationResponse::from)));
     }
 

@@ -173,5 +173,5 @@ function QaTab({ state, setState }: { state: InstructorState; setState: Props['s
     const title = fx.qaLessons.find((entry) => entry.id === lesson)?.title ?? '';
     return <LessonQaPage lessons={fx.qaLessons.map((entry) => entry.id === 'l7' ? { ...entry, open: state.posts.filter((post) => post.replies.length === 0).length } : entry)} selectedId={lesson} onSelect={setLesson}
         discussion={<DiscussionPanel title={`Questions in ${title}`} lessonTitle={title} posts={lesson === 'l7' ? state.posts : []} canReply
-            onReply={(postId, text) => { setState((value) => ({ ...value, posts: value.posts.map((post) => post.id === postId ? { ...post, replies: [...post.replies, { id: `${postId}-r${Date.now()}`, author: fx.sampleInstructor.name, role: 'Instructor', createdAtLabel: nowLabel, body: text }] } : post) })); later(() => notify('Reply posted. The learner will be notified (sample).'), 0); }} />} />;
+            onReply={(postId, text) => { setState((value) => ({ ...value, posts: value.posts.map((post) => post.id === postId ? { ...post, replies: [...post.replies, { id: `${postId}-r${Date.now()}`, authorId: fx.sampleInstructor.id, author: fx.sampleInstructor.name, role: 'Instructor', createdAtLabel: nowLabel, body: text }] } : post) })); later(() => notify('Reply posted. The learner will be notified (sample).'), 0); }} />} />;
 }

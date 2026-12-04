@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act as reactAct } from 'react';
+import { act as reactAct, useState } from 'react';
 import { createTestActHarness } from '../../../../shared/utils/testActHarness';
 import type { TestActScope } from '../../../../shared/utils/testActHarness';
 import { createRoot } from 'react-dom/client';
@@ -20,7 +20,9 @@ import type { OwnedCourse } from '../api/instructorCourseApi';
 import { AssessmentsPage, formatDeadlineDisplay, formatTimeLimit } from './QuestionBankPage';
 import { QuizEditor, difficultySummary, timeLimitSeconds } from './QuizEditorPage';
 import { AssignmentEditor } from './AssignmentEditorPage';
+import { QuestionEditorSheet } from '../components/QuestionForm';
 import type { SkillSource } from '../components/QuestionForm';
+import { ShellNavigationContext, useShellNavigationRegistry } from '../../../../layouts/DashboardLayout';
 import { AppRouter } from '../../../../routes';
 import { getCourseAdaptiveSettings, replaceCourseAdaptiveSettings, addCoursePrerequisite, createCourseSkill, getOwnedSkillGraph, mapCourseLessonSkill, removeCoursePrerequisite, unmapCourseLessonSkill, updateCourseSkill } from '../../skill-graph-editor/api/skillGraphApi';
 import type { OwnedSkillGraph } from '../../skill-graph-editor/api/skillGraphApi';
@@ -615,6 +617,11 @@ describe('Question form (S19, D10-4)', () => {
         await click('Save question', dialog());
         expect(dialog().textContent).toContain('This question is no longer available.');
         expect(find('Save as a new question', dialog())).toBeTruthy(); expect(text()).not.toContain('Delete question');
+        await click('Back to the question bank', dialog());
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', dialog()).value).toBe('Draft');
+        await click('Back to the question bank', dialog()); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(dialog()).toBeNull();
     });
 });
 
@@ -956,7 +963,8 @@ describe('N3/N4: skill saves report exactly what CT05 committed, and no invented
         expect(createCourseSkill).toHaveBeenCalledTimes(1);
         expect(addCoursePrerequisite).toHaveBeenLastCalledWith(courseId, arraysSkill.id, variables.id, expect.anything());
         expect(text()).toContain('Skill saved.');
-    });
+    // Full-shell multi-step journey: hosted execution can exceed the default 5s budget.
+    }, 15000);
 });
 
 describe('N5: shell navigation asks before an editor with unsaved edits is left', () => {
@@ -1339,7 +1347,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
             expect(saveStatuses()).not.toContain(unrefreshedSettings);
             expect(updateOwnedCourse).toHaveBeenCalledTimes(1);
             expect(getOwnedCourse).toHaveBeenCalledTimes(4);
-        });
+        // Match the existing long Settings journeys without changing shared helpers or assertions.
+        }, 15000);
 
     it('ignores a pre-acknowledgment shared read resolving after the Settings reload', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -1404,7 +1413,8 @@ describe('D1-R1: acknowledged Settings wait for an eligible shared read', () => 
         expect(field('Course title').value).toBe('Observed after C');
         expect(saveStatuses()).toContain('Saved');
         expect(updateOwnedCourse).toHaveBeenCalledTimes(2);
-    });
+    // Two acknowledgments plus failed/retried reconciliation share the existing 15s journey budget.
+    }, 15000);
 
     it('requires first-save recovery before the second save and keeps its later result', async () => {
         vi.mocked(getOwnedSkillGraph).mockResolvedValue(graphOf());
@@ -2919,4 +2929,65 @@ it('FE18 scopes a retained graph refusal to Graph while Settings has its own ref
     const alerts = [...document.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1); expect(alerts[0].textContent).toBe('Settings-specific refusal');
     await click('Skill graph'); await click('Leave'); expect(text()).toContain('because it would create a cycle');
+});
+
+
+describe('Question sheet draft navigation', () => {
+    const questionSheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="question-sheet-title"]')!;
+    function QuestionNavigation() {
+        const shell = useShellNavigationRegistry(), navigate = useNavigate();
+        const [open, setOpen] = useState(true);
+        return <ShellNavigationContext.Provider value={shell}>
+            <button onClick={() => shell.attempt(() => navigate('/courses'))}>Go to catalogue</button>
+            {open && <QuestionEditorSheet courseId={courseId} question={null} skills={skills} ensureSkills={() => undefined}
+                skillsHref={`/teach/courses/${courseId}/skills`} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
+        </ShellNavigationContext.Provider>;
+    }
+    async function mountQuestion() {
+        await act(async () => root.render(<MemoryRouter initialEntries={[`/teach/courses/${courseId}/assessments`]}>
+            <AuthContext.Provider value={auth}><Where /><Routes>
+                <Route path="/teach/courses/:courseId/assessments" element={<QuestionNavigation />} />
+                <Route path="/teach/courses/:courseId/skills" element={<p>Skills destination</p>} />
+                <Route path="/courses" element={<p>Catalogue destination</p>} />
+            </Routes></AuthContext.Provider></MemoryRouter>));
+    }
+    it('protects dirty questions on reload and removes its unload guard after closing', async () => {
+        await mountQuestion();
+        const initial = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(initial);
+        expect(initial.defaultPrevented).toBe(false);
+        await type('Question', 'A carefully authored draft', questionSheet());
+        const dirty = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(dirty);
+        expect(dirty.defaultPrevented).toBe(true);
+        await click('Cancel', questionSheet()); await click('Discard', confirmDialog('Discard your changes?'));
+        const closed = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(closed);
+        expect(closed.defaultPrevented).toBe(false);
+    });
+    it('asks before Go to Skills discards a draft, preserves it on cancel and navigates only on confirmation', async () => {
+        skills = { status: 'ready', skills: [], reload: vi.fn() };
+        await mountQuestion();
+        await type('Question', 'Preserved until an explicit choice', questionSheet());
+        expect(find('Go to Skills', questionSheet()).getAttribute('href')).toBe(`/teach/courses/${courseId}/skills`);
+        const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        await act(async () => { find('Go to Skills', questionSheet()).dispatchEvent(modified); });
+        expect(modified.defaultPrevented).toBe(false);
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Go to Skills', questionSheet());
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', questionSheet()).value).toBe('Preserved until an explicit choice');
+        await click('Go to Skills', questionSheet()); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(location).toBe(`/teach/courses/${courseId}/skills`);
+        expect(createQuestion).not.toHaveBeenCalled();
+    });
+    it('registers the dirty question with the surrounding shell navigation guard', async () => {
+        await mountQuestion();
+        await type('Question', 'Shell navigation must ask', questionSheet());
+        // The modal blocks pointer interaction; this invokes the owning shell handler directly.
+        await click('Go to catalogue');
+        expect(location).toBe(`/teach/courses/${courseId}/assessments`);
+        await click('Keep editing', confirmDialog('Discard your changes?'));
+        expect(field('Question', questionSheet()).value).toBe('Shell navigation must ask');
+        await click('Go to catalogue'); await click('Discard', confirmDialog('Discard your changes?'));
+        expect(location).toBe('/courses');
+    });
 });

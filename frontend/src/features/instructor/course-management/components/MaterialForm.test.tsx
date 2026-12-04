@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,4 +70,20 @@ describe('production PDF material validation', () => {
         expect(host.querySelector('input')!.disabled).toBe(true);
         expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
     });
+});
+
+it('clears the previous server file rejection only after a valid replacement and still exposes a new refusal', async () => {
+    let rejectAgain!: () => void;
+    function Owner() {
+        const [fields, setFields] = useState({ file: 'Previous server rejection' } as Record<string, string>);
+        rejectAgain = () => setFields({ file: 'New server rejection' });
+        return <MaterialEditorForm kind="file" locked={false} pending={false} uploading={false} message={null} fields={fields}
+            onSubmit={vi.fn()} onCancel={vi.fn()} onCancelUpload={vi.fn()} onDirty={vi.fn()} onFileChange={() => setFields({})} />;
+    }
+    await act(async () => root.render(<Owner />));
+    expect(choose().getAttribute('aria-invalid')).toBe('true');
+    await select(new File([''], 'empty.pdf')); expect(description(choose())).toContain('Previous server rejection');
+    await select(new File(['pdf'], 'replacement.pdf'));
+    expect(choose().getAttribute('aria-invalid')).not.toBe('true'); expect(dialog().textContent).not.toContain('Previous server rejection');
+    await act(async () => rejectAgain()); expect(choose().getAttribute('aria-invalid')).toBe('true'); expect(description(choose())).toContain('New server rejection');
 });

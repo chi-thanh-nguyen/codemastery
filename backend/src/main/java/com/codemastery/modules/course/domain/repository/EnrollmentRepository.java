@@ -85,7 +85,7 @@ public interface EnrollmentRepository {
     record LessonFlags(UUID lessonId, boolean completed, boolean masterySkipped) {}
     record LessonPlacement(UUID lessonId, UUID chapterId, int chapterPosition, int lessonPosition,
             boolean completed, boolean masterySkipped) {}
-    record ProgressSummary(UUID courseId, String title, long totalLessons, long completedLessons, UUID nextLessonId) {}
+    record ProgressSummary(UUID courseId, String title, long totalLessons, long completedLessons, UUID nextLessonId, String nextLessonTitle) {}
     record VisitPosition(UUID courseId, UUID lessonId, Instant lastVisitedAt) {}
 
     // CT33.rest & CT33.insights (ADR011 §§14, 15): read-only set-based Course queries.

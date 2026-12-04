@@ -72,14 +72,14 @@ export function DesignReference({ groups }: { groups: DirectoryGroup[] }) {
         <Section title="Colour" id="ref-colour">
             <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Each semantic role with its exact value in the light and dark schemes, side by side and independent of the current theme.</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' } }}>
-                {swatches.map((swatch) => <PairedSwatch key={swatch.name} {...swatch} role="Semantic role" />)}
+                {swatches.map((swatch) => <PairedSwatch key={swatch.name} {...swatch} role={swatch.name.startsWith('identity.') ? 'Person identity (no status)' : 'Semantic role'} />)}
             </Box>
             <Typography variant="h4" component="h3" sx={{ mt: 4, mb: 2 }}>Semantic families</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(3, minmax(0,1fr))', lg: 'repeat(5, minmax(0,1fr))' } }}>
                 {families.flatMap((family) => (['tint', 'soft', 'strong', 'text'] as const).map((token) =>
                     <PairedSwatch key={`${family}-${token}`} name={`${family[0].toUpperCase()}${family.slice(1)} · ${token}`}
                         light={themeRoles.light.tone[family][token]} dark={themeRoles.dark.tone[family][token]}
-                        role={`${familyPurpose[family]} · ${token === 'tint' ? 'family background' : token === 'soft' ? 'nested background' : token === 'strong' ? 'glyphs and small text' : 'text on tint'}`} />))}
+                        role={`${familyPurpose[family]} · ${token === 'tint' ? 'family background' : token === 'soft' ? 'supporting background' : token === 'strong' ? 'glyphs and small text' : 'text on tint'}`} />))}
             </Box>
             <Typography variant="h4" component="h3" sx={{ mt: 4, mb: 2 }}>Mastery and reporting data</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' } }}>

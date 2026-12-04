@@ -18,12 +18,24 @@ import java.util.UUID;
  */
 public interface NotificationJpaRepository extends Repository<NotificationEntity, UUID> {
 
+    String COLUMNS = "id, user_id, message, is_read, created_at, destination_kind, destination_course_id, "
+            + "destination_resource_id, destination_quiz_id, notification_type";
+    /** Matches the partial index notifications_unread_activity_idx (V013). */
+    String ACTIVITY = "is_read = false AND notification_type IN ('CONTENT', 'DEADLINE', 'RESULT', 'REPLY', 'GRADING')";
+
     // Bind the long offset explicitly: JPA's setFirstResult accepts only int.
-    @Query(value = "SELECT id, user_id, message, is_read, created_at FROM public.notifications "
+    @Query(value = "SELECT " + COLUMNS + " FROM public.notifications "
             + "WHERE user_id = :userId AND (NOT :unreadOnly OR is_read = false) "
             + "ORDER BY created_at DESC, id DESC LIMIT :size OFFSET :offset", nativeQuery = true)
     List<NotificationEntity> findOwned(@Param("userId") UUID userId, @Param("unreadOnly") boolean unreadOnly,
                                        @Param("size") int size, @Param("offset") long offset);
+
+    @Query(value = "SELECT " + COLUMNS + " FROM public.notifications WHERE user_id = :userId AND " + ACTIVITY
+            + " ORDER BY created_at DESC, id DESC LIMIT :size OFFSET :offset", nativeQuery = true)
+    List<NotificationEntity> findActivity(@Param("userId") UUID userId, @Param("size") int size, @Param("offset") long offset);
+
+    @Query(value = "SELECT count(*) FROM public.notifications WHERE user_id = :userId AND " + ACTIVITY, nativeQuery = true)
+    long countActivity(@Param("userId") UUID userId);
 
     long countByUserId(UUID userId);
 

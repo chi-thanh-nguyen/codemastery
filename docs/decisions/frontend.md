@@ -597,6 +597,47 @@ retry for reads, and empty states distinct from failures. Clean up subscriptions
 abort work and suppress obsolete callbacks on navigation/unmount. Never hide a
 backend denial by routing to a fabricated success view.
 
+### PR #340 UI refinement — CT16-UI-REFINEMENT-2026-12-03-r1
+
+**DELEGATED_APPROVED.** The Project Leader's explicit PR #340 instructions of
+3 December 2026 authorize these presentation amendments;
+[DESIGN r15](../../DESIGN.md#design-decisions-of-r15-3-december-2026) (D15-1–D15-16)
+owns the exact specification. Author verification does not establish independent
+acceptance, protected integration or deployment authorization.
+
+- **CT16.shell / FE28:** desktop utilities read Theme → Notifications (when the
+  role has that destination) → Account menu; Landing Catalogue sits beside the
+  wordmark. Supersedes D13-2/D13-3 and FE28's bell-first order only.
+- **CT16.profile-data / CT30:** the decoded session `user.id` and discussion
+  `authorId` seed the shared, local deterministic avatar palette. Names and roles
+  never seed colour; nothing is added to markup, storage, telemetry or requests.
+- **S4 membership:** one primary course action, a secondary My courses link and a
+  Course actions overflow (Assessments, confirmed Leave course); other roles see no
+  membership notice. Server membership, mutation recovery and confirmation are unchanged.
+- **Theme:** System, Light and Dark keep radio semantics; the effective System
+  scheme is an accessible description, not a visible caption.
+- **Guidance and hover:** every entry keeps its family tint and soft layers;
+  Remedial and Recommended practice share Lilac. Guidance pills, action-bearing
+  cards, rows, notification links, graph nodes and quiz navigator circles use the
+  existing hover tokens, with reduced motion dropping movement.
+- **Notification destinations (FE28, S15, F10):** a validated CT11 descriptor
+  renders one native link through the route registry and role guards. An
+  Instructor reply opens the course Q&A with its `lessonId` selector; a Learner
+  reply opens the Lesson `#discussion` fragment, focused by the route focus owner.
+  Legacy rows stay plain text, opening never marks read and target APIs
+  reauthorize. Supersedes the message-only restriction only; preview keeps
+  message-only sample rows.
+- **Interaction quality:** clipboard outcomes stay local to the current sample;
+  question-sheet drafts keep the existing confirmation, unload and native-link
+  rules; headers reflow at enlarged text with skip links clipped until focused;
+  the grading save bar is sticky with caret clearance; audit timestamps wrap at
+  the date/time boundary.
+- **Course editor tabs** use canonical route constants; the course Learners
+  section stays distinct from the global `/teach/learners` selector.
+
+No public REST, persistence, security policy, dependency or route change is
+selected by this slice.
+
 <a id="ct16-delegated-technical-approval--24-october-2026"></a>
 
 ## CT16 transport, shell and dependency approval
@@ -870,7 +911,7 @@ Delegated technical approval by Claude Code under the Project Leader's explicit 
 | `/courses/:courseId/mastery` | S14 Mastery Map | Learner | My courses | FE12 |
 | `/courses/:courseId/assessments` | S10 | Learner | My courses | FE10 (quizzes), FE11 (assignments) |
 | `/courses/:courseId/quizzes/:quizId`, `…/quizzes/:quizId/attempt`, `…/quizzes/:quizId/history` | Quiz intro, S11, S12 history | Learner | My courses | FE10 |
-| `/courses/:courseId/attempts/:attemptId` | S12 result | Learner | My courses | FE10 |
+| `/courses/:courseId/attempts/:attemptId?quizId=:quizId` | S12 result | Learner | My courses | FE10 |
 | `/courses/:courseId/assignments/:assignmentId` | S13 | Learner | My courses | FE11 |
 | `/notifications` | S15 | Learner, Instructor (only where CT11 grants the read) | bell (current) | FE28 |
 | `/teach` | S17 Teaching home | Instructor | Teaching | FE14 |
@@ -1788,10 +1829,12 @@ not protected integration or independent acceptance.
   silently hides the badge and leaves the bell available; unknown count is not zero.
 - The bell retains native modified-link clicks; plain clicks use the existing
   unsaved-editor interceptor. It is current on the notification page and uses
-  DESIGN r13 ordering: bell, Theme, account. S15/F10 rows are plain-text messages
+  the r15 ordering, Theme, bell, account (CT16-UI-REFINEMENT-2026-12-03-r1 supersedes the original bell, Theme, account order). S15/F10 rows are plain-text messages
   with preserved line breaks, neutral glyph, timestamp, explicit Mark as read,
   day groups in one surface, server pagination and semantic theme roles.
-- Preview uses the same message-only row presentation with preview-owned state;
+- Production adds metadata-only native destinations under CT11 destinations r1;
+  this supersedes this handoff’s message-only navigation restriction only.
+- Preview uses message-only row presentation with preview-owned state;
   explicit sample mark-read replaces its obsolete type-based destination navigation.
   No sample data or preview state enters production.
 
@@ -2010,7 +2053,7 @@ explicit consent arrangement, and the authenticated pusher is the Leader.
 
 The effective basis is DESIGN-2026-11-21-r13, D9-4/D12-1, and CT16.routes:
 query parameters belong to the screen-owning Issue. Use **`quizId`** on every
-`/courses/:courseId/attempts/:attemptId` result link and **`attemptId`** on every
+`/courses/:courseId/attempts/:attemptId?quizId=:quizId` result link and **`attemptId`** on every
 `/courses/:courseId/quizzes/:quizId/attempt` link. Values are UUIDs. This is a
 compatible internal URL decision under the above delegated technical authority,
 not a REST/path/schema amendment or a claim that `heizseung` personally confirmed
@@ -2315,3 +2358,68 @@ boundaries across Administrators. This selects frontend presentation only:
 CT31 filters, precision, ordering, paging and server authorization are unchanged;
 no prior contract clause is superseded. Date-boundary regressions live in
 `reportingPages.test.tsx`; independent acceptance remains separate.
+
+### Teaching attention — CT16-TEACHING-ATTENTION-2026-12-03-r1
+
+**Authorization.** The Project Leader's explicit PR #340 completion instruction
+(3 December 2026) authorizes the missing frontend parts and their necessary
+contract additions. This is task-scoped implementation authorization, not
+CODEOWNER review, independent acceptance, protected integration, release or merge.
+It supersedes only S17's withdrawn Needs attention composition.
+
+Teaching composes three Instructor-only owner reads and one Interaction read:
+
+- Assessment `GET /api/me/teaching/grading`: ungraded Submissions per owned Course.
+- Interaction `GET /api/me/teaching/questions`: visible root questions by another
+  author without a visible reply from the owning Instructor.
+- Adaptive `GET /api/me/teaching/readiness`: existing enablement-readiness
+  problems per owned Course, including ready Courses with no problems.
+- Interaction `GET /api/me/notifications/activity`: unread typed task updates
+  (CT11-ACTIVITY), shown as historical notices, never as current counts.
+
+Count reads page only positive-count Courses; readiness pages up to five owned
+Courses. All order by Course title `COLLATE "C"`, then UUID. The UI requests five
+rows per group; count reads accept CT18 sizes 1–100 and readiness caps size at
+five. No client totals across pages, metrics endpoint or shared feature store.
+Each group loads, fails, retries and pages independently, with stale-session
+cancellation and native links.
+
+### Existing-resource Up next — CT16-UP-NEXT-RESOURCES-2026-12-03-r1
+
+**Authorization.** The same instruction and the Leader's explicit follow-up to
+populate Up next from existing deadlines, results and replies. It supersedes only
+CT16.learner-home §4's exclusion of that activity. Recommendation ordering, no
+cross-course adaptive ranking and CT16 F1 feature ownership remain unchanged.
+
+Assessment owns `GET /api/me/up-next/deadlines` and `GET /api/me/up-next/results`;
+Interaction owns `GET /api/me/up-next/replies`. Each is authenticated, Learner-only,
+no-store and one read-only REPEATABLE READ snapshot for rows and count. Query:
+optional strict UUID `courseId` and CT18 `page`/`size` (defaults 0/3, maximum 100);
+unknown or duplicate keys are invalid. Every branch filters the actor's current
+active or completed Enrollment, the published Course and any applicable published
+same-Course Lesson or resource before count and paging. A foreign or missing
+Course filter returns an empty own page. Scalar Course and Enrollment
+ownership/visibility joins are authorized solely for these projections.
+
+- **Deadlines:** future published Assignments with no own Submission, compared
+  with the transaction `CURRENT_TIMESTAMP`; no reminder window. Due time, kind,
+  UUID ascending.
+- **Results:** the latest submitted Attempt per published Quiz by attemptNumber
+  (an active newer Attempt is ignored) and own graded Submissions to visible
+  published Assignments. Result time descending, kind ascending, UUID descending.
+  Reading never finalizes an Attempt.
+- **Replies:** visible replies by someone else to the Learner's own visible root
+  question in a published Lesson. Created time, then UUID, descending.
+
+Rows are closed objects: `id`, `courseId`, `courseTitle`, `resourceId`, `quizId`,
+`kind`, `title`, `occurredAt`, `scorePercentage`, `body`. Kinds are `DEADLINE`,
+`QUIZ_RESULT`, `ASSIGNMENT_RESULT` and `REPLY`; `resourceId` is the Assignment,
+Attempt, Assignment or Lesson respectively. `quizId` is non-null only for
+`QUIZ_RESULT`, `scorePercentage` only for results, and `body` holds reply text or
+Assignment feedback. Links reuse the notification destination policy: Assignment,
+the specific Attempt with `quizId`, or Lesson `#discussion`.
+
+No notification table, read flag, message matching, backfill, seed data, migration
+or write participates. Three fixed, independently paged groups are route-composed
+inside Up next on Home (all Courses) and admitted Course and Lesson pages (that
+Course); no per-Course browser fan-out or shared feature store.

@@ -22,8 +22,13 @@ approved placement reference, not an exhaustive generated listing of current
 implementation. Some later additions appear in the bounded tables below; a dated
 “not yet created” or “pending integration” statement retains its observation date.
 Use `git ls-files` and current source for actual existence, and effective authority
-for approval. Existing CODEOWNERS applies by its current last-matching rule;
-dated ownership observations below are not the live coverage map.
+for approval. The [5 December 2026 scoped ownership decision](decisions/governance.md#sample-data-codeowner--5-december-2026)
+assigns all of `sample-data/` solely to `@chi-thanh-nguyen`. Every rule outside
+that directory is restored from the parent of `fa060a6`, preserving other members'
+ownership and existing uncovered paths. The earlier repository-wide consolidation
+is superseded. Dated observations below remain historical; responsibilities and
+contributor attribution are unchanged. Base-branch review rules still govern
+this change before human integration.
 
 ```text
 codemastery/
@@ -1927,3 +1932,54 @@ Existing route, AuthProvider and presentation suites retain shared integration
 coverage. The existing `user-management/api/adminUserApi.ts` owns
 `searchAdminUsers` for both Users and Actor selection, alongside FE20's role/status
 mutations; FE23 adds no user mutations or new dependencies.
+
+### PR #340 additions — 3 December 2026
+
+The Leader's explicit PR #340 instructions authorize the notification, Up next and
+Teaching attention extensions and their supporting files. All of them sit in
+existing module, layer, feature and migration directories; no module, top-level
+directory, dependency or immutable reference changes.
+
+- Shared kernel: `backend/src/main/java/com/codemastery/common/api/QueryParameters.java`
+  (strict query-key, page and UUID parsing beside `PageResponse`).
+- Assessment: `api/controller/LearnerActivityController.java`,
+  `api/controller/TeachingAssessmentController.java`,
+  `application/event/AssessmentActivityEvent.java`,
+  `application/service/LearnerActivityService.java`,
+  `domain/repository/LearnerActivityRepository.java` and
+  `infrastructure/persistence/repository/LearnerActivityRepositoryImpl.java`.
+- Adaptive: `api/controller/TeachingReadinessController.java`.
+- Interaction: `domain/model/NotificationDestination.java`; the reply and
+  unanswered-question reads extend the existing discussion controller, service and
+  repository.
+- Flyway: `V010__add_notification_destinations.sql`,
+  `V011__add_notification_quiz_context.sql`,
+  `V012__close_notification_quiz_context_shape.sql` and
+  `V013__add_typed_notification_activity.sql`.
+- Frontend: `shared/components/PagedGuidanceGroup.tsx` (the one paged Guidance
+  group used by Up next, Teaching attention and task updates),
+  `features/interaction/components/NotificationActivity.tsx` and the
+  `shared/types/apiTypes.test.ts` decoder suite.
+
+
+## SD05 opt-in expanded dataset inventory — 4 December 2026
+
+Under [CT15-SD05-2026-12-04-r1](decisions/verification-and-evaluation.md#ct15-sd05-expanded-catalogue-and-local-provisioning--4-december-2026),
+`sample-data/expanded-v1/` contains the bounded dataset manifests, loader, local
+credential helper, verifier and guide enumerated in that decision. Imported
+resources and retained notices live in `sample-data/materials/expanded-v1/`, with
+exact paths and hashes in `resources.json`. These are explicit opt-in sample-data
+additions; existing seeds, production structure and default CI remain unchanged.
+
+
+## Unified sample-data management inventory — 4 December 2026
+
+`CT15-SD05-MANAGEMENT-2026-12-04-r1` authorizes `sample-data/manage.py` as the
+shared operator entrypoint, `profiles.json` for composition and baseline checksums,
+and `ARCHITECTURE.md` for lifecycle/storage/research decisions. Under `tooling/`,
+`dataset.py` owns pure admission/payload construction, `runtime.py` owns guarded
+private lifecycle/API orchestration, `Credentials.java` reuses application BCrypt,
+and `test_manage.py` owns focused profile and failure regressions. The original
+`expanded-v1/provision.py` remains a compatibility entrypoint. All baseline seeds,
+materials, expanded content definitions, SQL loader and scenario verifier stay at
+their approved paths; no production or evaluation artifact is reorganized.

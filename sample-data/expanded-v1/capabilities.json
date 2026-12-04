@@ -1,0 +1,2397 @@
+{
+  "schema_version": 1,
+  "dataset": "expanded-v1",
+  "baseline_sha": "55f0b19321e956634708e403a551df486c6313b8",
+  "authority": "CT15-SD05-2026-12-04-r1",
+  "inspection_date": "2026-12-05",
+  "verification_boundary": "The original baseline_sha records historical provenance. Rows explicitly dated 5 December 2026 record new owned-Docker runtime qualification at incoming PR #347 HEAD 5b4dbfcf with the accompanying bounded material-count and cleanup corrections, consuming main 0f24e666. Other observations retain their historical applicability and limits. Author runtime evidence and focused independent source review are not formal CODEOWNER, QA or educational-content acceptance. SMTP, live reminders, unavailable features and provider playback remain explicitly limited.",
+  "binding_boundary": "Account, Course and entity logical references must be bound to the final catalogue before a scenario can be claimed executable.",
+  "status_values": [
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "NOT_RUN",
+    "FAILED"
+  ],
+  "capabilities": [
+    {
+      "id": "auth.login",
+      "area": "auth",
+      "title": "Login and current sign-in information",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/api/controller/AuthController.java",
+          "line": 64
+        }
+      ],
+      "contract": "CT01.core; ADR014 sessions",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor",
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01",
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Retrieve one selected account credential privately.",
+        "Login with each role and inspect only non-sensitive identity fields."
+      ],
+      "expected_outcome": "Each active account receives its own role-specific authenticated session.",
+      "readback": [
+        "POST /api/auth/login",
+        "Role-specific workspace identity"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "auth.session",
+      "area": "auth",
+      "title": "Refresh rotation and logout",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/api/controller/AuthController.java",
+          "line": 71
+        }
+      ],
+      "contract": "ADR014 sessions",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Login in a private cookie jar.",
+        "Refresh the session, then logout.",
+        "Confirm the ended session cannot refresh or authorize a protected read."
+      ],
+      "expected_outcome": "Refresh rotation preserves identity; logout ends the session and clears its cookie.",
+      "readback": [
+        "POST /api/auth/refresh",
+        "POST /api/auth/logout",
+        "Protected API denial after logout"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real owned-container login, distinct refresh-cookie rotation, refreshed-bearer positive identity, cookie deletion, retained rotated refresh rejection and same-bearer logout revocation passed during fresh and rerun.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "827af2421841b5c897d3c68747b60efd28673813",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Historical representative author claim retained; no scenario-specific post-logout refresh result was recorded."
+        }
+      ]
+    },
+    {
+      "id": "auth.access",
+      "area": "auth",
+      "title": "Role-specific access and locked accounts",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/application/service/AuthService.java",
+          "line": 28
+        }
+      ],
+      "contract": "CT01; CT03; CT12.user",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor",
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01",
+          "baseline/admin",
+          "user/learner-060"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Attempt login for the locked synthetic account.",
+        "Call an Instructor and an Admin operation using a Learner session.",
+        "Read a protected resource anonymously."
+      ],
+      "expected_outcome": "Locked login and unauthorized role/resource access are rejected without data disclosure.",
+      "readback": [
+        "POST /api/auth/login",
+        "Protected API status and safe error body"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Locked login 401, Learner-to-Instructor/Admin 403, anonymous protected API 401, strict safe-denial bodies/headers and hidden/protected-resource refusals passed live.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
+    },
+    {
+      "id": "auth.registration",
+      "area": "auth",
+      "title": "Learner registration",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/api/controller/AuthController.java",
+          "line": 93
+        }
+      ],
+      "contract": "CT01.registration",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Register a reserved expanded-v1 synthetic Learner through the actual endpoint.",
+        "Login with the prepared local credential."
+      ],
+      "expected_outcome": "Registration creates an active Learner; no Administrator is created.",
+      "readback": [
+        "POST /api/auth/register",
+        "POST /api/auth/login"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "auth.profile-display",
+      "area": "auth",
+      "title": "Profile sign-in display",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/api/controller/AuthController.java",
+          "line": 84
+        },
+        {
+          "path": "frontend/src/features/auth/pages/ProfilePage.tsx",
+          "line": 10
+        }
+      ],
+      "contract": "CT16-PROFILE P2",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor",
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01",
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open /profile after login."
+      ],
+      "expected_outcome": "Profile displays name, role and ID from the current sign-in.",
+      "readback": [
+        "/profile"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": [
+        "No current-profile resource refresh or editing is implemented."
+      ]
+    },
+    {
+      "id": "auth.profile-editing",
+      "area": "auth",
+      "title": "Profile editing is unavailable",
+      "availability": "UNAVAILABLE",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/api/controller/UserProfileController.java",
+          "line": null
+        }
+      ],
+      "contract": "CT16-PROFILE P2",
+      "dataset_bindings": {
+        "account_roles": [],
+        "account_logical_keys": [],
+        "course_logical_keys": [],
+        "entity_logical_keys": [],
+        "status": "NOT_APPLICABLE"
+      },
+      "scenario": [
+        "Inspect the baseline API and Profile page; exclude profile editing from claimed runtime coverage."
+      ],
+      "expected_outcome": "No profile-editing API or UI is represented as delivered.",
+      "readback": [
+        "frontend/src/features/auth/pages/ProfilePage.tsx"
+      ],
+      "status": "NOT_RUN",
+      "observed_outcome": null,
+      "runtime_evidence": [],
+      "limitations": [
+        "The backend UserProfileController scaffold is empty; Profile is sign-in presentation only.",
+        "Excluded from implemented-capability acceptance; baseline source inspection only."
+      ]
+    },
+    {
+      "id": "auth.recovery-inactive",
+      "area": "auth",
+      "title": "Inactive recovery acknowledgement and invalid-link handling",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/application/service/PasswordResetService.java",
+          "line": 105
+        }
+      ],
+      "contract": "CT02 recovery activation",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Keep SMTP unconfigured in the lifecycle-owned disposable stack.",
+        "Request recovery for known and unknown synthetic addresses.",
+        "Submit a harmless invalid reset capability."
+      ],
+      "expected_outcome": "Requests return the same generic acknowledgement without token issuance or email; invalid reset is rejected.",
+      "readback": [
+        "POST /api/auth/password-reset-requests",
+        "POST /api/auth/password-resets"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "auth.recovery-delivery",
+      "area": "auth",
+      "title": "End-to-end recovery delivery needs an authorized test seam",
+      "availability": "CONDITIONAL",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/auth/application/service/PasswordResetService.java",
+          "line": 170
+        }
+      ],
+      "contract": "CT02 delivery/workflow/token/rest",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Use an approved local test-delivery seam only if separately available.",
+        "Otherwise retain the explicit unverified boundary."
+      ],
+      "expected_outcome": "No real recovery email is sent and no delivery success is inferred.",
+      "readback": [
+        "Approved test-delivery evidence, when available"
+      ],
+      "status": "NOT_RUN",
+      "observed_outcome": null,
+      "runtime_evidence": [],
+      "limitations": [
+        "Unconfigured SMTP disables delivery; source implementation does not establish operational SMTP verification."
+      ]
+    },
+    {
+      "id": "course.catalogue",
+      "area": "course",
+      "title": "Catalogue, search, prerequisite filters and pagination",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseCatalogueController.java",
+          "line": 16
+        }
+      ],
+      "contract": "CT21 catalogue",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor",
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01",
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read the public catalogue with more than one page.",
+        "Search by a selected language/title term and filter prerequisites.",
+        "Read an empty search and a missing or hidden Course."
+      ],
+      "expected_outcome": "Published Courses have stable pagination and relevant search/filter results; hidden Courses remain concealed.",
+      "readback": [
+        "GET /api/courses?page=&size=&q=&prerequisites=",
+        "GET /api/courses/{courseId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "course.unsupported-selectors",
+      "area": "course",
+      "title": "No arbitrary language-filter or sorting controls",
+      "availability": "UNAVAILABLE",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/dto/CourseSearchRequest.java",
+          "line": 12
+        }
+      ],
+      "contract": "CT21 catalogue",
+      "dataset_bindings": {
+        "account_roles": [],
+        "account_logical_keys": [],
+        "course_logical_keys": [],
+        "entity_logical_keys": [],
+        "status": "NOT_APPLICABLE"
+      },
+      "scenario": [
+        "Inspect the closed catalogue query parameter set.",
+        "Use actual title search and canonical ordering in the showcase."
+      ],
+      "expected_outcome": "No unsupported language or sort operation is claimed.",
+      "readback": [
+        "Allowed query keys: page, size, q, prerequisites"
+      ],
+      "status": "NOT_RUN",
+      "observed_outcome": null,
+      "runtime_evidence": [],
+      "limitations": [
+        "Caller-selected sort and language-filter API parameters do not exist in this baseline.",
+        "Excluded from implemented-capability acceptance; baseline source inspection only."
+      ]
+    },
+    {
+      "id": "course.details",
+      "area": "course",
+      "title": "Course details, prerequisites and Instructor ownership",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/application/service/CourseCatalogueService.java",
+          "line": 67
+        }
+      ],
+      "contract": "CT21 details",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/c-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals",
+          "course/typescript-fundamentals",
+          "course/csharp-fundamentals",
+          "course/sql-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open a selected Course from each of the eight language tracks.",
+        "Inspect description, prerequisites, Instructor name, Chapters and published Lessons."
+      ],
+      "expected_outcome": "Distinct educational Courses expose coherent public details and only their published syllabus.",
+      "readback": [
+        "GET /api/courses/{courseId}",
+        "/courses/{courseId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Anonymous public detail/readback passed for all 20 published expanded Courses across all eight language tracks.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
+    },
+    {
+      "id": "course.authoring",
+      "area": "course",
+      "title": "Course authoring, visibility and ownership isolation",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseManagementController.java",
+          "line": 42
+        }
+      ],
+      "contract": "CT03 ownership; Course authoring contracts",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Create or edit one designated hidden authoring Course.",
+        "Read it as its owner and as a different Instructor.",
+        "Exercise a controlled publication transition."
+      ],
+      "expected_outcome": "Only the owner authors the Course; hidden state stays outside the public catalogue.",
+      "readback": [
+        "GET /api/instructor/courses",
+        "POST /api/instructor/courses",
+        "PUT /api/instructor/courses/{courseId}",
+        "PUT /api/instructor/courses/{courseId}/publication"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional API lab completed Course create/edit/restore/publication/hide and owner/foreign-owner checks; final hidden owner state verified. Production Instructor editor readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "course.structure",
+      "area": "course",
+      "title": "Chapter and Lesson ordering, editing and publication",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseStructureController.java",
+          "line": 54
+        }
+      ],
+      "contract": "Course structure authoring; CT03",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Inspect varied curricula.",
+        "On a designated authoring Course create/edit/order Chapters and Lessons.",
+        "Read published canonical order as a Learner; verify hidden Lesson concealment."
+      ],
+      "expected_outcome": "Sibling order is canonical; publication determines Learner visibility.",
+      "readback": [
+        "Owner Course/Lesson reads",
+        "Public syllabus",
+        "GET /api/courses/{courseId}/lessons/{lessonId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional API lab completed Chapter/Lesson create/edit and reversible ordering with exact restoration readbacks; Lesson hide/restore produced a real recipient notification.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "course.markdown",
+      "area": "course",
+      "title": "Lesson Markdown and Text materials",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseStructureController.java",
+          "line": 187
+        }
+      ],
+      "contract": "CT09 relational materials; CT37 Markdown",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open imported attributed Lesson and Text material content.",
+        "Inspect code fences, headings and tables in the actual Learner renderer.",
+        "Compare hidden and published materials."
+      ],
+      "expected_outcome": "Substantive educational Markdown renders safely and preserves visible attribution.",
+      "readback": [
+        "Learner Lesson API",
+        "Actual /courses/{courseId}/lessons/{lessonId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": [
+        "Visual renderer verification must be recorded separately from manifest checks."
+      ]
+    },
+    {
+      "id": "course.external-video",
+      "area": "course",
+      "title": "Privacy-enhanced educational video embeds",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/application/service/LearningMaterialService.java",
+          "line": 258
+        }
+      ],
+      "contract": "CT09 external_video; CT37",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Validate each exact source watch URL and privacy-enhanced embed URL.",
+        "Open representative published mixed-media Lessons."
+      ],
+      "expected_outcome": "Only curated relevant public embeddable videos are counted, using approved no-cookie URLs.",
+      "readback": [
+        "Learner Lesson material payload",
+        "Actual video embed"
+      ],
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Real full-scale provisioning retained all 24 configured external-video materials and browser lesson rendering passed. Provider playback was not exercised; original curation evidence remains revision-bound.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [
+        "Backend URL grammar does not prove a real/public/embeddable video; third-party checks remain distinct from deterministic CI.",
+        "24 exact public/embed-enabled player IDs verified at curation; browser playback and future third-party availability are not guaranteed."
+      ]
+    },
+    {
+      "id": "course.pdf-material",
+      "area": "course",
+      "title": "Protected PDF material upload, publication and retrieval",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseStructureController.java",
+          "line": 230
+        }
+      ],
+      "contract": "CT09.rest; CT34 storage",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Upload a validated attributed PDF with multipart parts title and file as owner.",
+        "Publish through the actual file-material publication endpoint.",
+        "Download as owner and joined Learner and compare the SHA-256.",
+        "Reject anonymous/nonmember/nonowner access as applicable."
+      ],
+      "expected_outcome": "The application creates an owned object and metadata; protected readback returns the exact PDF bytes.",
+      "readback": [
+        "POST /api/instructor/courses/{courseId}/lessons/{lessonId}/file-materials",
+        "PUT .../file-materials/{materialId}/publication",
+        "GET /api/courses/{courseId}/lessons/{lessonId}/materials/{materialId}/file"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": [
+        "API creates hidden material first; do not manufacture an object key or metadata row."
+      ]
+    },
+    {
+      "id": "course.membership",
+      "area": "course",
+      "title": "Enroll, leave, rejoin and membership lists",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/EnrollmentController.java",
+          "line": 34
+        }
+      ],
+      "contract": "CT22.membership",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Enroll designated new and active cohorts.",
+        "Leave and rejoin one designated Course.",
+        "Read own joined, active, completed and left lists and a no-Enrollments account."
+      ],
+      "expected_outcome": "Actual business mutations preserve the supported membership lifecycle and user isolation.",
+      "readback": [
+        "PUT /api/courses/{courseId}/membership",
+        "DELETE /api/courses/{courseId}/membership",
+        "GET /api/me/courses?status="
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "course.progress-resume",
+      "area": "course",
+      "title": "Lesson visit, completion, Course completion and resume",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/EnrollmentController.java",
+          "line": 57
+        }
+      ],
+      "contract": "CT22.progress; CT22.resume",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Visit selected Lessons through resume writes.",
+        "Complete a nonuniform subset and all Lessons for designated memberships.",
+        "Read progress, next Lesson and most recent resume."
+      ],
+      "expected_outcome": "Progress and completion are application-produced and resume reflects real visits.",
+      "readback": [
+        "PUT /api/courses/{courseId}/resume",
+        "PUT /api/courses/{courseId}/lessons/{lessonId}/completion",
+        "GET /api/courses/{courseId}/progress",
+        "GET /api/me/course-progress",
+        "GET /api/me/resume"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.question-authoring",
+      "area": "assessment",
+      "title": "Question authoring, kinds, difficulties and answer masks",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuestionBankController.java",
+          "line": 58
+        }
+      ],
+      "contract": "CT10 questions",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Inspect all three Question kinds and all three difficulties.",
+        "Author/edit/delete a designated unused draft Question.",
+        "Verify wrong-Course and wrong-owner rejection."
+      ],
+      "expected_outcome": "Question labels, option masks and Skills follow actual validation, with no cross-Course leakage.",
+      "readback": [
+        "POST/GET/PUT/DELETE /api/courses/{courseId}/questions/{questionId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Question create/update/delete passed, including documented DELETE 200 and subsequent 404; stored fixture masks were used without educational validation.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [
+        "Named educational errata and four question-wording fixes are covered by the 5 December targeted-remediation authorization; independent whole-content/answer-key acceptance remains separate. All stored masks are unchanged."
+      ]
+    },
+    {
+      "id": "assessment.quiz-authoring",
+      "area": "assessment",
+      "title": "Diagnostic, practice, test and draft Quiz composition",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizController.java",
+          "line": 64
+        }
+      ],
+      "contract": "CT23 quizzes; CT04 start",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Inspect coherent Quiz compositions and time limits.",
+        "Publish a selected draft through the owner API.",
+        "Read Learner Quiz lists; attempt frozen-definition edits after history and retain expected refusal."
+      ],
+      "expected_outcome": "Published Quiz membership is meaningful, course-scoped, ordered and immutable where history requires.",
+      "readback": [
+        "GET /api/courses/{courseId}/owned-quizzes",
+        "PUT /api/courses/{courseId}/quizzes/{quizId}/publication",
+        "GET /api/courses/{courseId}/quizzes"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Quiz create/update/reorder/publish/hide passed; real timed Quiz and application attempts were observed separately.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.attempt-lifecycle",
+      "area": "assessment",
+      "title": "Quiz start, save, submit and automatic grading",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizAttemptController.java",
+          "line": 58
+        }
+      ],
+      "contract": "CT04 attempt lifecycle; CT08 evidence",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Start one existing published Quiz.",
+        "Save supported answer masks for its captured Questions.",
+        "Submit through the actual endpoint.",
+        "Read the immutable graded result and current history."
+      ],
+      "expected_outcome": "Assessment derives scores/correctness and publishes genuine submitted evidence without direct outcome inserts.",
+      "readback": [
+        "POST /api/courses/{courseId}/quizzes/{quizId}/attempts",
+        "PUT .../attempts/{attemptId}/answers",
+        "POST .../attempts/{attemptId}/submission",
+        "GET .../attempts/{attemptId}/result"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.timed-expiry",
+      "area": "assessment",
+      "title": "Timed Attempt expiry and finalization",
+      "availability": "CONDITIONAL",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizAttemptController.java",
+          "line": 108
+        }
+      ],
+      "contract": "CT04 timers/finalization",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Use a designated bounded short Quiz or approved test-time seam.",
+        "Observe timeout/finalization using the existing scheduler/read contract.",
+        "Read the final result and ensure repeat reads do not duplicate effects."
+      ],
+      "expected_outcome": "The application enforces its authoritative expiry; no production clock is changed.",
+      "readback": [
+        "Attempt expiresAt/status",
+        "Submitted result and history"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: The actual configured scheduler submitted a one-second Quiz with zero score; durable expiry readback preceded final hiding.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.history-review",
+      "area": "assessment",
+      "title": "Attempt history, results and answer review",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/QuizAttemptController.java",
+          "line": 82
+        }
+      ],
+      "contract": "CT04 results/history; CT33.results",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Create contrasting and repeated submitted Attempts.",
+        "Page own history and read correct/incorrect answers.",
+        "Read a permitted Instructor result and reject a different Learner."
+      ],
+      "expected_outcome": "History lists genuine Attempts and safe result review; answer keys are not exposed by the Learner DTO.",
+      "readback": [
+        "GET .../attempts?page=&size=",
+        "GET .../attempts/{attemptId}/result",
+        "GET .../owned-attempts/{attemptId}/result"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.assignment-authoring",
+      "area": "assessment",
+      "title": "Practical Assignments, deadlines and publication",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/AssignmentController.java",
+          "line": 86
+        }
+      ],
+      "contract": "CT10/CT23 Assignments",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Inspect Course- and Lesson-bound practical Assignments.",
+        "Author/edit/publish a designated draft.",
+        "Read as owner and enrolled Learner with appropriate deadline/open states."
+      ],
+      "expected_outcome": "Published assignments contain meaningful instructions and supported future deadlines, while drafts remain concealed.",
+      "readback": [
+        "GET /api/courses/{courseId}/owned-assignments",
+        "GET /api/courses/{courseId}/assignments",
+        "PUT .../owned-assignments/{assignmentId}/publication"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Assignment create/update/publish/hide passed with its retained deadline; production Assignment editor readback passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "assessment.submission",
+      "area": "assessment",
+      "title": "Protected PDF/ZIP submissions and replacement",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/AssignmentController.java",
+          "line": 193
+        }
+      ],
+      "contract": "CT10 submissions; CT34 storage",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Upload harmless valid PDF and ZIP submissions as joined Learners.",
+        "Replace one ungraded submission.",
+        "Download own and owner-readable submissions and compare bytes.",
+        "Verify another Learner cannot retrieve the file."
+      ],
+      "expected_outcome": "Submission ownership, storage bytes, deadline admission and replacement behavior follow actual business rules.",
+      "readback": [
+        "PUT /api/courses/{courseId}/assignments/{assignmentId}/submission",
+        "GET .../submission/file",
+        "GET .../owned-assignments/{assignmentId}/submissions/{submissionId}/file"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Fresh full-scale ZIP submissions/grading passed. Supplemental PDF upload, ungraded ZIP replacement, exact protected byte readbacks, owner download, foreign-Learner denial and replacement grading all passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
+    },
+    {
+      "id": "assessment.grading",
+      "area": "assessment",
+      "title": "Instructor review, grading, feedback and stale-write rejection",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/api/controller/AssignmentController.java",
+          "line": 228
+        }
+      ],
+      "contract": "CT27 grading; Assignment consistency",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read Instructor submission pages to obtain actual IDs and submittedAt values.",
+        "Grade selected submissions with gradePercentage, feedback and the current submittedAt.",
+        "Keep other submissions pending.",
+        "Read Learner feedback; verify a stale submittedAt cannot grade a replacement."
+      ],
+      "expected_outcome": "Grades/feedback are produced by authorized Instructor actions; pending and graded states coexist.",
+      "readback": [
+        "GET .../owned-assignments/{assignmentId}/submissions",
+        "PUT .../submissions/{submissionId}/grade",
+        "GET /api/courses/{courseId}/assignments/{assignmentId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": [
+        "Manual Assignment grading does not directly trigger mastery updates."
+      ]
+    },
+    {
+      "id": "adaptive.configuration",
+      "area": "adaptive",
+      "title": "Settings, conditional writes and enabled/disabled states",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/api/controller/AdaptiveSettingsController.java",
+          "line": 67
+        }
+      ],
+      "contract": "CT06 enablement r2; ADR005 conditional settings",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read actual settings and validators.",
+        "Use the appropriate If-Match or initial If-None-Match for a designated pre-history settings write.",
+        "Contrast enabled, configured-disabled and unconfigured Courses.",
+        "Attempt prohibited post-history threshold changes."
+      ],
+      "expected_outcome": "Dataset-local selected policies remain distinct from production defaults and freeze rules are honored.",
+      "readback": [
+        "GET/PUT /api/courses/{courseId}/adaptive-settings"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real ETag-based conditional settings checks passed: missing 428, stale 412, same-value ready policy preserved, and historical-policy mutation refused 409.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.readiness",
+      "area": "adaptive",
+      "title": "Adaptive enablement readiness",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/application/mastery/AdaptiveSettingsService.java",
+          "line": 154
+        }
+      ],
+      "contract": "CT06 enablement; CT15-SD05-2026-12-04-r1",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Verify each enabled Course has Skills, a published Lesson, mappings for every published Lesson and per-Skill Question coverage.",
+        "Exercise a controlled incomplete hidden authoring Course to obtain a readiness refusal."
+      ],
+      "expected_outcome": "Every enabled Course meets the selected minimum of six Questions per Skill; incomplete data cannot enable adaptive mode.",
+      "readback": [
+        "Adaptive settings write/readback",
+        "Skill graph and Question coverage readbacks"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Incomplete lab readiness refused enablement; populated canonical Course readiness accepted same-value conditional configuration without changing the policy.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.skills",
+      "area": "adaptive",
+      "title": "Course Skill DAGs and Lesson mappings",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/api/controller/SkillController.java",
+          "line": 39
+        }
+      ],
+      "contract": "CT05 skills; CT40 DAG",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Inspect sequential, branching, converging, multiple-prerequisite and independent paths.",
+        "On a designated authoring Course exercise mapping and prerequisite writes.",
+        "Verify cycle and foreign-Course edges are rejected."
+      ],
+      "expected_outcome": "Graphs remain acyclic and course-scoped, with meaningful varied Lesson mappings.",
+      "readback": [
+        "GET /api/courses/{courseId}/skill-graph",
+        "PUT/DELETE .../skills/{skillId}/prerequisites/{prerequisiteSkillId}",
+        "PUT/DELETE .../lessons/{lessonId}/skills/{skillId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Skill create/update/delete, prerequisite/mapping changes, cycle rejection, foreign-Skill denial and graph readback passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.placement",
+      "area": "adaptive",
+      "title": "Placement offer, diagnostic and skip",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/application/mastery/PlacementDiagnosticService.java",
+          "line": 1
+        }
+      ],
+      "contract": "CT25 placement",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read guidance for a joined Learner with no assessed Skills.",
+        "Run the selected diagnostic with a contrasting answer profile.",
+        "For another Learner skip placement and follow canonical progression."
+      ],
+      "expected_outcome": "Placement offer/initialization follows existing eligibility and actual evidence; skipping fabricates no mastery.",
+      "readback": [
+        "GET /api/courses/{courseId}/adaptive-guidance",
+        "Actual diagnostic Attempt/result",
+        "Actual /courses/{courseId}/diagnostic"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Unknown-state placement was offered, the actual diagnostic completed, and repeat placement was refused 409.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.mastery-states",
+      "area": "adaptive",
+      "title": "Unknown, Learning, Mastered, Weak and transitions",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/application/mastery/MasteryUpdateService.java",
+          "line": 100
+        }
+      ],
+      "contract": "CT24 classification; CT08 execution",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Keep a no-evidence cohort Unknown.",
+        "Submit original quizzes with selected correct/incorrect masks to produce Weak, Learning and Mastered.",
+        "Submit subsequent contrasting evidence to observe improvement and regression."
+      ],
+      "expected_outcome": "Mastery states and changes arise from actual graded Quiz evidence under the selected policy.",
+      "readback": [
+        "GET /api/courses/{courseId}/mastery-map",
+        "Actual submitted Attempt results"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real API observations established Unknown, Mastered, Weak and Learning through stored-mask scripted attempts, without derived-state inserts.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.atomic-effects",
+      "area": "adaptive",
+      "title": "Atomic Quiz evidence, mastery, progress and recommendation history",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/application/listener/QuizSubmittedEventListener.java",
+          "line": 28
+        },
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/assessment/application/service/AttemptService.java",
+          "line": 814
+        }
+      ],
+      "contract": "CT08.execution/failure; CT22.atomic",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Submit a designated flagship Quiz with assessed mapped Skills.",
+        "Read result, mastery, progress and recommendation history together after commit.",
+        "Use existing integration regressions for participant-failure rollback."
+      ],
+      "expected_outcome": "Real synchronous Assessment→Adaptive processing commits or rolls back the governed unit.",
+      "readback": [
+        "Attempt result",
+        "Mastery Map",
+        "Course progress",
+        "Recommendation history"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real submitted attempts produced mastery, Course progress and guidance readbacks. Transactional failure-branch evidence remains in the applicable prior independent/offline controls.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.guidance",
+      "area": "adaptive",
+      "title": "Continue, remedial, test-out and prerequisite warnings",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/application/mastery/MasteryUpdateService.java",
+          "line": 152
+        }
+      ],
+      "contract": "CT07 routing/reasons; CT25 test-out; CT33",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Use contrasting flagship cohorts with actual graded evidence.",
+        "Read explanatory continue/remedial guidance and earned test-out progress.",
+        "Open an advanced Lesson despite an unmet prerequisite warning."
+      ],
+      "expected_outcome": "Guidance is explainable; mastery-driven skips preserve canonical structure; prerequisite gaps do not hard-block access.",
+      "readback": [
+        "GET /api/courses/{courseId}/adaptive-guidance",
+        "GET /api/courses/{courseId}/progress",
+        "Actual Lesson UI"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Application-generated history contains continue=4, skip=76 and remedial=14 after the optional scenarios; current guidance and target visibility were read through APIs/UI.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.practice",
+      "area": "adaptive",
+      "title": "Practice difficulty selection and fallback",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/api/controller/RecommendationController.java",
+          "line": 53
+        }
+      ],
+      "contract": "CT07 practice-recommendation",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read practice recommendations for Unknown/Weak/Learning/Mastered profiles.",
+        "Use flagship uniform-difficulty choices and compact-course mixed fallback."
+      ],
+      "expected_outcome": "The existing service chooses an eligible published Quiz or documents its supported fallback/no-selection result.",
+      "readback": [
+        "GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Actual easy and hard selection plus medium fallback after a reversible hard-Quiz visibility cycle passed; original publication was owner-read after restoration.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.learner-reads",
+      "area": "adaptive",
+      "title": "Mastery Map and recommendation pages",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/api/controller/MasteryController.java",
+          "line": 39
+        }
+      ],
+      "contract": "CT33.map/rest",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open a populated Mastery Map and a no-evidence Map.",
+        "Page own recommendation feed and navigate the selected lesson."
+      ],
+      "expected_outcome": "Map and recommendations reflect actual user-specific committed business state.",
+      "readback": [
+        "GET /api/courses/{courseId}/mastery-map",
+        "GET /api/me/recommendations",
+        "Actual /courses/{courseId}/mastery"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "adaptive.instructor-insights",
+      "area": "adaptive",
+      "title": "Instructor Learner analytics and detail",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/adaptive/api/controller/LearnerInsightsController.java",
+          "line": 51
+        }
+      ],
+      "contract": "CT33.insights/rest",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open Course Learner pages for an active flagship Course and an empty Course.",
+        "Read one Learner progress, Map, Attempts and recommendations.",
+        "Reject a non-owner Instructor."
+      ],
+      "expected_outcome": "Insights consume genuine producer data and preserve Instructor ownership isolation.",
+      "readback": [
+        "GET /api/instructor/courses/{courseId}/learners",
+        "GET .../learners/{learnerId}",
+        "GET .../learners/{learnerId}/mastery-map",
+        "GET .../learners/{learnerId}/recommendations",
+        "GET .../learners/{learnerId}/attempts"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "interaction.discussion",
+      "area": "interaction",
+      "title": "Lesson Q&A, replies and pagination",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/api/controller/DiscussionController.java",
+          "line": 25
+        }
+      ],
+      "contract": "CT11 discussion",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Create relevant original questions and Instructor/Learner replies.",
+        "Page a populated Lesson discussion and inspect an empty Lesson.",
+        "Verify replies to replies are refused and hidden parents remain concealed."
+      ],
+      "expected_outcome": "Actual discussion producers create meaningful single-level threads with correct author visibility.",
+      "readback": [
+        "GET/POST /api/lessons/{lessonId}/discussion"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "interaction.reports",
+      "area": "interaction",
+      "title": "Lesson and discussion content reports",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/api/controller/ContentReportController.java",
+          "line": 36
+        }
+      ],
+      "contract": "CT30 reports",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Report designated synthetic Lesson and post concerns using meaningful harmless reasons.",
+        "Retain open cases for the Admin queue.",
+        "Verify report access follows Lesson/post visibility."
+      ],
+      "expected_outcome": "Actual report intake creates supported moderation cases without malformed normal fixtures.",
+      "readback": [
+        "POST /api/lessons/{lessonId}/reports",
+        "POST /api/lessons/{lessonId}/discussion/{postId}/reports",
+        "Admin report queue"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "interaction.notification-producers",
+      "area": "interaction",
+      "title": "Actual in-app notification producers",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/application/listener/NotificationEventListener.java",
+          "line": 68
+        },
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/application/service/DiscussionService.java",
+          "line": 104
+        }
+      ],
+      "contract": "CT11; CT26/27/28/29",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Publish a designated hidden Lesson after enrollments.",
+        "Submit a Quiz and grade an Assignment.",
+        "Generate actual remedial/test-out outcomes.",
+        "Reply as another author to a Learner question."
+      ],
+      "expected_outcome": "Each eligible implemented producer creates genuine in-app notifications; no notification row is fabricated.",
+      "readback": [
+        "GET /api/me/notifications",
+        "GET /api/me/notifications/unread-count"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Actual Quiz/Recommendation/Assignment/Q&A activity and Lesson republishing produced in-app notifications; the newly matching recipient notification was distinct from the captured baseline.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "interaction.deadline-reminders",
+      "area": "interaction",
+      "title": "Assignment deadline reminders",
+      "availability": "CONDITIONAL",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/application/scheduler/DeadlineReminderScheduler.java",
+          "line": 117
+        }
+      ],
+      "contract": "CT11.reminders; CT38.feature.deadline-reminders",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Use an authorized disposable configuration and selected bounded Assignment deadline.",
+        "Run/observe the existing scheduler or its approved local Clock seam.",
+        "Read actual reminders for eligible non-submitters and repeat to check idempotence."
+      ],
+      "expected_outcome": "Eligible reminders are application-generated once per governed identity/window.",
+      "readback": [
+        "Scheduler result and actual Notification readback"
+      ],
+      "status": "NOT_RUN",
+      "observed_outcome": null,
+      "runtime_evidence": [],
+      "limitations": [
+        "The bean is feature-configured; a selected deadline alone does not prove scheduler execution.",
+        "The owned default profile deliberately disables its scheduler; no live deadline-reminder delivery PASS."
+      ]
+    },
+    {
+      "id": "interaction.notification-reads",
+      "area": "interaction",
+      "title": "Notification unread, mark-read and read-all",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/api/controller/NotificationController.java",
+          "line": 41
+        }
+      ],
+      "contract": "CT11 notifications",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner",
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/learner-001",
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Leave selected genuine notifications unread.",
+        "Mark one read, inspect unread count, then read-all for a designated account.",
+        "Inspect another account to confirm isolation."
+      ],
+      "expected_outcome": "Real read state and counts change only for the current recipient.",
+      "readback": [
+        "GET /api/me/notifications",
+        "GET /api/me/notifications/unread-count",
+        "PUT /api/me/notifications/{notificationId}/read",
+        "PUT /api/me/notifications/read-all"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "interaction.unavailable-producers",
+      "area": "interaction",
+      "title": "No fabricated unsupported notification producers",
+      "availability": "UNAVAILABLE",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/interaction/application/listener/NotificationEventListener.java",
+          "line": 46
+        }
+      ],
+      "contract": "Current implemented CT11/CT26–29",
+      "dataset_bindings": {
+        "account_roles": [],
+        "account_logical_keys": [],
+        "course_logical_keys": [],
+        "entity_logical_keys": [],
+        "status": "NOT_APPLICABLE"
+      },
+      "scenario": [
+        "Inspect subscribed event types and present only actual producers in the showcase."
+      ],
+      "expected_outcome": "Quiz/Assignment publication and Instructor grading-task notifications are not claimed for this incoming baseline.",
+      "readback": [
+        "Current NotificationEventListener subscriptions"
+      ],
+      "status": "NOT_RUN",
+      "observed_outcome": null,
+      "runtime_evidence": [],
+      "limitations": [
+        "Current listener subscribes ContentPublishedEvent, AssignmentGradedEvent, QuizSubmittedEvent and RecommendationCreatedEvent; separate Q&A/reminder producers exist.",
+        "Excluded from implemented-capability acceptance; baseline source inspection only."
+      ]
+    },
+    {
+      "id": "admin.users",
+      "area": "admin",
+      "title": "User search, roles, account states and audit",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminUserController.java",
+          "line": 42
+        }
+      ],
+      "contract": "CT12.user/rest; CT31 consistency",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Search/paginate synthetic users by supported role and account-status filters.",
+        "Lock/unlock a designated account and perform a reversible Learner/Instructor role change on a non-owner account.",
+        "Read the corresponding genuine audit entries."
+      ],
+      "expected_outcome": "Authorized user changes follow business invariants and produce actual audit rows; SD05 adds no Administrator.",
+      "readback": [
+        "GET /api/admin/users",
+        "PUT /api/admin/users/{userId}/role",
+        "PUT /api/admin/users/{userId}/account-status",
+        "GET /api/admin/audit-logs"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "admin.courses",
+      "area": "admin",
+      "title": "Course management and administrative hide",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminCourseController.java",
+          "line": 42
+        }
+      ],
+      "contract": "CT12.course",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator",
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "baseline/admin",
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "List published and hidden Courses.",
+        "Hide a designated authoring Course through Admin and verify public concealment.",
+        "Read the resulting audit entry."
+      ],
+      "expected_outcome": "Admin uses the supported hide operation; no unsupported Admin publish operation is claimed.",
+      "readback": [
+        "GET /api/admin/courses",
+        "PUT /api/admin/courses/{courseId}/publication",
+        "Public catalogue",
+        "Audit logs"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Administrator hid an owner-published optional lab Course; final owner Hidden state, anonymous 404 and audit readback passed. Canonical Course visibility was unchanged.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "admin.moderation",
+      "area": "admin",
+      "title": "Open/resolved moderation, hide and dismiss",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminContentReportController.java",
+          "line": 43
+        }
+      ],
+      "contract": "CT30 moderation; CT31 consistency",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "baseline/admin",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read open synthetic reports.",
+        "Dismiss one and hide a designated reported post or Lesson.",
+        "Read open/resolved pages and verify resulting Learner visibility."
+      ],
+      "expected_outcome": "Actual moderation updates cases/content and produces the governed audit effects.",
+      "readback": [
+        "GET /api/admin/content-reports?status=",
+        "PUT /api/admin/content-reports/{reportId}/decision",
+        "Learner Lesson/discussion readback",
+        "Audit logs"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real dismiss/hide decisions passed: dismissed post remained visible, designated hidden post disappeared, and audit was read back.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
+    },
+    {
+      "id": "admin.metrics",
+      "area": "admin",
+      "title": "Course metrics and paginated reports",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminReportingController.java",
+          "line": 74
+        }
+      ],
+      "contract": "CT13 reporting/rest",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open metrics with actual varied enrollments, progress and assessments.",
+        "Page Course metrics and inspect an empty/low-activity Course.",
+        "Read a selected Course metric detail."
+      ],
+      "expected_outcome": "Reports aggregate genuine application state without invented business outcomes.",
+      "readback": [
+        "GET /api/admin/metrics/courses",
+        "GET /api/admin/metrics/courses/{courseId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "admin.audit",
+      "area": "admin",
+      "title": "Audit log filtering and pagination",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminReportingController.java",
+          "line": 54
+        }
+      ],
+      "contract": "CT31 read/consistency",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Generate supported user/Course/moderation actions.",
+        "Filter audit entries by supported actor/action/target/time bounds and page results."
+      ],
+      "expected_outcome": "Audit entries originate from the actual audited mutations and remain Admin-only.",
+      "readback": [
+        "GET /api/admin/audit-logs"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "shared.object-integrity",
+      "area": "shared",
+      "title": "MinIO object integrity and protected access",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/application/service/LearningMaterialService.java",
+          "line": 160
+        }
+      ],
+      "contract": "CT09/CT34 storage",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor",
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01",
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Read trusted disposable target and recorded storage ownership identities.",
+        "Compare actual uploaded PDF/submission bytes with protected API downloads and MinIO objects.",
+        "Reject unauthorized object access and verify no orphan row/object mismatch."
+      ],
+      "expected_outcome": "Owned storage objects and relational references agree; no production/shared target is used.",
+      "readback": [
+        "Protected API SHA-256",
+        "Owned MinIO object existence/metadata",
+        "Read-only relational reference verification"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "frontend.learner",
+      "area": "frontend",
+      "title": "Production Learner workspace and populated/empty states",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/EnrollmentController.java",
+          "line": 49
+        },
+        {
+          "path": "frontend/src/routes/routePaths.ts",
+          "line": 59
+        },
+        {
+          "path": "frontend/src/routes/index.tsx",
+          "line": 367
+        }
+      ],
+      "contract": "CT16 routes; FE07–FE10/FE25",
+      "dataset_bindings": {
+        "account_roles": [
+          "Learner"
+        ],
+        "account_logical_keys": [
+          "user/learner-001"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Use the actual application without /preview or mock APIs.",
+        "Open Home, My Courses, learning, Lessons, assessments, Attempts, Assignments, Mastery and notifications.",
+        "Use active and no-Enrollment cohorts; check meaningful pagination and a representative mobile viewport."
+      ],
+      "expected_outcome": "Production screens reflect the selected genuine dataset and supported user lifecycle states.",
+      "readback": [
+        "/home",
+        "/my-courses",
+        "/courses/{courseId}/learn",
+        "/courses/{courseId}/lessons/{lessonId}",
+        "/courses/{courseId}/mastery",
+        "/notifications"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: 11 primary routes plus real Attempt History to Quiz Result handoff, protected PDF download, distinct catalogue pages 20/3, active/no-Enrollment cohorts and 390px viewport passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical representative Chromium/mobile observation; the complete declared Learner matrix was not recorded."
+        }
+      ]
+    },
+    {
+      "id": "frontend.instructor",
+      "area": "frontend",
+      "title": "Production Instructor workspace and authoring states",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/course/api/controller/CourseManagementController.java",
+          "line": 36
+        },
+        {
+          "path": "frontend/src/routes/routePaths.ts",
+          "line": 82
+        }
+      ],
+      "contract": "CT16 routes; Instructor feature contracts",
+      "dataset_bindings": {
+        "account_roles": [
+          "Instructor"
+        ],
+        "account_logical_keys": [
+          "user/instructor-01"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open Teaching, Grading and Learners as a Course owner and an Instructor with no Courses.",
+        "Inspect Course content/skills/assessments/settings/Q&A editors and Learner insights.",
+        "Check a representative responsive presentation."
+      ],
+      "expected_outcome": "Real Instructor routes display owned data, empty states and actual review/authoring flows.",
+      "readback": [
+        "/teach",
+        "/teach/grading",
+        "/teach/learners",
+        "/teach/courses/{courseId}"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: Teaching/Grading/Learners, content/Skill/assessment/settings/Q&A/Learner-insight/Lesson/Quiz/Assignment editors, empty Instructor cohort and 390px viewport passed. Authoring writes were qualified through real APIs.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical Chromium evidence records populated/empty Instructor Teaching, Grading, content and Learners views. The mobile no-overflow result belongs only to Learner and does not verify Instructor responsiveness; full editor/insight matrix remains unrecorded."
+        }
+      ]
+    },
+    {
+      "id": "frontend.admin",
+      "area": "frontend",
+      "title": "Production Administrator workspace",
+      "availability": "IMPLEMENTED",
+      "implementation": [
+        {
+          "path": "backend/src/main/java/com/codemastery/modules/admin/api/controller/AdminReportingController.java",
+          "line": 74
+        },
+        {
+          "path": "frontend/src/routes/routePaths.ts",
+          "line": 75
+        }
+      ],
+      "contract": "CT16 routes; Admin feature contracts",
+      "dataset_bindings": {
+        "account_roles": [
+          "Administrator"
+        ],
+        "account_logical_keys": [
+          "baseline/admin"
+        ],
+        "course_logical_keys": [
+          "course/python-oop"
+        ],
+        "entity_logical_keys": [],
+        "status": "BOUND_TO_CATALOGUE"
+      },
+      "scenario": [
+        "Open Overview, Users, Courses, Reports and Audit log.",
+        "Inspect actual populated/empty/filter/pagination states and a representative mobile viewport."
+      ],
+      "expected_outcome": "Production Admin screens consume authorized real APIs and genuine aggregate/audit/moderation data.",
+      "readback": [
+        "/admin",
+        "/admin/users",
+        "/admin/courses",
+        "/admin/reports",
+        "/admin/audit"
+      ],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: Overview/Users/Courses/Reports/Audit, distinct Users pages 20/20, empty search result and 390px viewport passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": [
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
+          "qualification": "Historical Chromium evidence records Administrator Overview, Users, Courses, Reports and Audit surfaces. The mobile no-overflow result belongs only to Learner and does not verify Administrator responsiveness; empty/filter/pagination comparisons remain unrecorded."
+        }
+      ]
+    }
+  ]
+}

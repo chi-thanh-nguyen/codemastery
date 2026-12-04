@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { act, StrictMode, useState } from 'react';
+import { act, startTransition, StrictMode, Suspense, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { Button, ThemeProvider } from '@mui/material';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
-import { appTheme, applyThemeScheme, brandFontStack, codeFontStack, color, control, fontStack, isThemePreference, pathLine, presentationTokens, readStoredThemePreference, readSystemScheme, resolveThemeScheme, shadow, themeAnnouncement, themeButtonLabel, themeRoles, ThemePreferenceContext, writeStoredThemePreference } from '../../app/theme/theme';
+import { appTheme, identityPalette, identitySlots, identitySlot, applyThemeScheme, brandFontStack, codeFontStack, color, control, fontStack, isThemePreference, pathLine, presentationTokens, readStoredThemePreference, readSystemScheme, resolveThemeScheme, shadow, themeAnnouncement, themeButtonLabel, themeRoles, ThemePreferenceContext, writeStoredThemePreference } from '../../app/theme/theme';
 import type { ThemePreference } from '../../app/theme/theme';
 import { roleNavigation } from '../../routes/routePaths';
 import type { RouteObject } from 'react-router';
@@ -508,17 +508,33 @@ describe('Lit Path design-system primitives', () => {
         // The tile's accessible name stays the course title; the mark adds no text or image name.
         expect(host.querySelector('a[data-tile-link]')?.textContent).toBe('Python Fundamentals');
     });
-    it('gives the signed-in account avatar solid Deep Logo Blue with a white initial; other people stay on ink', async () => {
-        await render(<><AppHeader navItems={[]} actions={<AccountMenu displayName="Linh Pham" role="Learner" renderItems={() => []} />} /><Monogram name="Q&A Author" tone="ink" /></>);
-        const account = host.querySelector<HTMLElement>('header [data-monogram]')!;
-        expect(account.dataset.monogram).toBe('brand'); expect(account.textContent).toBe('L');
-        expect(styleColor(account, 'background-color')).toBe(BRAND_700); expect(getComputedStyle(account).backgroundImage).not.toContain('gradient');
-        expect(styleColor(account, 'color')).toBe('rgb(255, 255, 255)');
-        const other = host.querySelector<HTMLElement>('[data-monogram="ink"]')!;
-        expect(styleColor(other, 'background-color')).toBe('rgb(10, 11, 15)');
-        // White text on brand-700 stays above 4.5:1 (6.97:1).
-        const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-        expect(1.05 / (lum(color.brand700) + 0.05)).toBeGreaterThan(4.5);
+    it('covers the finite identity palette with AA text in both schemes and stable UUID normalization', () => {
+        const luminance = (hex: string) => {
+            const [r, g, b] = hex.slice(1).match(/../g)!.map(value => parseInt(value, 16) / 255)
+                .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+            return .2126 * r + .7152 * g + .0722 * b;
+        };
+        for (const scheme of ['light', 'dark'] as const) for (const slot of [...identitySlots, 'fallback'] as const) {
+            const palette = themeRoles[scheme].identity;
+            expect((luminance(palette[slot]) + .05) / (luminance(palette.text) + .05)).toBeGreaterThanOrEqual(4.5);
+            expect(palette[slot]).toBe(identityPalette[slot]);
+        }
+        const ids = Array.from({ length: 100 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+        expect(new Set(ids.map(identitySlot))).toEqual(new Set(identitySlots));
+        expect(identitySlot('  ABCD-EF  ')).toBe(identitySlot('abcd-ef'));
+        expect(identitySlot()).toBe('fallback'); expect(identitySlot('')).toBe('fallback');
+    });
+    it('keeps one deterministic identity across account, names and presentation contexts, without exposing UUIDs', async () => {
+        const id = '00000000-0000-4000-8000-000000000001';
+        await render(<><AppHeader navItems={[]} actions={<AccountMenu userId={id} displayName="Linh Pham" role="Learner" renderItems={() => []} />} />
+            <Monogram name="Đặng" userId={id.toUpperCase()} /><Monogram name={'e\u0301mile'} /><Monogram name="" /><Monogram name="👩‍💻" /></>);
+        const avatars = [...host.querySelectorAll<HTMLElement>('[data-monogram]')];
+        expect(avatars.map(node => node.textContent)).toEqual(['L', 'Đ', 'É', '?', '👩‍💻']);
+        expect(avatars[0].dataset.monogram).toBe(avatars[1].dataset.monogram);
+        expect(styleColor(avatars[0], 'background-color')).toBe(styleColor(avatars[1], 'background-color'));
+        expect(avatars[2].dataset.monogram).toBe('fallback');
+        expect(avatars.every(node => node.getAttribute('aria-hidden') === 'true')).toBe(true);
+        expect(host.innerHTML).not.toContain(id);
     });
     it('sizes each logo optically: the visible artwork fills its own share of the container, centred, unstretched', async () => {
         await render(<><CourseMark title="Python Fundamentals" /><CourseMark title="TypeScript Basics" /><CourseMark title="Python Fundamentals" size={32} /></>);
@@ -587,7 +603,7 @@ describe('Lit Path design-system primitives', () => {
         expect(host.querySelector('button[aria-label^="Theme:"]')?.getAttribute('aria-label')).toBe('Theme: Dark');
         expect(trigger.getAttribute('aria-expanded')).toBe('true');
     });
-    it('names the Theme menu like r12: caption, labelled group, System caption, check and no modal', async () => {
+    it('names concise Theme items and preserves an accessible effective System scheme', async () => {
         await render(<ThemeControl />);
         const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -598,7 +614,10 @@ describe('Lit Path design-system primitives', () => {
         expect(menu.getAttribute('aria-label')).toBe('Theme');
         const group = menu.querySelector('[role="group"]')!;
         expect(group.getAttribute('aria-label')).toBe('Theme');
-        expect([...group.querySelectorAll('[role="menuitemradio"]')].map((item) => item.textContent)).toEqual(['SystemMatches your device (Dark now)', 'Light', 'Dark']);
+        expect([...group.querySelectorAll('[role="menuitemradio"]')].map((item) => item.textContent)).toEqual(['System', 'Light', 'Dark']);
+        const system = group.querySelector('[role="menuitemradio"]')!;
+        expect(document.getElementById(system.getAttribute('aria-describedby')!)?.textContent).toBe('Follows your device. Currently Dark.');
+        expect(menu.textContent).not.toContain('Matches your device');
         // The chosen item gets focus on opening; the page behind is not hidden from assistive technology.
         expect(document.activeElement?.textContent).toContain('System');
         expect(host.closest('[aria-hidden="true"]')).toBeNull();
@@ -705,8 +724,8 @@ describe('Lit Path design-system primitives', () => {
         expect([dark.bg.frame, dark.bg.canvas, dark.bg.surface, dark.bg.fill, dark.bg.raised, dark.bg.field, dark.bg.fieldDisabled, dark.text.primary, dark.text.secondary, dark.line.hairline, dark.line.strong, dark.accent.link, dark.focus.ring])
             .toEqual(['#0A0B0F', '#15171C', '#23262D', '#1D2025', '#2C3038', '#1D2025', '#15171C', '#ECEDEF', '#B4B8C0', '#363A43', '#7B818B', '#6AA8FF', '#7DB7FF']);
         expect([dark.control.primary.background, dark.control.primary.hover, dark.control.primary.text, dark.control.danger.background]).toEqual(['#ECEDEF', '#FFFFFF', '#15171C', '#D23A2E']);
-        // Shared by both schemes: the frame, identity blue and the notification count.
-        expect([dark.bg.frame, dark.brand.identity, dark.brand.badge]).toEqual([light.bg.frame, light.brand.identity, light.brand.badge]);
+        // Shared by both schemes: the frame, identity pastels and the notification count.
+        expect([dark.bg.frame, dark.identity, dark.brand.badge]).toEqual([light.bg.frame, light.identity, light.brand.badge]);
         expect(appTheme.colorSchemes.light?.palette.secondary.contrastText).toBe('#FFFFFF');
         expect(appTheme.colorSchemes.dark?.palette.primary.light).toBe('#3B9CFA');
     });
@@ -731,9 +750,11 @@ describe('Lit Path design-system primitives', () => {
         for (const radio of host.querySelectorAll<HTMLElement>('[role="radio"]')) expect(getComputedStyle(radio).height).toBe('44px');
         expect(host.textContent).not.toContain('Matches your device');
     });
-    it('shows the System caption under the drawer control and keeps one roving tab stop', async () => {
+    it('describes the System drawer radio accessibly and keeps one roving tab stop', async () => {
         await render(<ThemeControl variant="drawer" />);
-        expect(host.textContent).toContain('Matches your device (Dark now)');
+        expect(host.textContent).not.toContain('Matches your device');
+        const system = host.querySelector('[role="radio"]')!;
+        expect(document.getElementById(system.getAttribute('aria-describedby')!)?.textContent).toBe('Follows your device. Currently Dark.');
         expect([...host.querySelectorAll('[role="radio"]')].map((radio) => radio.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
     });
     it('places one Theme control per shell: top bar from 900 px, drawer footer below, never in the account menu', async () => {
@@ -749,13 +770,13 @@ describe('Lit Path design-system primitives', () => {
             await render(layout);
             const utilities = host.querySelector('header')!.querySelector('button[aria-haspopup="menu"][aria-label^="Theme:"]')!;
             expect(document.querySelectorAll('[aria-label^="Theme:"]')).toHaveLength(1);
-            // Brand → navigation → utilities → Theme → account menu (D13-3): Theme sits right before the account button.
+            // Brand → navigation → Theme → utilities → account menu (D15-1).
             const account = host.querySelector('button[aria-label^="Account menu"]')!;
             expect(utilities.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
             const order = [...host.querySelector('header')!.querySelectorAll<HTMLElement>('nav a, nav button, [data-nav-item], button[aria-label]')]
                 .filter((node, index, all) => all.indexOf(node) === index && !node.closest('[aria-hidden="true"]'))
                 .map((node) => node.getAttribute('aria-label')?.replace(/^(Theme|Account menu).*/, '$1') ?? node.textContent);
-            expect(order.slice(order.indexOf('Alpha'))).toEqual(['Alpha', 'Beta', 'Notifications', 'Theme', 'Account menu']);
+            expect(order.slice(order.indexOf('Alpha'))).toEqual(['Alpha', 'Beta', 'Theme', 'Notifications', 'Account menu']);
             await click(account);
             expect(document.querySelector('[role="menu"]')?.textContent ?? '').not.toContain('Theme');
             await act(async () => { (document.activeElement as HTMLElement | null)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
@@ -886,10 +907,10 @@ describe('Lit Path design-system primitives', () => {
         expect([...list.children].map((li) => li.textContent)).toEqual(['First', 'Second']);
         expect([...list.children].every((li) => li.firstElementChild?.getAttribute('aria-hidden') === 'true' || li.children[1]?.getAttribute('aria-hidden') === 'true')).toBe(true);
     });
-    it('ends a short guidance stack with a dashed "nothing else" slot and runs entry actions', async () => {
+    it('keeps populated guidance free of filler and runs entry actions', async () => {
         const open = vi.fn();
         await render(<GuidanceStack title="Up next" entries={[{ id: 'r', tone: 'lilac', icon: 'route', type: 'Recommended', body: <p>Review loops</p>, action: { label: 'Open lesson', onClick: open } }]} />);
-        expect(host.querySelector('h2')?.textContent).toBe('Up next'); expect(host.textContent).toContain('Nothing else needs your attention.');
+        expect(host.querySelector('h2')?.textContent).toBe('Up next'); expect(host.textContent).not.toContain('Nothing else needs your attention.');
         await click([...host.querySelectorAll('a')].find((a) => a.textContent === 'Open lesson')!); expect(open).toHaveBeenCalledTimes(1);
     });
     it.each([{ctrlKey:true},{metaKey:true},{shiftKey:true},{altKey:true},{button:1}])('guidance destination preserves native modified activation %j',async modifiers=>{
@@ -1272,6 +1293,48 @@ describe('FE32 maximum approved role navigation uses the existing responsive she
             expect(nav.querySelectorAll('.cm-visually-hidden')).toHaveLength(width < 1200 ? 5 : 0);
         } finally { vi.unstubAllGlobals(); }
     });
+    it('keeps the same focused link across breakpoint compaction and restoration', async () => {
+        let wide = true;
+        const listeners = new Set<() => void>();
+        vi.stubGlobal('matchMedia', (media: string) => ({ get matches() { return media.includes('min-width:900px') || media.includes('min-width:1200px') && wide; }, media,
+            addEventListener(_type: string, listener: () => void) { listeners.add(listener); }, removeEventListener(_type: string, listener: () => void) { listeners.delete(listener); }, addListener() {}, removeListener() {} }));
+        try {
+            const items = roleNavigation('Administrator', adminRoutes).map(item => ({ ...item, icon: <PresentationIcon name={item.icon} /> }));
+            await render(<AppHeader navItems={items} selectedNavId="/admin" />);
+            const link = host.querySelector<HTMLAnchorElement>('a[href="/courses"]')!;
+            await act(async () => link.focus());
+            for (const next of [false, true, false, true]) {
+                await act(async () => { wide = next; [...listeners].forEach(listener => listener()); });
+                expect(host.querySelector('a[href="/courses"]')).toBe(link);
+                expect(document.activeElement).toBe(link);
+                expect(link.dataset.navIconOnly).toBe(next ? undefined : 'true');
+            }
+        } finally { vi.unstubAllGlobals(); }
+    });
+    it('suppresses font-ready and observer callbacks after their measurement lifecycle ends', async () => {
+        const original = Object.getOwnPropertyDescriptor(document, 'fonts');
+        const callbacks: (() => void)[] = [];
+        const listeners = new Set<() => void>();
+        const observers: ResizeObserverCallback[] = [];
+        const fonts = { ready: { then(callback: () => void) { callbacks.push(callback); } },
+            addEventListener(_type: string, callback: () => void) { listeners.add(callback); }, removeEventListener(_type: string, callback: () => void) { listeners.delete(callback); } };
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { observers.push(callback); } observe() {} disconnect() {} });
+        try {
+            await render(<AppHeader navItems={[{ id: 'one', label: 'One' }]} />);
+            const stale = callbacks[0], observer = observers.at(-1)!;
+            await render(<AppHeader navItems={[{ id: 'two', label: 'Two' }]} />);
+            const range = vi.spyOn(document, 'createRange');
+            await act(async () => { stale(); observer([], {} as ResizeObserver); });
+            expect(range).not.toHaveBeenCalled();
+            await act(async () => callbacks.at(-1)!());
+            expect(range).toHaveBeenCalled();
+            await render(null); expect(listeners.size).toBe(0);
+        } finally {
+            if (original) Object.defineProperty(document, 'fonts', original); else Reflect.deleteProperty(document, 'fonts');
+            vi.unstubAllGlobals(); vi.restoreAllMocks();
+        }
+    });
     it('keeps all six drawer destinations, the same active item and the one footer Theme control at 360 px', async () => {
         vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
         try {
@@ -1393,6 +1456,35 @@ describe('Sticky action bar focus clearance (DESIGN r14 Form and Reader bars)', 
             await act(async () => window.dispatchEvent(new Event('resize'))); await flush(); expect(scrollBy).toHaveBeenLastCalledWith({ top: -10, behavior: 'instant' });
         } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
     });
+    it('rechecks retained editing focus on input and caret movement without adding observers, and releases listeners', async () => {
+        const { observers, scrollBy, flush, queued } = stubLayout();
+        try {
+            await render(<StickyHarness show tick={0} />);
+            const field = host.querySelector('input')!, bar = host.querySelector('[aria-label="Save"]')!;
+            rect(host.querySelector('header')!, 0, 80); rect(bar, 520, 600); rect(field, 200, 256);
+            await act(async () => field.focus()); await flush(); expect(scrollBy).not.toHaveBeenCalled();
+            for (const trigger of [
+                () => field.dispatchEvent(new Event('input', { bubbles: true })),
+                () => field.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown', bubbles: true })),
+                () => document.dispatchEvent(new Event('selectionchange')),
+            ]) {
+                rect(field, 500, 556); scrollBy.mockClear();
+                await act(async () => { trigger(); }); expect(queued.size).toBe(1); await flush();
+                expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 44, behavior: 'instant' });
+            }
+            scrollBy.mockClear(); rect(field, 500, 556);
+            await act(async () => {
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown', bubbles: true }));
+                document.dispatchEvent(new Event('selectionchange'));
+            });
+            expect(queued.size).toBe(1); await flush();
+            expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 44, behavior: 'instant' });
+            expect(observers).toHaveLength(1);
+            await render(null); document.dispatchEvent(new Event('selectionchange'));
+            expect(queued.size).toBe(0); expect(observers[0].disconnected).toBe(true);
+        } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
     it('reveals already retained focus when a conditional bar mounts without ResizeObserver', async () => {
         const { scrollBy, flush } = stubLayout(); vi.stubGlobal('ResizeObserver', undefined);
         try {
@@ -1451,5 +1543,377 @@ describe('Mounted sticky header document clearance', () => {
             expect(style.getPropertyValue(property)).toBe('');
             expect(remove.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(resize);
         } finally { await render(null); style.removeProperty(property); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+    });
+});
+
+
+describe('Code block clipboard feedback', () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const clipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
+    afterEach(() => {
+        if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+    });
+    it.each(['denied', 'unavailable'])('shows recovery when copying is %s and allows another deliberate attempt', async (failure) => {
+        const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'));
+        clipboard(failure === 'unavailable' ? undefined : { writeText });
+        await render(<CodeBlock code="const answer = 42;" />);
+        await click(host.querySelector('button'));
+        const status = host.querySelector('[role="status"]')!;
+        expect(status.textContent).toContain("Couldn't copy the code. Select it and copy it manually, or try again.");
+        expect(status.classList.contains('cm-visually-hidden')).toBe(false);
+        clipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+        await act(async () => host.querySelector('button')!.focus());
+        await click(host.querySelector('button'));
+        expect(status.textContent).toBe('Code copied to clipboard.');
+        expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('Code copied');
+        expect(status.classList.contains('cm-visually-hidden')).toBe(true);
+    });
+    it('does not restore a copied indicator when a pending copy settles after focus leaves', async () => {
+        let resolve!: () => void;
+        const writeText = vi.fn(() => new Promise<void>(done => { resolve = done; })); clipboard({ writeText });
+        await render(<><CodeBlock code="one" /><button>Next control</button></>);
+        const copy = host.querySelector('button')!, next = host.querySelectorAll('button')[1];
+        await act(async () => copy.focus()); await click(copy); await click(copy);
+        expect(writeText).toHaveBeenCalledTimes(1); expect(copy.getAttribute('aria-busy')).toBe('true');
+        await act(async () => { next.focus(); resolve(); });
+        expect(copy.getAttribute('aria-label')).toBe('Copy code');
+        expect(copy.hasAttribute('aria-busy')).toBe(false);
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('Code copied to clipboard.');
+    });
+    it('offers exact manual selection after refusal without another clipboard request', async () => {
+        const code = 'Unicode Δ <script>plain text</script>\nsecond line';
+        const writeText = vi.fn().mockRejectedValue(new Error('Denied')); clipboard({ writeText });
+        await render(<><p>Unrelated page content</p><CodeBlock code={code} /></>);
+        await click(host.querySelector('button'));
+        await click([...host.querySelectorAll('button')].find(node => node.textContent === 'Select code')!);
+        expect(document.activeElement).toBe(host.querySelector('pre'));
+        expect(window.getSelection()?.toString()).toBe(code);
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('Code selected. Press Ctrl+C or Command+C to copy.');
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(host.querySelector('script')).toBeNull();
+        const previous = host.querySelector('pre');
+        await render(<><p>Unrelated page content</p><CodeBlock code="replacement" /></>);
+        expect(host.querySelector('pre')).toBe(previous);
+        expect(previous?.textContent).toBe('replacement');
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+        expect([...host.querySelectorAll('button')].some(node => node.textContent === 'Select code')).toBe(false);
+    });
+    it.each(['blur and refocus', 'Escape'] as const)('does not revive dismissed copy feedback after %s', async dismissal => {
+        let resolve!: () => void;
+        clipboard({ writeText: () => new Promise<void>(done => { resolve = done; }) });
+        await render(<StrictMode><CodeBlock code="pending" /><button>Next</button></StrictMode>);
+        const copy = host.querySelector('button')!, next = host.querySelectorAll('button')[1];
+        await act(async () => copy.focus()); await click(copy);
+        if (dismissal === 'Escape') await key(copy, 'Escape');
+        else await act(async () => { next.focus(); copy.focus(); });
+        await act(async () => resolve());
+        expect(copy.getAttribute('aria-label')).toBe('Copy code');
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('Code copied to clipboard.');
+        expect(copy.hasAttribute('aria-busy')).toBe(false);
+    });
+    it.each(['resolve', 'reject'] as const)('does not let an obsolete receipt %s over a newer pending copy', async outcome => {
+        const receipts: { resolve: () => void; reject: () => void }[] = [];
+        const writeText = vi.fn(() => new Promise<void>((resolve, reject) => { receipts.push({ resolve, reject: () => reject(new Error('Denied')) }); }));
+        clipboard({ writeText });
+        await render(<CodeBlock code="old" />); await click(host.querySelector('button'));
+        await render(<CodeBlock code="new <script>plain text</script>" />); await click(host.querySelector('button'));
+        await act(async () => receipts[0][outcome]());
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+        expect(host.querySelector('button')?.getAttribute('aria-busy')).toBe('true');
+        expect(host.querySelector('script')).toBeNull();
+        await act(async () => receipts[1].resolve());
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('Code copied to clipboard.');
+        expect(writeText.mock.calls).toEqual([['old'], ['new <script>plain text</script>']]);
+    });
+    it('ignores a rejected receipt after unmount and remount', async () => {
+        let reject!: () => void;
+        clipboard({ writeText: () => new Promise<void>((_done, fail) => { reject = () => fail(new Error('Denied')); }) });
+        await render(<CodeBlock code="old" />); await click(host.querySelector('button'));
+        await render(null); await render(<CodeBlock code="new" />);
+        await act(async () => reject());
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+        expect(host.querySelector('pre')?.textContent).toBe('new');
+    });
+    it('ignores clipboard completion for a code sample that was replaced', async () => {
+        let resolve!: () => void;
+        clipboard({ writeText: () => new Promise<void>(done => { resolve = done; }) });
+        await render(<CodeBlock code="old sample" />); await click(host.querySelector('button'));
+        await render(<CodeBlock code="new sample" />); await act(async () => resolve());
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+        expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('Copy code');
+        expect(host.querySelector('pre')?.textContent).toBe('new sample');
+    });
+});
+
+it('uses main tint/soft layers uniformly even for adjacent equal semantic families', async () => {
+    const entry = { tone: 'lilac' as const, icon: 'route' as const, type: 'Recommendation', body: <p>Exact reason</p> };
+    await render(<GuidanceStack entries={[{ ...entry, id: 'one' }, { ...entry, id: 'two' }, { ...entry, id: 'three' }, { ...entry, id: 'four', tone: 'sky' }, { ...entry, id: 'five' }]} />);
+    const cards = [...host.querySelectorAll<HTMLElement>('[data-guidance-tone]')];
+    expect(cards.map(n => n.dataset.guidanceIntensity)).toEqual(['tint', 'tint', 'tint', 'tint', 'tint']);
+    expect(cards.map(n => n.dataset.guidanceTone)).toEqual(['lilac', 'lilac', 'lilac', 'sky', 'lilac']);
+    expect(host.querySelectorAll('[data-guidance-body]')).toHaveLength(5);
+    for (const card of cards) expect(getComputedStyle(card).backgroundColor).not.toBe(getComputedStyle(card.querySelector('[data-guidance-body]')!).backgroundColor);
+    expect(host.textContent).not.toContain('Nothing else needs your attention.');
+});
+
+it('keeps Recommended practice and Remedial on matching original Lilac layers', async () => {
+    const entry = { tone: 'lilac' as const, icon: 'quiz' as const, body: <p>Authoritative reason</p> };
+    await render(<GuidanceStack entries={[{ ...entry, id: 'review', type: 'Remedial' }, { ...entry, id: 'practice', type: 'Recommended practice' }]} />);
+    const cards = [...host.querySelectorAll<HTMLElement>('[data-guidance-tone]')];
+    expect(cards.map(n => n.dataset.guidanceTone)).toEqual(['lilac', 'lilac']);
+    expect(cards.map(n => n.dataset.guidanceSurface)).toEqual(['lilac', 'lilac']);
+    expect(cards.map(n => n.dataset.guidanceIntensity)).toEqual(['tint', 'tint']);
+    expect(getComputedStyle(cards[0]).backgroundColor).toBe(getComputedStyle(cards[1]).backgroundColor);
+    expect(getComputedStyle(cards[0].querySelector('svg')!).color).toBe(getComputedStyle(cards[1].querySelector('svg')!).color);
+});
+
+
+describe('paged guidance group lifecycle', () => {
+    // jsdom forgets document focus when a focused node is removed; browsers retain it.
+    beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true); });
+    afterEach(() => { vi.restoreAllMocks(); });
+    const pageOf = (page: number, totalPages = 2) => ({ content: [] as never[], totalPages, page });
+    const entry = () => ({ id: 'row', tone: 'sky' as const, icon: 'message' as const, type: 'Reply', body: 'Resource' });
+    const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!;
+    it.each(['reader', 'session callback'])('invalidates the previous %s at commit before sibling layout effects run', async change => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let previous!: () => boolean;
+        let observed: boolean | undefined;
+        const oldRead = vi.fn((_page: number, options: { isCurrent: () => boolean }) => {
+            previous ??= options.isCurrent;
+            return new Promise<ReturnType<typeof pageOf>>(() => {});
+        });
+        const freshRead = vi.fn().mockResolvedValue(pageOf(0, 0));
+        const firstSession = () => true, nextSession = () => true;
+        function CommitProbe({ changed }: { changed: boolean }) {
+            useLayoutEffect(() => { if (changed) observed = previous(); }, [changed]);
+            return null;
+        }
+        const view = (changed: boolean) => <><PagedGuidanceGroup identity="A" title="Replies" read={changed && change === 'reader' ? freshRead : oldRead} isCurrent={changed && change === 'session callback' ? nextSession : firstSession} entry={entry} /><CommitProbe changed={changed} /></>;
+        await render(view(false));
+        expect(previous()).toBe(true);
+        await render(view(true));
+        expect(observed).toBe(false);
+    });
+    it.each(['explicit blur', 'window blur', 'unfocused document'] as const)('relinquishes pending pager recovery after %s', async intent => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const next = button('Next'); await act(async () => next.focus()); await click(next);
+        expect(next.isConnected).toBe(true);
+        expect(document.activeElement).toBe(next);
+        await act(async () => {
+            if (intent === 'explicit blur') next.blur();
+            else if (intent === 'window blur') window.dispatchEvent(new Event('blur'));
+            else vi.mocked(document.hasFocus).mockReturnValue(false);
+        });
+        const focus = vi.spyOn(host.querySelector('h3')!, 'focus');
+        await act(async () => finish(pageOf(1, 1)));
+        expect(host.querySelector('nav')).toBeNull();
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+        expect(focus).not.toHaveBeenCalled();
+        expect(document.activeElement).not.toBe(host.querySelector('h3'));
+    });
+    it('keeps recovery ownership independent between guidance groups', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        const otherRead = vi.fn().mockResolvedValue(pageOf(0, 2));
+        await render(<><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /><PagedGuidanceGroup identity="B" title="Results" read={otherRead} entry={entry} /></>);
+        const replies = host.querySelector('section[aria-label="Replies"]')!, results = host.querySelector('section[aria-label="Results"]')!;
+        const next = replies.querySelectorAll('button')[1], otherNext = results.querySelectorAll('button')[1];
+        await act(async () => next.focus()); await click(next);
+        await act(async () => otherNext.focus());
+        await act(async () => finish(pageOf(1, 1)));
+        expect(replies.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(otherNext);
+    });
+    it.each(['pager', 'retry'] as const)('preserves recovery when the browser blurs a connected %s during committed removal', async control => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = control === 'pager'
+            ? vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, 1)).mockResolvedValue(pageOf(0, 1))
+            : vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const selected = button(control === 'pager' ? 'Next' : 'Try again');
+        await act(async () => selected.focus());
+        const heading = host.querySelector('h3')!, focus = vi.spyOn(heading, 'focus');
+        const connectedAtBlur: boolean[] = [], remove = Node.prototype.removeChild;
+        vi.spyOn(Node.prototype, 'removeChild').mockImplementation(function<T extends Node>(this: Node, child: T): T {
+            if (child.contains(selected) && document.activeElement === selected) {
+                connectedAtBlur.push(selected.isConnected); selected.blur();
+            }
+            return remove.call(this, child) as T;
+        });
+        await click(selected);
+        expect(connectedAtBlur).toEqual([true]);
+        expect(selected.isConnected).toBe(false);
+        expect(host.querySelector('h3')).toBe(heading);
+        expect(document.activeElement).toBe(heading);
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    });
+    it('releases the focus-departure listeners after Strict Mode and unmount', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const addDocument = vi.spyOn(document, 'addEventListener'), removeDocument = vi.spyOn(document, 'removeEventListener');
+        const addWindow = vi.spyOn(window, 'addEventListener'), removeWindow = vi.spyOn(window, 'removeEventListener');
+        const read = vi.fn().mockResolvedValue(pageOf(0, 2));
+        await render(<StrictMode><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /></StrictMode>);
+        const documents = addDocument.mock.calls.filter(([type, , capture]) => type === 'focusout' && capture === true);
+        const windows = addWindow.mock.calls.filter(([type]) => type === 'blur');
+        expect(documents.length).toBeGreaterThan(0); expect(windows.length).toBeGreaterThan(0);
+        await render(null);
+        for (const [type, listener, options] of documents) expect(removeDocument.mock.calls.some(([t, l, o]) => t === type && l === listener && o === options)).toBe(true);
+        for (const [type, listener, options] of windows) expect(removeWindow.mock.calls.some(([t, l, o]) => t === type && l === listener && o === options)).toBe(true);
+    });
+    it('does not take focus after a pointer action on an unrelated non-focusable area', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<><div data-outside>Unrelated content</div><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} /></>);
+        const next = button('Next'); next.focus(); await click(next);
+        await act(async () => host.querySelector('[data-outside]')!.dispatchEvent(new Event('pointerdown', { bubbles: true })));
+        await act(async () => finish(pageOf(1, 1)));
+        expect(document.activeElement).not.toBe(host.querySelector('h3'));
+    });
+    it('keeps the committed request current through an abandoned Suspense render', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: { content: string[]; totalPages: number }) => void;
+        const read = vi.fn(() => new Promise<{ content: string[]; totalPages: number }>(resolve => { finish = resolve; }));
+        const never = new Promise<void>(() => {});
+        function Gate({ hold }: { hold: boolean }) { if (hold) throw never; return null; }
+        const row = (body: string) => ({ ...entry(), body });
+        const view = (identity: string, hold: boolean) => <Suspense fallback="Suspended"><PagedGuidanceGroup identity={identity} title="Replies" read={read} entry={row} /><Gate hold={hold} /></Suspense>;
+        await render(view('A', false));
+        await act(async () => startTransition(() => root.render(<TestProviders>{view('B', true)}</TestProviders>)));
+        expect(read).toHaveBeenCalledTimes(1);
+        await act(async () => finish({ content: ['Committed private row'], totalPages: 1 }));
+        expect(host.textContent).toContain('Committed private row');
+        await render(view('A', false));
+    });
+    it('aborts replaced readers and Strict Mode work without accepting their late data', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const requests: { signal: AbortSignal; finish: (value: { content: string[]; totalPages: number }) => void }[] = [];
+        const read = vi.fn((_page: number, options: { signal: AbortSignal }) => new Promise<{ content: string[]; totalPages: number }>(finish => requests.push({ signal: options.signal, finish })));
+        const row = (body: string) => ({ ...entry(), body });
+        await act(async () => root.render(<StrictMode><TestProviders><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={row} /></TestProviders></StrictMode>));
+        expect(requests).toHaveLength(2); expect(requests[0].signal.aborted).toBe(true);
+        const current = vi.fn().mockResolvedValue({ content: ['Current reader'], totalPages: 1 });
+        await act(async () => root.render(<StrictMode><TestProviders><PagedGuidanceGroup identity="A" title="Replies" read={current} entry={row} /></TestProviders></StrictMode>));
+        expect(requests[1].signal.aborted).toBe(true);
+        await act(async () => requests.forEach(r => r.finish({ content: ['Obsolete reader'], totalPages: 1 })));
+        expect(host.textContent).toContain('Current reader'); expect(host.textContent).not.toContain('Obsolete reader');
+    });
+    it('can return to the previous page while a superseded next-page response is pending', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next')); await click(button('Previous'));
+        await act(async () => finish(pageOf(1)));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+        expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it('can return to the previous page after a failed next-page request', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next')); expect(host.textContent).toContain('Page could not be loaded.');
+        await click(button('Previous')); expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it('starts a new first page when an identity returns without remounting', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValue(pageOf(0));
+        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Replies" read={read} entry={entry} />;
+        await render(view('A'));
+        await click(button('Next'));
+        await render(view('B'));
+        await render(view('A'));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0, 0]);
+        expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it.each([0, 1])('keeps focus at the group when recovery removes the pager (%i pages)', async total => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, total)).mockResolvedValue(pageOf(0, total));
+        await render(<PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} />);
+        const next = button('Next'); next.focus();
+        await click(next);
+        expect(host.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+    });
+    it.each(['Previous', 'Next'])('recovers focused %s only after its controls are removed', async control => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 3)).mockResolvedValueOnce(pageOf(1, 3)).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next'));
+        const selected = button(control); await act(async () => selected.focus());
+        const focus = vi.spyOn(host.querySelector('h3')!, 'focus');
+        await click(selected);
+        expect(host.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    });
+    it('does not take focus back after the user leaves a shrinking pager', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<><button>Outside</button><PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} /></>);
+        const next = button('Next'); next.focus(); await click(next);
+        const outside = button('Outside'); outside.focus();
+        await act(async () => finish(pageOf(1, 1)));
+        expect(document.activeElement).toBe(outside);
+    });
+    it('keeps keyboard focus in the group when retry removes its error control', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0, 0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const retry = button('Try again'); retry.focus(); await click(retry);
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+    });
+    it('retains pager focus on failure, retries explicitly and discards late old-identity data', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(pageOf(1));
+        await render(<PagedGuidanceGroup identity="first" title="Replies" read={read} entry={entry} />);
+        const next = button('Next');
+        next.focus(); await click(next);
+        expect(host.querySelector('nav')?.contains(next)).toBe(true);
+        expect(document.activeElement).toBe(next);
+        expect(next.getAttribute('aria-disabled')).toBe('true');
+        expect(button('Previous').getAttribute('aria-disabled')).toBe('false');
+        expect(host.textContent).toContain('Page could not be loaded.');
+        expect(read).toHaveBeenCalledTimes(2);
+        await click(button('Try again'));
+        expect(host.textContent).toContain('Page 2 of 2');
+        expect(read).toHaveBeenCalledTimes(3);
+        let resolveOld!: (value: ReturnType<typeof pageOf>) => void;
+        const oldRead = vi.fn(() => new Promise<ReturnType<typeof pageOf>>(resolve => { resolveOld = resolve; }));
+        await render(<PagedGuidanceGroup identity="old" title="Replies" read={oldRead} entry={entry} />);
+        const freshRead = vi.fn().mockResolvedValue(pageOf(0, 0));
+        await render(<PagedGuidanceGroup identity="new" title="Replies" read={freshRead} entry={entry} />);
+        await act(async () => resolveOld(pageOf(0)));
+        expect(host.querySelector('nav')).toBeNull();
+        expect(host.textContent).toContain('No items to show.');
+    });
+    it('turns a synchronous reader failure into the retryable error state', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockImplementationOnce(() => { throw new Error('not configured'); }).mockResolvedValueOnce(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="sync" title="Ungraded submissions" read={read} entry={entry} />);
+        expect(host.textContent).toContain("Couldn't load ungraded submissions.");
+        await click(button('Try again'));
+        expect(host.textContent).toContain('No items to show.');
+        expect(host.querySelector('nav')).toBeNull();
+    });
+    it('discards a response once the session is no longer current and moves back when pages shrink', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let current = false;
+        await render(<PagedGuidanceGroup identity="stale" title="Results" read={vi.fn().mockResolvedValue(pageOf(0))} entry={entry} isCurrent={() => current} />);
+        expect(host.textContent).toContain('Loading results');
+        current = true;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 3)).mockResolvedValueOnce(pageOf(1, 1)).mockResolvedValue(pageOf(0, 1));
+        await render(<PagedGuidanceGroup identity="shrink" title="Results" read={read} entry={entry} />);
+        await click(button('Next'));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+        expect(host.querySelector('nav')).toBeNull();
     });
 });

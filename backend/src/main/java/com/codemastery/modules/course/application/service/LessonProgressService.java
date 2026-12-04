@@ -89,7 +89,7 @@ public class LessonProgressService {
         return new CourseProgressPage(result.stream().map(row -> {
             var totals = Calculation.of(row.completedLessons(), row.totalLessons());
             return new CourseProgressSummary(row.courseId(), row.title(), EnrollmentStatus.ACTIVE.getStatus(),
-                    row.completedLessons(), row.totalLessons(), totals.percentage(), totals.isComplete(), row.nextLessonId());
+                    row.completedLessons(), row.totalLessons(), totals.percentage(), totals.isComplete(), row.nextLessonId(), row.nextLessonTitle());
         }).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -386,7 +386,7 @@ public class LessonProgressService {
         public CourseProgress { lessons = List.copyOf(lessons); }
     }
     public record CourseProgressSummary(UUID courseId, String title, String membershipStatus, long completedLessons,
-            long totalLessons, int progressPercentage, boolean isComplete, UUID nextLessonId) {}
+            long totalLessons, int progressPercentage, boolean isComplete, UUID nextLessonId, String nextLessonTitle) {}
     public record CourseProgressPage(List<CourseProgressSummary> content, int page, int size, long totalElements, int totalPages) {
         public CourseProgressPage { content = List.copyOf(content); }
     }

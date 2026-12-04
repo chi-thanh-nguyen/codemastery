@@ -8,6 +8,7 @@ import { appTheme } from '../../../../app/theme/theme';
 import { AuthContext } from '../../../../app/providers/AuthProvider';
 import type { AuthContextValue } from '../../../../app/providers/AuthProvider';
 import { ApiError } from '../../../../shared/types/apiTypes';
+import { auditTimeParts } from '../components/AuditLogTable';
 import { auditActions, listAuditLogs, listCourseMetrics, readCourseMetrics } from '../api/reportingApi';
 import { searchAdminUsers } from '../../user-management/api/adminUserApi';
 import { AuditLogPage, LiveAuditLogPage, auditDateBounds } from './AuditLogPage';
@@ -61,6 +62,9 @@ describe('FE23 S23/S24 presentation and correction paths', () => {
         await render('audit'); expect(host.textContent).toContain('Unknown user'); expect(host.querySelector('time')?.textContent).toBe('2026-12-03T12:34:56.123456Z');
         expect(host.textContent).toContain('Course hidden'); expect([...host.querySelectorAll('code')].map(el => el.textContent)).toEqual(['course_hidden', `Course${id}`]);
         expect(host.textContent).toContain(other); expect(input('Target UUID')).toBeTruthy();
+        expect([...host.querySelectorAll('time > span')].map(el => el.textContent)).toEqual(['2026-12-03', 'T12:34:56.123456Z']);
+        expect(host.querySelector('time')?.getAttribute('datetime')).toBe(logs.content[0].occurredAt);
+        expect(host.textContent).toContain('Showing 1 of 1 entry'); expect(host.textContent).not.toContain('1 entries');
     });
     it('keeps all correction controls after validation errors and request failures', async () => {
         await render('audit'); await fill('Target UUID', 'invalid'); await submit('Audit filters'); expect(host.textContent).toContain('Enter a valid Target UUID.'); expect(document.activeElement).toBe(host.querySelector('[role="alert"]')); expect(input('Target UUID').getAttribute('aria-describedby')).toBe(document.activeElement?.id); expect(listAuditLogs).toHaveBeenCalledTimes(1);
@@ -136,4 +140,17 @@ it.each(['metrics', 'actors'] as const)('keeps retry focus on a stable named reg
         expect(input('Search users for Actor').value).toBe('Current draft');
         expect(searchAdminUsers).toHaveBeenCalledTimes(2);
     }
+});
+
+
+describe('Audit timestamp readable boundary', () => {
+    it.each([
+        '2026-12-03T12:34:56.123456Z', '2026-12-03T12:34:56Z',
+        '2026-01-01T00:02:03.000007+07:00', '2026-12-03T12:34:56.999999-05:30',
+        '2026-12-03t12:34:56.123456z',
+    ])('preserves exact timestamp precision and offset for %s', value => {
+        const parts = auditTimeParts(value)!;
+        expect(parts.date).toHaveLength(10); expect(parts.date + parts.time).toBe(value);
+    });
+    it('keeps caller-formatted preview labels unchanged', () => expect(auditTimeParts('3 Dec 2026, 12:34 UTC')).toBeNull());
 });

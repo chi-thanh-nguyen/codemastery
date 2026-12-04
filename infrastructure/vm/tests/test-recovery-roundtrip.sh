@@ -84,6 +84,7 @@ done
 [[ "$(docker inspect --format '{{.State.Health.Status}}' "${project}-postgres")" == healthy ]]
 
 echo "== fixture: the project's migrations, Flyway-shaped history, rows; MinIO versions and IAM"
+migrations=(backend/src/main/resources/db/migration/V*.sql)
 {
   echo "CREATE TABLE public.flyway_schema_history (installed_rank integer PRIMARY KEY, version varchar(50), description varchar(200) NOT NULL, type varchar(20) NOT NULL, script varchar(1000) NOT NULL, checksum integer, installed_by varchar(100) NOT NULL, installed_on timestamp NOT NULL DEFAULT now(), execution_time integer NOT NULL, success boolean NOT NULL);"
   rank=0
@@ -140,10 +141,10 @@ pass "captured ${set_scheduled}; backend, frontend and MinIO running again"
 d = W + '/vm/backup/sets/${set_scheduled}'
 m = recovery.verify_set(d, K + '/producer.pub', recovery.public_key_fingerprint(K + '/producer.pub'),
                         decrypt=(K + '/recipient.encrypted.pem', open(K + '/passphrase','rb').read(), K + '/recipient.crt'))
-assert len(m['postgres']['flyway_history']) == 9 and m['postgres']['row_counts']['users'] == 25, m['postgres']
+assert len(m['postgres']['flyway_history']) == ${#migrations[@]} and m['postgres']['row_counts']['users'] == 25, m['postgres']
 assert m['writer_exclusion']['stopped'] == ['backend', 'frontend']
 "
-pass "signature, hashes and authenticated decryption verified; 9 Flyway rows and 25 users recorded"
+pass "signature, hashes and authenticated decryption verified; ${#migrations[@]} Flyway rows and 25 users recorded"
 
 echo "== writer-exclusion and custody faults (each restores the application)"
 docker exec -d "${project}-postgres" psql -U cm_bootstrap -d codemastery -c 'SELECT pg_sleep(600)'

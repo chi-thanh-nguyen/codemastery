@@ -3526,3 +3526,239 @@ Source: [AS07 PR #287 placement, lines8967–8971](https://github.com/chi-thanh-
 ## Related records
 
 [Current guides](../testing.md) · [Decision index](README.md)
+
+
+## CT15 SD05 expanded catalogue and local provisioning — 4 December 2026
+
+Revision `CT15-SD05-2026-12-04-r1`, `LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`.
+The Project Leader's instruction “CodeMastery — SD05 Catalogue-First Multi-Language
+Dataset Expansion, Curated Online Learning Content & Full-Feature Showcase”
+explicitly authorizes dataset-specific decisions, structure, governance records,
+curation, credentials, implementation, verification, Issue/Project synchronization,
+commit/push and exactly one open implementation PR. Codex records and implements
+these bounded decisions under that instruction; this is not personal CODEOWNER
+review, independent acceptance, protected integration, deployment or release.
+The instruction prohibits every PR merge, auto-merge and production seeding.
+
+**Scope.** `expanded-v1` is opt-in and additive, with standard URL-namespace UUIDv5
+names `https://codemastery.test/expanded-v1/<logical-key>`. Existing `interim-v1`,
+`final-v1`, their SQL bytes, IDs, credentials, Python Fundamentals and CT36 P1–P3
+oracles remain unchanged. Historical SD05 learner profiles remain part of SD03;
+the new SD05 is a separately authorized catalogue expansion, not a replacement.
+The curriculum uses only Python, C, C++, Java, JavaScript, TypeScript, C# and SQL.
+Delivery floors are 20 published/4 hidden Courses, 8 adaptive/12 published
+non-adaptive Courses, 60 Chapters, 160 complete published Lessons/text materials,
+24 verified videos, 16 valid PDFs, 100 Skills, 600 original Questions, 100 Quizzes,
+20 Assignments, 60 Learners, 6 Instructors, 180 Enrollments, 150 graded Attempts,
+30 submissions, 60 discussion messages and 10 reports. Preferred larger targets
+in the authorizing instruction are optional. Actual counts and unavailable flows
+must be reported truthfully; counts never substitute for feature coverage.
+
+**Dataset policy and credentials.** Expanded adaptive Courses explicitly select
+weak `1/2`, mastered `4/5`, minimum Questions per Skill `6`, validated against
+current readiness. These are dataset inputs, not production defaults. Generate
+unique high-entropy synthetic `example.test` account passwords automatically;
+use the application's BCrypt `$2b$`, cost 14 and actual password validation.
+Local custody is explicitly authorized in an operator-owned directory outside the
+tracked repository: directory mode 0700, files 0600, no symlinks, atomic writes,
+no credential output except an explicit selected-account lookup. Retain original
+random salts/hashes and per-run deadlines for exact reruns; detect conflicts.
+Fresh lifecycle-owned targets may also prepare existing baseline load-time inputs;
+existing targets require matching original custody and must preserve credentials.
+No new Administrator is added beyond the existing `final-v1` account.
+
+**Provisioning boundary.** Create only positively identified local lifecycle-owned
+disposable resources. Verify Docker daemon/resource identities, out-of-band
+PostgreSQL control-file identity and stored database attestation before seed locks
+or writes; verify application and MinIO identities before application mutations.
+Keep READ COMMITTED → trusted guard → locks → conflict checks → inserts semantics.
+Never attest an arbitrary or merely named database. No update/reset/truncate of
+baseline seeds. Author content relationally; produce enrollments, progress, scores,
+mastery, recommendations, notifications, moderation and audit through existing
+business APIs or approved test seams. Upload PDF and submission bytes through real
+protected storage flows. Unknown mutation outcomes require reconciliation, not
+blind replay. Cleanup requires recorded ownership and confirmed quiescence.
+
+**Content.** Import only exact resources with verified redistribution terms;
+preserve notices and provenance, pin revisions/checksums, sanitize unsupported or
+unsafe markup. Third-party content retains its own license. Videos use the current
+approved privacy-enhanced embed format and are never downloaded. Unverified
+media do not count. No new production dependencies, migration, public API,
+production behavior, deployment or security-policy change is authorized.
+
+**Authorized inventory and ownership.** Existing documents:
+`sample-data/README.md`, `docs/decisions/verification-and-evaluation.md`,
+`docs/repository-structure.md`, `docs/setup.md`, `docs/testing.md`, `README.md`.
+New paths: `sample-data/expanded-v1/README.md`, `catalogue.json`, `questions.json`,
+`resources.json`, `capabilities.json`, `provision.py`, `load.sql`, `Credentials.java`,
+`test_provision.py`, `NOTICE.md` (all relative to `sample-data/expanded-v1/`).
+Versioned imported content, PDFs and license notices belong under
+`sample-data/materials/expanded-v1/`; `resources.json` must enumerate their exact
+paths before dependent loading and records source ownership, permission, revision,
+retrieval date, transformation and SHA-256. Amend this same record and SD05 Issue
+before adding any further implementation path. Existing CODEOWNERS rules remain
+unchanged: materials retain @TamiaoNguyen with @chi-thanh-nguyen; documentation
+retains its current owners. New expanded-v1 tooling/manifests have no matching
+CODEOWNERS rule; the Leader coordinates their review with Auth, Course, Assessment,
+Adaptive and Infrastructure owners. Assignment does not transfer ownership or
+satisfy review. Do not represent an uncovered path as CODEOWNER-approved.
+
+**Verification.** Execute baseline regressions; validate content/licensing and
+assessment keys independently; full selected dataset fresh/rerun/conflict/wrong
+target/interruption/storage checks; API readbacks and production UI Learner,
+Instructor and Admin scenarios; capability matrix with expected/observed outcomes,
+explicit limitations and measured time/storage cost. Author/subagent checks are
+not formal independent acceptance. Keep SD05 open until human integration and
+required acceptance; publish exactly one open PR targeting `main`.
+
+
+### SD05 inventory refinement — curated lesson adaptations
+
+Before importing lesson adaptations, authorize exact manifest-enumerated Markdown
+paths under `sample-data/materials/expanded-v1/lessons/`. Each Lesson records a
+repository-relative `content_path`; `resources.json` records its source line ranges,
+original revision, authors, CC BY-SA 3.0 obligations, adaptation notice and hash.
+This keeps substantive reused source and visibly attributed adaptations auditable.
+No evaluation baseline or production renderer behavior changes.
+
+
+### SD05 verification entrypoint inventory refinement — 4 December 2026
+
+Before dependent authoring verification, add
+`sample-data/expanded-v1/verify_api.py` to the authorized inventory. This explicit
+opt-in verifier consumes only the existing lifecycle-owned target and private
+journal, exercises existing authoring/conditional/Adaptive/moderation APIs, and
+retains a meaningful hidden API-created authoring lab plus bounded timing/history
+examples separately from versioned catalogue counts. No schema or product behavior
+is added. Each mutation intention is recorded first; unknown outcomes stop rather
+than replay. Seeded transient visibility changes must be restored. Verification
+results remain author evidence, not independent CODEOWNER acceptance.
+
+
+### SD05 selected credential retrieval hardening — 4 December 2026
+
+The same bounded local-custody authorization permits explicit selected-account
+retrieval only to a verified interactive controlling terminal (`/dev/tty`).
+Redirected stdout/stderr never receive passwords; a missing terminal fails closed.
+This corrects CodeQL's confirmed stdout-exposure finding without a suppression or
+security-gate change. Ordinary provisioning remains noninteractive.
+
+
+### CT15 SD05 dataset management modernization — 4 December 2026
+
+Revision `CT15-SD05-MANAGEMENT-2026-12-04-r1`,
+`LEADER_AUTHORIZED_BY_EXPLICIT_INSTRUCTION`. The Project Leader's instruction
+“Evidence-Driven Dataset Architecture Modernization, Storage Rationalization &
+Unified Provisioning” authorizes bounded dataset decisions, structural amendments,
+implementation and commit/push directly in existing PR #342. It supersedes only
+the earlier tooling location and uncovered-tooling disposition above; baseline
+bytes, identities, evaluation oracles, stronger security controls, content scope,
+independent acceptance and the absolute non-merge boundary remain effective.
+
+Selected boundary: repository-local authored datasets and checksum-pinned offline
+resources; explicit composition `interim-v1` → `final-v1` → `expanded-v1`;
+shared private disposable provisioning with independently selectable profiles.
+Retain all five seed SQL files and all educational resources at their current
+paths, byte-for-byte. Generate transport payloads, credentials and runtime outcomes
+only when needed; no external artifact publication, new infrastructure or dependency.
+[Architecture and research](../../sample-data/ARCHITECTURE.md) owns the rationale.
+
+Before dependent changes, authorize this exact new inventory:
+`sample-data/manage.py`, `sample-data/profiles.json`, `sample-data/ARCHITECTURE.md`,
+`sample-data/tooling/dataset.py`, `sample-data/tooling/runtime.py`,
+`sample-data/tooling/test_manage.py`. Relocate the existing `Credentials.java` to
+`sample-data/tooling/Credentials.java`; keep the old expanded Python command as a
+compatibility entrypoint, with one implementation of runtime behavior. Existing
+expanded manifests, SQL loader, verifier, tests, notices and guides retain their
+responsibilities; relevant existing docs and `.github/CODEOWNERS` may be amended.
+No protected baseline inventory or production code is relocated or converted.
+
+The shared runner selects only the profile's approved accounts and ordered SQL;
+Final adds its protected L01 PDF, while only Expanded drives showcase activity.
+Custody binds checkout, operator, daemon, resources and selected profile. Existing
+SD05 custody with no profile field means `expanded-v1`; profile switching on the
+same custody is refused. The original expanded default state path remains valid.
+Initial daemon failure must not leave an unmatched credential file. Validate
+profile/content before creating custody or contacting Docker. No change to
+cluster-bound attestation, guard-before-lock/write, BCrypt or unknown-mutation rules.
+
+Extend CODEOWNERS by responsibility, retaining every existing rule: shared tooling
+and profile orchestration receive the existing Auth, Course, Assessment, Adaptive,
+Infrastructure and Leader reviewers; expanded content definitions retain relevant
+Course/Assessment/Adaptive owners. This assigns review routing, not approval and
+not an exception to latest-push or self-approval restrictions. SD01–SD04 Issue
+history and QA13/CT36 acceptance remain independent; keep #341 and #342 open.
+
+### SD05 targeted technical qualification — 4 December 2026
+
+The Project Leader's “PR #347 Targeted Runtime Qualification, Automated Review
+Remediation & Final Independent Technical Review” instruction authorizes bounded
+technical recovery, verification, tooling and documentation corrections in the
+existing inventory, with normal commits/pushes only to PR #347. It supersedes
+the earlier active-destination reference to #342; the original transfer and
+source evidence remain historical. Close #342 without merging only after full
+runtime qualification and independent technical closure; otherwise leave it open.
+
+Preserve educational content, stored answer keys, resource bytes, baseline seeds,
+identities and CT36 oracles. Educational/factual accuracy review is explicitly
+excluded from this qualification; structural integrity, captured-byte checks,
+rendering security and application scoring against stored masks remain required.
+Prior revision-pinned observations remain historical evidence. Earlier applicable
+content-review and independent assessment-key requirements remain unresolved
+unless separately satisfied; this technical exclusion neither supersedes, retires
+nor satisfies them. No educational accuracy acceptance is claimed here.
+Recovery must retain exact-match drift detection, positively owned target
+identity, durable teardown intention and unknown-mutation refusal. Neither
+offline regressions nor hosted generic CI establish sample-data runtime execution.
+Independent subagent review is technical evidence only; CODEOWNER approval,
+protected integration and human manual merge remain separate. No merge,
+auto-merge, production seeding or deployment is authorized.
+
+The subsequent “PR #347 Focused Final Runtime Qualification, Recovery & Technical
+Closure” instruction preserves this technical boundary and authorizes the bounded
+R11–R19 follow-up in the existing inventory. It supersedes only the earlier #342
+lifecycle condition: #342 is already closed without merging and must stay closed
+and unchanged; #347 remains the sole open delivery PR. This execution authorizes
+no merge, and technical recommendations are not approval. Future protected
+integration is a separate decision: only an authorized human may eventually
+merge manually after the applicable acceptance, review and protection gates pass.
+
+The same focused-final authorization permits durable per-container start intentions
+and refuses pending/legacy-unknown start replay or removal. Missing start metadata
+is retained for manual reconciliation, never backfilled from a stopped snapshot.
+The optional verifier requires an explicit exclusive-use acknowledgement for its
+owned disposable stack, including recovery; concurrent browser/API/Docker edits are
+outside that qualification. Capture publication originals before changes and retain
+target bindings. This is an operator precondition, not a new publication CAS/ETag
+contract or authority to overwrite an intervening external decision.
+Checkpoint successful temporary-state observation and restoration separately so
+post-restore notification retries remain read-only against the original baseline.
+An unsettled temporary Admin journal requires containment even if the first
+recovery read fails; actual temporary readback overrides a completed restore ACK.
+If custody persistence fails, attempt both positively owned application shutdowns
+and report durability as unverified; permanent filesystem failure requires manual
+reconciliation before further commands and provides no durable-fencing guarantee.
+For an unsettled Admin probe, run guarded reconciliation before restarting the
+stack; refusal may contain only same-daemon, positively owned applications.
+Keep per-resource inspection/deletion uncertainty without skipping other known
+writers. Confirm actual restored publication/order before new verifier cycle
+completion; known rejected optional restorations require manual reconciliation.
+Persist verified Admin restoration readback separately from HTTP acknowledgement;
+missing legacy proof cannot authorize startup. Keep initial daemon refusal inside
+containment without permitting per-ID commands on an unverified daemon.
+
+The subsequent “Targeted Finding Remediation & CODEOWNERS Consolidation” instruction
+(5 December 2026) supersedes the educational exclusion only for substantiated named
+findings and occurrences with the same cause. It authorizes corrected adaptations,
+four question-wording fixes with all 600 stored masks/identities unchanged, checksum
+and source-coordinate reconciliation, verified thread resolution and normal pushes
+to #347. Retained sources, licenses, PDFs and baseline seeds stay immutable. This is
+not a whole-course/question/PDF audit or independent educational/key acceptance.
+Earlier exact-byte observations remain revision-pinned to their recorded input tree;
+they are not claims that corrected adaptations were already runtime-qualified.
+The separate [sample-data CODEOWNER decision](governance.md#sample-data-codeowner--5-december-2026)
+supersedes the earlier repository-wide consolidation: only `sample-data/` is
+exclusive to the Leader; all other ownership is restored from before `fa060a6`.
+The content corrections in `04d8426` remain unchanged. No merge, auto-merge,
+protection change, fabricated approval, deployment or full runtime repetition
+is authorized.

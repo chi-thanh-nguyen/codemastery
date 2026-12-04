@@ -326,10 +326,11 @@ class QuestionSelectionServiceTest {
 
         assertEquals(List.of(hard, easy), ordered);
         service.requireCourseMembers(courseId, ordered);
-        assertThrows(ResourceNotFoundException.class, () -> {
-            when(quizzes.findQuestionsInSkills(List.of(UUID.randomUUID()), List.of(skillId))).thenReturn(List.of());
-            service.requireOrderedCourseQuestions(courseId, List.of(UUID.randomUUID()));
-        });
+        UUID missingId = UUID.randomUUID();
+        when(quizzes.findQuestionsInSkills(List.of(missingId), List.of(skillId))).thenReturn(List.of());
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.requireOrderedCourseQuestions(courseId, List.of(missingId)));
+        org.mockito.Mockito.verify(quizzes).findQuestionsInSkills(List.of(missingId), List.of(skillId));
     }
 
     /**

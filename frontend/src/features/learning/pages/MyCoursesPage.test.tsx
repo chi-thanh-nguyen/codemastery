@@ -27,13 +27,13 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.resetAllMocks(); });
 async function mount(element = <CourseMembershipActions courseId={id} />) { await act(async () => root.render(<MemoryRouter><AuthContext.Provider value={auth}>{element}</AuthContext.Provider></MemoryRouter>)); }
 async function click(text: string, scope: ParentNode = host) {
-    const button = [...scope.querySelectorAll<HTMLElement>('button,a')].find((node) => node.textContent === text)!; expect(button).toBeTruthy(); await act(async () => button.click());
+    const button = [...scope.querySelectorAll<HTMLElement>('button,a,[role="menuitem"]')].find((node) => (node.textContent === text || node.getAttribute('aria-label') === text))!; expect(button).toBeTruthy(); await act(async () => button.click());
 }
 it('joins, requires leave confirmation, preserves feedback and re-enrolls', async () => {
     await mount(); await click('Enroll in course'); expect(enrollInCourse).toHaveBeenCalledTimes(1); expect(host.textContent).toContain('Membership: Active');
-    await click('Leave course'); expect(leaveCourse).not.toHaveBeenCalled(); expect(document.querySelector('[role="dialog"]')?.textContent).toContain('history will be preserved');
+    await click('Course actions'); await click('Leave course', document.querySelector('[role="menu"]')!); expect(leaveCourse).not.toHaveBeenCalled(); expect(document.querySelector('[role="dialog"]')?.textContent).toContain('history will be preserved');
     await click('Cancel', document); expect(leaveCourse).not.toHaveBeenCalled();
-    await click('Leave course'); await click('Leave course', document.querySelector('[role="dialog"]')!);
+    await click('Course actions'); await click('Leave course', document.querySelector('[role="menu"]')!); await click('Leave course', document.querySelector('[role="dialog"]')!);
     expect(leaveCourse).toHaveBeenCalledTimes(1); expect(host.textContent).toContain('Membership: Left');
     await click('Re-enroll'); expect(enrollInCourse).toHaveBeenCalledTimes(2); expect(host.querySelector('a[href="/my-courses"]')).toBeTruthy();
 });
@@ -41,7 +41,7 @@ it.each(['active', 'completed'] as const)('makes the delivered workspace the sin
     vi.mocked(getCourseMembership).mockResolvedValue({ courseId: id, status });
     await mount();
     const course = host.querySelector<HTMLAnchorElement>(`a[href="/courses/${id}/learn"]`)!;
-    expect(course.textContent).toBe('Go to course');
+    expect(course.textContent).toBe('Open course');
     expect(course.classList.contains('MuiButton-contained')).toBe(true);
     expect(host.querySelector('a[href="/my-courses"]')?.classList.contains('MuiButton-outlined')).toBe(true);
     expect(host.querySelectorAll('.MuiButton-contained')).toHaveLength(1);
@@ -61,7 +61,7 @@ it('keeps failed mutation feedback safe and allows a status refresh before retry
 });
 it('offers sign-in to anonymous users and avoids calls for other roles', async () => {
     auth = { ...auth, isAuthenticated: false, user: null }; await mount(); expect(host.querySelector('a[href="/login"]')?.textContent).toBe('Sign in to enroll'); expect(getCourseMembership).not.toHaveBeenCalled();
-    auth = { ...auth, isAuthenticated: true, user: { id, displayName: 'Instructor', role: 'Instructor' } }; await mount(); expect(host.textContent).toContain('available to learners'); expect(getCourseMembership).not.toHaveBeenCalled();
+    auth = { ...auth, isAuthenticated: true, user: { id, displayName: 'Instructor', role: 'Instructor' } }; await mount(); expect(host.textContent).toBe(''); expect(getCourseMembership).not.toHaveBeenCalled();
 });
 it('shows actual My Courses results, refreshes and links to the membership detail', async () => {
     await mount(<MyCoursesPage />); expect(getMyEnrolledCourses).toHaveBeenCalledWith(0, 'joined', expect.objectContaining({ signal: expect.any(AbortSignal) })); expect(host.textContent).toContain('Programming');
@@ -272,3 +272,22 @@ it('joins one aggregate read for visible Active IDs despite mixed membership pop
 });
 it('progress failure leaves membership results and offers a real aggregate retry',async()=>{vi.mocked(listMyCourseProgress).mockRejectedValueOnce(new ApiError('network','failed'));await mount(<MyCoursesPage/>);expect(host.textContent).toContain('Programming');expect(host.textContent).toContain("Couldn't load course progress");await click('Try again');expect(listMyCourseProgress).toHaveBeenCalledTimes(2);expect(host.textContent).not.toContain("Couldn't load course progress");});
 it('does not request aggregate progress for Completed/Left-only pages',async()=>{vi.mocked(getMyEnrolledCourses).mockResolvedValue({...listing,content:[{...listing.content[0],status:'left'}]});await mount(<MyCoursesPage/>);expect(listMyCourseProgress).not.toHaveBeenCalled();});
+
+it('keeps joined status with one primary, secondary navigation and discoverable assessments', async () => {
+    vi.mocked(getCourseMembership).mockResolvedValue({ courseId: id, status: 'completed' });
+    await mount();
+    expect(host.textContent).toContain('Membership: Completed');
+    expect([...host.querySelectorAll('.MuiButton-contained')].map(node => node.textContent)).toEqual(['Open course']);
+    expect(host.querySelector('a[href="/my-courses"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('Leave course');
+    await click('Course actions');
+    expect(document.querySelector(`[role="menuitem"][href="/courses/${id}/assessments"]`)).not.toBeNull();
+    await click('Leave course', document.querySelector('[role="menu"]')!);
+    expect(leaveCourse).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+});
+it('keeps authentication actions hidden while session restoration is pending', async () => {
+    auth = { ...auth, restoring: true, isAuthenticated: false, user: null };
+    await mount(); expect(host.querySelector('a[href="/login"]')).toBeNull();
+    expect(host.textContent).toContain('Checking membership'); expect(getCourseMembership).not.toHaveBeenCalled();
+});

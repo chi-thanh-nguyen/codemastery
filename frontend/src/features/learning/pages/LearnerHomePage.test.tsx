@@ -44,6 +44,7 @@ beforeEach(() => {
         ['/api/me/courses', () => json(page([member]))], ['/api/me/course-progress', () => json(page([summary], 100))],
         ['/api/me/resume', () => json({ position: { courseId: c, lessonId: l, lastVisitedAt: at } })],
         ['/api/me/recommendations', () => json(page([row]))], [`/api/courses/${c}`, () => json(course)],
+        ...['deadlines','results','replies'].map(kind => [`/api/me/up-next/${kind}`, () => json(page([], 3))] as [string, () => Response]),
         ['/api/me/notifications/unread-count', () => json({ unreadCount: 0 })],
     ]);
     fetcher = vi.fn((url: string) => handlers.get(new URL(url).pathname)?.(new URL(url)) ?? json({}, 500)); vi.stubGlobal('fetch', fetcher);
@@ -64,11 +65,11 @@ it('composes real CT22/CT33 decoders in the production route, one read per eleme
     expect(section('Continue learning').textContent).not.toContain('Lesson 1'); expect(section('Continue learning').querySelector('time')?.dateTime).toBe(at);
     expect(section('Up next').textContent).toContain(recommendation.reason); expect(section('Up next').querySelector('script')).toBeNull();
     expect(section('Up next').querySelector('time')?.dateTime).toBe(at); expect(section('Up next').textContent).toContain("You've completed this lesson.");
-    expect(section('Up next').textContent).not.toContain('Nothing needs');
+    expect(section('Up next').textContent).not.toContain('No current recommendations');
     for (const path of ['/me/courses','/me/resume','/me/recommendations','/me/course-progress',`/courses/${c}`]) expect(calls(path), path).toHaveLength(1);
     const request = new URL(calls('/me/course-progress')[0][0]); expect(request.searchParams.getAll('courseId')).toEqual([c]); expect(request.searchParams.get('size')).toBe('100');
     expect(calls(`/courses/${c}`)[0][1].headers.has('Authorization')).toBe(false);
-    expect(body()).not.toMatch(/streak|deadline|result available|reply received|time spent/i);
+    expect(body()).not.toMatch(/streak|time spent/i);
 });
 it.each(['/me/resume', '/me/recommendations', '/me/course-progress'])('isolates %s failure and retries only its own read', async path => {
     const original = handlers.get(`/api${path}`)!; handlers.set(`/api${path}`, () => json({}, 503)); await mount();
@@ -81,7 +82,7 @@ it.each(['/me/resume', '/me/recommendations', '/me/course-progress'])('isolates 
 it('course-list failure leaves authoritative resume and recommendation independently usable', async () => {
     handlers.set('/api/me/courses', () => json({}, 503)); await mount();
     expect(section('Continue learning').querySelector('a')?.getAttribute('href')).toBe(`/courses/${c}/lessons/${l}`);
-    expect(section('Up next').querySelector('a')?.textContent).toBe('Open lesson'); expect(calls('/me/course-progress')).toHaveLength(0);
+    expect(section('Up next').querySelector('[data-guidance-action]')?.textContent).toBe('Open lesson'); expect(calls('/me/course-progress')).toHaveLength(0);
 });
 it('pending resume, recommendation and progress have independent loading states without hiding course links', async () => {
     const slow = deferred<Response>(); for (const path of ['/me/resume','/me/recommendations','/me/course-progress']) handlers.set(`/api${path}`, () => slow.promise);
@@ -103,7 +104,7 @@ it('shows fallback and title skeleton before the single syllabus read resolves',
 });
 it('authoritative null resume omits the tile and makes no syllabus read; null recommendations show exactly the dashed slot', async () => {
     handlers.set('/api/me/resume',()=>json({position:null})); handlers.set('/api/me/recommendations',()=>json(page([{...row,recommendation:null,targetLessonTitle:null}]))); await mount();
-    expect(section('Continue learning')).toBeUndefined(); expect(section('Up next').textContent).toContain('Nothing needs your attention right now.'); expect(section('Up next').querySelectorAll('li')).toHaveLength(1); expect(calls(`/courses/${c}`)).toHaveLength(0);
+    expect(section('Continue learning')).toBeUndefined(); expect(section('Up next').textContent).toContain('No current recommendations.'); expect(section('Up next').querySelector('ul')!.querySelectorAll('li')).toHaveLength(1); expect(calls(`/courses/${c}`)).toHaveLength(0);
 });
 it.each(['zero','complete'])('distinguishes %s lessons using authoritative flags rather than missing title',async mode=>{
     handlers.set('/api/me/course-progress',()=>json(page([{...summary,completedLessons:mode==='zero'?0:2,totalLessons:mode==='zero'?0:2,progressPercentage:mode==='zero'?0:100,isComplete:mode==='complete',nextLessonId:null}],100))); await mount();
@@ -125,11 +126,11 @@ it('shows only the first 20 active memberships with the original My courses hand
 });
 it('recommendation snapshots retain backend order without intersection, ranking or per-course enrichment',async()=>{
     handlers.set('/api/me/recommendations',()=>json(page([{...row,courseId:d,courseTitle:'Another current snapshot',recommendation:{...recommendation,targetLessonId:m}},row]))); await mount();
-    expect([...section('Up next').querySelectorAll('a')].map(a=>a.getAttribute('href'))).toEqual([`/courses/${d}/lessons/${m}`,`/courses/${c}/lessons/${l}`]);expect(calls(`/courses/${d}`)).toHaveLength(0);
+    expect([...section('Up next').querySelectorAll('[data-guidance-action]')].map(a=>a.getAttribute('href'))).toEqual([`/courses/${d}/lessons/${m}`,`/courses/${c}/lessons/${l}`]);expect(calls(`/courses/${d}`)).toHaveLength(0);
 });
 it('all Up next entries move above Continue learning below 1200px without duplication',async()=>{
     wide=false;handlers.set('/api/me/recommendations',()=>json(page([row,{...row,courseId:d,recommendation:{...recommendation,targetLessonId:m}}])));await mount();
-    expect(host.querySelector('aside')).toBeNull();expect(host.querySelectorAll('section[aria-label="Up next"]')).toHaveLength(1);expect(section('Up next').querySelectorAll('a')).toHaveLength(2);
+    expect(host.querySelector('aside')).toBeNull();expect(host.querySelectorAll('section[aria-label="Up next"]')).toHaveLength(1);expect(section('Up next').querySelectorAll('[data-guidance-action]')).toHaveLength(2);
     expect(section('Up next').compareDocumentPosition(section('Continue learning')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 it('recommendation paging requests one page at a time and recovers a removed page after retry',async()=>{
@@ -141,7 +142,7 @@ it('recommendation paging requests one page at a time and recovers a removed pag
     });
     await mount();expect(calls('/me/recommendations')).toHaveLength(1);await click('Next',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
     await click('Previous',section('Up next'));fail=true;await click('Next',section('Up next'));expect(section('Up next').textContent).toContain("Couldn't load");
-    shrink=true;fail=false;await click('Try again',section('Up next'));expect(section('Up next').textContent).toContain('Nothing needs');
+    shrink=true;fail=false;await click('Try again',section('Up next'));expect(section('Up next').textContent).toContain('No current recommendations');
     expect(calls('/me/recommendations').slice(-2).map(([url])=>new URL(url).searchParams.get('page'))).toEqual(['1','0']);expect(calls('/me/courses')).toHaveLength(1);
 });
 it('scopes an all-null recommendation page to that page when a later page has guidance',async()=>{
@@ -149,7 +150,7 @@ it('scopes an all-null recommendation page to that page when a later page has gu
         ? page(Array.from({length:20},(_,i)=>({...row,courseId:`e0000000-0000-4000-8000-${String(i).padStart(12,'0')}`,recommendation:null,targetLessonTitle:null})),20,21)
         : page([row],20,21,1)));
     await mount(true);expect(section('Up next').textContent).toContain('No recommendations on this page.');
-    expect(section('Up next').textContent).not.toContain('Nothing needs your attention');
+    expect(section('Up next').textContent).not.toContain('No current recommendations');
     await click('Next',section('Up next'));expect(section('Up next').textContent).toContain('Actual target');
 });
 it('keeps the same focused pager mounted while loading, on failure and after population shrink',async()=>{
@@ -186,7 +187,7 @@ it('recovers to an empty population without inventing a page or dropping the foc
     await mount(true);const next=section('Up next').querySelector<HTMLButtonElement>('[aria-label="Next recommendation page"]')!;
     next.focus();empty=true;await act(async()=>next.click());
     expect(section('Up next').textContent).toContain('No recommendation pages.');expect(section('Up next').textContent).not.toContain('Page 1 of 1');
-    expect(document.activeElement).toBe(next);expect(section('Up next').textContent).toContain('Nothing needs your attention');
+    expect(document.activeElement).toBe(next);expect(section('Up next').textContent).toContain('No current recommendations');
 });
 it('same-generation token renewal preserves settled Home reads and pending public title ownership',async()=>{
     const slow=deferred<Response>();handlers.set(`/api/courses/${c}`,()=>slow.promise);await mount(true);
@@ -212,7 +213,7 @@ it.each(['/me/courses','/me/resume','/me/recommendations','/me/course-progress']
     const old=calls(path)[0][1].signal as AbortSignal;
     await act(async()=>{lifetime.abort();newSession(d);});handlers.set('/api/me/courses',()=>json(page([])));handlers.set('/api/me/resume',()=>json({position:null}));handlers.set('/api/me/recommendations',()=>json(page([])));await mount();
     const obsolete=path==='/me/courses'?page([{...member,title:'Obsolete'}]):path==='/me/resume'?{position:{courseId:c,lessonId:l,lastVisitedAt:at}}:path==='/me/recommendations'?page([{...row,courseTitle:'Obsolete'}]):page([{...summary,title:'Obsolete'}],100);
-    await act(async()=>slow.resolve(json(obsolete)));expect(old.aborted).toBe(true);expect(body()).not.toContain('Obsolete');expect(section('Continue learning')).toBeUndefined();expect(section('Up next').querySelector('a')).toBeNull();
+    await act(async()=>slow.resolve(json(obsolete)));expect(old.aborted).toBe(true);expect(body()).not.toContain('Obsolete');expect(section('Continue learning')).toBeUndefined();expect(section('Up next').querySelector('[data-guidance-action]')).toBeNull();
 });
 it('aborts all pending owner reads on real navigation away',async()=>{
     const slow=deferred<Response>();for(const path of ['/me/resume','/me/recommendations'])handlers.set(`/api${path}`,()=>slow.promise);await mount(true);
@@ -228,7 +229,7 @@ it('normalizes alphabetic course and lesson UUIDs without changing returned titl
     await mount();expect(section('Your courses').textContent).toContain('50%');expect(section('Continue learning').textContent).toContain('Case-matched lesson');
 });
 it('an empty membership snapshot does not suppress independent resume or recommendation reads',async()=>{
-    handlers.set('/api/me/courses',()=>json(page([])));await mount();expect(body()).toContain("You haven't joined a course yet");expect(section('Continue learning').textContent).toContain('Actual resumed lesson');expect(section('Up next').querySelector('a')).toBeTruthy();expect(calls('/me/course-progress')).toHaveLength(0);
+    handlers.set('/api/me/courses',()=>json(page([])));await mount();expect(body()).toContain("You haven't joined a course yet");expect(section('Continue learning').textContent).toContain('Actual resumed lesson');expect(section('Up next').querySelector('[data-guidance-action]')).toBeTruthy();expect(calls('/me/course-progress')).toHaveLength(0);
 });
 it('navigation replaces a pending public enrichment within the same session; a late title cannot overwrite the new position',async()=>{
     const slow=deferred<Response>();handlers.set(`/api/courses/${c}`,()=>slow.promise);await mount(true);const oldSignal=calls(`/courses/${c}`)[0][1].signal as AbortSignal;
@@ -236,4 +237,12 @@ it('navigation replaces a pending public enrichment within the same session; a l
     handlers.set(`/api/courses/${c}`,()=>json({...course,syllabus:[{...course.syllabus[0],lessons:[{id:m,title:'Replacement lesson',position:9}]}]}));await act(async()=>navigate('/home'));
     expect(section('Continue learning').textContent).toContain('Replacement lesson');await act(async()=>slow.resolve(json({...course,title:'Obsolete title'})));
     expect(oldSignal.aborted).toBe(true);expect(section('Continue learning').textContent).not.toContain('Obsolete');expect(section('Continue learning').querySelector('a')?.getAttribute('href')).toBe(`/courses/${c}/lessons/${m}`);
+});
+
+it('renders existing result data without a notification or unread count', async () => {
+    handlers.set('/api/me/up-next/results',()=>json(page([{id:l,courseId:c,courseTitle:member.title,resourceId:l,quizId:m,kind:'QUIZ_RESULT',title:'Existing result',occurredAt:at,scorePercentage:80,body:null}],3)));
+    await mount(true);expect(body()).toContain('Existing result');expect(body()).toContain('Score: 80%');
+    expect(host.querySelector(`a[href="/courses/${c}/attempts/${l}?quizId=${m}"]`)).toBeTruthy();
+    expect(calls('/me/notifications/activity')).toHaveLength(0);
+    for(const kind of ['deadlines','results','replies']) expect(calls(`/me/up-next/${kind}`)).toHaveLength(1);
 });

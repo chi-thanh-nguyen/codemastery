@@ -3,6 +3,8 @@ package com.codemastery.modules.assessment.application.service;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind;
 import com.codemastery.modules.assessment.domain.model.DifficultyLevel;
 import com.codemastery.modules.assessment.domain.model.Question;
 import com.codemastery.modules.assessment.domain.model.Quiz;
@@ -20,9 +22,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -90,13 +95,29 @@ public class QuizService {
     private final QuestionSelectionService selection;
     private final CourseAccessService courseAccess;
     private final CourseManagementService courseConfiguration;
+    private final ApplicationEventPublisher events;
 
     public QuizService(QuizRepository quizzes, QuestionSelectionService selection,
                        CourseAccessService courseAccess, CourseManagementService courseConfiguration) {
+        this(quizzes, selection, courseAccess, courseConfiguration, event -> { });
+    }
+
+    @Autowired
+    public QuizService(QuizRepository quizzes, QuestionSelectionService selection, CourseAccessService courseAccess,
+                       CourseManagementService courseConfiguration, ApplicationEventPublisher events) {
         this.quizzes = Objects.requireNonNull(quizzes, "quizzes");
         this.selection = Objects.requireNonNull(selection, "selection");
         this.courseAccess = Objects.requireNonNull(courseAccess, "courseAccess");
         this.courseConfiguration = Objects.requireNonNull(courseConfiguration, "courseConfiguration");
+        this.events = Objects.requireNonNull(events, "events");
+    }
+
+    /** Actorless title read of a published Quiz, for Interaction's activity listener only. */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public Optional<String> readPublishedQuizTitle(UUID courseId, UUID quizId) {
+        return quizzes.findInCourse(quizId, courseId)
+                .filter(quiz -> PUBLISHED.equals(quiz.publication_status()))
+                .map(Quiz::title);
     }
 
     /** CT23-PRACTICE-PROFILES-2026-11-15-r1 (ADR013 §19.3): minimal practice quiz profile for Adaptive. */
@@ -180,6 +201,9 @@ public class QuizService {
             Quiz result = target.equals(current.publication_status()) ? current
                     : quizzes.save(new Quiz(current.id(), current.course_id(), current.title(), current.kind(),
                             current.time_limit_seconds(), target));
+            if (published && !PUBLISHED.equals(current.publication_status())) {
+                events.publishEvent(AssessmentActivityEvent.of(Kind.QUIZ_PUBLISHED, courseId, quizId));
+            }
             return view(courseId, result, members);
         });
     }

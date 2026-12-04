@@ -11,8 +11,8 @@ import codeVietnamese from './jetbrains-mono-vietnamese-wght.woff2';
 import brandLatin from './poppins-latin-800.woff2';
 
 /**
- * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-11-19-r12 (FE34: light and dark
- * colour schemes). Values are normative in the DESIGN.md frontmatter; this file is their single
+ * "The Lit Path" design tokens — DESIGN.md revision DESIGN-2026-12-03-r15 (identity avatars, layered guidance
+ * and bounded interaction feedback). Values are normative in the DESIGN.md frontmatter; this file is their single
  * frontend source. Visual reference studied (not copied): "E-learning Platform —
  * Learning Plan Dashboard" by Bogdan Nikitin for Nixtio (Dribbble shot 23956256).
  * No logo, artwork, avatar, copy or screen composition from it is reused.
@@ -82,7 +82,12 @@ export const roles = {
         mastered: roleVar('data.mastered'), learning: roleVar('data.learning'), weak: roleVar('data.weak'), unknown: roleVar('data.unknown'),
     },
     chrome: { raised: roleVar('chrome.raised'), hover: roleVar('chrome.hover'), muted: roleVar('chrome.muted') },
-    brand: { identity: roleVar('brand.identity'), courseMark: roleVar('brand.courseMark'), badge: roleVar('brand.badge') },
+    brand: { courseMark: roleVar('brand.courseMark'), badge: roleVar('brand.badge') },
+    identity: {
+        blue: roleVar('identity.blue'), aqua: roleVar('identity.aqua'), green: roleVar('identity.green'),
+        sand: roleVar('identity.sand'), violet: roleVar('identity.violet'), coral: roleVar('identity.coral'),
+        fallback: roleVar('identity.fallback'), text: roleVar('identity.text'),
+    },
     selection: { background: roleVar('selection.background'), text: roleVar('selection.text') },
     skeleton: { base: roleVar('skeleton.base'), highlight: roleVar('skeleton.highlight') },
     scrim: roleVar('scrim'),
@@ -163,8 +168,8 @@ export const themeButtonLabel = (preference: ThemePreference, systemScheme: Them
 /** The single polite announcement after a change: "Theme set to Dark." / "Theme set to System (Dark)." */
 export const themeAnnouncement = (preference: ThemePreference, systemScheme: ThemeScheme) =>
     `Theme set to ${themeLabel(preference)}${preference === 'system' ? ` (${themeLabel(systemScheme)})` : ''}.`;
-/** The System item's caption: "Matches your device (Dark now)". */
-export const themeSystemCaption = (systemScheme: ThemeScheme) => `Matches your device (${themeLabel(systemScheme)} now)`;
+/** Accessible description shared by the System menu item and drawer radio. */
+export const themeSystemDescription = (systemScheme: ThemeScheme) => `Follows your device. Currently ${themeLabel(systemScheme)}.`;
 
 /**
  * Applies the effective scheme to the root element, the same attribute and `color-scheme` the
@@ -195,6 +200,22 @@ export const tones: Record<Tone, { tint: string; soft: string; strong: string; t
     lilac: roles.tone.lilac,
     rose: roles.tone.rose,
 };
+
+/** Identity aliases reuse raw pastels without assigning any domain meaning. Identical in both schemes. */
+export const identityPalette = {
+    blue: color.brand100, aqua: color.sky100, green: color.mint100,
+    sand: color.butter100, violet: color.lilac100, coral: color.rose100,
+    fallback: color.fill150, text: color.ink900,
+} as const;
+export const identitySlots = ['blue', 'aqua', 'green', 'sand', 'violet', 'coral'] as const;
+/** FNV-1a over the canonical UUID; never use names, email, roles, time or browser state. */
+export function identitySlot(userId?: string | null): typeof identitySlots[number] | 'fallback' {
+    const id = userId?.trim().toLowerCase();
+    if (!id) return 'fallback';
+    let hash = 2166136261;
+    for (const character of id) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619) >>> 0;
+    return identitySlots[hash % identitySlots.length];
+}
 
 export const radius = { xs: 8, sm: 12, md: 16, lg: 24, xl: 32, pill: 999 } as const;
 
@@ -231,6 +252,10 @@ export const motion = {
     easeIn: 'cubic-bezier(0.2, 0, 0, 1)', easeOut: 'cubic-bezier(0.4, 0, 1, 1)',
 } as const;
 
+/** Shared feedback timing; components add transforms only when their interaction calls for them. */
+export const interactionTransition = ['background-color', 'color', 'border-color', 'box-shadow']
+    .map(property => `${property} ${motion.fast}ms ${motion.easeIn}`).join(', ');
+
 /** Shell geometry. Kept under the historical export name used by layouts. */
 export const presentationTokens = {
     topBarHeight: 80, topBarHeightCompact: 64, canvasInset: 8,
@@ -239,14 +264,14 @@ export const presentationTokens = {
      * single-column record page (results, history, notifications, assignment, grading); `formWidth` is the Form
      * archetype; `readingWidth` is the Reader's column (prose inside it keeps its own 70ch measure).
      */
-    asideWidth: 360, asideWidthWide: 400, outlineWidth: 280, readingWidth: 720, formWidth: 720, narrowWidth: 960, contentMax: 1440,
+    asideWidth: 320, asideWidthWide: 360, outlineWidth: 240, readingWidth: 800, formWidth: 720, narrowWidth: 960, contentMax: 1440,
     drawerWidth: 304, reachWidth: 88, reachHeight: 14,
     /**
      * Logo mark height in the top bars (64 px bar below 600 px, 80 px from 600 px); the wordmark is
      * 0.625 × this. One fixed step below 390 px (`narrow`) keeps the narrowest bars from scrolling.
      */
     brandMark: { narrow: 32, xs: 36, sm: 40 },
-    pagePadding: { xs: 2, sm: 3, md: 4, lg: 5 },
+    pagePadding: { xs: 2, sm: 3, md: 4, lg: 4 },
 } as const;
 
 /**
@@ -283,7 +308,8 @@ interface SemanticPalette {
     tone: Record<Tone, Record<'tint' | 'soft' | 'strong' | 'text', string>>;
     data: Record<'mastered' | 'learning' | 'weak' | 'unknown', string>;
     chrome: Record<'raised' | 'hover' | 'muted', string>;
-    brand: Record<'identity' | 'courseMark' | 'badge', string>;
+    brand: Record<'courseMark' | 'badge', string>;
+    identity: Record<keyof typeof identityPalette, string>;
     selection: Record<'background' | 'text', string>;
     scrim: string;
     shadow: Record<'hover' | 'raised' | 'control' | 'overlay', string>;
@@ -347,8 +373,8 @@ const paletteFor = (scheme: ThemeScheme) => {
             // Hover and keyboard focus of items on a raised surface (menu items). In dark it is lighter than
             // bg.raised, because bg.hover (graphite-750) is darker than graphite-700 and would barely show there.
             raisedHover: dark ? darkColor.graphite600 : color.fill150,
-            // Table and list rows hover on the canvas value in light (DESIGN.md › bg.hover).
-            rowHover: dark ? darkColor.graphite750 : color.canvas100,
+            // A neutral wash stays visible against the canvas and contains the row surface (D15-16).
+            rowHover: dark ? darkColor.graphite750 : color.fill150,
             field: dark ? darkColor.graphite850 : color.surface,
             fieldDisabled: dark ? darkColor.graphite900 : color.fill150,
             selected: dark ? darkColor.brand900 : color.brand100,
@@ -415,8 +441,9 @@ const paletteFor = (scheme: ThemeScheme) => {
             mastered: color.dataMastered, learning: color.dataLearning, weak: color.dataWeak, unknown: color.dataUnknown,
         },
         chrome: { raised: color.chromeRaised, hover: color.chromeHover, muted: color.chromeMuted },
-        // Identity blue and the notification count sit on the frame, so they are shared by both schemes.
-        brand: { identity: color.brand700, courseMark: dark ? darkColor.brand300 : color.brand700, badge: color.brand600 },
+        identity: identityPalette,
+        // Brand glyphs and the notification count keep their existing meanings.
+        brand: { courseMark: dark ? darkColor.brand300 : color.brand700, badge: color.brand600 },
         selection: {
             background: dark ? darkColor.brand800 : color.brand100,
             text: dark ? darkColor.mist50 : color.ink900,
@@ -532,8 +559,12 @@ export const appTheme = createTheme({
             // Programmatic heading focus announces the route without framing static text.
             ':where(h1[tabindex="-1"], main[tabindex="-1"], [data-focus-target][tabindex="-1"]):focus': { outline: 'none' },
             'code, kbd, samp, pre': { fontFamily: codeFontStack },
+            ':where(a[href])': { transition: interactionTransition, textUnderlineOffset: '0.18em', textDecorationThickness: 'from-font' },
+            '@media (hover: hover) and (pointer: fine)': { ':where(a[href]):hover': { textDecorationThickness: '2px' } },
             '.cm-tabular': { fontVariantNumeric: 'tabular-nums lining-nums' },
             '.cm-visually-hidden': { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 },
+            // A fixed negative top alone leaks a wrapped skip link when text grows. Keep it fully clipped until focus.
+            '.cm-skip-link:not(:focus)': { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 },
             '@keyframes cm-shimmer': { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '-100% 0' } },
             // Hairlines take line.strong and tertiary text takes text.secondary, in both schemes (Fallbacks and special modes).
             '@media (prefers-contrast: more)': {
@@ -543,7 +574,7 @@ export const appTheme = createTheme({
             // System colours stay in charge: tint-drawn boundaries get a real border, focus uses Highlight, glyphs currentColor.
             '@media (forced-colors: active)': {
                 ':where(:focus-visible), .Mui-focusVisible': { outlineColor: 'Highlight !important' },
-                '.MuiAlert-root, .MuiChip-root, .MuiTooltip-tooltip, [data-tone]': { border: '1px solid CanvasText' },
+                '.MuiAlert-root, .MuiChip-root, .MuiTooltip-tooltip, [data-tone], [data-monogram]': { border: '1px solid CanvasText' },
                 // Floating surfaces (menus, popovers, dialogs, the Theme menu) draw their edge with a shadow, which
                 // forced colours removes; an outline gives them a real edge without changing their layout.
                 '.MuiPopover-paper.MuiPaper-root, .MuiDialog-paper.MuiPaper-root, .MuiDrawer-paper.MuiPaper-root, .MuiPopper-root > .MuiPaper-root': { outline: '1px solid CanvasText' },
@@ -563,15 +594,17 @@ export const appTheme = createTheme({
             },
         }] },
         MuiPaper: { defaultProps: { elevation: 0 }, styleOverrides: { root: { backgroundImage: 'none' } } },
+        MuiListItemButton: { styleOverrides: { root: { transition: interactionTransition } } },
         // ButtonBase resets outline to 0, which beats the zero-specificity global ring; restore it for keyboard focus.
-        MuiButtonBase: { defaultProps: { disableRipple: true }, styleOverrides: { root: { '&.Mui-focusVisible': focusRing } } },
+        MuiButtonBase: { defaultProps: { disableRipple: true }, styleOverrides: { root: { transition: interactionTransition, '&.Mui-focusVisible': focusRing } } },
         MuiButton: {
             defaultProps: { disableElevation: true, color: 'ink' },
             styleOverrides: {
                 root: {
                     borderRadius: radius.pill, minHeight: 48, paddingInline: 24, gap: 8, whiteSpace: 'nowrap',
-                    transition: `background-color ${motion.fast}ms ${motion.easeIn}, color ${motion.fast}ms, transform ${motion.fast}ms`,
+                    transition: `${interactionTransition}, transform ${motion.fast}ms ${motion.easeIn}`,
                     '&:active': { transform: 'scale(0.98)' },
+                    '@media (prefers-reduced-motion: reduce)': { '&:active': { transform: 'none' } },
                     '&.Mui-disabled': { backgroundColor: roles.control.disabled.background, color: roles.control.disabled.text },
                     variants: [
                         // Secondary: neutral outlined surface (white, line-200 border, ink-900 label).
@@ -596,7 +629,7 @@ export const appTheme = createTheme({
             },
         },
         MuiIconButton: { styleOverrides: { root: {
-            width: 44, height: 44, borderRadius: radius.pill, color: 'inherit',
+            width: 44, height: 44, borderRadius: radius.pill, color: 'inherit', transition: interactionTransition,
             // Callers may draw a 36px clear action; its target still occupies 44px.
             '&::after': { content: '""', position: 'absolute', top: '50%', left: '50%', width: '100%', height: '100%', minWidth: 44, minHeight: 44, transform: 'translate(-50%, -50%)', borderRadius: 'inherit' },
             '&:hover': { backgroundColor: roles.bg.hover },
@@ -641,7 +674,7 @@ export const appTheme = createTheme({
         // Menu item states (DESIGN.md › Dialogs, side sheets and menus): hover and keyboard focus use the neutral
         // bg.raisedHover; only the selected (checked) item uses bg.selected, so a hovered item never looks selected.
         // Selected + hover adds a hairline ring; keyboard focus adds the 2 px focus ring (MuiButtonBase).
-        MuiMenuItem: { styleOverrides: { root: { minHeight: 44, borderRadius: radius.sm, fontSize: '0.9375rem', gap: 12,
+        MuiMenuItem: { styleOverrides: { root: { transition: interactionTransition, minHeight: 44, borderRadius: radius.sm, fontSize: '0.9375rem', gap: 12,
             '&:hover, &.Mui-focusVisible': { backgroundColor: roles.bg.raisedHover },
             '&.Mui-selected, &.Mui-selected.Mui-focusVisible': { backgroundColor: roles.bg.selected, fontWeight: 600 },
             '&.Mui-selected:hover': { backgroundColor: roles.bg.selected, boxShadow: `inset 0 0 0 1px ${roles.line.strong}` },
@@ -667,8 +700,13 @@ export const appTheme = createTheme({
             root: { borderBottom: `1px solid ${roles.line.hairline}`, padding: '14px 16px', fontSize: '0.9375rem', lineHeight: 1.5, color: roles.text.primary },
             head: { color: roles.text.secondary, fontSize: '0.8125rem', fontWeight: 600, lineHeight: 1.4, height: 48, paddingBlock: 8, backgroundColor: roles.bg.surface },
         } },
-        MuiTableRow: { styleOverrides: { root: { '&:last-child td': { borderBottom: 0 }, '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.selected } } } },
-        MuiTableSortLabel: { styleOverrides: { root: { '&.Mui-active': { color: roles.text.primary }, '&:focus-visible': focusRing }, icon: { opacity: 0.6 } } },
+        MuiTableRow: { styleOverrides: { root: {
+            transition: interactionTransition, '&:last-child td': { borderBottom: 0 },
+            '&.MuiTableRow-hover:hover': { backgroundColor: roles.bg.surface },
+            '@media (hover: hover) and (pointer: fine)': { '&.MuiTableRow-hover:hover': { backgroundColor: roles.bg.rowHover } },
+            '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.selected },
+        } } },
+        MuiTableSortLabel: { styleOverrides: { root: { transition: interactionTransition, '&.Mui-active': { color: roles.text.primary }, '&:focus-visible': focusRing }, icon: { opacity: 0.6 } } },
         MuiLinearProgress: { styleOverrides: { root: { height: 8, borderRadius: radius.pill, backgroundColor: roles.line.hairline }, bar: { borderRadius: radius.pill, backgroundColor: roles.accent.progress } } },
         // Pulse, not a horizontal sweep: loading motion conveys state without marquee-like movement.
         // DESIGN.md › Skeletons: fill-150 blocks with a 1.2 s shimmer, a static fill with reduced motion.
@@ -700,11 +738,11 @@ export const appTheme = createTheme({
         MuiToggleButtonGroup: { styleOverrides: { root: { backgroundColor: roles.bg.fill, borderRadius: radius.pill, padding: 4, gap: 4, flexWrap: 'wrap' },
             grouped: { border: 0, borderRadius: `${radius.pill}px !important`, margin: '0 !important' } } },
         MuiToggleButton: { styleOverrides: { root: {
-            border: 0, minHeight: 36, paddingInline: 16, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.secondary, textTransform: 'none', whiteSpace: 'nowrap',
+            transition: interactionTransition, border: 0, minHeight: 36, paddingInline: 16, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.secondary, textTransform: 'none', whiteSpace: 'nowrap',
             '&:hover': { backgroundColor: roles.line.hairline },
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: roles.bg.raised, color: roles.text.primary, boxShadow: shadow.control },
         } } },
-        MuiChip: { styleOverrides: { root: { borderRadius: radius.pill, height: 32, fontSize: '0.9375rem', fontWeight: 600, backgroundColor: roles.bg.fill, color: roles.text.primary,
+        MuiChip: { styleOverrides: { root: { transition: interactionTransition, borderRadius: radius.pill, height: 32, fontSize: '0.9375rem', fontWeight: 600, backgroundColor: roles.bg.fill, color: roles.text.primary,
             '&.MuiChip-clickable, &.MuiChip-deletable': { minWidth: 44, minHeight: 44, height: 'auto', maxWidth: '100%', whiteSpace: 'normal',
                 '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', paddingBlock: '8px' } },
             '&.MuiChip-deletable .MuiChip-deleteIcon': { width: 44, height: 44, padding: '13px', boxSizing: 'border-box', marginLeft: 0, marginRight: 0, flexShrink: 0 } },
@@ -722,10 +760,10 @@ export const appTheme = createTheme({
             popupIndicator: { marginRight: 0 },
         } },
         MuiPagination: { styleOverrides: { ul: { gap: 4 } } },
-        MuiPaginationItem: { styleOverrides: { root: { minWidth: 44, height: 44, borderRadius: radius.pill, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.primary,
+        MuiPaginationItem: { styleOverrides: { root: { transition: interactionTransition, minWidth: 44, height: 44, borderRadius: radius.pill, fontSize: '0.9375rem', fontWeight: 600, color: roles.text.primary,
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: control.primary, color: roles.control.primary.text } } } },
         MuiBreadcrumbs: { styleOverrides: { root: { fontSize: '0.8125rem', fontWeight: 500, color: roles.text.secondary }, separator: { marginInline: 6 } } },
-        MuiLink: { defaultProps: { underline: 'hover' }, styleOverrides: { root: { color: roles.accent.link, textUnderlineOffset: 3, '&:hover': { color: roles.accent.linkHover } } } },
+        MuiLink: { defaultProps: { underline: 'hover' }, styleOverrides: { root: { transition: interactionTransition, color: roles.accent.link, textUnderlineOffset: 3, '&:hover': { color: roles.accent.linkHover } } } },
         MuiCheckbox: { styleOverrides: { root: { color: roles.line.strong, '&.Mui-checked': { color: roles.accent.link } } } },
         MuiRadio: { styleOverrides: { root: { color: roles.line.strong, '&.Mui-checked': { color: roles.accent.link } } } },
         MuiSwitch: { styleOverrides: { switchBase: { '&.Mui-checked': { color: roles.control.onChrome.background, '& + .MuiSwitch-track': { backgroundColor: roles.accent.link, opacity: 1 } } },

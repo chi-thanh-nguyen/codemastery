@@ -29,7 +29,7 @@ const SCREENS: ScreenDef[] = [
     { id: 'forgot-password', workspace: 'public', title: 'Forgot password', spec: 'F1', status: 'Preview', note: 'CT02 sample states; mail delivery requires deployment binding', bare: true },
     { id: 'reset-password', workspace: 'public', title: 'Reset password', spec: 'F1', status: 'Preview', note: 'CT02 sample states; mail delivery requires deployment binding', bare: true },
     { id: 'reset-expired', workspace: 'public', title: 'Reset link expired', spec: 'F1', status: 'Preview', note: 'CT02 sample states; mail delivery requires deployment binding', bare: true },
-    { id: 'learner-home', workspace: 'learner', title: 'Learner home (full design)', spec: 'S6', status: 'Preview', note: 'FE33 Final composition is implemented in PR #330; deadline, result and reply entries remain preview only', nav: 'learner-home' },
+    { id: 'learner-home', workspace: 'learner', title: 'Learner home (full design)', spec: 'S6', status: 'Preview', note: 'Production Home includes recommendations and typed activity; this page uses sample data only', nav: 'learner-home' },
     { id: 'my-courses', workspace: 'learner', title: 'My courses (sample memberships)', spec: 'S5', status: 'Preview', note: 'Live page uses the real API; tiles here open the sample workspace', nav: 'my-courses' },
     { id: 'course', workspace: 'learner', title: 'Course workspace — Path', spec: 'S7', status: 'Preview', note: 'Sample CT21/CT22 path, progress and resume', nav: 'my-courses' },
     { id: 'lesson', workspace: 'learner', title: 'Lesson reader with Q&A', spec: 'S8', status: 'Preview', note: 'Sample CT21 content, CT09 files and CT30 discussion', nav: 'my-courses' },
@@ -55,6 +55,7 @@ const SCREENS: ScreenDef[] = [
     { id: 'admin-reports', workspace: 'admin', title: 'Content reports', spec: 'S24', status: 'Preview', note: 'Sample CT32 moderation and CT31 audit records', nav: 'admin-reports' },
     { id: 'admin-audit', workspace: 'admin', title: 'Audit log', spec: 'S24', status: 'Preview', note: 'Sample CT12 administration and CT31 audit records', nav: 'admin-audit' },
 ];
+// Representative entry links only; routes/routePaths.ts owns the complete production registry.
 const LIVE: { title: string; spec: string; href: string; note: string }[] = [
     { title: 'Design preview (this page)', spec: 'S26', href: '/preview', note: 'Living reference with sample data' },
     { title: 'Landing page', spec: 'S25', href: '/', note: 'Public; signed-in visitors go to their start page' },
@@ -62,6 +63,10 @@ const LIVE: { title: string; spec: string; href: string; note: string }[] = [
     { title: 'Sign in', spec: 'S2', href: '/login', note: 'Real API' }, { title: 'Create account', spec: 'S2', href: '/register', note: 'Real API' },
     { title: 'Learner home', spec: 'S6', href: '/home', note: 'Real API (memberships, progress, resume, recommendations); Learner sign-in required' },
     { title: 'My courses', spec: 'S5', href: '/my-courses', note: 'Real API; Learner sign-in required' }, { title: 'Profile', spec: 'S16', href: '/profile', note: 'Session snapshot; sign-in required' },
+    { title: 'Teaching', spec: 'S17', href: '/teach', note: 'Production owned courses and Needs attention; Instructor required' },
+    { title: 'Platform overview', spec: 'S23', href: '/admin', note: 'Production reporting; Administrator required' },
+    { title: 'Notifications', spec: 'S15', href: '/notifications', note: 'Production owner-scoped messages and native targets; sign-in required' },
+    { title: 'Password recovery', spec: 'S2', href: '/forgot-password', note: 'Production recovery UI; delivery requires deployment binding' },
     { title: 'Page not found', spec: 'F14', href: '/missing-page', note: 'System state' },
 ];
 
@@ -77,7 +82,7 @@ const NAV: Record<Workspace, (NavItem & { screen: string; live?: string })[]> = 
     admin: [{ id: 'admin-overview', screen: 'admin-overview', label: 'Overview', icon: icon('chart') }, { id: 'admin-users', screen: 'admin-users', label: 'Users', icon: icon('users') },
         { id: 'admin-courses', screen: 'admin-courses', label: 'Courses', icon: icon('catalogue') }, { id: 'admin-reports', screen: 'admin-reports', label: 'Reports', icon: icon('flag') }, { id: 'admin-audit', screen: 'admin-audit', label: 'Audit log', icon: icon('audit') }],
 };
-const PERSONA: Record<Workspace, { name: string; role: string }> = { reference: { name: 'Design preview', role: 'Sample data' }, public: { name: 'Visitor', role: 'Sample data' },
+const PERSONA: Record<Workspace, { id?: string; name: string; role: string }> = { reference: { name: 'Design preview', role: 'Sample data' }, public: { name: 'Visitor', role: 'Sample data' },
     learner: fx.sampleLearner, instructor: fx.sampleInstructor, admin: fx.sampleAdmin };
 
 /** Isolated design preview at the approved `/preview` route. It never reads AuthProvider or calls the API. */
@@ -134,7 +139,7 @@ export default function PreviewApp() {
                         brandHref={previewHref('overview')} onBrandSelect={toIndex}
                         headerUtilities={workspace === 'learner' ? <NotificationBell unread={unread} href={previewHref('notifications')} onClick={() => go('notifications')} current={def.id === 'notifications'} /> : undefined}
                         headerActions={<>
-                            <AccountMenu displayName={persona.name} role={persona.role} renderItems={(close) => [
+                            <AccountMenu userId={persona.id} displayName={persona.name} role={persona.role} renderItems={(close) => [
                                 <MenuItem key="index" onClick={() => { close(); toIndex(); }}><ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name="layers" sx={{ fontSize: 20 }} /></ListItemIcon>Preview index</MenuItem>,
                                 <MenuItem key="reset" onClick={() => { close(); reset(); }}><ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name="refresh" sx={{ fontSize: 20 }} /></ListItemIcon>Reset sample data</MenuItem>,
                             ]} />

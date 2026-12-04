@@ -37,6 +37,7 @@ export interface CourseLearningPageProps {
     /** Placement diagnostic offer (US-03), when applicable. */
     diagnostic?: ReactNode;
     guidance: GuidanceEntryData[];
+    activity?: ReactNode;
     skillCounts?: Record<MasteryState, number>;
     onOpenMap?: () => void;
     mapHref?: string;
@@ -44,9 +45,9 @@ export interface CourseLearningPageProps {
 }
 
 /** S7 Course workspace — canonical path with adaptive markers; recommendations never reorder it. */
-export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, resumeHref, complete, lessonHref, projectionFeedback }: CourseLearningPageProps) {
+export function CourseLearningPage({ courseTitle, chapters, progress, view, onViewChange, onOpenLesson, onResume, hasResumePoint, sectionNav, diagnostic, guidance, skillCounts, onOpenMap, mapHref, back, primaryLabel, resumeHref, complete, lessonHref, projectionFeedback, activity }: CourseLearningPageProps) {
     const desktop=useMediaQuery(useTheme().breakpoints.up('lg'));
-    const advice=<Box sx={{display:'grid',gap:3,mb:{xs:3,lg:0}}}>{projectionFeedback}{guidance.length>0 && <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next"/>}</Box>;
+    const advice=<Box sx={{display:'grid',gap:3,mb:{xs:3,lg:0}}}>{projectionFeedback}{guidance.length>0 ? <GuidanceStack title="Up next" entries={guidance} titleId="course-up-next"/> : activity ? <Typography component="h2" variant="h2">Up next</Typography> : null}{activity}</Box>;
     const aside = <Box sx={{ display: 'grid', gap: 4 }}>
         {desktop && advice}
         {skillCounts && <Box component="section" aria-labelledby="course-skills-summary">
@@ -61,7 +62,7 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
                 : onOpenMap && <Button variant="outlined" fullWidth onClick={onOpenMap} startIcon={<PresentationIcon name="map" />}>Open Mastery Map</Button>}
         </Box>}
     </Box>;
-    return <Page aside={skillCounts || desktop && (guidance.length || projectionFeedback) ? aside : undefined} asideLabel="Up next and skills">
+    return <Page aside={skillCounts || desktop && (guidance.length || projectionFeedback || activity) ? aside : undefined} asideLabel="Up next and skills">
         <PageHeader title={courseTitle} back={back}
             meta={complete && <StatusPill tone="mint" icon="check-circle">Course completed</StatusPill>}
             actions={resumeHref ? <Button component={Link} to={resumeHref} variant="contained" startIcon={<PresentationIcon name="play" />}>{primaryLabel}</Button> : onResume && <Button variant="contained" onClick={onResume} startIcon={<PresentationIcon name="play" />}>{primaryLabel ?? (hasResumePoint ? 'Resume course' : 'Start course')}</Button>} />
@@ -91,7 +92,7 @@ export function CourseLearningPage({ courseTitle, chapters, progress, view, onVi
 }
 
 /** Live S7 Course Workspace (Path): connects CT22 progress, resume, and canonical syllabus. */
-export function LiveCourseLearningPage({ courseId, readers, renderPlacement }: { courseId: string; readers: LearningReaders; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
+export function LiveCourseLearningPage({ courseId, readers, renderPlacement, activity }: { courseId: string; readers: LearningReaders; activity?: ReactNode; renderPlacement?: (skipHref: string | undefined, onSkip: () => void) => ReactNode }) {
     const navigate = useNavigate();
     const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
     const [view, setView] = useState<'path' | 'outline'>('path');
@@ -156,6 +157,7 @@ export function LiveCourseLearningPage({ courseId, readers, renderPlacement }: {
         skillCounts={projection && projection.skills.length>0?Object.fromEntries(masteryOrder.map(state=>[state,projection.skills.filter(s=>s.state===state).length])) as Record<MasteryState,number>:undefined}
         projectionFeedback={projectionLoading || projectionError || practiceLoading || practiceError ? <LearningAdviceFeedback loading={projectionLoading} error={projectionError} retry={refreshProjection}
             practiceLoading={practiceLoading} practiceError={practiceError} retryPractice={refreshPractice}/> : undefined}
+        activity={activity}
         guidance={createLearningGuidance(courseId, course, projection, practice, path=>void navigate(path))}
     />;
 }

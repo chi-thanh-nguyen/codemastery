@@ -27,6 +27,9 @@ public interface NotificationRepository {
      */
     Page<Notification> findOwned(UUID userId, boolean unreadOnly, Pageable pageable);
 
+    /** Unread typed non-recommendation notices; order and ownership match {@link #findOwned}. */
+    Page<Notification> findActivity(UUID userId, Pageable pageable);
+
     long countUnread(UUID userId);
 
     /**

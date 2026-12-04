@@ -10,8 +10,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface AssignmentRepository {
+    record AttentionCount(UUID courseId, String courseTitle, long count) {}
+
+    /** Owned Courses with ungraded Submissions, by title (C collation) then UUID. */
+    Page<AttentionCount> teachingAttention(UUID instructorId, Pageable page);
 
     record SubmissionCounts(int submissionCount, int gradedCount) {
         public static final SubmissionCounts ZERO = new SubmissionCounts(0, 0);
