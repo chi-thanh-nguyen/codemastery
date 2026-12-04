@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode, useState } from 'react';
+import { act, startTransition, StrictMode, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -1673,6 +1673,89 @@ describe('paged guidance group lifecycle', () => {
     const pageOf = (page: number, totalPages = 2) => ({ content: [] as never[], totalPages, page });
     const entry = () => ({ id: 'row', tone: 'sky' as const, icon: 'message' as const, type: 'Reply', body: 'Resource' });
     const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!;
+    it('keeps the committed request current through an abandoned Suspense render', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: { content: string[]; totalPages: number }) => void;
+        const read = vi.fn(() => new Promise<{ content: string[]; totalPages: number }>(resolve => { finish = resolve; }));
+        const never = new Promise<void>(() => {});
+        function Gate({ hold }: { hold: boolean }) { if (hold) throw never; return null; }
+        const row = (body: string) => ({ ...entry(), body });
+        const view = (identity: string, hold: boolean) => <Suspense fallback="Suspended"><PagedGuidanceGroup identity={identity} title="Replies" read={read} entry={row} /><Gate hold={hold} /></Suspense>;
+        await render(view('A', false));
+        await act(async () => startTransition(() => root.render(<TestProviders>{view('B', true)}</TestProviders>)));
+        expect(read).toHaveBeenCalledTimes(1);
+        await act(async () => finish({ content: ['Committed private row'], totalPages: 1 }));
+        expect(host.textContent).toContain('Committed private row');
+        await render(view('A', false));
+    });
+    it('aborts replaced readers and Strict Mode work without accepting their late data', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const requests: { signal: AbortSignal; finish: (value: { content: string[]; totalPages: number }) => void }[] = [];
+        const read = vi.fn((_page: number, options: { signal: AbortSignal }) => new Promise<{ content: string[]; totalPages: number }>(finish => requests.push({ signal: options.signal, finish })));
+        const row = (body: string) => ({ ...entry(), body });
+        await act(async () => root.render(<StrictMode><TestProviders><PagedGuidanceGroup identity="A" title="Replies" read={read} entry={row} /></TestProviders></StrictMode>));
+        expect(requests).toHaveLength(2); expect(requests[0].signal.aborted).toBe(true);
+        const current = vi.fn().mockResolvedValue({ content: ['Current reader'], totalPages: 1 });
+        await act(async () => root.render(<StrictMode><TestProviders><PagedGuidanceGroup identity="A" title="Replies" read={current} entry={row} /></TestProviders></StrictMode>));
+        expect(requests[1].signal.aborted).toBe(true);
+        await act(async () => requests.forEach(r => r.finish({ content: ['Obsolete reader'], totalPages: 1 })));
+        expect(host.textContent).toContain('Current reader'); expect(host.textContent).not.toContain('Obsolete reader');
+    });
+    it('can return to the previous page while a superseded next-page response is pending', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next')); await click(button('Previous'));
+        await act(async () => finish(pageOf(1)));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0]);
+        expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it('can return to the previous page after a failed next-page request', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        await click(button('Next')); expect(host.textContent).toContain('Page could not be loaded.');
+        await click(button('Previous')); expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it('starts a new first page when an identity returns without remounting', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValue(pageOf(0));
+        const view = (identity: string) => <PagedGuidanceGroup identity={identity} title="Replies" read={read} entry={entry} />;
+        await render(view('A'));
+        await click(button('Next'));
+        await render(view('B'));
+        await render(view('A'));
+        expect(read.mock.calls.map(call => call[0])).toEqual([0, 1, 0, 0]);
+        expect(host.textContent).toContain('Page 1 of 2');
+    });
+    it.each([0, 1])('keeps focus at the group when recovery removes the pager (%i pages)', async total => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockResolvedValueOnce(pageOf(1, total)).mockResolvedValue(pageOf(0, total));
+        await render(<PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} />);
+        const next = button('Next'); next.focus();
+        await click(next);
+        expect(host.querySelector('nav')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+    });
+    it('does not take focus back after the user leaves a shrinking pager', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        let finish!: (value: ReturnType<typeof pageOf>) => void;
+        const read = vi.fn().mockResolvedValueOnce(pageOf(0, 2)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(pageOf(0, 1));
+        await render(<><button>Outside</button><PagedGuidanceGroup identity="shrinking" title="Replies" read={read} entry={entry} /></>);
+        const next = button('Next'); next.focus(); await click(next);
+        const outside = button('Outside'); outside.focus();
+        await act(async () => finish(pageOf(1, 1)));
+        expect(document.activeElement).toBe(outside);
+    });
+    it('keeps keyboard focus in the group when retry removes its error control', async () => {
+        const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
+        const read = vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(pageOf(0, 0));
+        await render(<PagedGuidanceGroup identity="A" title="Replies" read={read} entry={entry} />);
+        const retry = button('Try again'); retry.focus(); await click(retry);
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(document.activeElement).toBe(host.querySelector('h3'));
+    });
     it('retains pager focus on failure, retries explicitly and discards late old-identity data', async () => {
         const { PagedGuidanceGroup } = await import('./PagedGuidanceGroup');
         const read = vi.fn().mockResolvedValueOnce(pageOf(0)).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(pageOf(1));

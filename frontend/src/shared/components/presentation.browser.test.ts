@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const harnessPath = fileURLToPath(new URL('./presentation.browser.cjs', import.meta.url));
 const harness = createRequire(import.meta.url)(harnessPath) as {
@@ -24,6 +24,7 @@ const harness = createRequire(import.meta.url)(harnessPath) as {
     buildMarker: (token: string) => string;
     markBuild: (dist: string, token: string) => void;
     waitForUrl: (url: string, ms: number, child: ChildProcess, token: string, options?: { probeMs?: number; intervalMs?: number }) => Promise<void>;
+    waitForAcknowledgement: (acknowledged: Promise<unknown>, ms?: number) => Promise<void>;
 };
 const token = 'c'.repeat(32), fast = { probeMs: 300, intervalMs: 100 };
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -42,6 +43,36 @@ function child(code = 'setInterval(() => {}, 1000)') {
 }
 
 describe('browser harness readiness', () => {
+    it('bounds a missing pagination acknowledgement and clears the timer on every outcome', async () => {
+        vi.useFakeTimers();
+        try {
+            await expect(harness.waitForAcknowledgement(Promise.resolve(), 10)).resolves.toBeUndefined();
+            expect(vi.getTimerCount()).toBe(0);
+            await expect(harness.waitForAcknowledgement(Promise.reject(new Error('Synthetic request failure')), 10)).rejects.toThrow('Synthetic request failure');
+            expect(vi.getTimerCount()).toBe(0);
+            const missing = expect(harness.waitForAcknowledgement(new Promise(() => {}), 10)).rejects.toThrow('Pagination request was not acknowledged');
+            await vi.advanceTimersByTimeAsync(10); await missing;
+            expect(vi.getTimerCount()).toBe(0);
+        } finally { vi.useRealTimers(); }
+    });
+    it('records every unavailable completion engine and fails the aggregate', () => {
+        const temp = mkdtempSync(join(tmpdir(), 'codemastery-completion-launch-'));
+        cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+        const modulePath = join(temp, 'playwright.cjs'), evidence = join(temp, 'evidence');
+        writeFileSync(modulePath, `module.exports = Object.fromEntries(['chromium', 'firefox', 'webkit'].map(engine => [engine, {
+            launch: async () => { throw new Error('Synthetic unavailable ' + engine); }
+        }]));`);
+        const result = spawnSync(process.execPath, [harnessPath, '--completion', '--engine', 'all',
+            '--url', 'http://127.0.0.1/', '--playwright', modulePath, '--out', evidence], { encoding: 'utf8', timeout: 10_000 });
+        expect(result.status).toBe(1);
+        const report = JSON.parse(readFileSync(join(evidence, 'browser-report.json'), 'utf8'));
+        expect(report.engines.map((r: { engine: string }) => r.engine)).toEqual(['chromium', 'webkit', 'firefox']);
+        for (const engine of report.engines) {
+            expect(engine.launchError).toContain(`Synthetic unavailable ${engine.engine}`);
+            expect(engine.passed).toEqual([]);
+            expect(result.stdout).toContain(`${engine.engine} `);
+        }
+    });
     it.each([
         ['--fe22-targeted', '__NO_MATCH__'], ['--fe21', '__NO_MATCH__'],
         ['--fe21', 'no uncaught page errors'],

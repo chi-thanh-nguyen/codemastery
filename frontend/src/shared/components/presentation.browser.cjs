@@ -2278,7 +2278,7 @@ async function runFE28RemediationEngine(playwright, engine, baseUrl) {
 }
 
 // Lifecycle helpers are exported for presentation.browser.test.ts; the harness runs only when executed directly.
-module.exports = { assertExploratoryScenarios, publicRoutePaths, createExploratoryApi, routeRegistryData, exploratoryRoutes, focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine };
+module.exports = { assertExploratoryScenarios, publicRoutePaths, createExploratoryApi, routeRegistryData, exploratoryRoutes, focusPaint, buildMarker, markBuild, waitForUrl, createFE32Fixture, workspaceGeometry, assertWorkspaceGeometry, runFE32Engine, waitForAcknowledgement };
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
 
 
@@ -4505,11 +4505,23 @@ async function runExploratoryEngine(playwright, engine, baseUrl) {
     return result;
 }
 
+/** A missing request must fail the scenario and reach browser/resource cleanup. */
+async function waitForAcknowledgement(acknowledged, ms = 7000) {
+    let timer;
+    try {
+        await Promise.race([acknowledged, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Pagination request was not acknowledged')), ms);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+
 /** PR340 completion: actual production composition, controlled owner APIs; backend evidence is separate. */
 async function runCompletionEngine(playwright, engine, baseUrl) {
     if (flag('case')) throw new Error('--completion requires the complete matrix; --case is unsupported.');
     const assert = require('node:assert/strict');
-    const browser = await playwright[engine].launch({ headless: true });
+    let browser;
+    try { browser = await playwright[engine].launch({ headless: true }); }
+    catch (error) { return { engine, passed: [], failed: [], measurements: [], pageErrors: [], launchError: String(error) }; }
     const dir = path.join(out, engine, 'completion'); fs.mkdirSync(dir, { recursive: true });
     const results = [], failures = [], allPageErrors = [];
     try {
@@ -4577,7 +4589,7 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         assert.equal(new Set(colours).size,1,'Adjacent replies match main intensity');
                         const next=repliesRegion.getByRole('navigation',{name:'Replies pages'}).getByRole('button',{name:'Next',exact:true});
                         let requested;const started=new Promise(resolve=>{requested=resolve;});holdPage=requested;
-                        await next.focus();await next.click();await started;
+                        await next.focus();await next.click();await waitForAcknowledgement(started);
                         assert(await next.evaluate(node=>document.activeElement===node));assert.equal(await next.getAttribute('aria-disabled'),'true');
                         releasePage();holdPage=undefined;
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
@@ -4587,8 +4599,11 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await repliesRegion.getByRole('alert').waitFor();
                         assert(await next.evaluate(node=>document.activeElement===node),'Pager focus survives page failure');
                         assert.equal(await next.getAttribute('aria-disabled'),'true');
-                        failReplyPage=false;await repliesRegion.getByRole('button',{name:'Try again',exact:true}).click();
+                        failReplyPage=false;
+                        const retry = repliesRegion.getByRole('button',{name:'Try again',exact:true});
+                        await retry.focus(); await retry.press('Enter');
                         await repliesRegion.getByText('Reply number 4',{exact:true}).waitFor();
+                        assert(await repliesRegion.getByRole('heading',{name:'Replies',exact:true}).evaluate(node=>document.activeElement===node),'retry keeps keyboard focus in the group after its control disappears');
                         await repliesRegion.getByRole('button',{name:'Previous',exact:true}).click();await repliesRegion.getByText('Reply number 1',{exact:true}).waitFor();
                         if(target!=='/home') assert(requests.filter(row=>row.path==='/api/me/up-next/results').at(-1).query.courseId===course);
                         const last=repliesRegion.getByRole('link',{name:'Open discussion',exact:true}).last();await last.scrollIntoViewIfNeeded();
@@ -4596,6 +4611,12 @@ async function runCompletionEngine(playwright, engine, baseUrl) {
                         await page.evaluate(()=>scrollTo(0,0));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
                         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); assert(!overflow, 'No viewport overflow');
                         await page.screenshot({ path: path.join(dir, `${scheme}-${width}-${target === '/home' ? 'home' : target.endsWith('/learn') ? 'course' : 'lesson'}.png`), fullPage: true });
+                        const originalReplies = resourceRows.replies;
+                        resourceRows.replies = originalReplies.slice(0, width === 390 ? 0 : 1);
+                        await next.focus(); await next.click();
+                        await repliesRegion.getByRole('navigation').waitFor({ state: 'detached' });
+                        assert(await repliesRegion.getByRole('heading', { name: 'Replies', exact: true }).evaluate(node => document.activeElement === node), 'a disappearing pager returns its focus to the group heading');
+                        resourceRows.replies = originalReplies;
                         results.push({ scheme, width, role, target, passed: true });
                     }
                     failActivity = true; await goto('/home');

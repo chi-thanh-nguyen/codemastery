@@ -16,6 +16,10 @@ describe('Teaching attention protocol', () => {
     it.each([null, [''], [42], 'Missing skills'])('rejects invalid readiness problems', problems => {
         expect(() => decodeTeachingAttention(page([{ courseId: id, courseTitle: 'Owned Course', problems }]), 0, true)).toThrow();
     });
+    it('compares UUID identities without case-dependent duplicates', () => {
+        const lower = { ...row, courseId: 'abcdef00-0000-0000-0000-000000000001' };
+        expect(() => decodeTeachingAttention(page([lower, { ...lower, courseId: lower.courseId.toUpperCase() }]), 0)).toThrow();
+    });
 });
 
 import { decodeResourceActivity } from './apiTypes';
@@ -27,5 +31,10 @@ describe('resource activity protocol', () => {
     it('rejects foreign Course data and duplicate resources',()=>{
         expect(()=>decodeResourceActivity(response([result]),0,'20000000-0000-4000-8000-000000000002','results')).toThrow();
         expect(()=>decodeResourceActivity(response([result,result]),0,id,'results')).toThrow();
+    });
+    it('matches Course filters case-insensitively and rejects case variants of one row', () => {
+        const lower = { ...result, id: 'abcdef00-0000-0000-0000-000000000001', courseId: 'abcdef00-0000-0000-0000-000000000002' };
+        expect(decodeResourceActivity(response([lower]), 0, lower.courseId.toUpperCase(), 'results').content).toEqual([lower]);
+        expect(() => decodeResourceActivity(response([lower, { ...lower, id: lower.id.toUpperCase() }]), 0, undefined, 'results')).toThrow();
     });
 });
