@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import http.cookiejar
 import io
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -142,6 +143,25 @@ def command(args, *, env=None, data=None, timeout=120, cwd=REPO, label="Local co
 def password(root: str, key: str) -> str:
     raw = hmac.new(base64.b64decode(root, validate=True), key.encode("utf-8"), hashlib.sha256).digest()
     return "SD05-" + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") + "!"
+
+
+def display_credential(email: str, selected_password: str):
+    """Explicit private lookup uses the controlling terminal, never a loggable stdout pipe."""
+    try:
+        terminal = os.open("/dev/tty", os.O_WRONLY | os.O_NOFOLLOW | os.O_NOCTTY)
+    except OSError:
+        raise Refused("Credential lookup requires a private interactive controlling terminal; no secret was emitted.") from None
+    try:
+        if not os.isatty(terminal):
+            raise Refused("Credential destination is not a terminal; no secret was emitted.")
+        data = (email + "\n" + selected_password + "\n").encode("utf-8")
+        while data:
+            written = os.write(terminal, data)
+            if written <= 0:
+                raise Refused("Selected credential display could not complete.")
+            data = data[written:]
+    finally:
+        os.close(terminal)
 
 
 def asset(path: str) -> bytes:
@@ -431,7 +451,7 @@ class Provisioner:
         values = self.service_secrets()
         self.create_network()
         self.create_container("postgres", self.image("postgres"),
-            ["--network-alias", "postgres", *sum((["-e", key] for key in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")), [])],
+            ["--network-alias", "postgres", *chain.from_iterable(("-e", key) for key in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"))],
             extra=values)
         self.wait("PostgreSQL", lambda: self.psql("SELECT 1;\n") == "1")
         config = json.loads(self.docker(["compose", "--env-file", "/dev/null", "-f",
@@ -444,8 +464,8 @@ class Provisioner:
         if initializer["entrypoint"] != ["/bin/sh", "-ec"] or len(initializer["command"]) != 1:
             raise Refused("Unsupported reviewed storage initializer.")
         self.create_container("initializer", initializer["image"],
-            [*sum((["-e", key] for key in ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
-                                           "STORAGE_BUCKET", "STORAGE_REGION")), []), "--entrypoint", "/bin/sh"],
+            [*chain.from_iterable(("-e", key) for key in ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY",
+                                           "STORAGE_BUCKET", "STORAGE_REGION")), "--entrypoint", "/bin/sh"],
             extra=values, tail=["-ec", initializer["command"][0].replace("$$", "$")])
         self.wait("Storage initializer", lambda: self.owned("initializer")["State"]["Status"] == "exited")
         if self.owned("initializer")["State"]["ExitCode"] != 0:
@@ -459,7 +479,7 @@ class Provisioner:
                        "STORAGE_PATH_STYLE_ACCESS": "true", "CORS_ALLOWED_ORIGINS": "http://127.0.0.1:" + str(self.state["frontend_port"]),
                        "MAX_UPLOAD_SIZE": "1MB", "SERVER_PORT": "8080"})
         backend = self.create_container("backend", self.image("backend"),
-            ["--network-alias", "backend", "-p", "127.0.0.1::8080", *sum((["-e", key] for key in values), [])], extra=values)
+            ["--network-alias", "backend", "-p", "127.0.0.1::8080", *chain.from_iterable(("-e", key) for key in values)], extra=values)
         bindings = backend["NetworkSettings"]["Ports"]["8080/tcp"]
         if len(bindings) != 1 or bindings[0]["HostIp"] != "127.0.0.1":
             raise Refused("Backend is not bound exclusively to loopback.")
@@ -785,12 +805,8 @@ done
             mask = list(question["correct_options"])
             if not correct:
                 # A wrong answer is still a legal answer shape for its Question kind.
-                if question["kind"] in ("single_choice", "true_false"):
-                    selected = next(i for i, value in enumerate(mask) if not value)
-                    mask = [i == selected for i in range(len(mask))]
-                else:
-                    selected = next(i for i, value in enumerate(mask) if not value)
-                    mask = [i == selected for i in range(len(mask))]
+                selected = next(i for i, value in enumerate(mask) if not value)
+                mask = [i == selected for i in range(len(mask))]
             expected += correct
             answers.append({"questionId": uid(question_key), "selectedOptions": mask})
         body = {"answers": answers}
@@ -1359,7 +1375,7 @@ def main(argv=None):
                 account = next((key for key, email in mapping.items() if email == args.account), None)
             if account is None:
                 raise Refused("Choose a known account key or canonical email.")
-            print(mapping[account] + "\n" + password(task.credentials["root"], account))
+            display_credential(mapping[account], password(task.credentials["root"], account))
             return
         if args.action == "status":
             if task.state is None:

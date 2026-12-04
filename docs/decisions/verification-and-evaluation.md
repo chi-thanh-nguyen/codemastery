@@ -3633,3 +3633,12 @@ examples separately from versioned catalogue counts. No schema or product behavi
 is added. Each mutation intention is recorded first; unknown outcomes stop rather
 than replay. Seeded transient visibility changes must be restored. Verification
 results remain author evidence, not independent CODEOWNER acceptance.
+
+
+### SD05 selected credential retrieval hardening — 4 December 2026
+
+The same bounded local-custody authorization permits explicit selected-account
+retrieval only to a verified interactive controlling terminal (`/dev/tty`).
+Redirected stdout/stderr never receive passwords; a missing terminal fails closed.
+This corrects CodeQL's confirmed stdout-exposure finding without a suppression or
+security-gate change. Ordinary provisioning remains noninteractive.
