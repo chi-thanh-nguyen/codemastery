@@ -456,6 +456,9 @@ describe('Lit Path design-system primitives', () => {
         expect(nextReachShape(open, 300, true)).toEqual({ shape: { x: 300, open: true, animate: true }, rise: false });
         // Losing the active item sinks it where it is.
         expect(nextReachShape(open, null, true)).toEqual({ shape: { x: 100, open: false, animate: true }, rise: false });
+        // Interrupting a slide (target 300, painted at 212.5) sinks at the painted position, not at the slide target.
+        expect(nextReachShape({ x: 300, open: true, animate: true }, null, true, 212.5)).toEqual({ shape: { x: 212.5, open: false, animate: true }, rise: false });
+        expect(nextReachShape(open, null, true, 100.2)).toEqual({ shape: { x: 100, open: false, animate: true }, rise: false });
         const sunk = { x: 100, open: false, animate: true };
         expect(nextReachShape(sunk, null, true).shape).toBe(sunk);
         // A newly active item rises at its own position: closed there first, never slid in from elsewhere.

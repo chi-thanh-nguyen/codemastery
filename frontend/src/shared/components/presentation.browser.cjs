@@ -3541,7 +3541,9 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
     const settle = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const open = async (page, route) => { await page.goto(new URL(route, baseUrl).href); await page.locator('main h1').first().waitFor(); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(350); };
     const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
-    const mark = page => page.evaluate(() => { window.__cmDocument = Math.random(); return window.__cmDocument; });
+    // A per-run document marker (a counter, not a random value): it survives in-app navigation, never a document load.
+    let documents = 0;
+    const mark = page => page.evaluate(value => { window.__cmDocument = value; return value; }, ++documents);
     const sameDocument = (page, value) => page.evaluate(v => window.__cmDocument === v, value);
     const length = page => page.evaluate(() => history.length);
     const path = page => new URL(page.url()).pathname;
@@ -3691,6 +3693,23 @@ async function runNavigationEngine(playwright, engine, baseUrl) {
         const settledX = await page.locator('header[data-sticky-header]').getAttribute('data-reach-x');
         assert.equal(rapid.at(-1).x, Number(settledX), 'an interrupted rise settles on the latest item'); assertAttached(rapid, 'interrupted');
         return { rise: rise.length, slide: xs, sink: sinking.length, rapid: rapid.length };
+    });
+    await run('an interrupted slide sinks where it is painted, without moving sideways', {}, async page => {
+        await open(page, '/profile'); await navLink(page, 'Home').click(); await page.locator('header[data-canvas-reach][data-reach-x]').waitFor(); await page.waitForTimeout(400);
+        const from = Number(await page.locator('header[data-sticky-header]').getAttribute('data-reach-x'));
+        const to = await navLink(page, 'Catalogue').evaluate(a => { const r = a.getBoundingClientRect(), h = document.querySelector('header[data-sticky-header]').getBoundingClientRect(); return Math.round(r.left - h.left + r.width / 2 - 44); });
+        await reachSampler(page);
+        // Mid-slide (Home to Catalogue), jump two entries back to Profile, where no item is active.
+        await page.evaluate(() => { document.querySelector('header nav a[href="/courses"]').click(); setTimeout(() => history.go(-2), 90); });
+        await heading(page, 'Profile'); const frames = distinct(await reachFrames(page));
+        const sinking = frames.filter(f => f.masked && f.height < 15);
+        assert(sinking.length >= 3, `the sink animates ${JSON.stringify(frames.slice(0, 4))}`);
+        const x = sinking[0].x;
+        assert(x > from + 1 && x < to - 1, `the slide was interrupted between Home (${from}) and Catalogue (${to}) at ${x}`);
+        assert(sinking.every(f => Math.abs(f.x - x) < 0.5), `sinks in place ${sinking.map(f => f.x).join(',')}`);
+        assert(sinking.every((f, i) => i === 0 || f.height <= sinking[i - 1].height), 'sinks monotonically'); assertAttached(frames, 'interrupted sink');
+        assert.equal(await page.locator('header[data-canvas-reach]').count(), 0);
+        return { from, to, x, frames: sinking.length };
     });
     for (const colorScheme of ['light', 'dark']) await run(`a mid-rise frame stays one opening connected to the canvas (${colorScheme})`, { colorScheme }, async page => {
         await open(page, '/profile'); await page.evaluate(() => {

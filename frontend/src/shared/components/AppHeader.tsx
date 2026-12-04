@@ -276,16 +276,41 @@ export interface ReachShape { x: number; open: boolean; animate: boolean }
  * The next canvas-reach shape (DESIGN.md › Top bar › Canvas reach motion). `selected` is true when the active
  * destination changed (navigation or history). A different destination slides the raised bell; a newly active one
  * rises in place, so `rise` asks for a closed bell at the target first and the rise starts from zero height there;
- * losing the active destination sinks the bell where it is. The first placement, breakpoint and navigation-set
- * changes and re-measurement (resize, fonts) move without motion. The same destination never restarts it.
+ * losing the active destination sinks the bell where it is painted (`painted`: mid-slide, between two items). The
+ * first placement, breakpoint and navigation-set changes and re-measurement (resize, fonts) move without motion. The
+ * same destination never restarts it.
  */
-export function nextReachShape(previous: ReachShape | null, target: number | null, selected: boolean): { shape: ReachShape | null; rise: boolean } {
-    if (target === null) return { shape: previous?.open ? { x: previous.x, open: false, animate: selected } : previous, rise: false };
+export function nextReachShape(previous: ReachShape | null, target: number | null, selected: boolean, painted?: number): { shape: ReachShape | null; rise: boolean } {
+    if (target === null) {
+        const x = previous && painted !== undefined && Math.abs(painted - previous.x) >= .5 ? painted : previous?.x;
+        return { shape: previous?.open ? { x: x!, open: false, animate: selected } : previous, rise: false };
+    }
     // Back at a sinking (or sunk) bell's own item: it rises again from its current height, in place.
     if (selected && previous && !previous.open && previous.x === target) return { shape: { x: target, open: true, animate: true }, rise: false };
     if (selected && !previous?.open) return { shape: { x: target, open: false, animate: false }, rise: true };
     if (previous?.open && previous.x === target) return { shape: previous, rise: false };
     return { shape: { x: target, open: true, animate: selected && !!previous?.open }, rise: false };
+}
+
+/**
+ * Freezes the bell where it is painted and returns that x (mid-slide it lies between two items), read from the mask's
+ * second layer. A running slide is paused first, so the sink's transition starts from exactly this position in every
+ * engine (otherwise one that applies the new style a frame later would start it further along the slide).
+ */
+function freezeReachX(element: HTMLElement | null): number | undefined {
+    if (!element) return undefined;
+    for (const animation of element.getAnimations?.() ?? [])
+        // `mask-position`, `-webkit-mask-position`, or its longhands (`mask-position-x`) in Firefox.
+        // Seeking right after pausing fixes the held time now; a pending pause would otherwise hold a frame later.
+        if ('transitionProperty' in animation && String(animation.transitionProperty).includes('mask-position')) {
+            const time = animation.currentTime;
+            animation.pause();
+            if (time !== null) animation.currentTime = time;
+        }
+    const style = getComputedStyle(element);
+    const layer = (style.getPropertyValue('mask-position') || style.getPropertyValue('-webkit-mask-position')).split(',')[1]?.trim().split(/\s+/)[0];
+    const x = layer?.endsWith('px') ? Number.parseFloat(layer) : Number.NaN;
+    return Number.isFinite(x) ? x : undefined;
 }
 
 /** Ink top bar with the "canvas reach" under the active destination (DESIGN.md › Top bar). */
@@ -309,7 +334,9 @@ export function AppHeader({ onMenuToggle, menuOpen, navItems = [], selectedNavId
         const now = placementRef.current, before = placedFor.current;
         placedFor.current = now;
         const selected = !!before && before.layout === now.layout && before.selection !== now.selection;
-        const { shape, rise } = nextReachShape(reachRef.current, target, selected);
+        // A sink freezes the bell where it is painted, so an interrupted slide does not keep moving while it sinks.
+        const painted = target === null && reachRef.current?.open ? freezeReachX(header.current) : undefined;
+        const { shape, rise } = nextReachShape(reachRef.current, target, selected, painted);
         rising.current = rise;
         if (shape === reachRef.current) return;
         reachRef.current = shape; setReach(shape);
