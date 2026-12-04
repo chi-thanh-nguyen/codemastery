@@ -290,6 +290,217 @@ class AnswerRecovery(unittest.TestCase):
 
 
 
+class CapabilityRecovery(unittest.TestCase):
+    """Faults against the actual verifier journal; these are offline regressions."""
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('sd05_verify_api', HERE / 'verify_api.py')
+        cls.v = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.v)
+
+    def probe(self, report=None):
+        import copy
+        from types import SimpleNamespace
+        probe = object.__new__(self.v.Probe)
+        probe.report = copy.deepcopy(report) if report else {'schema': 2, 'operations': {}, 'observations': [], 'extras': {}}
+        probe.scope = ''
+        probe.p = SimpleNamespace(token=lambda actor: None)
+        probe.save = lambda: None
+        return probe
+
+    def test_previous_pass_never_accepts_current_http_failure(self):
+        probe = self.probe()
+        probe.request = lambda *a, **kw: (200, {}, {})
+        probe.read('audit', '/audit', 'actor')
+        probe.request = lambda *a, **kw: (503, {}, {})
+        with self.assertRaises(p.Refused): probe.read('audit', '/audit', 'actor')
+        self.assertEqual([row['status'] for row in probe.report['observations']], ['PASS', 'FAIL'])
+
+    def test_failed_reversible_read_restores_then_opens_distinct_cycle(self):
+        probe = self.probe(); visibility = ['published']; writes = []
+        def request(method, path, actor, body=None, *args):
+            if method == 'PUT': visibility[0] = body['publicationStatus']; writes.append(visibility[0])
+            return 200, {}, {}
+        probe.request = request
+        changes = [('/publication', 'owner', {'publicationStatus': 'hidden'}, {'publicationStatus': 'published'})]
+        def failed():
+            self.assertEqual(visibility[0], 'hidden')
+            probe.check('denial', False, {})
+        with self.assertRaises(p.Refused): probe.reversible('visibility', changes, failed)
+        self.assertEqual(visibility[0], 'published')
+        probe = self.probe(probe.report); probe.request = request
+        probe.reversible('visibility', changes, lambda: self.assertEqual(visibility[0], 'hidden'))
+        self.assertEqual(writes, ['hidden', 'published', 'hidden', 'published'])
+        probe.reversible('visibility', changes, lambda: self.fail('Completed cycle replayed'))
+        self.assertEqual(len(writes), 4)
+
+    def test_interruption_after_hide_or_restore_reconciles_before_new_cycle(self):
+        class Interrupted(BaseException): pass
+        for point in ('change/0', 'restore/0'):
+            with self.subTest(point=point):
+                probe = self.probe(); visibility = ['published']; writes = []; durable = {}; interrupted = [False]
+                def request(method, path, actor, body=None, *args):
+                    visibility[0] = body['publicationStatus']; writes.append(visibility[0])
+                    return 200, {}, {}
+                def save():
+                    import copy
+                    durable['report'] = copy.deepcopy(probe.report)
+                    if not interrupted[0] and any(key.endswith(point) and row['state'] == 'done' for key, row in probe.report['operations'].items()):
+                        interrupted[0] = True
+                        raise Interrupted()
+                probe.request = request; probe.save = save
+                changes = [('/publication', 'owner', {'publicationStatus': 'hidden'}, {'publicationStatus': 'published'})]
+                with self.assertRaises(Interrupted): probe.reversible('visibility', changes, lambda: None)
+                resumed = self.probe(durable['report']); resumed.request = request
+                resumed.reversible('visibility', changes, lambda: self.assertEqual(visibility[0], 'hidden'))
+                self.assertEqual(writes, ['hidden', 'published', 'hidden', 'published'])
+                self.assertEqual(visibility[0], 'published')
+
+    def test_unknown_reversible_outcome_blocks_all_replay(self):
+        probe = self.probe(); calls = []
+        def unknown(*args): calls.append(args); raise p.Refused('UNKNOWN')
+        probe.request = unknown
+        changes = [('/publication', 'owner', {'publicationStatus': 'hidden'}, {'publicationStatus': 'published'})]
+        with self.assertRaises(p.Refused): probe.reversible('visibility', changes, lambda: None)
+        with self.assertRaises(p.Refused): probe.reversible('visibility', changes, lambda: None)
+        self.assertEqual(len(calls), 1)
+
+    def test_checkpoint_resume_does_not_duplicate_business_create_or_extra(self):
+        probe = self.probe(); calls = []
+        probe.request = lambda *args: (calls.append(args) or (201, {'id': 'known-id'}, {}))
+        def create():
+            result = probe.call('create', 'POST', '/courses', 'owner', {'title': 'fixture'}, (201,))
+            probe.report['extras']['course'] = result['id']
+            return result
+        self.assertEqual(probe.step('authoring', create), {'id': 'known-id'})
+        probe.step('authoring', lambda: self.fail('Completed step replayed'))
+        self.assertEqual(len(calls), 1)
+        with self.assertRaises(p.Refused):
+            probe.scope = 'authoring/'
+            probe.call('create', 'POST', '/courses', 'owner', {'title': 'different'}, (201,))
+
+    def test_publication_notification_requires_exact_lesson_and_recovers(self):
+        probe = self.probe(); notifications = []; visibility = ['published']; fail_after_restore = [True]
+        course = {'key': 'course/fixture', 'title': 'Fixture course', 'instructor': 'owner'}
+        lesson = {'key': 'course/fixture/lesson/1', 'title': 'Fixture lesson'}
+        def request(method, path, actor, body=None, *args):
+            if method == 'PUT':
+                visibility[0] = body['publicationStatus']
+                if visibility[0] == 'published': notifications.append({'id': str(len(notifications)), 'message': 'Unrelated event'})
+                return 200, {}, {}
+            if 'notifications' in path:
+                if fail_after_restore[0] and notifications:
+                    fail_after_restore[0] = False
+                    raise p.Refused('Interrupted read')
+                return 200, {'content': notifications[:]}, {}
+            return (404 if visibility[0] == 'hidden' else 200), {}, {}
+        probe.request = request
+        with self.assertRaises(p.Refused): self.v.content_publication(probe, course, [lesson])
+        self.assertEqual(visibility[0], 'published')
+        self.assertIn('content-publication/cycle/1/baseline', probe.report['inputs'])
+        with self.assertRaises(p.Refused): self.v.content_publication(probe, course, [lesson])
+        original = request
+        def matching(method, path, actor, body=None, *args):
+            result = original(method, path, actor, body, *args)
+            if method == 'PUT' and body['publicationStatus'] == 'published':
+                notifications[-1]['message'] = 'New lesson in "Fixture course": "Fixture lesson".'
+            return result
+        probe.request = matching
+        self.v.content_publication(probe, course, [lesson])
+        self.assertEqual(visibility[0], 'published')
+        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['attempt'], 3)
+
+    def test_authoring_consumes_only_the_captured_verified_lesson_buffer(self):
+        _, catalogue, _, resources = p.validate_profile('expanded-v1')
+        lesson = catalogue['courses'][0]['chapters'][0]['lessons'][0]
+        path = lesson['content_path']; original = p.asset(path)
+        with patch.dict(p.verified_asset.__globals__, {'asset': lambda selected: original + b'changed'}):
+            with self.assertRaises(p.Refused): self.v.captured_lessons([lesson], resources)
+        with patch.dict(p.verified_asset.__globals__, {'asset': lambda selected: original}):
+            captured = self.v.captured_lessons([lesson], resources)
+        self.assertEqual(captured[path], original.decode())
+
+    def test_capability_bindings_and_partial_evidence_are_truthful(self):
+        rows = {row['id']: row for row in read('capabilities.json')['capabilities']}
+        self.assertIn('user/learner-060', rows['auth.access']['dataset_bindings']['account_logical_keys'])
+        catalogue = {row['key']: row for row in read('catalogue.json')['courses']}
+        bound = rows['course.details']['dataset_bindings']['course_logical_keys']
+        self.assertEqual(len({catalogue[key]['language'] for key in bound}), 8)
+        for key in ('course.details', 'assessment.submission', 'admin.moderation'):
+            self.assertEqual(rows[key]['status'], 'PARTIALLY_VERIFIED')
+            self.assertTrue(rows[key]['historical_observations'])
+
+    def test_mastery_resume_skips_prior_states_and_never_starts_duplicate_attempts(self):
+        self.mastery_resume('weak-final')
+
+    def test_timer_hidden_before_phase_checkpoint_resumes_without_hidden_quiz_read(self):
+        self.mastery_resume('timer-hide')
+
+    def mastery_resume(self, point):
+        class Interrupted(BaseException): pass
+        skill = 'course/cpp-fundamentals/skill/1'
+        bank = {key: {'skill': skill, 'difficulty': 'hard', 'correct_options': [True, False]}
+                for key in ('question/1', 'question/2', 'question/3')}
+        quizzes = [{'key': 'quiz/diagnostic', 'kind': 'diagnostic', 'publication_status': 'published', 'questions': ['question/1', 'question/2']},
+                   {'key': 'quiz/final', 'kind': 'test', 'publication_status': 'published', 'questions': list(bank)},
+                   {'key': 'quiz/hard', 'kind': 'practice', 'publication_status': 'published', 'questions': ['question/1']}]
+        course = {'key': 'course/cpp-fundamentals', 'instructor': 'owner', 'skills': [{'key': skill}], 'quizzes': quizzes,
+                  'chapters': [{'lessons': [{'key': 'lesson/1', 'skills': [skill]}]}]}
+        policy = {'weak': {'numerator': 1, 'denominator': 2}}
+        cat = {'courses': [course], 'policy': policy}
+        state = {'mastery': 'unknown', 'hard_hidden': False, 'timer_hidden': False,
+                 'attempts': {}, 'initial_reads': 0, 'crashed': False}
+        probe = self.probe()
+        def request(method, path, actor, body=None, headers=None, authenticated=True):
+            if method == 'GET' and path.endswith('/mastery-map') and '/instructor/' not in path:
+                if state['mastery'] == 'unknown': state['initial_reads'] += 1
+                return 200, {'skills': [{'state': state['mastery']}]}, {}
+            if method == 'GET' and path.endswith('/adaptive-guidance'):
+                return 200, {'placementOffered': state['mastery'] == 'unknown', 'currentRecommendation': None}, {}
+            if method == 'GET' and path.endswith('/practice-recommendation'):
+                difficulty = {'unknown': 'easy', 'mastered': 'hard', 'weak': 'easy', 'learning': 'medium'}[state['mastery']]
+                return 200, {'recommendation': {'targetDifficulty': difficulty,
+                    'difficulty': 'medium' if state['hard_hidden'] else difficulty, 'fallback': state['hard_hidden']}}, {}
+            if method == 'PUT' and path.endswith('/publication'):
+                if self.v.module.uid('quiz/hard') in path: state['hard_hidden'] = body['publicationStatus'] == 'hidden'
+                if '/quizzes/timer/' in path: state['timer_hidden'] = body['publicationStatus'] == 'hidden'
+                return 200, {}, {}
+            if path.endswith('/adaptive-settings'):
+                if method == 'GET': return 200, {'adaptiveEnabled': True, 'policy': policy}, {'ETag': '"fixture"'}
+                return (200 if body['policy'] == policy else 409), {}, {}
+            if method == 'POST' and path.endswith('/quizzes'): return 201, {'id': 'timer'}, {}
+            if method == 'POST' and path.endswith('/attempts'):
+                if self.v.module.uid('quiz/diagnostic') in path and state['attempts']: return 409, {}, {}
+                aid = str(len(state['attempts']) + 1); state['attempts'][aid] = path
+                return 201, {'attemptId': aid}, {}
+            if method == 'POST' and path.endswith('/submission'):
+                answers = [{'questionId': row['questionId'], 'correct': row['selectedOptions'] == [True, False]} for row in body['answers']]
+                number = len(state['attempts'])
+                state['mastery'] = {1: 'mastered', 2: 'weak', 3: 'learning'}[number]
+                return 200, {'answers': answers, 'scorePercentage': sum(row['correct'] for row in answers)*100/len(answers)}, {}
+            if method == 'GET' and '/timer/attempts/' in path:
+                if state['timer_hidden']: return 404, {}, {}
+                return 200, {'status': 'submitted', 'scorePercentage': 0, 'startedAt': 'start', 'expiresAt': 'expiry', 'submittedAt': 'end'}, {}
+            return 200, {}, {}
+        def save():
+            reached = ('mastery/attempt/weak-final' in probe.report.get('checkpoints', {}) if point == 'weak-final'
+                       else probe.report['operations'].get('timer/hide', {}).get('state') == 'done')
+            if not state['crashed'] and reached:
+                state['crashed'] = True
+                raise Interrupted()
+        probe.request = request; probe.save = save
+        with self.assertRaises(Interrupted): self.v.mastery(probe, cat, bank)
+        self.assertEqual(state['mastery'], 'weak' if point == 'weak-final' else 'learning')
+        self.assertEqual(len(state['attempts']), 2 if point == 'weak-final' else 4)
+        resumed = self.probe(probe.report); resumed.request = request
+        self.v.mastery(resumed, cat, bank)
+        self.assertEqual(state['mastery'], 'learning')
+        self.assertEqual(len(state['attempts']), 4)  # diagnostic, two finals, one separate timer
+        self.assertEqual(state['initial_reads'], 1)
+        self.assertEqual(len(resumed.report['extras']['graded_attempts']), 3)
+        self.assertFalse(state['hard_hidden'])
+
+
 class LiveGuards(unittest.TestCase):
     """Explicit --live only: target the recorded SD05-owned disposable stack."""
     @classmethod
@@ -383,4 +594,4 @@ if __name__ == '__main__':
         sys.argv.remove('--live')
         unittest.main(defaultTest='LiveGuards')
     else:
-        unittest.main(defaultTest=['Inventory', 'Custody', 'AnswerRecovery', 'CredentialDisplay'])
+        unittest.main(defaultTest=['Inventory', 'Custody', 'AnswerRecovery', 'CredentialDisplay', 'CapabilityRecovery'])

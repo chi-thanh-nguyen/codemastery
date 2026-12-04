@@ -2,7 +2,9 @@
 
 Decision: `CT15-SD05-MANAGEMENT-2026-12-04-r1`, authorized by the Project Leader on
 4 December 2026 for existing [SD05 #341](https://github.com/chi-thanh-nguyen/codemastery/issues/341)
-and [PR #342](https://github.com/chi-thanh-nguyen/codemastery/pull/342).
+and historical [PR #342](https://github.com/chi-thanh-nguyen/codemastery/pull/342).
+The authorized content-preserving successor and sole active remediation destination
+is [PR #347](https://github.com/chi-thanh-nguyen/codemastery/pull/347).
 Author implementation/verification does not establish independent acceptance.
 
 ## Selection and scope
@@ -108,6 +110,13 @@ identity. Unavailable Docker leaves no root/hash/inventory pair to reconcile.
 Existing legacy SD05 custody without a profile field means `expanded-v1`, preserving
 its original location and credentials. Capability verification requires ready
 expanded custody and takes the same exclusive lock as provisioning/cleanup.
+Completed relational materialization retains private canonical row fingerprints
+and input identity for read-only reruns; it does not relax fresh-load deadline or
+exact-conflict guards. Cleanup persists retirement before quiescing known owned
+writers; ambiguous resource creation remains a non-adoption/non-deletion boundary.
+Pending initial attestation can reconcile only on the same verified empty cluster.
+The current qualification excludes educational accuracy and preserves all
+educational bytes and stored keys; technical integrity and scoring remain in scope.
 
 See [operator commands](README.md#unified-local-management) and
 [verification limits](../docs/testing.md#sd05-dataset-management-modernization--4-december-2026).

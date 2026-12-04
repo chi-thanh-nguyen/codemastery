@@ -11,20 +11,77 @@ module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 OWNER='user/instructor-06'; LEARNER='user/learner-049'; OTHER='user/instructor-03'; ADMIN='baseline/admin'
 
 class Probe:
- def __init__(self,state):
-  self.p=module.Provisioner(module.secure_directory(state))
+ def __init__(self,state,admission=None):
+  self.admission=admission or module.validate_profile('expanded-v1')
+  self.p=module.Provisioner(module.secure_directory(state),admitted_profile=self.admission[0])
   if self.p.state is None or self.p.state.get('status')!='ready':
    raise module.Refused('Provision a ready owned expanded-v1 stack before capability verification.')
   self.p.verify_targets()
   self.path=state/'api-capability-journal.json'
-  self.report=module.private_read(self.path) or {'schema':1,'run':self.p.state['run'],'status':'IN_PROGRESS','operations':{},'observations':[],'extras':{},'limits':[]}
+  self.report=module.private_read(self.path) or {'schema':2,'run':self.p.state['run'],'status':'IN_PROGRESS','operations':{},'observations':[],'extras':{},'limits':[]}
   if self.report['run']!=self.p.state['run']:raise module.Refused('Probe journal belongs to another disposable run.')
+  if self.report.get('schema')!=2:
+   raise module.Refused('Legacy capability journal has no safe scenario checkpoints. Retain it for reconciliation; use a fresh disposable installation for this verifier.')
+  self.scope=''
   self.save()
  def save(self):module.private_write(self.path,self.report)
  def check(self,key,condition,observed,capabilities=()):
-  if any(row['check']==key and row['status']=='PASS' for row in self.report['observations']):return
+  key=self.scope+key
+  if condition and any(row['check']==key and row['status']=='PASS' for row in self.report['observations']):return
   self.report['observations'].append({'check':key,'status':'PASS' if condition else 'FAIL','observed':observed,'capabilities':list(capabilities)});self.save()
   if not condition:raise module.Refused('API capability assertion failed: '+key)
+ def remembered(self,key,read):
+  values=self.report.setdefault('inputs',{});key=self.scope+key
+  if key not in values:values[key]=read();self.save()
+  return values[key]
+ def step(self,key,action):
+  """Checkpoint a state-dependent read together with its preceding business writes."""
+  checkpoints=self.report.setdefault('checkpoints',{});key=self.scope+key
+  if key in checkpoints:return checkpoints[key]
+  previous=self.scope;self.scope=key+'/'
+  try:result=action()
+  finally:self.scope=previous
+  checkpoints[key]=result;self.save()
+  return result
+ def reversible(self,key,changes,observe,before=None,after_restore=None):
+  """Only these bounded PUT cycles may run again, after acknowledged restoration.
+
+  Unknown outcomes remain a hard boundary. Non-idempotent creates/attempts never
+  participate in a new execution. A completed cycle is historical evidence and is
+  skipped as a unit, rather than re-reading its already-restored intermediate state.
+  """
+  units=self.report.setdefault('reversible_units',{});key=self.scope+key
+  unit=units.get(key)
+  if unit and unit['state']=='done':return unit.get('result')
+  previous=self.scope
+  if unit:
+   self.scope=key+'/'+str(unit['attempt'])+'/'
+   try:
+    entries=[entry for name,entry in self.report['operations'].items() if name.startswith(self.scope)]
+    if any(entry['state'] in ('pending','unknown') for entry in entries):
+     raise module.Refused('Reversible verification outcome UNKNOWN; reconcile the retained journal before retry: '+key)
+    # A process may have stopped after a successful hide, or partway through
+    # restoration. Finish only acknowledged writes before opening a new cycle.
+    for n,(path,actor,temporary,original) in reversed(list(enumerate(changes))):
+     if self.report['operations'].get(self.scope+'change/'+str(n),{}).get('state')=='done':
+      self.call('restore/'+str(n),'PUT',path,actor,original)
+   finally:self.scope=previous
+  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1};units[key]=unit;self.save()
+  self.scope=key+'/'+str(unit['attempt'])+'/'
+  acknowledged=[]
+  try:
+   baseline=self.remembered('baseline',before) if before else None
+   try:
+    for n,(path,actor,temporary,original) in enumerate(changes):
+     self.call('change/'+str(n),'PUT',path,actor,temporary);acknowledged.append((n,path,actor,original))
+    result=observe()
+   finally:
+    for n,path,actor,original in reversed(acknowledged):self.call('restore/'+str(n),'PUT',path,actor,original)
+   if after_restore:result=after_restore(baseline)
+   unit.update(state='done',result=result);self.save()
+   return result
+  finally:
+   self.scope=previous
  def request(self,method,path,actor,body=None,headers=None,authenticated=True):
   if not path.startswith('/') or path.startswith('//'):raise module.Refused('Probe path refused.')
   if not headers:
@@ -48,22 +105,33 @@ class Probe:
    except ValueError:raise module.Refused('Invalid JSON; no mutation replay.') from None
    return response.status,value,dict(response.headers)
  def call(self,key,method,path,actor,body=None,expected=(200,),headers=None,authenticated=True):
+  key=self.scope+key
   mutation=method!='GET'
   if mutation:
    old=self.report['operations'].get(key)
-   if old and old['state']=='done':return old.get('response',{})
+   fingerprint={'method':method,'path':path,'actor':actor,'body_sha256':hashlib.sha256(json.dumps(body,sort_keys=True).encode()).hexdigest()}
+   if old and old['state']=='done':
+    if any(old.get(name)!=value for name,value in fingerprint.items()):raise module.Refused('Probe mutation input changed: '+key)
+    return old.get('response',{})
    if old:raise module.Refused('Probe intention already exists; reconcile before retry: '+key)
    if authenticated:self.p.token(actor)
-   self.report['operations'][key]={'state':'pending','method':method,'path':path,'body_sha256':hashlib.sha256(json.dumps(body,sort_keys=True).encode()).hexdigest()};self.save()
+   self.report['operations'][key]={'state':'pending',**fingerprint};self.save()
   status,value,response_headers=self.request(method,path,actor,body,headers,authenticated)
   if mutation:
    self.report['operations'][key].update(state='done' if status in expected else 'rejected' if status in (400,401,403,404,409,412,415,422,428) else 'unknown',status=status)
    if status in expected and isinstance(value,dict):self.report['operations'][key]['response']=value
    self.save()
-  self.check(key+'/http',status in expected,{'status':status,'method':method,'path':path,'expected':list(expected)})
+  self.check(key.removeprefix(self.scope)+'/http',status in expected,{'status':status,'method':method,'path':path,'expected':list(expected)})
   return value
  def read(self,key,path,actor,expected=(200,)):return self.call(key,'GET',path,actor,expected=expected,authenticated=actor is not None)
  def observe(self,key,data,capabilities):self.check(key,True,data,capabilities)
+
+def captured_lessons(sources,resources):
+ # Admission and consumption share these exact buffers; later file reads cannot
+ # introduce Markdown that was never checked against the retained manifest.
+ inventory={row['path']:row for row in resources if 'path' in row}
+ return {row['content_path']:module.verified_asset(row['content_path'],inventory[row['content_path']]['sha256']).decode()
+         for row in sources}
 
 def lab(probe,cat):
  p=probe
@@ -73,6 +141,7 @@ def lab(probe,cat):
  p.read('workshop/other-owner',path,OTHER,(404,))
  p.observe('workshop/ownership',{'id':original['id'],'publicationStatus':original['publicationStatus']},['course.authoring','auth.access'])
  source=cat['courses'][0];sources=[l for ch in source['chapters'] for l in ch['lessons']][:4]
+ content=captured_lessons(sources,p.admission[3])
  write={'title':'SD05 Python Object Design — Authoring Lab','description':'An API-authored Instructor lab using retained attributed Python readings to demonstrate chapter ordering, controlled state, Skill prerequisites and draft assessment review. This verification lab is separate from the versioned expanded-v1 catalogue.','prerequisiteDescription':'Python functions and the expanded Python Object-Oriented Programming readings'}
  course=p.call('lab/create','POST','/api/instructor/courses',OWNER,write,(201,));cid=course['id'];base='/api/instructor/courses/'+cid;api='/api/courses/'+cid
  p.report['extras']['authoring_lab']={'course_id':cid,'logical_reference':'runtime/authoring-lab','owner':OWNER,'excluded_from_versioned_catalogue':True};p.save()
@@ -82,32 +151,34 @@ def lab(probe,cat):
  for i,title in enumerate(['Construction and controlled state','Representations and inheritance']):
   chapter=p.call('lab/chapter/'+str(i),'POST',base+'/chapters',OWNER,{'title':title},(201,));chapters.append(chapter)
   for j in range(2):
-   reading=sources[i*2+j];body={'title':reading['title'],'contentMarkdown':module.asset(reading['content_path']).decode()}
+   reading=sources[i*2+j];body={'title':reading['title'],'contentMarkdown':content[reading['content_path']]}
    lesson=p.call('lab/lesson/'+str(i*2+j),'POST',base+'/chapters/'+chapter['id']+'/lessons',OWNER,body,(201,));lessons.append(lesson)
    p.call('lab/lesson-publish/'+str(i*2+j),'PUT',base+'/lessons/'+lesson['id']+'/publication',OWNER,{'publicationStatus':'published'})
  p.call('lab/chapter-edit','PUT',base+'/chapters/'+chapters[0]['id'],OWNER,{'title':chapters[0]['title']+' — edited'})
  p.call('lab/chapter-restore','PUT',base+'/chapters/'+chapters[0]['id'],OWNER,{'title':chapters[0]['title']})
  ids=[c['id'] for c in chapters]
- p.call('lab/chapter-reverse','PUT',base+'/chapters/order',OWNER,{'orderedIds':ids[::-1]})
- reversed_course=p.read('lab/chapter-order-read',base,OWNER)
- p.check('lab/chapter-order-observed',[c['id'] for c in reversed_course['chapters']]==ids[::-1],[c['id'] for c in reversed_course['chapters']],['course.structure'])
- p.call('lab/chapter-order-restore','PUT',base+'/chapters/order',OWNER,{'orderedIds':ids})
+ def chapter_order():
+  reversed_course=p.read('lab/chapter-order-read',base,OWNER)
+  p.check('lab/chapter-order-observed',[c['id'] for c in reversed_course['chapters']]==ids[::-1],[c['id'] for c in reversed_course['chapters']],['course.structure'])
+ p.reversible('lab/chapter-order',[(base+'/chapters/order',OWNER,{'orderedIds':ids[::-1]},{'orderedIds':ids})],chapter_order)
  lid=[l['id'] for l in lessons[:2]];order=base+'/chapters/'+chapters[0]['id']+'/lessons/order'
- p.call('lab/lesson-order-reverse','PUT',order,OWNER,{'orderedIds':lid[::-1]})
- read=p.read('lab/lesson-order-read',base,OWNER)
- p.check('lab/lesson-order-observed',[l['id'] for l in read['chapters'][0]['lessons']]==lid[::-1],[l['id'] for l in read['chapters'][0]['lessons']],['course.structure'])
- p.call('lab/lesson-order-restore','PUT',order,OWNER,{'orderedIds':lid})
+ def lesson_order():
+  read=p.read('lab/lesson-order-read',base,OWNER)
+  p.check('lab/lesson-order-observed',[l['id'] for l in read['chapters'][0]['lessons']]==lid[::-1],[l['id'] for l in read['chapters'][0]['lessons']],['course.structure'])
+ p.reversible('lab/lesson-order',[(order,OWNER,{'orderedIds':lid[::-1]},{'orderedIds':lid})],lesson_order)
  saved={'title':lessons[0]['title'],'contentMarkdown':lessons[0]['contentMarkdown']}
  p.call('lab/lesson-edit','PUT',base+'/lessons/'+lessons[0]['id'],OWNER,{**saved,'title':saved['title']+' — owner revision'})
  p.call('lab/lesson-edit-restore','PUT',base+'/lessons/'+lessons[0]['id'],OWNER,saved)
- text={'title':'Object construction — attributed reading','materialType':'text','textContent':module.asset(sources[0]['content_path']).decode()}
+ text={'title':'Object construction — attributed reading','materialType':'text','textContent':content[sources[0]['content_path']]}
  material=p.call('lab/material-create','POST',base+'/lessons/'+lessons[0]['id']+'/materials',OWNER,text,(201,));mp=base+'/lessons/'+lessons[0]['id']+'/materials/'+material['id']
  p.call('lab/material-edit','PUT',mp,OWNER,{**text,'title':'Object construction — reviewed reading'})
  p.call('lab/material-publish','PUT',mp+'/publication',OWNER,{'publicationStatus':'published'})
- p.call('lab/course-publish','PUT',base+'/publication',OWNER,{'publicationStatus':'published'})
- public=p.read('lab/public-syllabus',api,None)
- p.check('lab/public-syllabus-observed',len(public['syllabus'])==2,{'course':cid,'chapter_count':len(public['syllabus'])},['course.authoring','course.structure','course.markdown'])
- p.read('lab/nonmember-lesson',api+'/lessons/'+lessons[0]['id'],LEARNER,(403,))
+ def public_readback():
+  p.call('lab/course-publish','PUT',base+'/publication',OWNER,{'publicationStatus':'published'})
+  public=p.read('lab/public-syllabus',api,None)
+  p.check('lab/public-syllabus-observed',len(public['syllabus'])==2,{'course':cid,'chapter_count':len(public['syllabus'])},['course.authoring','course.structure','course.markdown'])
+  p.read('lab/nonmember-lesson',api+'/lessons/'+lessons[0]['id'],LEARNER,(403,))
+ p.step('lab/public-readback',public_readback)
  skills=[]
  for i,(name,description) in enumerate([('Object construction','Initialize an object with valid explicit state.'),('Instance state','Explain which attributes belong to separate instances.')]):
   skills.append(p.call('lab/skill/'+str(i),'POST',api+'/skills',OWNER,{'name':name,'description':description},(201,)))
@@ -148,7 +219,7 @@ def lab(probe,cat):
  p.call('lab/quiz-update','PUT',api+'/quizzes/'+quiz['id'],OWNER,{**quiz_write,'questionIds':quiz_write['questionIds'][::-1]})
  p.call('lab/quiz-publish','PUT',api+'/quizzes/'+quiz['id']+'/publication',OWNER,{'publicationStatus':'published'})
  p.call('lab/quiz-hide','PUT',api+'/quizzes/'+quiz['id']+'/publication',OWNER,{'publicationStatus':'hidden'})
- deadline=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=30)).replace(microsecond=0).isoformat()
+ deadline=p.remembered('lab/assignment-deadline',lambda:(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=30)).replace(microsecond=0).isoformat())
  assignment={'title':'Model a bounded event recorder','instructions':'Implement a Python class that rejects negative capacity, retains independent event lists, and explains two object invariants. Submit a harmless PDF explanation or ZIP containing source and a README; include an empty-input test and a mutation-isolation example. Instructor review considers correctness, clear invariants and readable examples.','deadlineAt':deadline,'lessonId':lessons[0]['id']}
  assigned=p.call('lab/assignment-create','POST',api+'/assignments',OWNER,assignment,(201,))
  ap=api+'/owned-assignments/'+assigned['id']
@@ -165,49 +236,52 @@ def mastery(probe,cat,bank):
  p=probe;course=next(c for c in cat['courses'] if c['key']=='course/cpp-fundamentals');cid=module.uid(course['key']);api='/api/courses/'+cid;owner=course['instructor']
  p.call('probe/enroll','PUT',api+'/membership',LEARNER)
  p.report['extras']['memberships']=[{'actor':LEARNER,'course':course['key']}];p.save()
- initial=p.read('mastery/unknown',api+'/mastery-map',LEARNER)
- p.check('mastery/initial-unknown',all(s['state']=='unknown' for s in initial['skills']),{'states':[s['state'] for s in initial['skills']]},['adaptive.mastery-states'])
- offer=p.read('mastery/placement-offer',api+'/adaptive-guidance',LEARNER)
- p.check('mastery/placement-offered',offer['placementOffered'],{'placementOffered':offer['placementOffered']},['adaptive.placement'])
  lessons=[l for ch in course['chapters'] for l in ch['lessons']]
  target=next(l for l in lessons if course['skills'][0]['key'] in l['skills'])
  path=api+'/lessons/'+module.uid(target['key'])+'/practice-recommendation'
- before=p.read('practice/unknown',path,LEARNER)
- p.check('practice/easy-initial',before['recommendation'] is not None and before['recommendation']['targetDifficulty']=='easy',before,['adaptive.practice'])
+ def initial_state():
+  initial=p.read('mastery/unknown',api+'/mastery-map',LEARNER)
+  p.check('mastery/initial-unknown',all(s['state']=='unknown' for s in initial['skills']),{'states':[s['state'] for s in initial['skills']]},['adaptive.mastery-states'])
+  offer=p.read('mastery/placement-offer',api+'/adaptive-guidance',LEARNER)
+  p.check('mastery/placement-offered',offer['placementOffered'],{'placementOffered':offer['placementOffered']},['adaptive.placement'])
+  before=p.read('practice/unknown',path,LEARNER)
+  p.check('practice/easy-initial',before['recommendation'] is not None and before['recommendation']['targetDifficulty']=='easy',before,['adaptive.practice'])
+ p.step('mastery/initial',initial_state)
  diagnostic=next(q for q in course['quizzes'] if q['kind']=='diagnostic');final=next(q for q in course['quizzes'] if q['kind']=='test' and q['publication_status']=='published')
  def attempt(label,quiz,correct_count):
-  base=api+'/quizzes/'+module.uid(quiz['key'])+'/attempts'
-  started=p.call('mastery/'+label+'/start','POST',base,LEARNER,expected=(200,201));aid=started['attemptId'];used=collections.Counter();answers=[];expected_correct=0
-  for key in quiz['questions']:
-   q=bank[key];index=used[q['skill']];used[q['skill']]+=1;correct=index<correct_count
-   mask=q['correct_options'][:]
-   if not correct:
-    wrong=next(i for i,v in enumerate(mask) if not v);mask=[i==wrong for i in range(len(mask))]
-   expected_correct+=correct;answers.append({'questionId':module.uid(key),'selectedOptions':mask})
-  result=p.call('mastery/'+label+'/submit','POST',base+'/'+aid+'/submission',LEARNER,{'answers':answers})
-  p.check('mastery/'+label+'/graded',sum(a['correct'] for a in result['answers'])==expected_correct,{'attemptId':aid,'scorePercentage':result['scorePercentage'],'correct':sum(a['correct'] for a in result['answers'])},['assessment.attempt-lifecycle'])
-  state=p.read('mastery/'+label+'/map',api+'/mastery-map',LEARNER)
-  guidance=p.read('mastery/'+label+'/guidance',api+'/adaptive-guidance',LEARNER)
-  progress=p.read('mastery/'+label+'/progress',api+'/progress',LEARNER)
-  p.observe('mastery/'+label+'/outcomes',{'states':[s['state'] for s in state['skills']],'guidance':guidance['currentRecommendation'],'progress':progress},['adaptive.atomic-effects','adaptive.mastery-states','adaptive.guidance'])
-  p.report['extras'].setdefault('graded_attempts',[]).append({'id':aid,'quiz':quiz['key'],'label':label});p.save()
-  return state
+  def execute():
+   base=api+'/quizzes/'+module.uid(quiz['key'])+'/attempts'
+   started=p.call('mastery/'+label+'/start','POST',base,LEARNER,expected=(200,201));aid=started['attemptId'];used=collections.Counter();answers=[];expected_correct=0;expected_answers={}
+   for key in quiz['questions']:
+    q=bank[key];index=used[q['skill']];used[q['skill']]+=1;correct=index<correct_count
+    mask=q['correct_options'][:]
+    if not correct:
+     wrong=next(i for i,v in enumerate(mask) if not v);mask=[i==wrong for i in range(len(mask))]
+    expected_correct+=correct;expected_answers[module.uid(key)]=correct;answers.append({'questionId':module.uid(key),'selectedOptions':mask})
+   result=p.call('mastery/'+label+'/submit','POST',base+'/'+aid+'/submission',LEARNER,{'answers':answers})
+   actual={answer['questionId']:answer['correct'] for answer in result['answers']}
+   p.check('mastery/'+label+'/graded',actual==expected_answers and len(result['answers'])==len(answers) and abs(float(result['scorePercentage'])-expected_correct*100/len(answers))<=0.011,{'attemptId':aid,'scorePercentage':result['scorePercentage'],'correct':sum(a['correct'] for a in result['answers'])},['assessment.attempt-lifecycle'])
+   state=p.read('mastery/'+label+'/map',api+'/mastery-map',LEARNER)
+   guidance=p.read('mastery/'+label+'/guidance',api+'/adaptive-guidance',LEARNER)
+   progress=p.read('mastery/'+label+'/progress',api+'/progress',LEARNER)
+   p.observe('mastery/'+label+'/outcomes',{'states':[s['state'] for s in state['skills']],'guidance':guidance['currentRecommendation'],'progress':progress},['adaptive.atomic-effects','adaptive.mastery-states','adaptive.guidance'])
+   extras=p.report['extras'].setdefault('graded_attempts',[])
+   if not any(row['id']==aid for row in extras):extras.append({'id':aid,'quiz':quiz['key'],'label':label});p.save()
+   return state
+  return p.step('mastery/attempt/'+label,execute)
  # Only one placement diagnostic. Further transitions use the ordinary repeatable final test.
  strong=attempt('strong-placement',diagnostic,999)
  p.check('mastery/mastered',all(s['state']=='mastered' for s in strong['skills']),[s['state'] for s in strong['skills']])
- hard=p.read('practice/mastered',path,LEARNER)
- p.check('practice/hard',hard['recommendation'] is not None and hard['recommendation']['targetDifficulty']=='hard',hard,['adaptive.practice'])
- # Controlled visibility probe: restore every seeded Quiz publication immediately after readback.
+ def mastered_practice():
+  hard=p.read('practice/mastered',path,LEARNER)
+  p.check('practice/hard',hard['recommendation'] is not None and hard['recommendation']['targetDifficulty']=='hard',hard,['adaptive.practice'])
+ p.step('practice/mastered-readback',mastered_practice)
  eligible=[q for q in course['quizzes'] if q['kind']=='practice' and q['publication_status']=='published' and {bank[k]['skill'] for k in q['questions']} <= set(target['skills']) and {bank[k]['difficulty'] for k in q['questions']}=={'hard'}]
- hidden=[]
- try:
-  for q in eligible:
-   qp=api+'/quizzes/'+module.uid(q['key'])+'/publication';p.call('practice/hide-hard/'+q['key'],'PUT',qp,owner,{'publicationStatus':'hidden'});hidden.append((q,qp))
+ def fallback_readback():
   fallback=p.read('practice/fallback',path,LEARNER)
-  p.check('practice/fallback-observed',fallback['recommendation'] is not None and fallback['recommendation']['fallback'] is True and fallback['recommendation']['difficulty']=='medium',fallback,['adaptive.practice'])
- finally:
-  # Only acknowledged successful hides are restored. Unknown outcomes propagate and need reconciliation.
-  for q,qp in hidden:p.call('practice/restore-hard/'+q['key'],'PUT',qp,owner,{'publicationStatus':'published'})
+  p.check('practice/fallback-observed',bool(eligible) and fallback['recommendation'] is not None and fallback['recommendation']['fallback'] is True and fallback['recommendation']['difficulty']=='medium',fallback,['adaptive.practice'])
+ changes=[(api+'/quizzes/'+module.uid(q['key'])+'/publication',owner,{'publicationStatus':'hidden'},{'publicationStatus':'published'}) for q in eligible]
+ p.reversible('practice/fallback-cycle',changes,fallback_readback)
  weak=attempt('weak-final',final,0)
  p.check('mastery/weak',all(s['state']=='weak' for s in weak['skills']),[s['state'] for s in weak['skills']])
  learning=attempt('learning-final',final,2)
@@ -229,13 +303,18 @@ def mastery(probe,cat,bank):
  timer={'title':'SD05 bounded one-second expiry verification','kind':'test','timeLimitSeconds':1,'questionIds':[module.uid(final['questions'][0])]}
  quiz=p.call('timer/create','POST',api+'/quizzes',owner,timer,(201,));qid=quiz['id'];qp=api+'/quizzes/'+qid
  p.call('timer/publish','PUT',qp+'/publication',owner,{'publicationStatus':'published'})
- started=p.call('timer/start','POST',qp+'/attempts',LEARNER,expected=(200,201));aid=started['attemptId'];deadline=time.monotonic()+30
- while True:
-  observed=p.read('timer/poll',qp+'/attempts/'+aid,LEARNER)
-  if observed['status']=='submitted':break
-  if time.monotonic()>=deadline:raise module.Refused('Timed finalization was not observed in 30 seconds.')
-  time.sleep(.5)
- p.check('timer/actual-expiry',observed['status']=='submitted' and float(observed['scorePercentage'])==0,{'attemptId':aid,'startedAt':observed['startedAt'],'expiresAt':observed['expiresAt'],'submittedAt':observed['submittedAt'],'scorePercentage':observed['scorePercentage']},['assessment.timed-expiry'])
+ started=p.call('timer/start','POST',qp+'/attempts',LEARNER,expected=(200,201));aid=started['attemptId']
+ def expiry_readback():
+  deadline=time.monotonic()+30
+  while True:
+   observed=p.read('timer/poll',qp+'/attempts/'+aid,LEARNER)
+   if observed['status']=='submitted':break
+   if time.monotonic()>=deadline:raise module.Refused('Timed finalization was not observed in 30 seconds.')
+   time.sleep(.5)
+  p.check('timer/actual-expiry',observed['status']=='submitted' and float(observed['scorePercentage'])==0,{'attemptId':aid,'startedAt':observed['startedAt'],'expiresAt':observed['expiresAt'],'submittedAt':observed['submittedAt'],'scorePercentage':observed['scorePercentage']},['assessment.timed-expiry'])
+ # The Learner attempt route requires a published Quiz. Persist its readback
+ # before hiding the timer, so recovery never polls a deliberately hidden Quiz.
+ p.step('timer/expiry-readback',expiry_readback)
  p.call('timer/hide','PUT',qp+'/publication',owner,{'publicationStatus':'hidden'})
  p.report['extras']['timer']={'quiz_id':qid,'attempt_id':aid,'quiz_status':'hidden','time_limit_seconds':1,'excluded_from_meaningful_quiz_floor':True};p.save()
  return course,lessons
@@ -243,18 +322,17 @@ def mastery(probe,cat,bank):
 def content_publication(probe,course,lessons):
  p=probe;owner=course['instructor'];cid=module.uid(course['key']);lesson=lessons[-1]
  lid=module.uid(lesson['key']);path='/api/instructor/courses/'+cid+'/lessons/'+lid+'/publication'
- before=p.read('content-publication/notifications-before','/api/me/notifications?page=0&size=100',LEARNER)
- before_ids={row['id'] for row in before['content']}
- acknowledged=False
- try:
-  p.call('content-publication/hide','PUT',path,owner,{'publicationStatus':'hidden'});acknowledged=True
-  p.read('content-publication/hidden-denial','/api/courses/'+cid+'/lessons/'+lid,LEARNER,(404,))
- finally:
-  if acknowledged:p.call('content-publication/restore','PUT',path,owner,{'publicationStatus':'published'})
- p.read('content-publication/restored-read','/api/courses/'+cid+'/lessons/'+lid,LEARNER)
- after=p.read('content-publication/notifications-after','/api/me/notifications?page=0&size=100',LEARNER)
- created=[row for row in after['content'] if row['id'] not in before_ids]
- p.check('content-publication/genuine-recipient',bool(created),{'restored_lesson':lesson['key'],'new_notification_ids':[row['id'] for row in created]},['interaction.notification-producers','course.structure'])
+ def before():return [row['id'] for row in p.read('notifications-before','/api/me/notifications?page=0&size=100',LEARNER)['content']]
+ def hidden():p.read('hidden-denial','/api/courses/'+cid+'/lessons/'+lid,LEARNER,(404,))
+ def restored(before_ids):
+  p.read('restored-read','/api/courses/'+cid+'/lessons/'+lid,LEARNER)
+  after=p.read('notifications-after','/api/me/notifications?page=0&size=100',LEARNER)
+  # NotificationResponse exposes message, not an entity target. Match the exact
+  # CT26 producer message for these admitted, distinct Course/Lesson titles.
+  message='New lesson in "'+course['title']+'": "'+lesson['title']+'".'
+  created=[row for row in after['content'] if row['id'] not in before_ids and row.get('message')==message]
+  p.check('genuine-recipient',bool(created),{'restored_lesson':lesson['key'],'new_notification_ids':[row['id'] for row in created]},['interaction.notification-producers','course.structure'])
+ p.reversible('content-publication/cycle',[(path,owner,{'publicationStatus':'hidden'},{'publicationStatus':'published'})],hidden,before,restored)
 
 def moderation(probe,course,lessons):
  p=probe;owner=course['instructor'];lid=module.uid(lessons[-1]['key']);base='/api/lessons/'+lid
@@ -274,10 +352,11 @@ def moderation(probe,course,lessons):
 if __name__=='__main__':
  parser=argparse.ArgumentParser();parser.add_argument('--state',type=Path,required=True);parser.add_argument('--execute',action='store_true');args=parser.parse_args()
  if not args.execute:raise SystemExit('Prepared only. Explicit --execute is required after fresh readiness.')
+ admission=module.validate_profile('expanded-v1')
  with module.exclusive(module.secure_directory(args.state)):
   probe=None
   try:
-   probe=Probe(args.state);cat=module.read_json(REPO/'sample-data/expanded-v1/catalogue.json');bank={q['key']:q for q in module.read_json(REPO/'sample-data/expanded-v1/questions.json')['questions']}
+   probe=Probe(args.state,admission);cat=probe.admission[1];bank={q['key']:q for q in probe.admission[2]['questions']}
    completed=probe.report.setdefault('completed_phases',[])
    if 'lab' not in completed:
     lab(probe,cat);completed.append('lab');probe.save()

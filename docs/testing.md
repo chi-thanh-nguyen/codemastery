@@ -1728,3 +1728,83 @@ refusal and single-read buffer consumption. The same fixed-input full SQL/payloa
 comparison remains identical to the incoming implementation. Protected content,
 seed bytes, schemas and business flows are unchanged. Full live qualification
 remains blocked by Docker; the follow-up commit's CI must be assessed separately.
+
+## SD05 targeted technical qualification — 4 December 2026
+
+Active delivery is [PR #347](https://github.com/chi-thanh-nguyen/codemastery/pull/347),
+following incoming `32a3c75df2089da27238678def4e429124dd8880` against
+`main`/merge base `55f0b19321e956634708e403a551df486c6313b8`.
+All four #342→#347 commit pairs independently match in tree, message, original
+timestamps and corresponding ancestry; final incoming tree is
+`b03989c1fba42fe53a1a9b639c36920feecbad3d`. Attribution changes are not review.
+Historical author measurements above retain their original revision boundaries.
+
+This qualification explicitly excludes educational/factual accuracy. Existing
+Question masks are fixture inputs for scoring, not independently accepted answers.
+Content-only automated findings remain `OUT_OF_SCOPE_EDUCATIONAL_CONTENT` and
+unresolved. Structural, resource-byte and rendering-security checks remain in scope.
+OpenAI Codex assisted the bounded recovery corrections and regression verification.
+
+| Technical finding | Correction and executed regression obligation |
+| --- | --- |
+| R01 verifier recovery / stale PASS | Every new response is checked; durable subscenario checkpoints and bounded restored PUT cycles prevent stale reads or duplicate attempts. Faults cover hide/read/restore, mastery transitions and timer hide before its phase checkpoint. Unknown outcomes refuse replay. |
+| R02 interrupted Admin role/status | Reconcile only the exact journal-authorized temporary account fields; unrelated drift refuses. Original role/status readback precedes canonical verification. |
+| R03 deadline-expiry resume | Completed exact loads retain input identity and full canonical row fingerprints for read-only reruns. Extra baseline graph/Question/published-Lesson/diagnostic and seeded Quiz membership guards remain effective. Incomplete/legacy expired loads and unexecuted expired submissions have explicit fresh-installation boundaries; no deadline rewriting. |
+| R04 ambiguous resource creation | Quiesce independently validated known writers while retaining ambiguous resources. One failed writer shutdown does not skip other known writers; no removal until every required shutdown/identity settles. |
+| R05 interrupted cleanup | Persist retirement before shutdown; provision, credentials, target verification and mutations refuse retired custody. Status and cleanup remain available; acknowledged exact deletion can reconcile. |
+| R06 interrupted initial attestation | Match control-file and SQL cluster identities, require all application tables empty for pending initial attestation, retain intention before ALTER and verify stored readback. Never overwrite conflicts or repair a missing completed attestation. |
+| R07 evidence matrix | Correct locked-Learner and eight-language bindings; Course detail, ZIP/PDF/replacement submission and dismissal/hide moderation status now reflect partial historical evidence. Preserve original observations separately. |
+| R08/R09 verifier integrity / notifications | Authoring consumes captured checksum-verified buffers. Each reversible publication execution retains its original notification baseline and matches the exact effective producer message. |
+| R10 profile-admission drift | Pass the admitted profile into the runtime; changed completed inputs refuse before Admin recovery. |
+
+| Executed command/check | Observed result |
+| --- | --- |
+| `python3 -B sample-data/manage.py list` | Three composed profiles; no custody/network required |
+| `python3 -B sample-data/manage.py validate --profile interim-v1` | VALID, two seed files |
+| Same with `final-v1` / `expanded-v1` | VALID, five seeds each; Expanded has 251 resource records |
+| `python3 -B sample-data/tooling/test_manage.py -v` | 46 PASS: existing 20 plus lifecycle/loading/admission regressions |
+| `python3 -B sample-data/expanded-v1/test_provision.py -v` | 24 PASS: existing 14 plus verifier recovery/evidence regressions |
+| `cd backend && ./mvnw -o -B test -Dtest=MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest` | 51 PASS outside sandbox, 5.612 s; first sandbox execution failed Mockito JVM attachment, not a passing run |
+| Actual `Credentials.java` with application runtime classpath | Two unique random `$2b$14$` hashes, both BCrypt matches; secrets captured in memory only |
+| Exact incoming content/tree comparisons | 239 explicitly protected files unchanged: five seeds, 231 materials and three catalogue/Question/resource manifests; production/backend/frontend/E2E/infrastructure unchanged |
+| Fixed-input fresh SQL comparison | All six mutating SQL/parameter calls byte-identical to incoming. Added snapshot call is read-only. The historical `43c4…` fixture inputs were unavailable, so its specific checksum is not re-asserted. |
+| Python in-memory compilation / `git diff --check` | PASS |
+
+Predicate-level negative controls use the emitted selection predicates over small
+SQLite fixtures; they verify additional-row detection, not PostgreSQL execution.
+Interrupted initial credentials-before-inventory persistence retains a tested
+fail-closed manual-reconciliation boundary; original root is preserved, never rotated.
+Legacy verifier journals lacking safe subscenario checkpoints are retained and
+refused with an explicit fresh-disposable-qualification boundary.
+
+**Runtime qualification remains blocked.** The selected local `desktop-linux`
+Unix socket did not answer privileged `docker version`/`docker info` probes within
+15 s; a later version probe timed out at 12 s. The actual documented
+`python3 -B sample-data/manage.py provision --profile expanded-v1 --state-dir ../qualification-expanded-state`
+then refused within its 20-second daemon bound. Custody contains only `lock`:
+no credential root/hash/inventory or target resources were created. No daemon
+restart, unrelated container stop, global prune or alternate/shared target was used.
+
+Fresh/rerun/authenticated credential/cleanup qualification for **all three profiles**,
+full-scale Expanded execution, final runtime counts/size/durations, protected MinIO
+bytes, live recovery negatives, optional APIs and production-browser scenarios are
+NOT_RUN for this delta. Auth, Course, Assessment, Adaptive, Interaction and Admin
+coverage remains historical/partial as recorded in `capabilities.json`. PDF submission
+and replacement, complete moderation visibility and per-language detail still need
+execution. Profile editing is unavailable; SMTP, live reminders and provider
+playback are not claimed. Hosted generic CI does not execute the standalone runner.
+
+The incoming exact head's Frontend rerun passed 3,304 tests (57 files, attempt 2),
+after three 5-second timeouts on attempt 1; no unrelated frontend change was made.
+All 21 incoming checks passed. Backend logs include 262 seed integration cases and
+108 mastery transaction cases within 1,578 integration cases; these are hosted
+baseline evidence, not local/final-head runtime qualification. Final pushed-head
+CI/review status is maintained on PR #347 and must be checked independently.
+The pre-existing medium CodeQL alert #2 in `e2e/fixtures/lifecycle.test.mjs` at
+`main` is outside this unchanged SD05 scope and was not dismissed.
+
+Independent technical delta review and CODEOWNER approval are separate from author
+tests. Full runtime/QA acceptance, formal approval and protected integration remain
+open; PR #342 stays open until its authorized supersession conditions are met.
+No educational accuracy acceptance, unrestricted feature acceptance or release is
+claimed. Never merge or enable auto-merge; human manual merge remains required.

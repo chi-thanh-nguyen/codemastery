@@ -74,7 +74,7 @@ All sixteen PDFs were downloaded as real PDF bytes, structurally checked, scanne
 
 Default custody is the sibling directory `sd05-expanded-v1-state` outside the checkout, owned by the operator with mode 0700; files are 0600. It stores a high-entropy local credential root, original randomized BCrypt `$2b$14$` hashes, fixed per-run deadlines, daemon/resource IDs and mutation journal. Symlinks, public files, hard links and concurrent provisioning are refused. A custom physical path can be supplied consistently with `--state-dir PATH`; its parent must already exist.
 
-Run the same provisioning command to resume or verify an unchanged dataset. Exact hashes/deadlines are reused; matching rows are skipped, conflicting rows roll back the relational stage. Attempts freeze Quiz composition. API effects are journaled and successful operations are not blindly replayed. A pending unknown mutation is reconciled only through an unambiguous business readback; otherwise provisioning stops and retains evidence/resources. Do not delete or edit custody to force a rerun. Expired baseline Assignment deadlines require a fresh disposable installation.
+Run the same provisioning command to resume or verify an unchanged dataset. Exact hashes/deadlines are reused; fresh matching rows are skipped and conflicts roll back the relational stage. Completed relational loads retain canonical row fingerprints for read-only drift verification, including seeded Quiz membership. Journal-authorized temporary Admin fields are reconciled before comparison. Attempts freeze Quiz composition. API effects are journaled and successful operations are not blindly replayed. A pending unknown mutation is reconciled only through an unambiguous business readback; otherwise provisioning stops and retains evidence/resources. Do not delete or edit custody to force a rerun. Completed, fingerprinted records can be verified after their deadlines expire. Incomplete/legacy loads without that evidence and unfinished deadline-dependent activity require a fresh disposable installation after expiry; original deadlines are never rewritten.
 
 The command accepts no arbitrary application/database/storage URL. It pins a local Docker daemon and immutable resources, checks actual backend bindings, compares out-of-band PostgreSQL control identity with SQL and stored database attestation, and uses the owned private MinIO bucket. Only a newly created positively owned empty target is automatically attested. Existing developer/shared/staging/production targets are never adopted.
 
@@ -82,7 +82,7 @@ The command accepts no arbitrary application/database/storage URL. It pins a loc
 python3 sample-data/expanded-v1/provision.py cleanup
 ```
 
-Cleanup first validates recorded ownership, stops application writers and removes only owned containers, associated anonymous volumes and network. Ambiguous outcomes are preserved for reconciliation. Private custody and reusable build images remain. A cleaned run stays retired; choose a new private state directory for another fresh installation. No normal startup, Flyway migration, default CI, release or deployment workflow loads SD05.
+Cleanup durably records retirement before stopping writers. It validates exact recorded ownership and removes only owned containers, associated anonymous volumes and network. Ambiguous creations are never adopted or deleted; positively owned known writers are quiesced and cleanup stops for reconciliation. Interrupted cleanup can resume, while provisioning, credential lookup and verification refuse retired custody. Private custody and reusable build images remain; choose a new private state directory for another fresh installation. No normal startup, Flyway migration, default CI, release or deployment workflow loads SD05.
 
 ## Practical showcase
 
@@ -122,5 +122,11 @@ moderation. Unknown outcomes stop with the private journal retained.
 
 The capability verifier requires a recorded ready expanded stack and holds the same
 exclusive custody lock as provisioning/cleanup. It never creates a target as a side effect.
+Durable subscenario checkpoints retain completed evidence without repeating
+non-idempotent activity. Reversible visibility/order checks restore their original
+state and retain the original notification baseline; every newly executed request
+must satisfy its assertion. Unknown mutation outcomes still require reconciliation.
+Educational accuracy is excluded from the current technical qualification; stored
+answer masks are fixture inputs for application scoring and Adaptive verification.
 
 Offline checks cover namespace, ownership, DAGs, coverage, masks, composition, content/provenance and private custody. Live guards cover wrong cluster, unattested database, exact conflict and duplicate rejection with unchanged counts. [docs/testing.md](../../docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026) owns actual commands, measured results and limitations.

@@ -4,7 +4,7 @@
   "baseline_sha": "55f0b19321e956634708e403a551df486c6313b8",
   "authority": "CT15-SD05-2026-12-04-r1",
   "inspection_date": "2026-12-04",
-  "verification_boundary": "Author evidence at main baseline 55f0b193; each row states actual scenario limits. This is not independent acceptance or full-feature certification.",
+  "verification_boundary": "Author evidence at main baseline 55f0b193; each row states actual scenario limits. This is not independent acceptance or full-feature certification. Statuses retain historical observations; corrections at PR #347 do not promote them to final-head execution evidence. Educational-content accuracy acceptance is excluded.",
   "binding_boundary": "Account, Course and entity logical references must be bound to the final catalogue before a scenario can be claimed executable.",
   "status_values": [
     "VERIFIED",
@@ -124,7 +124,8 @@
         "account_logical_keys": [
           "user/learner-001",
           "user/instructor-01",
-          "baseline/admin"
+          "baseline/admin",
+          "user/learner-060"
         ],
         "course_logical_keys": [
           "course/python-oop"
@@ -147,7 +148,16 @@
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
     },
     {
       "id": "auth.registration",
@@ -458,7 +468,14 @@
           "user/instructor-01"
         ],
         "course_logical_keys": [
-          "course/python-oop"
+          "course/python-oop",
+          "course/cpp-fundamentals",
+          "course/c-fundamentals",
+          "course/java-fundamentals",
+          "course/javascript-fundamentals",
+          "course/typescript-fundamentals",
+          "course/csharp-fundamentals",
+          "course/sql-fundamentals"
         ],
         "entity_logical_keys": [],
         "status": "BOUND_TO_CATALOGUE"
@@ -472,12 +489,23 @@
         "GET /api/courses/{courseId}",
         "/courses/{courseId}"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical representative Course/API and production-route readbacks passed. The retained record does not establish an individually executed detail scenario for all eight language tracks.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "All eight Course bindings are now executable; per-track detail/readback execution remains required before full verification."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
     },
     {
       "id": "course.authoring",
@@ -1105,12 +1133,23 @@
         "GET .../submission/file",
         "GET .../owned-assignments/{assignmentId}/submissions/{submissionId}/file"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical full provisioning created 30 ZIP submissions and compared each protected Learner download with its submitted ZIP buffer. PDF course-material downloads are separate evidence.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "PDF Assignment submission, ungraded replacement, owner submission download and foreign-Learner submission denial were not established by the cited run; remain unverified."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
     },
     {
       "id": "assessment.grading",
@@ -2028,12 +2067,23 @@
         "Learner Lesson/discussion readback",
         "Audit logs"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical full provisioning created ten reports and dismissed five. The optional hide/visibility probe was not reached.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": []
+      "limitations": [
+        "A reported post/Lesson hide decision and resulting Learner visibility must execute before marking the complete scenario VERIFIED."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Incoming author report, retained for traceability; binding/status corrections below do not establish new runtime execution."
+        }
+      ]
     },
     {
       "id": "admin.metrics",

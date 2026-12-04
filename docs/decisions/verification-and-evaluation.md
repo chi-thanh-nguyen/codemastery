@@ -3688,3 +3688,26 @@ Infrastructure and Leader reviewers; expanded content definitions retain relevan
 Course/Assessment/Adaptive owners. This assigns review routing, not approval and
 not an exception to latest-push or self-approval restrictions. SD01–SD04 Issue
 history and QA13/CT36 acceptance remain independent; keep #341 and #342 open.
+
+### SD05 targeted technical qualification — 4 December 2026
+
+The Project Leader's “PR #347 Targeted Runtime Qualification, Automated Review
+Remediation & Final Independent Technical Review” instruction authorizes bounded
+technical recovery, verification, tooling and documentation corrections in the
+existing inventory, with normal commits/pushes only to PR #347. It supersedes
+the earlier active-destination reference to #342; the original transfer and
+source evidence remain historical. Close #342 without merging only after full
+runtime qualification and independent technical closure; otherwise leave it open.
+
+Preserve educational content, stored answer keys, resource bytes, baseline seeds,
+identities and CT36 oracles. Educational/factual accuracy review is explicitly
+excluded from this qualification; structural integrity, captured-byte checks,
+rendering security and application scoring against stored masks remain required.
+Prior content-review requirements and revision-pinned observations are retained
+as history, not claimed as executed or accepted by this technical qualification.
+Recovery must retain exact-match drift detection, positively owned target
+identity, durable teardown intention and unknown-mutation refusal. Neither
+offline regressions nor hosted generic CI establish sample-data runtime execution.
+Independent subagent review is technical evidence only; CODEOWNER approval,
+protected integration and human manual merge remain separate. No merge,
+auto-merge, production seeding or deployment is authorized.

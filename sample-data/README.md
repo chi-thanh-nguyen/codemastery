@@ -76,14 +76,23 @@ An optional `--state-dir PATH` must be used consistently for the same run. Never
 switch a custody's profile, delete its private files to force a retry, or adopt an
 existing/shared target. Exact reruns reuse the original credential salts/hashes
 and deadlines. Failed/unknown mutations retain the journal and fail closed.
+After a successful relational load, custody records canonical row fingerprints.
+Reruns verify those rows read-only and reject drift instead of reapplying fresh
+deadline admission. Only journal-authorized temporary Admin fields may be
+restored. Incomplete or legacy loads without that evidence still need their
+original future deadlines; expired unfinished activity requires cleanup and a
+fresh disposable installation, without rotating the original custody.
 `status` reports recorded phases; it does not claim live health or independent
 acceptance. Cleanup verifies ownership and quiescence and retains private custody
-and reusable build images; a retired run needs a new custody for another fresh load.
+and reusable build images. It durably retires the installation before shutdown;
+only status and cleanup are then permitted. Ambiguous creation IDs are preserved,
+while positively owned known writers can be quiesced. A retired run needs new
+custody for another fresh load.
 
 Explicit account lookup emits only to the controlling private terminal, never
 stdout/stderr. Provisioning is noninteractive; no target URL or password prompt is
 accepted. The old `expanded-v1/provision.py` commands delegate to the same runtime.
-See [current verification limits](../docs/testing.md#sd05-dataset-management-modernization--4-december-2026):
+See [current verification limits](../docs/testing.md#sd05-targeted-technical-qualification--4-december-2026):
 new profile workflows are implemented and offline-verified; Docker-dependent
 end-to-end qualification is still required before declaring them runtime accepted.
 

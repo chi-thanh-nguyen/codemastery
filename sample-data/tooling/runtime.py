@@ -193,13 +193,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Provisioner:
-    def __init__(self, state_dir: Path, profile="expanded-v1"):
-        self.profile = load_profile(profile)
+    def __init__(self, state_dir: Path, profile="expanded-v1", *, admitted_profile=None):
+        # The CLI passes the registry it already admitted, rather than reopening a
+        # mutable checkout between admission and the first target operation.
+        self.profile = load_profile(profile) if admitted_profile is None else admitted_profile
+        if self.profile.get("id") != profile:
+            raise Refused("Admitted profile does not match the requested dataset.")
         self.path = state_dir
         self.state = private_read(state_dir / "inventory.json")
         self.credentials = private_read(state_dir / "credentials.json")
         if (self.state is None) != (self.credentials is None):
-            raise Refused("Incomplete custody; retain it and reconcile manually.")
+            raise Refused("Incomplete custody; retain both files and reconcile manually. "
+                          "Do not rotate credentials or adopt a target.")
         if self.state is not None and (self.state.get("schema") != SCHEMA or self.state.get("owner") != os.getuid()
                                        or self.state.get("checkout") != str(REPO)):
             raise Refused("Custody schema, operator or checkout does not match.")
@@ -221,6 +226,11 @@ class Provisioner:
 
     def save_credentials(self):
         private_write(self.path / "credentials.json", self.credentials)
+
+    def require_active(self):
+        if self.state is not None and self.state.get("status") in ("retiring", "cleaned"):
+            raise Refused("This installation is retired; only status and cleanup are permitted. "
+                          "Finish cleanup and use new private custody for a fresh installation.")
 
     def docker_env(self, extra=None):
         environment = dict(os.environ)
@@ -437,20 +447,58 @@ class Provisioner:
         if not match:
             raise Refused("Out-of-band PostgreSQL control-file identity unavailable.")
         identifier = match[1]
-        if "system_identifier" not in self.state:
-            if self.psql("SELECT count(*) FROM public.users;\n") != "0":
-                raise Refused("Automatic attestation requires the newly owned empty database.")
+        self.attest_owned_database(identifier)
+        self.verify_targets()
+
+    def database_attestation(self):
+        return self.psql("SELECT entry FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) entry "
+             "WHERE s.setdatabase=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) "
+             "AND s.setrole=0 AND entry LIKE 'codemastery.seed_target=%';\n")
+
+    def require_empty_database(self):
+        # All application tables must be empty, not just users. Flyway's migration
+        # history is the sole expected data in this newly owned migrated target.
+        tables = self.psql("SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n "
+            "ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') "
+            "AND c.relname<>'flyway_schema_history' ORDER BY c.relname;\n").splitlines()
+        if "users" not in tables or any(not re.fullmatch(r"[a-z_][a-z0-9_]*", table) for table in tables):
+            raise Refused("Automatic attestation requires the known migrated application schema.")
+        checks = ["EXISTS (SELECT 1 FROM public.\"" + table + "\")" for table in tables]
+        if self.psql("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT "
+                     + " OR ".join(checks) + "; COMMIT;\n") != "f":
+            raise Refused("Pending attestation requires an empty owned database; retain custody, "
+                          "finish cleanup and provision a fresh disposable installation.")
+
+    def attest_owned_database(self, identifier):
+        """Reconcile only a persisted initial attestation on the same empty cluster."""
+        recorded = self.state.get("system_identifier")
+        if recorded is not None and recorded != identifier:
+            raise Refused("PostgreSQL cluster identity changed.")
+        if self.psql("SELECT system_identifier FROM pg_catalog.pg_control_system();\n") != identifier:
+            raise Refused("Connected database identity mismatches the control-file identity.")
+        expected = "codemastery.seed_target=disposable:" + identifier
+        observed = self.database_attestation()
+        pending = self.state.get("attestation_pending", False)
+        if recorded is not None and not pending:
+            if observed != expected:
+                raise Refused("Stored disposable-target attestation mismatches; it was not rewritten.")
+            return
+        if observed and (recorded is None or observed != expected):
+            raise Refused("Existing attestation conflicts with the initial owned-target intention; it was not rewritten.")
+        self.require_empty_database()
+        if recorded is None:
             self.state["system_identifier"] = identifier
             self.state["attestation_pending"] = True
             self.save()
+        if not observed:
             self.psql("ALTER DATABASE codemastery_sd05 SET codemastery.seed_target = 'disposable:" + identifier + "';\n")
-            self.state["attestation_pending"] = False
-            self.save()
-        if identifier != self.state["system_identifier"]:
-            raise Refused("PostgreSQL cluster identity changed.")
-        self.verify_targets()
+        if self.database_attestation() != expected:
+            raise Refused("Initial attestation readback did not match; pending intention retained.")
+        self.state["attestation_pending"] = False
+        self.save()
 
     def verify_targets(self):
+        self.require_active()
         self.identify_daemon()
         for role in ("postgres", "minio", "backend"):
             self.owned(role, running=True)
@@ -468,9 +516,7 @@ class Provisioner:
         actual = self.psql("SELECT system_identifier FROM pg_catalog.pg_control_system();\n")
         if actual != self.state["system_identifier"]:
             raise Refused("Connected database identity mismatches the control-file identity.")
-        attestation = self.psql("SELECT entry FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) entry "
-             "WHERE s.setdatabase=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) "
-             "AND s.setrole=0 AND entry LIKE 'codemastery.seed_target=%';\n")
+        attestation = self.database_attestation()
         if attestation != "codemastery.seed_target=disposable:" + actual:
             raise Refused("Stored disposable-target attestation mismatches; it was not rewritten.")
 
@@ -493,6 +539,117 @@ class Provisioner:
                 raise Refused("Credential helper returned an inconsistent hash inventory.")
             self.credentials["hashes"].update(hashes)
             self.save_credentials()
+
+    def relational_readback(self, identities):
+        """Read only the canonical rows; API-created lab/activity rows are separate."""
+        tables = ("users", "courses", "chapters", "lessons", "learning_materials", "skills",
+                  "skill_prerequisites", "lesson_skills", "questions", "quizzes", "quiz_questions",
+                  "assignments", "enrollments")
+        if set(identities) != set(tables):
+            raise Refused("Recorded relational inventory is malformed; no loader was replayed.")
+        pairs = []
+        for table in tables:
+            selected = identities[table]
+            if (not isinstance(selected, (list, dict)) or any(not isinstance(value, str)
+                    or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value)
+                    for value in selected)):
+                raise Refused("Recorded relational identity is malformed.")
+            operand = ",".join("'" + value + "'::uuid" for value in selected) or "NULL::uuid"
+            where = "id IN (" + operand + ")"
+            baseline_course = "'" + uid("course/python", "final-v1") + "'::uuid"
+            baseline_skills = "SELECT id FROM public.skills WHERE course_id=" + baseline_course
+            if table in ("skills", "skill_prerequisites"):
+                # SD03 protects the complete baseline graph, including rows with
+                # previously unseen IDs. Lab Courses retain their own graph.
+                where += " OR course_id=" + baseline_course
+            if table == "lesson_skills":
+                where += (" OR skill_id IN (" + baseline_skills + ") OR lesson_id IN ("
+                          "SELECT l.id FROM public.lessons l JOIN public.chapters c ON c.id=l.chapter_id "
+                          "WHERE c.course_id=" + baseline_course + ")")
+            if table == "questions":
+                # SD04 likewise rejects extra Questions under baseline Skills.
+                where += " OR skill_id IN (" + baseline_skills + ")"
+            if table == "lessons":
+                # Every published baseline Lesson must belong to the protected
+                # SD03 mapping set; hidden authoring/lab additions stay separate.
+                where += (" OR (publication_status='published' AND chapter_id IN ("
+                          "SELECT id FROM public.chapters WHERE course_id=" + baseline_course + "))")
+            if table == "quizzes":
+                # CT25 permits only the original published diagnostic candidate.
+                where += (" OR (course_id=" + baseline_course
+                          + " AND kind='diagnostic' AND publication_status='published')")
+            if table == "quiz_questions":
+                quizzes = ",".join("'" + value + "'::uuid" for value in identities["quizzes"]) or "NULL::uuid"
+                # Extra membership in an existing seeded Quiz is also drift.
+                where += " OR quiz_id IN (" + quizzes + ")"
+            pairs.extend(["'" + table + "'", "(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY id),'[]'::jsonb) "
+                          "FROM public." + table + " t WHERE " + where + ")"])
+        raw = self.psql("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "
+                        "SET LOCAL search_path=pg_catalog,pg_temp; SET LOCAL timezone='UTC'; "
+                        "SELECT jsonb_build_object(" + ",".join(pairs) + "); COMMIT;\n")
+        try:
+            rows = json.loads(raw)
+            if set(rows) != set(tables) or any(not isinstance(rows[table], list) for table in tables):
+                raise ValueError()
+            result = {}
+            for table in tables:
+                indexed = {}
+                for row in rows[table]:
+                    identity = row["id"]
+                    if identity in indexed:
+                        raise ValueError()
+                    indexed[identity] = digest(json.dumps(row, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+                result[table] = indexed
+            return result
+        except (ValueError, TypeError, KeyError):
+            raise Refused("Canonical relational readback is malformed; sensitive rows withheld.") from None
+
+    def restore_admin_probe(self, catalogue, payload):
+        """Reconcile only the known temporary Admin fields, never arbitrary row drift."""
+        journal = self.state.get("journal", {})
+        if not any(key.startswith(("admin/role/", "admin/status/")) for key in journal):
+            return
+        learners = [row["key"] for row in catalogue["accounts"] if row["role"] == "learner"
+                    and row["account_status"] == "active"]
+        members = set(learners[:45])
+        account = next(row for row in catalogue["accounts"] if row["role"] == "learner"
+                       and row["account_status"] == "active" and row["key"] not in members)
+        expected = next(row for row in payload["users"] if row["id"] == uid(account["key"]))
+        path = "/api/admin/users/" + expected["id"]
+
+        def read():
+            raw = self.psql("SELECT to_jsonb(t) FROM public.users t WHERE id='" + expected["id"] + "'::uuid;\n")
+            try:
+                row = json.loads(raw)
+            except (TypeError, ValueError):
+                raise Refused("Admin recovery account readback is unavailable.") from None
+            if not isinstance(row, dict):
+                raise Refused("Admin recovery account readback is unavailable.")
+            return row
+
+        observed = read()
+        if {key: value for key, value in observed.items() if key not in ("role", "account_status")} != {
+                key: value for key, value in expected.items() if key not in ("role", "account_status")}:
+            raise Refused("Admin recovery account has unrelated drift; no restoration was attempted.")
+        actions = (("role", "instructor", "admin/role/instructor", "admin/role/restore-learner", "/role", {"role": "Learner"}),
+                   ("account_status", "locked", "admin/status/lock", "admin/status/restore-active", "/account-status", {"accountStatus": "active"}))
+        for field, temporary, change_key, restore_key, suffix, body in actions:
+            change, restoration = journal.get(change_key, {}), journal.get(restore_key, {})
+            if observed[field] != expected[field]:
+                if (observed[field] != temporary or change.get("state") not in ("pending", "done")
+                        or restoration.get("state") == "done"):
+                    raise Refused("Admin recovery field lacks a matching temporary mutation intention.")
+                if change.get("state") == "pending":
+                    change.update(state="done", result={"id": expected["id"]})
+                    self.save()
+                self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
+                            reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
+            elif restoration.get("state") == "pending":
+                self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
+                            reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
+            observed = read()
+        if observed != expected:
+            raise Refused("Admin recovery did not restore the exact original account.")
 
     def load(self, catalogue, questions, resources):
         self.verify_targets()
@@ -517,13 +674,9 @@ class Provisioner:
             "CODEMASTERY_SEED_ASSIGNMENT_FILES_DEADLINE": self.credentials["deadlines"]["baseline/files"]})
         for key in self.profile["accounts"]:
             environment["CODEMASTERY_SEED_" + key.upper() + "_PASSWORD_HASH"] = self.credentials["hashes"]["baseline/" + key]
-        for sql in seed_sql:
-            self.psql(sql, extra=environment)
-        if self.profile["id"] != "expanded-v1":
-            self.state["phases"]["seed_files"] = len(self.profile["seeds"])
-            self.save()
-            return
-        payload = build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"], resources)
+        expanded = self.profile["id"] == "expanded-v1"
+        payload = (build_payload(catalogue, questions, self.credentials["hashes"], self.credentials["deadlines"], resources)
+                   if expanded else {})
         lookup = {row["id"]: row for row in resources if row.get("id")}
         for course in catalogue["courses"]:
             for chapter in course["chapters"]:
@@ -535,15 +688,49 @@ class Provisioner:
                             "publication_status": lesson.get("publication_status", course["publication_status"]),
                             "text_content": None, "object_key": None, "original_filename": None,
                             "external_video_url": video["embedUrl"]})
-        encoded = json.dumps({"dataset": "expanded-v1", **payload}, ensure_ascii=True, separators=(",", ":"))
-        # psql single-quoted meta-variable syntax; JSON has no raw newlines, CRs or NULs.
-        quoted = encoded.replace("\\", "\\\\").replace("'", "\\'")
-        self.psql("\\set expanded_payload '" + quoted + "'\n" + (HERE / "load.sql").read_text(), extra={
-            "CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER": self.state["system_identifier"]}, timeout=300)
-        self.state["phases"]["relational"] = {key: len(value) for key, value in payload.items()}
+        signature = digest(json.dumps({"seeds": seed_sql, "environment": environment, "payload": payload},
+                                      sort_keys=True, separators=(",", ":")).encode("utf-8"))
+        snapshot = self.state.get("relational_snapshot")
+        if snapshot is not None and (snapshot.get("schema") != 1 or snapshot.get("source_sha256") != signature):
+            raise Refused("Completed relational inputs differ from original custody; no loader was replayed.")
+        if expanded:
+            self.restore_admin_probe(catalogue, payload)
+        if snapshot is not None:
+            if self.relational_readback(snapshot["rows"]) != snapshot["rows"]:
+                raise Refused("Canonical relational rows drifted after loading; no loader was replayed.")
+            return
+        # Old custody without a successful exact-load snapshot is not sufficient
+        # evidence to relax the immutable baseline's future-deadline admission.
+        if final and any(dt.datetime.fromisoformat(value) <= dt.datetime.now(dt.timezone.utc)
+                         for value in self.credentials["deadlines"].values()):
+            raise Refused("Relational load lacks an exact completion snapshot and its original deadlines expired. "
+                          "Preserve this custody, clean up its owned stack, and provision a new private state directory; "
+                          "deadlines and historical rows were not rewritten.")
+        for sql in seed_sql:
+            self.psql(sql, extra=environment)
+        if expanded:
+            encoded = json.dumps({"dataset": "expanded-v1", **payload}, ensure_ascii=True, separators=(",", ":"))
+            # psql single-quoted meta-variable syntax; JSON has no raw newlines, CRs or NULs.
+            quoted = encoded.replace("\\", "\\\\").replace("'", "\\'")
+            self.psql("\\set expanded_payload '" + quoted + "'\n" + (HERE / "load.sql").read_text(), extra={
+                "CODEMASTERY_SEED_TARGET_SYSTEM_IDENTIFIER": self.state["system_identifier"]}, timeout=300)
+            self.state["phases"]["relational"] = {key: len(value) for key, value in payload.items()}
+        else:
+            self.state["phases"]["seed_files"] = len(self.profile["seeds"])
+        # All baseline identifiers are literal UUIDs in the checksum-pinned seed
+        # buffers. References may repeat; global UUID uniqueness makes the union
+        # safe for selecting each table's canonical rows without parsing SQL.
+        baseline_ids = set(re.findall(r"'([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})'", "\n".join(seed_sql)))
+        identities = {table: sorted(baseline_ids | {row["id"] for row in payload.get(table, [])})
+                      for table in ("users", "courses", "chapters", "lessons", "learning_materials", "skills",
+                                    "skill_prerequisites", "lesson_skills", "questions", "quizzes", "quiz_questions",
+                                    "assignments", "enrollments")}
+        self.state["relational_snapshot"] = {"schema": 1, "source_sha256": signature,
+                                              "rows": self.relational_readback(identities)}
         self.save()
 
     def request(self, method, path, actor=None, body=None, *, authenticated=True, raw=None, content_type=None):
+        self.require_active()
         if not path.startswith("/") or path.startswith("//"):
             raise Refused("Invalid local API path.")
         headers = {"Origin": self.state["frontend"], "Accept": "application/json"}
@@ -596,6 +783,7 @@ class Provisioner:
         return value
 
     def mutate(self, key, method, path, actor, body=None, *, raw=None, content_type=None, reconcile=None, authenticated=True):
+        self.require_active()
         entry = self.state["journal"].get(key)
         if entry and entry["state"] == "done":
             return entry.get("result", {})
@@ -793,9 +981,24 @@ done
                     + "This local showcase artifact is intentionally not executed by the application.\n")
             payload = archive.getvalue()
             key = "submission/" + actor + "/" + assignment["key"]
+            entry = self.state["journal"].get(key, {})
+            deadline = dt.datetime.fromisoformat(self.credentials["deadlines"][assignment["key"]])
+            if entry.get("state") not in ("done", "pending") and deadline <= dt.datetime.now(dt.timezone.utc):
+                raise Refused("An unexecuted showcase submission needs its original unexpired Assignment deadline. "
+                              "Preserve historical custody and rows; clean up the owned stack and use a new private "
+                              "state directory for a fresh showcase. The original deadline was not rewritten.")
+
+            def recover_submission():
+                current = self.get(path, actor).get("submission")
+                if not current:
+                    return None
+                status, observed, _ = self.request("GET", path + "/submission/file", actor)
+                return (current if status == 200 and isinstance(observed, bytes)
+                        and digest(observed) == digest(payload) else None)
+
             raw, media = self.multipart({}, "portfolio.zip", payload, "application/zip")
             self.mutate(key, "PUT", path + "/submission", actor, raw=raw, content_type=media,
-                reconcile=lambda: self.get(path, actor).get("submission"))
+                reconcile=recover_submission)
             current = self.get(path, actor)["submission"]
             if not current:
                 raise Refused("Submission business readback is absent.")
@@ -1132,10 +1335,18 @@ done
     def cleanup(self):
         self.identify_daemon()
         resources = self.state["resources"]
-        if any(not record.get("id") for record in resources.values()):
-            raise Refused("Unsettled creation intention; cleanup preserves every resource.")
-        # Validate the entire inventory before the first removal, then quiesce all application writers.
+        # Retirement is durable before the first service stop or removal. A failed
+        # or interrupted teardown must never leave the installation writable-ready.
+        if self.state.get("status") != "cleaned":
+            self.state["status"] = "retiring"
+            self.save()
+        unsettled, invalid, validated = [], [], set()
+        # Ambiguous creations are never inspected by name, adopted or deleted.
+        # Independently known writers can still be positively validated and stopped.
         for role, record in resources.items():
+            if not record.get("id"):
+                unsettled.append(role)
+                continue
             if record.get("state") == "deleting":
                 probe = subprocess.run(["docker", "inspect", "--type", record["kind"], record["id"]],
                     env=self.docker_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
@@ -1146,15 +1357,30 @@ done
                     self.save()
                     continue
             if record.get("state") != "removed":
-                self.owned(role)
+                try:
+                    self.owned(role)
+                    validated.add(role)
+                except Refused:
+                    invalid.append(role)
+        shutdown_failed = []
         for role in ("frontend", "backend", "initializer", "storage-verifier"):
             record = resources.get(role)
-            if record and record.get("state") != "removed":
-                item = self.owned(role)
-                if item["State"]["Running"]:
-                    self.docker(["stop", "--time", "30", record["id"]], timeout=60, label="Owned application shutdown")
-                if self.owned(role)["State"]["Running"]:
-                    raise Refused("Owned writer did not quiesce; cleanup stopped.")
+            if role in validated:
+                try:
+                    item = self.owned(role)
+                    if item["State"]["Running"]:
+                        self.docker(["stop", "--time", "30", record["id"]], timeout=60, label="Owned application shutdown")
+                    if self.owned(role)["State"]["Running"]:
+                        raise Refused("Owned writer did not quiesce.")
+                except Refused:
+                    # One failed shutdown must not prevent an independently
+                    # validated writer from being quiesced. Removal still waits
+                    # for every writer and every inventory entry to settle.
+                    shutdown_failed.append(role)
+        if unsettled or invalid or shutdown_failed:
+            raise Refused("Installation retired; resource removal refused because creation, ownership or writer shutdown "
+                          "is unresolved. Reconcile and retry cleanup; no resources were adopted or removed.")
+        # Every remaining inventory entry is positively owned before any removal.
         for role in ("frontend", "backend", "initializer", "storage-verifier", "minio", "postgres"):
             record = resources.get(role)
             if not record or record.get("state") == "removed":
@@ -1167,7 +1393,7 @@ done
             self.docker(["rm", "-v", record["id"]], label="Owned container cleanup")
             record["state"] = "removed"
             self.save()
-        if resources.get("network", {}).get("state") != "removed":
+        if "network" in resources and resources["network"].get("state") != "removed":
             self.owned("network")
             resources["network"]["state"] = "deleting"
             self.save()
@@ -1201,7 +1427,9 @@ def main(argv=None):
     default = DEFAULT_STATE if args.profile == "expanded-v1" else REPO.parent / ("codemastery-" + args.profile + "-state")
     state_dir = secure_directory(args.state_dir or default)
     with exclusive(state_dir):
-        task = Provisioner(state_dir, args.profile)
+        task = Provisioner(state_dir, args.profile, admitted_profile=data[0] if data else None)
+        if args.action in ("provision", "credential"):
+            task.require_active()
         if args.action == "credential":
             if task.credentials is None:
                 raise Refused("No prepared local credentials exist.")
@@ -1226,8 +1454,6 @@ def main(argv=None):
         if args.action == "cleanup":
             task.cleanup()
             return
-        if task.state.get("status") == "cleaned":
-            raise Refused("This custody belongs to a cleaned stack; choose a new private state directory for a fresh run.")
         _, catalogue, questions, resources = data
         start = time.monotonic()
         task.prepare_stack()
