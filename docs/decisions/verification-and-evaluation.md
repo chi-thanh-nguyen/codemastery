@@ -3756,6 +3756,9 @@ to #347. Retained sources, licenses, PDFs and baseline seeds stay immutable. Thi
 not a whole-course/question/PDF audit or independent educational/key acceptance.
 Earlier exact-byte observations remain revision-pinned to their recorded input tree;
 they are not claims that corrected adaptations were already runtime-qualified.
-The separate [sole-CODEOWNER decision](governance.md#repository-wide-codeowner--5-december-2026)
-supersedes review routing only. No merge, auto-merge, protection change, fabricated
-approval, deployment or full runtime repetition is authorized.
+The separate [sample-data CODEOWNER decision](governance.md#sample-data-codeowner--5-december-2026)
+supersedes the earlier repository-wide consolidation: only `sample-data/` is
+exclusive to the Leader; all other ownership is restored from before `fa060a6`.
+The content corrections in `04d8426` remain unchanged. No merge, auto-merge,
+protection change, fabricated approval, deployment or full runtime repetition
+is authorized.

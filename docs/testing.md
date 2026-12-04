@@ -2251,7 +2251,8 @@ as stated above.
 ### SD05 targeted finding remediation — 5 December 2026
 
 The Leader authorized named, substantiated educational errata and same-cause
-occurrences in PR #347, plus sole repository review ownership. Incoming runtime
+occurrences in PR #347. Its initial repository-wide ownership proposal is
+superseded by the later sample-data-only instruction. Incoming runtime
 baseline: `9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7`; its runtime results above
 remain historical. This delta corrects 89 lesson adaptations and four question
 wordings, reconciles checksums/bytes and SQL source coordinates, and retains all
@@ -2277,9 +2278,16 @@ cancelable form submission and the actual listener/delegation examples; it is cl
 
 Preservation checks compare all **68** retained source/Markdown/license/PDF and
 baseline-seed files byte-for-byte with the incoming commit, all 600 masks, the
-596 unchanged questions, and all non-provenance catalogue fields. The sole active
-CODEOWNERS rule is `* @chi-thanh-nguyen`, covering all **993** tracked paths and
-future paths; base-branch review eligibility and branch protection are unchanged.
+596 unchanged questions, and all non-provenance catalogue fields. The repository-wide
+catch-all verified at `04d8426` is historical and superseded. The ownership-only
+follow-up restores the pre-`fa060a6` map outside `sample-data/`, with a sole
+`/sample-data/ @chi-thanh-nguyen` rule inside it. Validation compares effective
+owners for **254 sample-data paths**, **739 other tracked paths** and **112
+future-path probes**: PASS. All **87** non-sample rules and their order are
+byte-identical to that baseline. GitHub CODEOWNERS syntax is checked after push;
+`git diff --check` passes and the completed `sample-data/` tree is unchanged.
+No application/runtime tests are repeated for this ownership/documentation delta.
+Base-branch review eligibility and branch protection are unchanged.
 No full technical review, full runtime installation, PDF/course/bank audit or
 C# compiler run is claimed. No C# toolchain is installed; the named corrections
 were checked against the retained declarations and official language guidance.

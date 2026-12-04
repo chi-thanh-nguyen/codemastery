@@ -4,26 +4,29 @@ This reference owns the binding decisions, rationale and approval provenance for
 
 A technical approval, its effectiveness on main, implementation authorization, independent review, acceptance and operational release are separate. Original disposition labels are retained exactly; later decisions supersede only their expressly named slices.
 
-## Repository-wide CODEOWNER — 5 December 2026
+## Sample-data CODEOWNER — 5 December 2026
 
-`CODEOWNERS-SOLE-2026-12-05-r1`, **LEADER_APPROVED** by the Project Leader's
-explicit “Targeted Finding Remediation & CODEOWNERS Consolidation” instruction.
-The Leader authorizes normal implementation/commit/push directly in PR #347.
+`CODEOWNERS-SAMPLE-DATA-2026-12-05-r2`, **LEADER_APPROVED** by the Project
+Leader's explicit follow-up instruction to narrow CODEOWNERS in PR #347.
+Normal implementation/commit/push directly to that PR is authorized.
 
-Assign every repository path, including new/previously uncovered paths and
-`.github/CODEOWNERS` itself, solely to `@chi-thanh-nguyen` through one catch-all
-rule. This supersedes only earlier CODEOWNERS path assignments and instructions
-to retain/extend those assignments, including SD05's module-based review routing.
-Dated ownership observations elsewhere remain historical; module/domain
-responsibilities, contributor attribution, licenses and Issue assignees do not
-change. The selected account's current repository permission is Administrator.
+Restore the CODEOWNERS structure and every rule outside `sample-data/` from
+`9a53c9e`, the parent of `fa060a6`. Replace only the Sample Data section with
+`/sample-data/ @chi-thanh-nguyen`, covering datasets, seeds, materials, manifests,
+tooling and future descendants. No repository-wide catch-all is authorized.
+Other members' ownership, uncovered-path behavior, module responsibilities,
+contributor attribution, licenses and Issue assignees retain their prior scope.
+The completed content/provenance corrections in `04d8426` remain unchanged.
 
-This is a review-ownership decision, not content/QA acceptance, contributor
-re-attribution or a protection exception. Required checks, conversation resolution,
-CODEOWNER-review eligibility and self-approval restrictions remain. GitHub uses
-the base branch's CODEOWNERS for PR review requests; the new map takes effect on
-`main` only after separately authorized human integration. No PR merge, auto-merge,
-branch-protection change or fabricated approval is authorized by this execution.
+The earlier `CODEOWNERS-SOLE-2026-12-05-r1` repository-wide decision implemented
+by `fa060a6` is **SUPERSEDED** by this narrower instruction. Its commit remains
+historical; it is not the effective ownership map. Earlier sample-data review
+assignments are superseded only within that directory.
+
+Required checks, conversation resolution, CODEOWNER-review eligibility and
+self-approval restrictions remain. GitHub uses the base branch's CODEOWNERS;
+the proposed map takes effect on `main` only after human integration. No merge,
+auto-merge, branch-protection change, bypass or fabricated approval is authorized.
 
 ## Decision and revision map
 
