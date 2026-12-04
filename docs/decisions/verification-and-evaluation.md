@@ -3722,3 +3722,12 @@ and unchanged; #347 remains the sole open delivery PR. This execution authorizes
 no merge, and technical recommendations are not approval. Future protected
 integration is a separate decision: only an authorized human may eventually
 merge manually after the applicable acceptance, review and protection gates pass.
+
+The same focused-final authorization permits durable per-container start intentions
+and refuses pending/legacy-unknown start replay or removal. Missing start metadata
+is retained for manual reconciliation, never backfilled from a stopped snapshot.
+The optional verifier requires an explicit exclusive-use acknowledgement for its
+owned disposable stack, including recovery; concurrent browser/API/Docker edits are
+outside that qualification. Capture publication originals before changes and retain
+target bindings. This is an operator precondition, not a new publication CAS/ETag
+contract or authority to overwrite an intervening external decision.

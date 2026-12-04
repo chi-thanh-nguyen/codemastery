@@ -110,8 +110,16 @@ python3 sample-data/expanded-v1/test_provision.py --live -v
 Additional optional live scenarios (after provisioning):
 
 ```bash
-python3 sample-data/expanded-v1/verify_api.py --state ../sd05-expanded-v1-state --execute
+python3 sample-data/expanded-v1/verify_api.py --state ../sd05-expanded-v1-state --execute --ack-exclusive-use
 ```
+
+The acknowledgement requires exclusive use of this disposable stack during
+verification and recovery: no browser, API or Docker edits by another operator.
+The custody lock serializes managed commands only. Owner reads capture each
+publication original before any hide; initially Hidden fixtures refuse without
+writes. Recovery uses journaled originals; active older cycles without them require
+manual reconciliation. Publication APIs have no CAS/ETag contract, so this is an
+operational precondition, not protection against concurrent outside edits.
 
 Use the same private state path selected for provisioning. This verifier retains
 one meaningful hidden authoring lab, a hidden one-second timing Quiz and real

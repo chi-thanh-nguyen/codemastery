@@ -1913,3 +1913,39 @@ duplicate keys/non-finite constants, including media parameters containing the
 string `application/json`, before comparison. Raw-wire safe/unsafe controls pass;
 no current backend disclosure is alleged. The final suite is **58 shared + 27
 expanded PASS**; the original 57/27 result remains bound to `8f31a303`.
+
+
+### SD05 final lifecycle and probe corrections — 4 December 2026
+
+CodeRabbit review `6191344368` at `5d224a6c` exposed the following affected
+mechanisms. Independent source models reproduced the uncertain-start and
+initially-Hidden publication cases; no broader R01–R10 review was repeated.
+
+| Finding | Correction and verification boundary |
+| --- | --- |
+| R26 role evidence | Preserve the historical observation text, but qualify Instructor Teaching/Grading/content/Learners populated/empty views and Administrator Overview/Users/Courses/Reports/Audit separately. The mobile observation belongs only to Learner; all three statuses remain partial. |
+| R27 frontend shutdown oracle | Assert frontend and backend shutdown in the normal case; injected frontend failure must be attempted, reported unresolved and leave backend independently stopped. |
+| R28 recovery Ctrl+C | Positively observed, journal-authorized temporary fields are contained on handled interruption/readback failure, with durable retirement and owned application shutdown before propagating KeyboardInterrupt. Exact-original pending reconciliation remains non-retiring. |
+| R29 refresh rotation | Capture the login cookie only in RAM and require a distinct valid post-refresh cookie. A 200 response without cookie replacement fails. |
+| R30 bearer revocation | Require refresh PublicUser identity, then use the exact refreshed bearer on the existing enrolled Course Mastery Map and verify courseId/learnerId before logout. Require safe denial for that same bearer afterward. Invalid and wrong-identity positive-read controls fail; no invented current-user endpoint. |
+| R31 original Admin failure | Contain refused, unknown and handled-interrupt outcomes during the original temporary role/status cycles, without waiting for rerun. Preserve unknown promotion/restoration journals, no replay/removal; failed final restoration readback also retires. |
+| R32 pending Docker start | Persist not_submitted → pending before dispatch → done only after acknowledgement. Pending and absent legacy markers block start replay, backing shutdown and all removal despite a non-running snapshot; independently known applications can still stop. Crash-before-dispatch, lost ack, ack-before-save, delayed start and legacy controls preserve uncertainty. No legacy marker is inferred from current state. |
+| R33 publication ownership | Owner-read all Lesson/Quiz originals before any visibility PUT, refuse initially Hidden fixtures, persist originals/target bindings before changes and use them on restart. Active legacy or changed originals refuse. Explicit --ack-exclusive-use is required before custody/API access. Pre-read plus exclusive-use acknowledgement is not atomic CAS; concurrent outside edits remain unsupported and require a separate product/operational decision if needed. |
+
+These are source/offline corrections, not live Docker/PostgreSQL/MinIO or browser
+acceptance. The most recent actual guarded command at `5d224a6c`, fresh
+`interim-v1` custody, refused unavailable Docker after 20.102 s with exit 2 and
+only a private lock file; no credentials, inventory or resources were created.
+Shared daemon unavailability made repeating that attempt for Final/Expanded
+unnecessary. The later source revision does not promote this into live execution.
+Runtime acceptance remains TECHNICAL_CLOSURE_BLOCKED; final checks and independent
+affected-delta outcome are recorded on PR #347.
+
+Executed for this delta: **63 shared + 31 expanded tests PASS**; seven new adverse
+mutants are rejected, including no frontend stop, uncaught recovery interruption,
+missing rotation/positive-bearer checks, deferred original containment, unsettled
+start backing shutdown and static publication originals. All three admissions and
+six fixed-input fresh SQL calls remain equivalent; protected resource bytes are
+unchanged. The prior `5d224a6c` head completed all 21 hosted checks successfully;
+its final CodeRabbit review is the source of R26–R33 above. New-head automated
+results remain separate.

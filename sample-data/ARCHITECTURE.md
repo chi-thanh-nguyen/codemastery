@@ -126,6 +126,16 @@ no image, application, network service or production dependency is added. Core
 and conditional optional-verifier requests share this transport. Host loopback
 ports remain for the browser; browser endpoint replacement and a privileged Docker
 or compromised-container operator are outside this automated-transport guarantee.
+Container starts have a durable not-submitted/pending/acknowledged transition.
+Pending or missing legacy start markers are never inferred from a stopped snapshot:
+provisioning refuses start replay, and cleanup preserves backing services/resources
+until manual reconciliation. Positively known other application writers can still
+stop. No legacy custody is silently upgraded or discarded.
+The optional verifier additionally requires `--ack-exclusive-use`, captures all
+owner-visible publication originals before hiding, and restores only bound saved
+states. Initially Hidden fixtures and active legacy cycles without originals refuse.
+Concurrent outside browser/API/Docker edits remain unsupported; no publication CAS
+or product API change is introduced.
 Pending initial attestation can reconcile only on the same verified empty cluster.
 The current qualification excludes educational accuracy and preserves all
 educational bytes and stored keys; technical integrity and scoring remain in scope.

@@ -2352,7 +2352,7 @@
           "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
           "status": "VERIFIED",
           "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
-          "qualification": "Historical representative production browser observation; the complete declared workspace/state matrix was not recorded."
+          "qualification": "Historical Chromium evidence records populated/empty Instructor Teaching, Grading, content and Learners views. The mobile no-overflow result belongs only to Learner and does not verify Instructor responsiveness; full editor/insight matrix remains unrecorded."
         }
       ]
     },
@@ -2413,7 +2413,7 @@
           "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
           "status": "VERIFIED",
           "observed_outcome": "Rendered actual production route in isolated Chromium; no page errors; representative Learner mobile viewport has no horizontal overflow.",
-          "qualification": "Historical representative production browser observation; the complete declared workspace/state matrix was not recorded."
+          "qualification": "Historical Chromium evidence records Administrator Overview, Users, Courses, Reports and Audit surfaces. The mobile no-overflow result belongs only to Learner and does not verify Administrator responsiveness; empty/filter/pagination comparisons remain unrecorded."
         }
       ]
     }

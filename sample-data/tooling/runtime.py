@@ -400,7 +400,8 @@ class Provisioner:
             if not image.startswith("sha256:"):
                 self.docker(["pull", image], timeout=600, label="Pinned storage image retrieval")
                 image = self.docker(["image", "inspect", "--format", "{{.Id}}", image])
-            self.state["resources"][role] = {"kind": "container", "state": "pending", "image": image}
+            self.state["resources"][role] = {"kind": "container", "state": "pending", "image": image,
+                                              "start_state": "not_submitted"}
             self.save()
             identity = self.docker(["create", "--name", self.state["run"] + "-" + role,
                 *self.labels(role), "--network", self.state["resources"]["network"]["id"],
@@ -410,6 +411,10 @@ class Provisioner:
             self.state["resources"][role].update(id=identity, state="created")
             self.save()
         item = self.owned(role)
+        record = self.state["resources"][role]
+        if record.get("start_state") not in ("not_submitted", "done"):
+            raise Refused("Container start outcome is pending or legacy-unknown: " + role
+                          + ". Preserve custody and reconcile; no automatic start replay.")
         # All mounts must be Docker-created anonymous volumes associated with this recorded container.
         if any(mount["Type"] != "volume" or not re.fullmatch(r"[0-9a-f]{64}", mount.get("Name", ""))
                for mount in item.get("Mounts", [])):
@@ -417,7 +422,11 @@ class Provisioner:
         self.state["resources"][role]["volumes"] = [mount["Name"] for mount in item.get("Mounts", [])]
         self.save()
         if not item["State"]["Running"] and not (role == "initializer" and item["State"]["Status"] == "exited"):
+            record["start_state"] = "pending"
+            self.save()
             self.docker(["start", item["Id"]], label=role + " start")
+            record["start_state"] = "done"
+            self.save()
         return self.owned(role)
 
     def service_secrets(self):
@@ -692,33 +701,36 @@ class Provisioner:
             raise Refused("Admin recovery account has unrelated drift; no restoration was attempted.")
         actions = (("role", "instructor", "admin/role/instructor", "admin/role/restore-learner", "/role", {"role": "Learner"}),
                    ("account_status", "locked", "admin/status/lock", "admin/status/restore-active", "/account-status", {"accountStatus": "active"}))
-        for field, temporary, change_key, restore_key, suffix, body in actions:
-            change, restoration = journal.get(change_key, {}), journal.get(restore_key, {})
-            if observed[field] != expected[field]:
-                if (observed[field] != temporary or change.get("state") not in ("pending", "done")
-                        or restoration.get("state") == "done"):
-                    raise Refused("Admin recovery field lacks a matching temporary mutation intention.")
-                if change.get("state") == "pending":
-                    change.update(state="done", result={"id": expected["id"]})
-                    self.save()
-                try:
+        try:
+            for field, temporary, change_key, restore_key, suffix, body in actions:
+                change, restoration = journal.get(change_key, {}), journal.get(restore_key, {})
+                if observed[field] != expected[field]:
+                    if (observed[field] != temporary or change.get("state") not in ("pending", "done")
+                            or restoration.get("state") == "done"):
+                        raise Refused("Admin recovery field lacks a matching temporary mutation intention.")
+                    if change.get("state") == "pending":
+                        change.update(state="done", result={"id": expected["id"]})
+                        self.save()
                     self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
                                 reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
-                except Refused:
-                    # Only this positively observed, journal-authorized temporary
-                    # change justifies containment. Preserve unknown outcomes;
-                    # historical completed Admin probes alone do not retire a run.
-                    unresolved = self.retire_admin_recovery()
-                    raise Refused("Temporary Admin probe could not be safely restored; installation retired. "
-                                  + ("Application shutdown unresolved for " + ", ".join(unresolved) + ". "
-                                     if unresolved else "Owned applications quiesced. ")
-                                  + "Preserve/reconcile evidence, then cleanup and use fresh custody; no replay.") from None
-            elif restoration.get("state") == "pending":
-                self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
-                            reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
-            observed = read()
-        if observed != expected:
-            raise Refused("Admin recovery did not restore the exact original account.")
+                elif restoration.get("state") == "pending":
+                    self.mutate(restore_key, "PUT", path + suffix, "baseline/admin", body,
+                                reconcile=lambda: {"id": expected["id"]} if read()[field] == expected[field] else None)
+                observed = read()
+            if observed != expected:
+                raise Refused("Admin recovery did not restore the exact original account.")
+        except (Refused, KeyboardInterrupt) as failure:
+            unsettled_temporary = any(
+                observed[field] == temporary and journal.get(change, {}).get("state") in ("pending", "done")
+                and journal.get(restore, {}).get("state") != "done"
+                for field, temporary, change, restore, _, _ in actions)
+            if self.state.get("status") != "retiring" and unsettled_temporary:
+                unresolved = self.retire_admin_recovery()
+                if not isinstance(failure, KeyboardInterrupt):
+                    raise Refused("Temporary Admin recovery did not settle; installation retired; "
+                                  + ("shutdown unresolved for " + ", ".join(unresolved) if unresolved
+                                     else "owned applications quiesced") + ".") from None
+            raise
 
     def retire_admin_recovery(self):
         self.state["status"] = "retiring"
@@ -739,6 +751,8 @@ class Provisioner:
                 # Retirement remains durable even when shutdown is unresolved;
                 # status/cleanup retain the explicit reconciliation boundary.
                 unresolved.append(role)
+        self.state.setdefault("phases", {})["retirement_shutdown_unresolved"] = unresolved
+        self.save()
         return unresolved
 
     def load(self, catalogue, questions, resources):
@@ -1242,7 +1256,7 @@ done
                     self.get("/api/courses/" + uid(course["key"]) + "/mastery-map", actor)
                     self.get("/api/courses/" + uid(course["key"]) + "/adaptive-guidance", actor)
         self.get("/api/me/recommendations?page=0&size=20", first)
-        self.verify_auth_boundaries(catalogue, first)
+        self.verify_auth_boundaries(catalogue, first, memberships[first][0]["key"])
         self.state["phases"]["database_bytes"] = int(self.psql("SELECT pg_database_size(current_database());\n"))
         self.verify_objects()
         self.save()
@@ -1251,13 +1265,29 @@ done
         account = next(row for row in catalogue["accounts"] if row["role"] == "learner"
                        and row["account_status"] == "active" and row["key"] not in memberships)
         path = "/api/admin/users/" + uid(account["key"])
-        self.mutate("admin/role/instructor", "PUT", path + "/role", "baseline/admin", {"role": "Instructor"})
-        self.mutate("admin/role/restore-learner", "PUT", path + "/role", "baseline/admin", {"role": "Learner"})
-        self.mutate("admin/status/lock", "PUT", path + "/account-status", "baseline/admin", {"accountStatus": "locked"})
-        self.mutate("admin/status/restore-active", "PUT", path + "/account-status", "baseline/admin", {"accountStatus": "active"})
-        actual = self.get("/api/admin/users?query=" + account["email"] + "&page=0&size=20", "baseline/admin")["content"]
-        if len(actual) != 1 or actual[0]["role"] != "Learner" or actual[0]["accountStatus"] != "active":
-            raise Refused("Administrative role/status restoration readback failed.")
+        for change, restore, suffix, temporary, original in (
+                ("admin/role/instructor", "admin/role/restore-learner", "/role", {"role": "Instructor"}, {"role": "Learner"}),
+                ("admin/status/lock", "admin/status/restore-active", "/account-status", {"accountStatus": "locked"}, {"accountStatus": "active"})):
+            try:
+                self.mutate(change, "PUT", path + suffix, "baseline/admin", temporary)
+                self.mutate(restore, "PUT", path + suffix, "baseline/admin", original)
+            except (Refused, KeyboardInterrupt) as failure:
+                journal = self.state["journal"]
+                if (journal.get(change, {}).get("state") in ("pending", "done")
+                        and journal.get(restore, {}).get("state") != "done"):
+                    unresolved = self.retire_admin_recovery()
+                    if not isinstance(failure, KeyboardInterrupt):
+                        raise Refused("Original Admin probe retired; " +
+                            ("application shutdown unresolved for " + ", ".join(unresolved) if unresolved
+                             else "owned applications quiesced") + "; journal/resources retained.") from None
+                raise
+        try:
+            actual = self.get("/api/admin/users?query=" + account["email"] + "&page=0&size=20", "baseline/admin")["content"]
+            if len(actual) != 1 or actual[0]["role"] != "Learner" or actual[0]["accountStatus"] != "active":
+                raise Refused("Administrative role/status restoration readback failed.")
+        except (Refused, KeyboardInterrupt):
+            self.retire_admin_recovery()
+            raise
         # Fresh registration is a real Auth producer, separate from deterministic SQL account identities.
         actor = "runtime/registered-learner"
         email = "registered.showcase@example.test"
@@ -1312,7 +1342,7 @@ done
         return next(handler.cookiejar for handler in self.client(actor).handlers
                     if isinstance(handler, urllib.request.HTTPCookieProcessor))
 
-    def verify_auth_boundaries(self, catalogue, learner):
+    def verify_auth_boundaries(self, catalogue, learner, identity_course):
         """Non-destructive role/visibility checks and real browser-like refresh/logout."""
         locked = next(row for row in catalogue["accounts"] if row["account_status"] == "locked")
         self.require_safe_denial("POST", "/api/auth/login", 401, locked["key"], body={"email": locked["email"],
@@ -1328,17 +1358,33 @@ done
         if status != 202:
             raise Refused("Inactive account recovery acknowledgement failed.")
         self.token(learner)
-        status, response, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
-        if status != 200 or not response.get("accessToken"):
-            raise Refused("Refresh-session rotation failed.")
-        self.tokens[learner] = (response["accessToken"], time.monotonic())
         jar = self.refresh_cookie_jar(learner)
-        rotated = [cookie for cookie in jar if cookie.name == "cm_refresh"]
-        if len(rotated) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{43}", rotated[0].value):
-            raise Refused("Rotated loopback refresh credential was not captured; values withheld.")
+        def refresh_value():
+            cookies = [cookie for cookie in jar if cookie.name == "cm_refresh"]
+            if len(cookies) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{43}", cookies[0].value):
+                raise Refused("Loopback refresh credential was not captured; values withheld.")
+            return cookies[0].value
+        login_cookie = refresh_value()
+        status, response, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
+        if (status != 200 or not isinstance(response, dict)
+                or not isinstance(response.get("accessToken"), str) or not response["accessToken"]
+                or response.get("user", {}).get("id") != uid(learner)
+                or response.get("user", {}).get("role") != "Learner"):
+            raise Refused("Refresh-session identity/credential failed; values withheld.")
+        refreshed_bearer = response["accessToken"]
+        self.tokens[learner] = (refreshed_bearer, time.monotonic())
+        rotated_cookie = refresh_value()
+        if rotated_cookie == login_cookie:
+            raise Refused("Refresh did not replace the login cookie; values withheld.")
+        identity_path = "/api/courses/" + uid(identity_course) + "/mastery-map"
+        exact_bearer = {"Authorization": "Bearer " + refreshed_bearer}
+        status, identity, _ = self.request("GET", identity_path, learner, authenticated=False, headers=exact_bearer)
+        if (status != 200 or not isinstance(identity, dict) or identity.get("learnerId") != uid(learner)
+                or identity.get("courseId") != uid(identity_course)):
+            raise Refused("Refreshed bearer did not authorize the expected Learner readback; response withheld.")
         # Retain the rotated credential only in process memory. Logout deletion
         # and server revocation are independent assertions, not missing-cookie 401.
-        ended_cookie = rotated[0].name + "=" + rotated[0].value
+        ended_cookie = "cm_refresh=" + rotated_cookie
         status, _, _ = self.request("POST", "/api/auth/logout", learner, authenticated=False)
         if status != 204:
             raise Refused("Actual session logout failed.")
@@ -1346,10 +1392,10 @@ done
             raise Refused("Logout did not clear the browser refresh cookie; values withheld.")
         self.require_safe_denial("POST", "/api/auth/refresh", 401, learner,
                                  authenticated=False, headers={"Cookie": ended_cookie})
-        self.require_safe_denial("GET", "/api/me/courses", 401, learner)
+        self.require_safe_denial("GET", identity_path, 401, learner, authenticated=False, headers=exact_bearer)
         self.tokens.pop(learner, None)
         self.state["phases"]["auth_boundaries"] = ("locked=401, admin=403, instructor=403, anonymous=401, "
-            "hidden=404, recovery=202, refresh=200, logout=204, cookie-cleared=true, "
+            "hidden=404, recovery=202, refresh=200, refreshed-bearer-identity=true, cookie-rotated=true, logout=204, cookie-cleared=true, "
             "ended-refresh-credential=401, revoked=401, safe-errors=true")
         self.save()
 
@@ -1479,7 +1525,7 @@ done
         if self.state.get("status") != "cleaned":
             self.state["status"] = "retiring"
             self.save()
-        unsettled, invalid, validated = [], [], set()
+        unsettled, invalid, validated, unsettled_starts = [], [], set(), []
         # Ambiguous creations are never inspected by name, adopted or deleted.
         # Independently known writers can still be positively validated and stopped.
         for role, record in resources.items():
@@ -1496,6 +1542,8 @@ done
                     self.save()
                     continue
             if record.get("state") != "removed":
+                if record["kind"] == "container" and record.get("start_state") not in ("not_submitted", "done"):
+                    unsettled_starts.append(role)
                 try:
                     self.owned(role)
                     validated.add(role)
@@ -1519,7 +1567,7 @@ done
         # A late ambiguous storage-verifier creation still blocks deletion, but
         # need not leave positively owned backing services running. First settle
         # the known application writers; never stop a mismatched backing service.
-        writers_unresolved = shutdown_failed or any(
+        writers_unresolved = shutdown_failed or unsettled_starts or any(
             role in unsettled or role in invalid for role in ("frontend", "backend", "initializer"))
         if not writers_unresolved:
             for role in ("minio", "postgres"):
@@ -1533,8 +1581,8 @@ done
                             raise Refused("Owned backing service did not quiesce.")
                     except Refused:
                         shutdown_failed.append(role)
-        if unsettled or invalid or shutdown_failed:
-            raise Refused("Installation retired; resource removal refused because creation, ownership or writer shutdown "
+        if unsettled or invalid or shutdown_failed or unsettled_starts:
+            raise Refused("Installation retired; resource removal refused because creation, ownership, start outcome or writer shutdown "
                           "is unresolved. Reconcile and retry cleanup; no resources were adopted or removed.")
         # Every remaining inventory entry is positively owned before any removal.
         for role in ("frontend", "backend", "initializer", "storage-verifier", "minio", "postgres"):

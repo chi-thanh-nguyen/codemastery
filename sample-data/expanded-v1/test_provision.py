@@ -299,7 +299,7 @@ class CapabilityRecovery(unittest.TestCase):
         cls.v = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.v)
 
-    def probe(self, report=None):
+    def probe(self, report=None, *, actual_publication_reads=False):
         import copy
         from types import SimpleNamespace
         probe = object.__new__(self.v.Probe)
@@ -307,6 +307,8 @@ class CapabilityRecovery(unittest.TestCase):
         probe.scope = ''
         probe.p = SimpleNamespace(token=lambda actor: None)
         probe.save = lambda: None
+        if not actual_publication_reads:
+            probe.capture_publications = lambda changes: json.loads(json.dumps(changes))
         return probe
 
     def test_previous_pass_never_accepts_current_http_failure(self):
@@ -381,7 +383,7 @@ class CapabilityRecovery(unittest.TestCase):
             probe.call('create', 'POST', '/courses', 'owner', {'title': 'different'}, (201,))
 
     def test_publication_notification_requires_exact_lesson_and_recovers(self):
-        probe = self.probe(); notifications = []; visibility = ['published']; fail_after_restore = [True]
+        probe = self.probe(actual_publication_reads=True); notifications = []; visibility = ['published']; fail_after_restore = [True]
         course = {'key': 'course/fixture', 'title': 'Fixture course', 'instructor': 'owner'}
         lesson = {'key': 'course/fixture/lesson/1', 'title': 'Fixture lesson'}
         def request(method, path, actor, body=None, *args):
@@ -389,6 +391,8 @@ class CapabilityRecovery(unittest.TestCase):
                 visibility[0] = body['publicationStatus']
                 if visibility[0] == 'published': notifications.append({'id': str(len(notifications)), 'message': 'Unrelated event'})
                 return 200, {}, {}
+            if method == 'GET' and '/api/instructor/' in path:
+                return 200, {'publicationStatus': visibility[0]}, {}
             if 'notifications' in path:
                 if fail_after_restore[0] and notifications:
                     fail_after_restore[0] = False
@@ -410,6 +414,86 @@ class CapabilityRecovery(unittest.TestCase):
         self.v.content_publication(probe, course, [lesson])
         self.assertEqual(visibility[0], 'published')
         self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['attempt'], 3)
+
+    def test_publication_requires_exclusive_ack_before_custody_or_target_access(self):
+        with patch.object(self.v.module, 'validate_profile', side_effect=AssertionError('Admission touched')), \
+                patch.object(self.v.module, 'secure_directory', side_effect=AssertionError('Custody touched')):
+            with self.assertRaisesRegex(p.Refused, 'exclusive-use'):
+                self.v.Probe(Path('/unused'))
+        with tempfile.TemporaryDirectory() as temp:
+            state=Path(temp)/'must-not-be-created'
+            result=subprocess.run([sys.executable,'-B',str(HERE/'verify_api.py'),'--state',str(state),'--execute'],capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('--ack-exclusive-use',result.stderr)
+            self.assertFalse(state.exists())
+
+    def test_hidden_lesson_or_quiz_causes_zero_publication_writes(self):
+        lesson='/api/instructor/courses/course/lessons/lesson/publication'
+        quiz='/api/courses/course/quizzes/quiz/publication'
+        for states in ({lesson:'hidden'}, {quiz:'hidden'}, {lesson:'published',quiz:'hidden'}):
+            with self.subTest(states=states):
+                probe=self.probe(actual_publication_reads=True); writes=[]
+                def request(method,path,actor,body=None,*args):
+                    if method!='GET': writes.append(path); self.fail('Visibility changed before all originals were admitted')
+                    state=states[path+'/publication']
+                    return 200,({'publicationStatus':state} if '/lessons/' in path else {'published':state=='published'}),{}
+                probe.request=request
+                changes=[(path,'owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'}) for path in states]
+                with self.assertRaisesRegex(p.Refused,'required original state'):
+                    probe.reversible('visibility',changes,lambda:None)
+                self.assertEqual(writes,[])
+                self.assertEqual(probe.report['operations'],{})
+
+    def test_publication_snapshot_precedes_all_writes_and_survives_process_restart(self):
+        class Interrupted(BaseException): pass
+        lesson='/api/instructor/courses/course/lessons/lesson/publication'
+        quiz='/api/courses/course/quizzes/quiz/publication'
+        for boundary in ('snapshot','hide'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                journal=Path(temp)/'probe.json'; states={lesson:'published',quiz:'published'}; calls=[]
+                probe=self.probe(actual_publication_reads=True); crashed=False
+                changes=[(path,'owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'}) for path in states]
+                def request(method,path,actor,body=None,*args):
+                    calls.append((method,path))
+                    if method=='PUT': states[path]=body['publicationStatus']; return 200,{},{}
+                    state=states[path+'/publication']
+                    return 200,({'publicationStatus':state} if '/lessons/' in path else {'published':state=='published'}),{}
+                def save():
+                    nonlocal crashed
+                    p.private_write(journal,probe.report)
+                    unit=probe.report.get('reversible_units',{}).get('visibility')
+                    reached=unit is not None if boundary=='snapshot' else probe.report['operations'].get('visibility/1/change/0',{}).get('state')=='done'
+                    if reached and not crashed: crashed=True; raise Interrupted()
+                probe.request=request; probe.save=save
+                with self.assertRaises(Interrupted):probe.reversible('visibility',changes,lambda:None)
+                durable=p.private_read(journal)
+                self.assertEqual(durable['reversible_units']['visibility']['captured_changes'],json.loads(json.dumps(changes)))
+                if boundary=='hide':self.assertEqual(states[lesson],'hidden')
+                probe.report.clear()
+                resumed=self.probe(durable,actual_publication_reads=True);resumed.request=request
+                resumed.save=lambda:p.private_write(journal,resumed.report)
+                resumed.reversible('visibility',changes,lambda:self.assertTrue(all(v=='hidden' for v in states.values())))
+                self.assertTrue(all(v=='published' for v in states.values()))
+                first_put=next(i for i,c in enumerate(calls) if c[0]=='PUT')
+                self.assertGreaterEqual(first_put,2)
+                self.assertEqual([c[0] for c in calls[:2]],['GET','GET'])
+                self.assertEqual(p.private_read(journal)['reversible_units']['visibility']['state'],'done')
+
+    def test_legacy_or_changed_publication_originals_cannot_republish(self):
+        changes=[('/api/instructor/courses/course/lessons/lesson/publication','owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'})]
+        bindings=json.loads(json.dumps(changes))
+        variants=[{'state':'active','attempt':1},
+                  {'state':'active','attempt':1,'bindings':bindings,'captured_changes':[]},
+                  {'state':'active','attempt':1,'bindings':[[*bindings[0][:3],{'publicationStatus':'hidden'}]],'captured_changes':bindings}]
+        for unit in variants:
+            probe=self.probe(actual_publication_reads=True)
+            probe.report['reversible_units']={'visibility':unit}
+            probe.request=lambda *a,**kw:self.fail('Unbound restoration or original read was sent')
+            with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:None)
+        probe=self.probe(actual_publication_reads=True)
+        probe.report['reversible_units']={'visibility':{'state':'done','attempt':1,'result':'historical'}}
+        probe.request=lambda *a,**kw:self.fail('Completed history replayed')
+        self.assertEqual(probe.reversible('visibility',changes,lambda:None),'historical')
 
     def test_authoring_consumes_only_the_captured_verified_lesson_buffer(self):
         _, catalogue, _, resources = p.validate_profile('expanded-v1')
@@ -449,7 +533,7 @@ class CapabilityRecovery(unittest.TestCase):
             p.private_write(state / 'credentials.json', {})
             with patch.object(self.v.module.Provisioner, 'verify_targets', side_effect=AssertionError('Retired target contacted')):
                 with self.assertRaisesRegex(p.Refused, 'ready owned'):
-                    self.v.Probe(state)
+                    self.v.Probe(state, exclusive_use=True)
             self.assertFalse((state / 'api-capability-journal.json').exists())
 
     def test_mastery_resume_skips_prior_states_and_never_starts_duplicate_attempts(self):

@@ -11,7 +11,8 @@ module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 OWNER='user/instructor-06'; LEARNER='user/learner-049'; OTHER='user/instructor-03'; ADMIN='baseline/admin'
 
 class Probe:
- def __init__(self,state,admission=None):
+ def __init__(self,state,admission=None,*,exclusive_use=False):
+  if not exclusive_use:raise module.Refused('Explicit exclusive-use acknowledgement is required before custody or API access.')
   self.admission=admission or module.validate_profile('expanded-v1')
   self.p=module.Provisioner(module.secure_directory(state),admitted_profile=self.admission[0])
   if self.p.state is None or self.p.state.get('status')!='ready':
@@ -22,6 +23,9 @@ class Probe:
   if self.report['run']!=self.p.state['run']:raise module.Refused('Probe journal belongs to another disposable run.')
   if self.report.get('schema')!=2:
    raise module.Refused('Legacy capability journal has no safe scenario checkpoints. Retain it for reconciliation; use a fresh disposable installation for this verifier.')
+  if any(unit.get('state')!='done' and ('bindings' not in unit or 'captured_changes' not in unit) for unit in self.report.get('reversible_units',{}).values()):
+   raise module.Refused('Active legacy publication cycle lacks captured originals; retain it for manual reconciliation.')
+  self.report['exclusive_use_acknowledged']=True
   self.scope=''
   self.save()
  def save(self):module.private_write(self.path,self.report)
@@ -43,6 +47,20 @@ class Probe:
   finally:self.scope=previous
   checkpoints[key]=result;self.save()
   return result
+ def capture_publications(self,changes):
+  captured=[]
+  for n,(path,actor,temporary,original) in enumerate(changes):
+   value=self.read('publication-original/'+str(n),path.removesuffix('/publication'),actor)
+   if '/lessons/' in path:
+    state=value.get('publicationStatus')
+   elif '/quizzes/' in path and type(value.get('published')) is bool:
+    state='published' if value['published'] else 'hidden'
+   else:raise module.Refused('Publication original state is unavailable; no visibility changes were sent.')
+   observed={'publicationStatus':state}
+   if state not in ('published','hidden') or observed!=original:
+    raise module.Refused('Publication fixture differs from its required original state; no visibility changes were sent.')
+   captured.append([path,actor,temporary,observed])
+  return captured
  def reversible(self,key,changes,observe,before=None,after_restore=None):
   """Only these bounded PUT cycles may run again, after acknowledged restoration.
 
@@ -51,8 +69,14 @@ class Probe:
   skipped as a unit, rather than re-reading its already-restored intermediate state.
   """
   units=self.report.setdefault('reversible_units',{});key=self.scope+key
-  unit=units.get(key)
+  unit=units.get(key);bindings=json.loads(json.dumps(changes))
+  if unit and 'bindings' in unit and unit['bindings']!=bindings:
+   raise module.Refused('Publication target/original bindings changed; no restoration was sent.')
   if unit and unit['state']=='done':return unit.get('result')
+  if unit and ('captured_changes' not in unit or 'bindings' not in unit):
+   raise module.Refused('Active legacy publication cycle lacks captured originals; reconcile manually.')
+  if unit and unit['captured_changes']!=bindings:
+   raise module.Refused('Captured publication originals do not match their retained target bindings; reconcile manually.')
   previous=self.scope
   if unit:
    self.scope=key+'/'+str(unit['attempt'])+'/'
@@ -62,17 +86,18 @@ class Probe:
      raise module.Refused('Reversible verification outcome UNKNOWN; reconcile the retained journal before retry: '+key)
     # A process may have stopped after a successful hide, or partway through
     # restoration. Finish only acknowledged writes before opening a new cycle.
-    for n,(path,actor,temporary,original) in reversed(list(enumerate(changes))):
+    for n,(path,actor,temporary,original) in reversed(list(enumerate(unit['captured_changes']))):
      if self.report['operations'].get(self.scope+'change/'+str(n),{}).get('state')=='done':
       self.call('restore/'+str(n),'PUT',path,actor,original)
    finally:self.scope=previous
-  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1};units[key]=unit;self.save()
+  captured=json.loads(json.dumps(self.capture_publications(changes)))
+  unit={'state':'active','attempt':unit['attempt']+1 if unit else 1,'bindings':bindings,'captured_changes':captured};units[key]=unit;self.save()
   self.scope=key+'/'+str(unit['attempt'])+'/'
   acknowledged=[]
   try:
    baseline=self.remembered('baseline',before) if before else None
    try:
-    for n,(path,actor,temporary,original) in enumerate(changes):
+    for n,(path,actor,temporary,original) in enumerate(unit['captured_changes']):
      self.call('change/'+str(n),'PUT',path,actor,temporary);acknowledged.append((n,path,actor,original))
     result=observe()
    finally:
@@ -333,13 +358,13 @@ def moderation(probe,course,lessons):
  p.report['extras']['moderation']={'discussion_roots':2,'instructor_replies':1,'reports':2,'decisions':['dismiss','hide']};p.save()
 
 if __name__=='__main__':
- parser=argparse.ArgumentParser();parser.add_argument('--state',type=Path,required=True);parser.add_argument('--execute',action='store_true');args=parser.parse_args()
- if not args.execute:raise SystemExit('Prepared only. Explicit --execute is required after fresh readiness.')
+ parser=argparse.ArgumentParser();parser.add_argument('--state',type=Path,required=True);parser.add_argument('--execute',action='store_true');parser.add_argument('--ack-exclusive-use',action='store_true');args=parser.parse_args()
+ if not args.execute or not args.ack_exclusive_use:raise SystemExit('Explicit --execute and --ack-exclusive-use are required: no concurrent browser, API or Docker edits during verification/recovery.')
  admission=module.validate_profile('expanded-v1')
  with module.exclusive(module.secure_directory(args.state)):
   probe=None
   try:
-   probe=Probe(args.state,admission);cat=probe.admission[1];bank={q['key']:q for q in probe.admission[2]['questions']}
+   probe=Probe(args.state,admission,exclusive_use=args.ack_exclusive_use);cat=probe.admission[1];bank={q['key']:q for q in probe.admission[2]['questions']}
    completed=probe.report.setdefault('completed_phases',[])
    if 'lab' not in completed:
     lab(probe,cat);completed.append('lab');probe.save()
