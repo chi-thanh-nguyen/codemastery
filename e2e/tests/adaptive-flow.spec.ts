@@ -1734,9 +1734,20 @@ test('PR340 course Learners context and authoritative notification destinations'
         await page.reload(); await expect(page.getByRole('heading', { name: current.title, exact: true })).toBeVisible();
         await page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${scoped}/${learners[index].id}$`));
+        await expect(page.getByRole('heading', { name: accounts[index].displayName, exact: true })).toBeVisible();
+        const entries = await page.evaluate(() => history.length);
+        // DESIGN r16 D16-1: the Learners back link returns to the list it came from by a history step, adding no entry.
         await page.locator('main').getByRole('link', { name: 'Learners', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${scoped}$`));
-        await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}/${learners[index].id}$`));
+        await expect(page.getByRole('link', { name: `Open ${accounts[index].displayName}`, exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: `Open ${accounts[1 - index].displayName}`, exact: true })).toHaveCount(0);
+        expect(await page.evaluate(() => history.length)).toBe(entries);
+        // Native Forward reopens the same learner, and Back passes the list to the Course editor it was opened from.
+        await page.goForward(); await expect(page).toHaveURL(new RegExp(`${scoped}/${learners[index].id}$`));
+        await expect(page.getByRole('heading', { name: accounts[index].displayName, exact: true })).toBeVisible();
+        await page.goBack(); await expect(page).toHaveURL(new RegExp(`${scoped}$`));
+        await page.goBack(); await expect(page).toHaveURL(new RegExp(`/teach/courses/${current.id}$`));
+        await expect(page.getByRole('button', { name: 'Learners', exact: true })).toHaveAttribute('aria-pressed', 'false');
     }
     await page.goto('/teach');
     await expect(page.getByRole('region', { name: 'Ungraded submissions', exact: true }).locator('[data-card]').filter({ hasText: course.title }).getByText('1 waiting', { exact: true })).toBeVisible();
