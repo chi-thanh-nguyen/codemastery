@@ -1,5 +1,6 @@
 import { request } from '../../../../shared/api/httpClient';
-import { ApiError, cancelled, isRecord, protocolError } from '../../../../shared/types/apiTypes';
+import { ApiError, cancelled, decodeTeachingAttention, fixedPageQuery, isRecord, protocolError, TEACHING_PAGE_SIZE } from '../../../../shared/types/apiTypes';
+import type { PagedReadOptions } from '../../../../shared/types/apiTypes';
 import type { AuthoringRequestOptions } from '../../course-management/api/assessmentAuthoringApi';
 import type { GradeSubmissionWrite, SubmissionSummary, SubmissionPage } from '../types/gradingTypes';
 
@@ -75,4 +76,10 @@ export async function findSubmission(courseId: string, assignmentId: string, sub
         if (row) return row;
     }
     return null;
+}
+
+/** CT16-TEACHING-ATTENTION: ungraded submissions per owned Course. */
+export async function readTeachingGrading(page: number, options: PagedReadOptions = {}) {
+    return request('/me/teaching/grading', { ...options, method: 'GET', auth: 'authenticated', expectedStatus: 200,
+        query: fixedPageQuery(page, TEACHING_PAGE_SIZE), decode: value => decodeTeachingAttention(value, page) });
 }

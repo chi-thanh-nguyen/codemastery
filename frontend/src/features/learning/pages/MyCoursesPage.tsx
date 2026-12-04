@@ -28,8 +28,10 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
     const auth = useAuth();
     const [membership, setMembership] = useState<CourseMembership | null>(null), [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false), [confirm, setConfirm] = useState(false), [revision, retry] = useState(0);
+    const [menu, setMenu] = useState<HTMLElement | null>(null);
     const work = useRef<AbortController | null>(null), alive = useRef(false), pending = useRef(false);
-    const primary = useRef<HTMLButtonElement>(null), restoreFocus = useRef(false);
+    const primary = useRef<HTMLElement>(null), menuTrigger = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef<'primary' | 'menu' | null>(null);
     const generation = auth.generation;
     const eligible = auth.isAuthenticated && auth.user?.role === 'Learner';
     useEffect(() => {
@@ -48,32 +50,50 @@ export function CourseMembershipActions({ courseId }: { courseId: string }) {
         pending.current = true; setConfirm(false); setBusy(true); setError(null);
         work.current?.abort(); const controller = new AbortController(); work.current = controller;
         const current = () => alive.current && work.current === controller && auth.isCurrent(generation);
-        try { const value = await (joining ? enrollInCourse : leaveCourse)(courseId, { signal: controller.signal, isCurrent: current }); if (current()) { restoreFocus.current = true; setMembership(value); } }
-        catch (error) { if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) setError(failure(error)); }
+        try { const value = await (joining ? enrollInCourse : leaveCourse)(courseId, { signal: controller.signal, isCurrent: current }); if (current()) { restoreFocus.current = 'primary'; setMembership(value); } }
+        catch (error) { if (current() && !(error instanceof ApiError && error.kind === 'cancelled')) { restoreFocus.current = joining ? 'primary' : 'menu'; setError(failure(error)); } }
         finally { pending.current = false; if (current()) setBusy(false); }
     }
     useEffect(() => {
-        // The action button changes with the new state; return focus to it only if focus was lost, never stealing it.
-        if (!busy && restoreFocus.current) { restoreFocus.current = false; if (document.activeElement === document.body) primary.current?.focus(); }
+        // A failed leave retains its menu trigger; a changed state or read recovery uses the current action.
+        // Restore only lost focus, so a user who moved elsewhere keeps their place.
+        if (!busy && restoreFocus.current) {
+            const target = restoreFocus.current === 'menu' ? menuTrigger.current : primary.current;
+            restoreFocus.current = null;
+            if (document.activeElement === document.body) target?.focus();
+        }
     }, [busy, membership]);
+    if (auth.restoring && !auth.isAuthenticated) return <Typography role="status" variant="body2">Checking membership…</Typography>;
     if (!auth.isAuthenticated) return <Button component={Link} to="/login" variant="contained">Sign in to enroll</Button>;
-    if (!eligible) return <Alert severity="info" sx={{ maxWidth: 420 }}>Course membership is available to learners.</Alert>;
+    if (!eligible) return null;
     const joined = membership?.status === 'active' || membership?.status === 'completed';
     const courseAvailable = joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/learn`, 'Learner');
     return <Box aria-busy={busy} sx={{ display: 'grid', gap: 1.5, justifyItems: { xs: 'stretch', md: 'end' } }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
             {membership && <Box component="span" role="status"><span className="cm-visually-hidden">Membership: </span><MembershipPill status={membership.status} /></Box>}
-            {membership && (joined
-                ? <Button ref={primary} variant="outlined" disabled={busy} onClick={() => setConfirm(true)}>Leave course</Button>
-                : <Button ref={primary} variant="contained" disabled={busy} onClick={() => void mutate(true)}>{membership.status === 'left' ? 'Re-enroll' : 'Enroll in course'}</Button>)}
-            {courseAvailable && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Go to course</Button>}
-            {joined && isDestinationLive(`/courses/${encodeURIComponent(courseId)}/assessments`, 'Learner') && <Button component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} variant="outlined" disabled={busy}>Assessments</Button>}
-            <Button component={Link} to="/my-courses" variant={joined && !courseAvailable ? 'contained' : 'outlined'}>My courses</Button>
+            <Button ref={element => { if (!membership || (joined && !courseAvailable)) primary.current = element; }} component={Link} to="/my-courses" variant={joined && !courseAvailable ? 'contained' : 'outlined'}>My courses</Button>
+            {membership && !joined && <Button ref={element => { primary.current = element; }} variant="contained" disabled={busy} onClick={() => void mutate(true)}>{membership.status === 'left' ? 'Re-enroll' : 'Enroll in course'}</Button>}
+            {courseAvailable && <Button ref={element => { primary.current = element; }} component={Link} to={`/courses/${encodeURIComponent(courseId)}/learn`} variant="contained" disabled={busy}>Open course</Button>}
+            {joined && <>
+                <IconButton ref={menuTrigger} aria-label="Course actions" aria-haspopup="menu" aria-expanded={!!menu} disabled={busy} onClick={event => setMenu(event.currentTarget)} sx={control.secondary}>
+                    <PresentationIcon name="more" />
+                </IconButton>
+                <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+                    {isDestinationLive(`/courses/${encodeURIComponent(courseId)}/assessments`, 'Learner') && <MenuItem component={Link} to={`/courses/${encodeURIComponent(courseId)}/assessments`} onClick={() => setMenu(null)}>
+                        <ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name="quiz" sx={{ fontSize: 20 }} /></ListItemIcon>Assessments
+                    </MenuItem>}
+                    <MenuItem onClick={() => { setMenu(null); setConfirm(true); }}>
+                        <ListItemIcon sx={{ minWidth: 0 }}><PresentationIcon name="sign-out" sx={{ fontSize: 20 }} /></ListItemIcon>Leave course
+                    </MenuItem>
+                </Menu>
+            </>}
         </Box>
         {busy && <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>{membership ? 'Updating membership…' : 'Checking membership…'}</Typography>}
-        {error && <Alert severity="error" sx={{ maxWidth: 480 }} action={<Button variant="text" size="small" onClick={() => retry((value) => value + 1)} disabled={busy}>Try again</Button>}>{error}</Alert>}
+        {error && <Alert severity="error" sx={{ maxWidth: 480 }} action={<Button variant="text" size="small" onClick={() => { restoreFocus.current = 'primary'; retry((value) => value + 1); }} disabled={busy}>Try again</Button>}>{error}</Alert>}
         <ConfirmDialog open={confirm} title="Leave course?" message="Your learning history will be preserved. You can re-enroll while the course is published."
-            confirmLabel="Leave course" isDestructive onCancel={() => setConfirm(false)} onConfirm={() => void mutate(false)} />
+            confirmLabel="Leave course" isDestructive onExited={() => {
+                if (alive.current && auth.isCurrent(generation) && document.activeElement === document.body) menuTrigger.current?.focus();
+            }} onCancel={() => setConfirm(false)} onConfirm={() => void mutate(false)} />
     </Box>;
 }
 

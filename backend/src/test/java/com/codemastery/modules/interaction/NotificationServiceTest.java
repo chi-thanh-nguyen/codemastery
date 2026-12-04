@@ -27,6 +27,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -244,6 +245,29 @@ class NotificationServiceTest {
         assertSame(providerFailure, assertThrows(IllegalStateException.class,
                 () -> controller.list(new org.springframework.util.LinkedMultiValueMap<>())));
         verify(accounts).requireCurrentIdentity();
+    }
+
+    @Test
+    void destinationDtoSerializesExactlyTheLegacyAndAllowlistedExtendedContracts() {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var legacy = new Notification(UUID.randomUUID(), USER, "Legacy message", false, NOW_MICROS);
+        var old = json.readTree(json.writeValueAsString(
+                com.codemastery.modules.interaction.api.dto.InteractionResponses.NotificationResponse.from(legacy)));
+        assertEquals(4, old.size()); assertFalse(old.has("destination"));
+        for (var kind : com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.values()) {
+            UUID course = UUID.randomUUID(), resource = kind == com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.COURSE ? null : UUID.randomUUID();
+            UUID quiz = kind == com.codemastery.modules.interaction.domain.model.NotificationDestination.Kind.QUIZ_RESULT ? UUID.randomUUID() : null;
+            var destination = new com.codemastery.modules.interaction.domain.model.NotificationDestination(kind, course, resource, quiz);
+            var row = new Notification(UUID.randomUUID(), USER, "Same title", false, NOW_MICROS, destination, null);
+            var body = json.readTree(json.writeValueAsString(
+                    com.codemastery.modules.interaction.api.dto.InteractionResponses.NotificationResponse.from(row)));
+            assertEquals(5, body.size()); var target = body.get("destination");
+            assertEquals(quiz == null ? 3 : 4, target.size());
+            assertEquals(kind.name(), target.get("kind").asString()); assertEquals(course.toString(), target.get("courseId").asString());
+            if (resource == null) assertTrue(target.get("resourceId").isNull());
+            else assertEquals(resource.toString(), target.get("resourceId").asString());
+            assertEquals(quiz != null, target.has("quizId"));
+        }
     }
 
 }

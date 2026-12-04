@@ -1,3 +1,14 @@
+import { PagedGuidanceGroup } from '../shared/components/PagedGuidanceGroup';
+import type { GuidanceEntryData } from '../shared/components/GuidanceStack';
+import { readMyDeadlines } from '../features/assessment/api/assignmentApi';
+import { readMyAssessmentResults } from '../features/assessment/api/quizApi';
+import { readMyReplies, readTeachingQuestions } from '../features/interaction/api/discussionApi';
+import { readTeachingGrading } from '../features/instructor/grading/api/gradingApi';
+import { readTeachingReadiness } from '../features/instructor/skill-graph-editor/api/skillGraphApi';
+import type { NotificationDestination } from '../features/interaction/api/notificationApi';
+import type { PagedReadOptions, ResourceActivityRow, TeachingAttentionRow } from '../shared/types/apiTypes';
+import { NotificationActivity } from '../features/interaction/components/NotificationActivity';
+import { notificationHref } from '../features/interaction/components/NotificationItem';
 import { LiveReportingDashboardPage } from '../features/admin/reporting-dashboard/pages/ReportingDashboardPage';
 import { LiveAuditLogPage } from '../features/admin/reporting-dashboard/pages/AuditLogPage';
 import { ProductionUserManagementPage } from '../features/admin/user-management/pages/UserManagementPage';
@@ -32,8 +43,8 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { isDestinationLive, WORKSPACE_ROUTES, ROUTE_PATHS, currentSection, roleNavigation, notificationsAvailable } from './routePaths';
 import type { WorkspaceHandle } from './routePaths';
-import { Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
-import { Alert, Box, Button, ListItemIcon, MenuItem } from '@mui/material';
+import { generatePath, Link, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router';
+import { Alert, Box, Button, ListItemIcon, MenuItem, Typography } from '@mui/material';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
 import { ProfilePage } from '../features/auth/pages/ProfilePage';
@@ -104,7 +115,7 @@ export function SessionNavigation() {
     const auth = useAuth(), navigate = useNavigate(), { signOut } = useContext(SessionEndContext), shell = useShellNavigation();
     // No sign-in actions flash while a reload restores the session from the refresh cookie.
     if (!auth.isAuthenticated && auth.restoring) return null;
-    if (auth.isAuthenticated && auth.user) return <AccountMenu displayName={auth.user.displayName} role={auth.user.role} renderItems={(close) => [
+    if (auth.isAuthenticated && auth.user) return <AccountMenu userId={auth.user.id} displayName={auth.user.displayName} role={auth.user.role} renderItems={(close) => [
         <MenuItem key="profile" component={Link} to="/profile" onClick={(event: MouseEvent) => {
             close();
             // A plain click asks a mounted editor with unsaved edits first; Cmd/Ctrl-click still opens a new tab.
@@ -145,6 +156,8 @@ function Workspace() {
 function RouteFocus() {
     const location = useLocation(), { pathname, key } = location, navigationType = useNavigationType(), auth = useAuth();
     const previousLocation = useRef(location);
+    const previousFocusDestination = useRef<{ pathname: string; discussion: boolean } | null>(null);
+    const focusDiscussion = location.hash === '#discussion';
     const latest = useRef(auth);
     latest.current = auth;
     const pending = useRef<{ cancel: () => void; ready: () => void } | null>(null);
@@ -163,6 +176,10 @@ function RouteFocus() {
         previousLocation.current = location;
     }, [key]);
     useLayoutEffect(() => {
+        // Same-page fragments keep native landmark focus. Only discussion entry owns a new intent.
+        const previous = previousFocusDestination.current;
+        previousFocusDestination.current = { pathname, discussion: focusDiscussion };
+        if (previous?.pathname === pathname && previous.discussion && !focusDiscussion) return;
         const main = document.querySelector('main');
         if (!main) return;
         let generation = latest.current.generation;
@@ -198,8 +215,9 @@ function RouteFocus() {
             const heading = currentMain?.querySelector<HTMLElement>('h1');
             if (!heading || !currentMain?.isConnected || document.visibilityState === 'hidden') return;
             cancel();
-            heading.tabIndex = -1;
-            heading.focus();
+            const target = focusDiscussion ? currentMain.querySelector<HTMLElement>('#discussion') ?? heading : heading;
+            target.tabIndex = -1;
+            target.focus();
         };
         pending.current = { cancel, ready };
         // Listeners begin after the navigation's initiating event. Any subsequent interaction,
@@ -214,7 +232,7 @@ function RouteFocus() {
             observer.observe(main, { childList: true, subtree: true });
         }
         return cancel;
-    }, [pathname]);
+    }, [pathname, focusDiscussion]);
     useLayoutEffect(() => { pending.current?.ready(); }, [auth.generation, auth.restoring]);
     return null;
 }
@@ -244,9 +262,9 @@ function LearningRoute({lesson=false}:{lesson?:boolean}) {
         },
     }),[learnerId]);
     const key=`${courseId}:${lessonId??''}:${auth.generation}:${location.key}`;
-    return lesson?<LiveLessonPage key={key} courseId={courseId!} lessonId={lessonId!} readers={readers}
+    return lesson?<LiveLessonPage key={key} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} lessonId={lessonId!} readers={readers}
         discussion={admitted => <LiveDiscussion key={key} courseId={courseId!} lessonId={admitted.id} lessonTitle={admitted.title} />}
-        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} courseId={courseId!} readers={readers}
+        reportAction={<LessonReportAction key={key} courseId={courseId!} lessonId={lessonId!} />}/>:<LiveCourseLearningPage key={key} activity={<LearnerResourceActivity courseId={courseId!} />} courseId={courseId!} readers={readers}
         renderPlacement={(skipHref,onSkip)=>{const href=`/courses/${encodeURIComponent(courseId!)}/diagnostic`;
             return isDestinationLive(href,'Learner')?<PlacementPrompt startHref={href} skipHref={skipHref} onStart={()=>void navigate(href)} onSkip={onSkip}/>:null;}}/>;
 }
@@ -343,6 +361,74 @@ function QuizRoute({ screen }: { screen: 'intro' | 'attempt' | 'history' | 'resu
     return <LiveQuizResultPage key={key} courseId={courseId} attemptId={attemptId} readGuidance={b6ReadAdaptiveGuidance}
         onResultRead={() => { if (auth.user && auth.isCurrent(auth.generation)) observeMasteryAssessmentResult(auth.generation, auth.user.id, courseId); }} />;
 }
+const UP_NEXT_GROUPS = [
+    { title: 'Deadlines', read: readMyDeadlines },
+    { title: 'Results', read: readMyAssessmentResults },
+    { title: 'Replies', read: readMyReplies },
+] as const;
+
+/** Up next resource rows reuse the notification destination policy for their links. */
+function resourceDestination(row: ResourceActivityRow): NotificationDestination {
+    if (row.kind === 'QUIZ_RESULT') return { kind: 'QUIZ_RESULT', courseId: row.courseId, resourceId: row.resourceId, quizId: row.quizId! };
+    return { kind: row.kind === 'REPLY' ? 'DISCUSSION' : 'ASSIGNMENT', courseId: row.courseId, resourceId: row.resourceId };
+}
+
+/** CT16-UP-NEXT-RESOURCES: feature-owned resource reads composed by the route; no notification state. */
+function LearnerResourceActivity({ courseId }: { courseId?: string }) {
+    const { generation, isCurrent: isSession } = useAuth(), location = useLocation(), navigate = useNavigate();
+    const isCurrent = useCallback(() => isSession(generation), [isSession, generation]);
+    const groups = useMemo(() => UP_NEXT_GROUPS.map(group => ({ title: group.title,
+        read: (page: number, options: PagedReadOptions) => group.read(courseId, page, options) })), [courseId]);
+    const entry = useCallback((row: ResourceActivityRow): GuidanceEntryData | null => {
+        const href = notificationHref(resourceDestination(row), 'Learner');
+        if (!href) return null;
+        const result = row.kind === 'QUIZ_RESULT' || row.kind === 'ASSIGNMENT_RESULT';
+        return { id: `${row.kind}|${row.id}`, tone: row.kind === 'DEADLINE' ? 'butter' : result ? 'mint' : 'sky',
+            icon: row.kind === 'DEADLINE' ? 'clock' : result ? 'check-circle' : 'message',
+            type: row.kind === 'DEADLINE' ? 'Deadline' : result ? 'Result available' : 'Discussion reply', meta: row.courseTitle,
+            body: <Box><Typography sx={{ fontWeight: 600 }}>{row.title}</Typography>
+                {row.scorePercentage !== null && <Typography>Score: {row.scorePercentage}%</Typography>}
+                {row.body && <Typography sx={{ whiteSpace: 'pre-wrap', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{row.body}</Typography>}
+                <Typography component="time" dateTime={row.occurredAt} variant="caption" sx={{ display: 'block', mt: 1 }}>{row.kind === 'DEADLINE' ? 'Due ' : ''}{new Date(row.occurredAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Typography></Box>,
+            action: { label: row.kind === 'DEADLINE' ? 'Open assignment' : result ? 'View result' : 'Open discussion', href, onClick: () => { void navigate(href); } } };
+    }, [navigate]);
+    return <Box data-resource-up-next>{groups.map(group => <PagedGuidanceGroup key={group.title} title={group.title} identity={`${generation}|${location.key}|${courseId ?? ''}`}
+        read={group.read} entry={entry} isCurrent={isCurrent} />)}</Box>;
+}
+
+const ATTENTION_GROUPS: {
+    title: string; label: string; read: typeof readTeachingGrading; href: (row: TeachingAttentionRow) => string;
+    view: (row: TeachingAttentionRow) => Pick<GuidanceEntryData, 'tone' | 'icon' | 'type' | 'body'> | null;
+}[] = [
+    { title: 'Ungraded submissions', label: 'Open grading', read: readTeachingGrading,
+        href: row => `${ROUTE_PATHS.TEACH_GRADING}?${new URLSearchParams({ courseId: row.courseId })}`,
+        view: row => ({ tone: 'butter', icon: 'assignment', type: 'Ungraded submissions', body: <Typography>{row.count} waiting</Typography> }) },
+    { title: 'Unanswered questions', label: 'Open questions', read: readTeachingQuestions,
+        href: row => generatePath(ROUTE_PATHS.TEACH_QA, { courseId: row.courseId }),
+        view: row => ({ tone: 'sky', icon: 'message', type: 'Unanswered questions', body: <Typography>{row.count} awaiting your reply</Typography> }) },
+    { title: 'Adaptive readiness', label: 'Review readiness', read: readTeachingReadiness,
+        href: row => generatePath(ROUTE_PATHS.TEACH_COURSE_SKILLS, { courseId: row.courseId }),
+        view: row => row.problems?.length ? { tone: 'lilac', icon: 'route', type: 'Adaptive mode not ready',
+            body: <Box>{row.problems.map(problem => <Typography key={problem}>{problem}</Typography>)}</Box> } : null },
+];
+
+/** CT16-TEACHING-ATTENTION: owned-Course projections plus historical task updates. */
+function TeachingAttention() {
+    const { generation, isCurrent: isSession } = useAuth(), navigate = useNavigate();
+    const isCurrent = useCallback(() => isSession(generation), [isSession, generation]);
+    const entries = useMemo(() => ATTENTION_GROUPS.map(group => (row: TeachingAttentionRow): GuidanceEntryData | null => {
+        const view = group.view(row);
+        if (!view) return null;
+        const href = group.href(row);
+        return { id: row.courseId, meta: row.courseTitle, ...view, action: { label: group.label, href, onClick: () => { void navigate(href); } } };
+    }), [navigate]);
+    return <Box component="section" aria-label="Needs attention"><Typography variant="h2">Needs attention</Typography>
+        {ATTENTION_GROUPS.map((group, index) => <PagedGuidanceGroup key={group.title} title={group.title} identity={String(generation)} read={group.read}
+            entry={entries[index]} isCurrent={isCurrent} emptyText="No items need attention on this page." />)}
+        <NotificationActivity title="Task updates" />
+    </Box>;
+}
+
 /** CT16 F1: only the route composes Mastery's learner read into Learning. */
 export function LearnerHomeRoute() {
     const recommendations = useMyRecommendations(), navigate = useNavigate();
@@ -356,7 +442,7 @@ export function LearnerHomeRoute() {
                 <Box component="time" dateTime={rec.recommendedAt} sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{new Date(rec.recommendedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</Box></Box>,
             action: { label: 'Open lesson', href, onClick: () => navigate(href) } }];
     });
-    return <LearnerHome guidance={guidance} guidanceState={{ loading: recommendations.loading,
+    return <LearnerHome activity={<LearnerResourceActivity />} guidance={guidance} guidanceState={{ loading: recommendations.loading,
         error: recommendations.error ? 'Recommendations could not be loaded. Please try again.' : null, onRetry: recommendations.retry }}
         guidancePaging={recommendations.paging} />;
 }
@@ -388,7 +474,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
         profile: <ProfilePage />,
         'admin-courses': <ProductionAdminCoursesPage key={auth.generation} />,
         notifications: <LiveNotificationsPage key={auth.generation} />,
-        teaching: <TeachingHomePage key={auth.generation} />,
+        teaching: <TeachingHomePage key={auth.generation} attention={<TeachingAttention />} />,
         grading: <ProductionSubmissionListPage key={auth.generation} />,
         'grade-submission': <ProductionGradeSubmissionPage key={auth.generation} />,
         'insight-entry': <LiveLearnerInsightsPage key={auth.generation} />,

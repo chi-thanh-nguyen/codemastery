@@ -3,9 +3,12 @@ package com.codemastery.modules.assessment.application.service;
 import com.codemastery.common.api.PageResponse;
 import com.codemastery.common.exception.BusinessRuleException;
 import com.codemastery.common.exception.ResourceNotFoundException;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent;
+import com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind;
 import com.codemastery.modules.assessment.domain.model.Assignment;
 import com.codemastery.modules.assessment.domain.model.Submission;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository;
+import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.AttentionCount;
 import com.codemastery.modules.assessment.domain.repository.AssignmentRepository.SubmissionCounts;
 import com.codemastery.modules.auth.application.service.UserAccountService;
 import com.codemastery.modules.course.application.service.CourseAccessService;
@@ -21,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -93,6 +98,7 @@ public class AssignmentService {
     private final CourseAccessService courseAccess;
     private final UserAccountService identities;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public AssignmentService(AssignmentRepository assignments, CourseAccessService courseAccess) {
         this(assignments, courseAccess, null, Clock.systemUTC());
@@ -101,18 +107,39 @@ public class AssignmentService {
     @Autowired
     public AssignmentService(AssignmentRepository assignments,
                              CourseAccessService courseAccess,
-                             UserAccountService identities) {
-        this(assignments, courseAccess, identities, Clock.systemUTC());
+                             UserAccountService identities,
+                             ApplicationEventPublisher events) {
+        this(assignments, courseAccess, identities, Clock.systemUTC(), events);
     }
 
     public AssignmentService(AssignmentRepository assignments,
                              CourseAccessService courseAccess,
                              UserAccountService identities,
                              Clock clock) {
+        this(assignments, courseAccess, identities, clock, event -> { });
+    }
+
+    private AssignmentService(AssignmentRepository assignments,
+                              CourseAccessService courseAccess,
+                              UserAccountService identities,
+                              Clock clock,
+                              ApplicationEventPublisher events) {
         this.assignments = Objects.requireNonNull(assignments, "assignments");
         this.courseAccess = Objects.requireNonNull(courseAccess, "courseAccess");
         this.identities = identities;
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.events = Objects.requireNonNull(events, "events");
+    }
+
+    /** CT16-TEACHING-ATTENTION: owned Courses with ungraded Submissions, by title then UUID. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<AttentionCount> teachingAttention(int page, int size) {
+        PageResponse.validateRequest(page, size);
+        var actor = identities.requireCurrentIdentity();
+        if (actor.role() != UserAccountService.IdentityRole.INSTRUCTOR) {
+            throw new BusinessRuleException(HttpStatus.FORBIDDEN, "Instructor role required");
+        }
+        return PageResponse.from(assignments.teachingAttention(actor.userId(), PageRequest.of(page, size)));
     }
 
     public record ReminderCursor(Instant deadlineAt, UUID assignmentId) {
@@ -245,6 +272,9 @@ public class AssignmentService {
         Assignment updated = current;
         if (!publicationStatus.equals(current.publication_status())) {
             assignments.updatePublicationStatus(current.id(), courseId, publicationStatus);
+            if (PUBLISHED.equals(publicationStatus)) {
+                events.publishEvent(AssessmentActivityEvent.of(Kind.ASSIGNMENT_PUBLISHED, courseId, assignmentId));
+            }
             updated = new Assignment(
                     current.id(),
                     courseId,

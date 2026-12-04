@@ -9,7 +9,7 @@ import type { BinaryDownload } from '../../../shared/api/httpClient';
 import { MarkdownRenderer } from '../../../shared/components/MarkdownRenderer';
 /** Isolated preview blocks; production uses LiveLessonContent with decoded CT21 data. */
 export function LessonContent({ blocks }: { blocks: LessonBlock[] }) {
-    return <Box sx={{ maxWidth: '70ch', '& p': { m: 0, mb: 2.5 } }}>
+    return <Box sx={{ '& p, & ul': { maxWidth: '70ch' }, '& p': { m: 0, mb: 2.5 } }}>
         {blocks.map((block, index) => {
             if (block.kind === 'heading') return <Typography key={index} component="h2" variant="h3" sx={{ mt: 5, mb: 2 }}>{block.text}</Typography>;
             if (block.kind === 'list') return <Box key={index} component="ul" sx={{ pl: 3, mb: 2.5, '& li': { mb: 1 } }}>{block.items.map((item) => <Typography key={item} component="li" variant="reading">{item}</Typography>)}</Box>;
@@ -70,7 +70,7 @@ export function ExternalVideo({title,url}:{title:string;url:string}) {
 /** CT21 materials stay in response order; text is content, files use authenticated binary transport. */
 export function LiveLessonContent({markdown,materials,download,isCurrent}:{isCurrent:()=>boolean;markdown:string|null;materials:RelationalMaterial[];download:(id:string,signal:AbortSignal)=>Promise<BinaryDownload>}) {
     // minmax(0, 1fr): a long code line scrolls inside its CodeBlock instead of widening the reading column.
-    return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0, 1fr)',gap:3,maxWidth:'70ch'}}>
+    return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0, 1fr)',gap:3,minWidth:0}}>
         {markdown ? <MarkdownRenderer markdown={markdown} /> : materials.length===0 && <Typography sx={{color:'text.secondary'}}>No content has been added to this lesson yet.</Typography>}
         {materials.map(m=><Box component="section" key={m.id} aria-label={m.title}>
             <Typography component="h2" variant="h4" sx={{mb:1.5}}>{m.title}</Typography>

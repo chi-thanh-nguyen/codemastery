@@ -8318,6 +8318,489 @@
         "x-implementation-status": "IMPLEMENTED_IN_PR_333",
         "x-approval-reference": "https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/decisions/012-batch-07-contract-approvals.md#133-ct13rest"
       }
+    },
+    "/api/me/notifications/activity": {
+      "get": {
+        "operationId": "b7ListMyNotificationActivity",
+        "tags": [
+          "Batch 7 contracts"
+        ],
+        "description": "CT11-ACTIVITY-2026-12-03-r1. The current account's own unread, typed CONTENT/DEADLINE/RESULT/REPLY/GRADING notifications; legacy (untyped) and RECOMMENDATION rows are excluded before paging. Newest createdAt, then id, descending. One read-only REPEATABLE READ snapshot for rows and count. Historical notices, not current deadlines or pending-task counts. Reading grants no target access, acknowledges nothing and performs no domain write. Unknown or duplicate query keys are invalid.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/B7NotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/grading": {
+      "get": {
+        "operationId": "readTeachingGrading",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. Count ungraded submissions, including hidden owned assignments. Only positive-count Courses are paged.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingAttentionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/assessment.md#teaching-attention-and-publicationtask-events--ct23-attention-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/questions": {
+      "get": {
+        "operationId": "readTeachingQuestions",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. Count visible root questions by another author without a visible reply from the owning Instructor. Hidden posts excluded; all owned Course publication states included. Only positive-count Courses are paged.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingAttentionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/interaction-and-administration.md#typed-activity-and-complete-assessment-producers--ct11-activity-2026-12-03-r1"
+      }
+    },
+    "/api/me/teaching/readiness": {
+      "get": {
+        "operationId": "readTeachingReadiness",
+        "tags": [
+          "Teaching attention"
+        ],
+        "description": "CT16-TEACHING-ATTENTION-2026-12-03-r1. Instructor only; current account owns every returned Course. Read-only snapshot, title COLLATE C then Course UUID order. At most five owned Courses per page, including ready Courses (empty problems). Reuses existing enablement prerequisites and configured minimumQuestionsPerSkill; absent policy yields configure-policy problem. Does not enable, modify settings, evaluate mastery or start attempts.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed JSON outcome.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachingReadinessPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/adaptive-learning.md#read-only-teaching-readiness--ct06-readiness-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/deadlines": {
+      "get": {
+        "operationId": "readMyResourceDeadlines",
+        "tags": [
+          "Assessment"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ deadlines projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/results": {
+      "get": {
+        "operationId": "readMyResourceResults",
+        "tags": [
+          "Assessment"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ results projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
+    },
+    "/api/me/up-next/replies": {
+      "get": {
+        "operationId": "readMyResourceReplies",
+        "tags": [
+          "Interaction"
+        ],
+        "description": "CT16-UP-NEXT-RESOURCES-2026-12-03-r1. Learner-only owner/visibility-filtered read-only REPEATABLE READ replies projection. No notification table/read/category filter, backfill, write or inferred message parsing. Optional Course filter applies before pagination/count; source contract defines current-resource admission and stable order. Unknown query keys, duplicate values and malformed UUIDs/numbers are invalid; foreign/missing course filters return an empty own population.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "in": "query",
+            "name": "courseId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped existing-resource page in one read-only snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/AuthenticationNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerResourceActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/B7Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProtectedUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtectedForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/B7Failure"
+          }
+        },
+        "x-implementation-status": "IMPLEMENTED",
+        "x-approval-reference": "../decisions/frontend.md#existing-resource-up-next--ct16-up-next-resources-2026-12-03-r1"
+      }
     }
   },
   "components": {
@@ -9073,6 +9556,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "nextLessonTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of nextLessonId in this same published canonical progress snapshot; null exactly when nextLessonId is null."
           }
         },
         "required": [
@@ -9083,7 +9573,8 @@
           "totalLessons",
           "progressPercentage",
           "isComplete",
-          "nextLessonId"
+          "nextLessonId",
+          "nextLessonTitle"
         ]
       },
       "CourseProgress": {
@@ -11782,6 +12273,21 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/B7NotificationDestination"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CONTENT",
+              "DEADLINE",
+              "RESULT",
+              "REPLY",
+              "RECOMMENDATION",
+              "GRADING"
+            ],
+            "description": "Optional producer-owned classification; omitted for legacy rows. Never inferred from message text."
           }
         },
         "required": [
@@ -11789,6 +12295,252 @@
           "message",
           "read",
           "createdAt"
+        ],
+        "dependentRequired": {
+          "type": [
+            "destination"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "CONTENT"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "COURSE",
+                        "LESSON",
+                        "ASSIGNMENT",
+                        "QUIZ"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "DEADLINE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "ASSIGNMENT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "RESULT"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "ASSIGNMENT",
+                        "QUIZ_RESULT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "REPLY"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "DISCUSSION"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "RECOMMENDATION"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "COURSE",
+                        "LESSON"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "GRADING"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "destination": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "GRADING"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "B7NotificationDestination": {
+        "description": "CT11-DESTINATIONS-2026-12-03-r1. Trusted resource identity; not a URL or access grant. Omitted on legacy notifications. CT11-ACTIVITY-2026-12-03-r1 adds QUIZ (resourceId=Quiz) and GRADING (resourceId=Assignment); no Quiz id field on either.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "COURSE"
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "LESSON",
+                  "ASSIGNMENT",
+                  "DISCUSSION",
+                  "QUIZ",
+                  "GRADING"
+                ]
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "QUIZ_RESULT"
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "resourceId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "quizId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "courseId",
+              "resourceId",
+              "quizId"
+            ]
+          }
         ]
       },
       "B7NotificationPage": {
@@ -12920,6 +13672,230 @@
           "averageQuizScore",
           "masteryDistribution"
         ]
+      },
+      "TeachingAttentionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "courseId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "courseTitle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "courseId",
+                "courseTitle",
+                "count"
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "TeachingReadinessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "courseId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "courseTitle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "courseId",
+                "courseTitle",
+                "problems"
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "LearnerResourceActivity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "courseId",
+          "resourceId",
+          "courseTitle",
+          "quizId",
+          "kind",
+          "title",
+          "occurredAt",
+          "scorePercentage",
+          "body"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quizId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DEADLINE",
+              "QUIZ_RESULT",
+              "ASSIGNMENT_RESULT",
+              "REPLY"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scorePercentage": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "CT16-UP-NEXT-RESOURCES r1. Resource identity and current visible business data; independent of all notification metadata/read flags. Quiz id only for QUIZ_RESULT, score only for results, body only for replies/Assignment feedback."
+      },
+      "LearnerResourceActivityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "content",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearnerResourceActivity"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
       }
     },
     "responses": {

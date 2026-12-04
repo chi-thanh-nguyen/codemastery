@@ -47,7 +47,7 @@ const SkillNode = memo(function SkillNode({ data }: NodeProps<Node<SkillNodeData
     return <>
         <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0, left: 0 }} />
         <ButtonBase onClick={() => onSelect(skill.id)} aria-pressed={selected} aria-label={name} className="nodrag"
-            sx={{ position: 'relative', width: NODE_WIDTH, height: NODE_HEIGHT, borderRadius: `${radius.lg}px`, bgcolor: roles.bg.raised, justifyContent: 'flex-start', gap: 1.5, px: 1.5, textAlign: 'left',
+            sx={{ pointerEvents: 'auto', position: 'relative', width: NODE_WIDTH, height: NODE_HEIGHT, borderRadius: `${radius.lg}px`, bgcolor: roles.bg.raised, justifyContent: 'flex-start', gap: 1.5, px: 1.5, textAlign: 'left',
                 boxShadow: [rings, selected ? shadow.raised : !updated ? `inset 0 0 0 1px ${roles.line.hairline}` : ''].filter(Boolean).join(', '),
                 transition: 'box-shadow 200ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' }, '&:hover': { boxShadow: [rings, selected ? shadow.raised : shadow.hover].filter(Boolean).join(', ') },
                 '&.Mui-focusVisible': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: updated && selected ? 5 : 3 } }}>

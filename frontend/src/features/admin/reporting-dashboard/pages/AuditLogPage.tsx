@@ -79,7 +79,7 @@ function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
         <PageHeader title="Audit log" subtitle="Who did what, to which record, and when. Times and calendar dates use UTC."
             actions={<Button variant="outlined" onClick={audit.refresh}>Refresh</Button>} />
         <Box component="form" aria-label="Audit filters" onSubmit={event => { event.preventDefault(); submit(); }}>
-            <TableToolbar count={data ? `${data.totalElements} entries` : undefined}>
+            <TableToolbar count={data ? `${data.totalElements} ${data.totalElements === 1 ? 'entry' : 'entries'}` : undefined}>
                 <TextField select label="Action" slotProps={{ select: { displayEmpty: true } }} value={draft.action} onChange={event => update('action', event.target.value)} sx={{ minWidth: 220 }}><MenuItem value="">All actions</MenuItem>{Object.entries(auditActions).map(([code, label]) => <MenuItem key={code} value={code}>{label}</MenuItem>)}</TextField>
                 <TextField select label="Target type" slotProps={{ select: { displayEmpty: true } }} value={draft.targetType} onChange={event => update('targetType', event.target.value)} sx={{ minWidth: 180 }}><MenuItem value="">All target types</MenuItem>{Object.entries(auditTargets).map(([code, label]) => <MenuItem key={code} value={code}>{label}</MenuItem>)}</TextField>
                 <TextField label="Target UUID" error={!!validation && !isUuid(draft.targetReference) && !!draft.targetReference} slotProps={{ htmlInput: { 'aria-describedby': validation ? filterErrorId : undefined } }} value={draft.targetReference} onChange={event => update('targetReference', event.target.value)} sx={{ flex: '1 1 280px', minWidth: 0 }} />
@@ -101,12 +101,12 @@ function LiveAuditScreen({ audit }: { audit: ReturnType<typeof useAuditLog> }) {
             {actors && <Box>
                 {actors.content.length === 0 ? <Typography>No users match this search.</Typography> : <Box component="ul" aria-label="Actor search results" sx={{ listStyle: 'none', p: 0, display: 'grid', gap: .5 }}>{actors.content.map(user => <Box component="li" key={user.userId}><Button sx={{ textAlign: 'left', overflowWrap: 'anywhere', whiteSpace: 'normal', maxWidth: '100%' }} aria-pressed={draft.actorId === user.userId} onClick={() => { setPickedActor(user); update('actorId', user.userId); }}>{user.displayName} · {user.email} · {user.userId}</Button></Box>)}</Box>}
             </Box>}
-            <ReportingPagination data={actors} page={audit.actorCriteria?.page ?? 0} onPage={page => audit.searchActors(audit.actorCriteria?.query ?? '', page)} noun="users" />
+            <ReportingPagination data={actors} page={audit.actorCriteria?.page ?? 0} onPage={page => audit.searchActors(audit.actorCriteria?.query ?? '', page)} noun="users" nounOne="user" />
         </Box>
         <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>Filters combine with AND. Apply filters to update the log; page changes and retries keep the applied filters. To includes the entire selected UTC day.</Typography>
         {validation && <Alert ref={filterError} id={filterErrorId} tabIndex={-1} severity="error" sx={{ mb: 2 }}>{validation}</Alert>}
         <Box ref={auditRegion} tabIndex={-1} component="section" aria-label="Audit results"><AuditLogTable rows={rows} page={audit.criteria.page} pageSize={data?.size ?? 20} total={data?.totalElements ?? 0} onPage={audit.loadPage}
-            footer={<ReportingPagination data={data} page={audit.criteria.page} onPage={audit.loadPage} noun="entries" />}
+            footer={<ReportingPagination data={data} page={audit.criteria.page} onPage={audit.loadPage} noun="entries" nounOne="entry" />}
             pending={audit.error ? <ErrorView title="Couldn't load audit log" message={audit.error.message} onRetry={() => { auditRegion.current?.focus(); audit.refresh(); }} /> : audit.loading ? <LoadingView message="Loading audit log…" /> : undefined} /></Box>
     </Page>;
 }

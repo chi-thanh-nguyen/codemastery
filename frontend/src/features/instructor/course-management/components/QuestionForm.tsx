@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Alert, Box, Button, Checkbox, Drawer, FormControlLabel, IconButton, ListItemText, MenuItem, Radio, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { useNavigationGuard } from '../../../../layouts/DashboardLayout';
+import { isPlainClick } from '../../../../shared/components/SidebarNav';
 import { SegmentedControl } from '../../../../shared/components/ViewRail';
 import { PresentationIcon } from '../../../../shared/components/PresentationIcon';
 import { ConfirmDialog } from '../../../../shared/components/ConfirmDialog';
@@ -104,12 +106,14 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
     skills: SkillSource;
     disabled?: boolean;
     skillsHref?: string;
-    onGoToSkills?: () => void;
+    onGoToSkills?: (event: MouseEvent<HTMLElement>) => void;
 }) {
     const optionsErrorId = useId(), correctErrorId = useId();
     const correctInput = { 'aria-invalid': !!errors.correct || undefined, 'aria-describedby': errors.correct ? correctErrorId : undefined };
     const set = (patch: Partial<QuestionFormDraft>) => onChange({ ...draft, ...patch });
     const mark = (key: string, value: boolean) => set({ options: draft.options.map((item) => draft.kind === 'multiple_choice' ? (item.key === key ? { ...item, correct: value } : item) : { ...item, correct: item.key === key }) });
+    const skillAlert = { gridColumn: '1 / -1', flexWrap: 'wrap', '& .MuiAlert-message': { minWidth: 0, flex: '1 1 180px' },
+        '& .MuiAlert-action': { alignSelf: 'center', ml: 'auto', pl: 0 } } as const;
     const sorted = sortSkills(skills.skills);
     const known = sorted.some((skill) => skill.id.toLowerCase() === draft.skillId.toLowerCase());
     // minmax(0, 1fr): the segmented control scrolls inside the sheet instead of widening it at 360 px.
@@ -137,8 +141,8 @@ export function QuestionFields({ draft, onChange, errors, skills, disabled = fal
             {draft.kind !== 'true_false' && <Button variant="text" sx={{ mt: 1 }} disabled={disabled} onClick={() => set({ options: [...draft.options, option()] })} startIcon={<PresentationIcon name="plus" />}>Add option</Button>}
         </Box>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, alignItems: 'start' }}>
-            {skills.status === 'error' ? <Alert severity="error" action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>
-                : skills.status === 'ready' && sorted.length === 0 ? <Alert severity="info"
+            {skills.status === 'error' ? <Alert severity="error" sx={skillAlert} action={<Button size="small" variant="text" onClick={skills.reload}>Try again</Button>}>Skills couldn&apos;t be loaded.</Alert>
+                : skills.status === 'ready' && sorted.length === 0 ? <Alert severity="info" sx={skillAlert}
                     action={skillsHref ? <Button component={Link} to={skillsHref} onClick={onGoToSkills} size="small" variant="text">Go to Skills</Button> : undefined}>
                     This course has no skills yet. Add a skill in the Skills tab first.
                 </Alert>
@@ -203,6 +207,7 @@ export interface QuestionEditorSheetProps {
 /** Production question form: mount it with a key per opened question so each opening starts from a fresh read. */
 export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, skillsHref, onClose, onDone }: QuestionEditorSheetProps) {
     const editor = useQuestionEditor(courseId);
+    const navigate = useNavigate(), pendingNavigation = useRef<(() => void) | null>(null);
     const questionId = question?.id ?? null;
     const [snapshot, setSnapshot] = useState<B3Question | null>(null);
     const [reading, setReading] = useState(questionId !== null);
@@ -332,7 +337,22 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
         }
     }
     const discard = () => { setAlert(null); setErrors({}); if (snapshot) { setDraft(draftFromQuestion(snapshot)); setDirty(false); } void reread('discard'); };
-    const requestClose = () => { if (editor.busy) return; if (dirty && !noAccess) setConfirm('discard'); else onClose(); };
+    const requestLeave = (proceed: () => void) => {
+        if (editor.busy) return;
+        if (dirty && !noAccess) { pendingNavigation.current = proceed; setConfirm('discard'); }
+        else proceed();
+    };
+    const requestClose = () => requestLeave(onClose);
+    useNavigationGuard((proceed) => {
+        if (noAccess || !dirty && !editor.busy) return false;
+        requestLeave(proceed); return true;
+    });
+    useEffect(() => {
+        if (noAccess || !dirty && !editor.busy) return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [dirty, editor.busy, noAccess]);
 
     const editing = questionId !== null && !gone && !noAccess;
     const actions = (...buttons: ReactNode[]) => <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>{buttons}</Box>;
@@ -345,7 +365,7 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
                 {alert.message} This question can&apos;t be changed, for example because learners have answered it. Your edits are still here.</Alert>;
             case 'conflict-delete': return <Alert severity="warning">This question can&apos;t be deleted, for example because it is in a quiz or has been answered. {alert.message}</Alert>;
             case 'not-found': return <Alert severity="warning" action={actions(
-                <Button key="back" size="small" variant="text" onClick={onClose} disabled={editor.busy}>Back to the question bank</Button>,
+                <Button key="back" size="small" variant="text" onClick={requestClose} disabled={editor.busy}>Back to the question bank</Button>,
                 dirty && <Button key="new" size="small" variant="text" onClick={() => void save(true)} disabled={!canSave}>Save as a new question</Button>)}>This question is no longer available.</Alert>;
             case 'no-access': return <Alert severity="error" action={<Button size="small" variant="text" onClick={onClose}>Close</Button>}>
                 You don&apos;t have access to this course. Only the course&apos;s instructor can manage its assessments.</Alert>;
@@ -370,10 +390,17 @@ export function QuestionEditorSheet({ courseId, question, skills, ensureSkills, 
             {alertView}
             {Object.keys(errors).length > 0 && <Alert ref={summaryRef} tabIndex={-1} severity="error">Fix the highlighted fields, then save again.</Alert>}
             <QuestionFields draft={draft} onChange={change} errors={errors} skills={skills} disabled={editor.busy || reading || noAccess}
-                skillsHref={skillsHref} onGoToSkills={() => { setDirty(false); onClose(); }} />
+                skillsHref={skillsHref} onGoToSkills={(event) => {
+                    if (!isPlainClick(event)) return;
+                    event.preventDefault();
+                    requestLeave(() => { onClose(); navigate(skillsHref!); });
+                }} />
         </Box>
         <ConfirmDialog open={confirm === 'discard'} isDestructive title="Discard your changes?" message="Your changes will be lost." cancelLabel="Keep editing" confirmLabel="Discard"
-            onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); onClose(); }} />
+            onCancel={() => { pendingNavigation.current = null; setConfirm(null); }} onConfirm={() => {
+                const proceed = pendingNavigation.current ?? onClose;
+                pendingNavigation.current = null; setConfirm(null); proceed();
+            }} />
         <ConfirmDialog open={confirm === 'delete'} isDestructive title="Delete this question?" message="This can't be undone." confirmLabel="Delete question"
             onCancel={() => setConfirm(null)} onConfirm={() => void remove()} />
     </QuestionSheet>;

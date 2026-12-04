@@ -7,13 +7,15 @@ import { PageHeader } from '../../../shared/components/PageHeader';
 import { SegmentedControl } from '../../../shared/components/ViewRail';
 import { EmptyView, ErrorView, LoadingView } from '../../../shared/components/StatusViews';
 import { PaginationBar } from '../../../shared/components/DataTable';
-import { NotificationItem } from '../components/NotificationItem';
+import { NotificationItem, notificationHref } from '../components/NotificationItem';
+import { useAuth } from '../../auth/hooks/useAuth';
+import type { UserRole } from '../../auth/types/authTypes';
 import type { NotificationRow } from '../components/NotificationItem';
 import type { NotificationsState } from '../hooks/useNotifications';
 import { focusRing, radius, roles } from '../../../app/theme/theme';
 import type { NotificationView } from '../types/interactionTypes';
 
-function NotificationList({ notifications, onMarkRead, pending }: { notifications: NotificationRow[]; onMarkRead?: (id: string) => void; pending?: boolean }) {
+function NotificationList({ notifications, onMarkRead, pending, role }: { role?: UserRole; notifications: NotificationRow[]; onMarkRead?: (id: string) => void; pending?: boolean }) {
     const groups = [...new Set(notifications.map((item) => item.dayGroup))];
     return <Box sx={{ bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden' }}>
         {groups.map((group, index) => <Box component="section" key={group} aria-label={group}>
@@ -21,7 +23,7 @@ function NotificationList({ notifications, onMarkRead, pending }: { notification
             <Box component="ul" aria-label={`${group} notifications`} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {notifications.filter((item) => item.dayGroup === group).map((item) => <Box component="li" key={item.id}
                     sx={{ borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 } }}>
-                    <NotificationItem notification={item} onMarkRead={onMarkRead} pending={pending} />
+                    <NotificationItem href={notificationHref(item.destination, role)} notification={item} onMarkRead={onMarkRead} pending={pending} />
                 </Box>)}
             </Box>
         </Box>)}
@@ -70,6 +72,7 @@ export function notificationDay(createdAt: string, now = new Date()) {
 
 /** Receives the single Workspace-owned FE28 state through the existing router outlet. */
 export function LiveNotificationsPage() {
+    const auth = useAuth();
     const state = useOutletContext<NotificationsState>();
     const results = useRef<HTMLDivElement>(null);
     // A keyboard action can disappear or become disabled on the very next render.
@@ -94,7 +97,7 @@ export function LiveNotificationsPage() {
             aria-busy={state.loading || !!state.pending} onClickCapture={focusResults} sx={{ '&:focus-visible': focusRing }}>
             <Box id="notification-results" aria-busy={state.loading || !!state.pending}>{state.loading ? <LoadingView message="Loading notifications…" /> : state.error
                 ? <ErrorView title="Couldn't load notifications" message={state.error} onRetry={state.reload} />
-                : rows.length ? <NotificationList notifications={rows} onMarkRead={(id) => { void state.markRead(id); }} pending={!!state.pending} /> : empty}</Box>
+                : rows.length ? <NotificationList role={auth.user?.role} notifications={rows} onMarkRead={(id) => { void state.markRead(id); }} pending={!!state.pending} /> : empty}</Box>
             {!state.loading && !state.error && <Box sx={{ mt: 3 }}><PaginationBar page={state.page} totalPages={state.totalPages} totalItems={state.totalElements}
                 pageSize={20} itemsOnPage={rows.length} onChange={state.setPage} noun="notifications" nounOne="notification" /></Box>}
         </Box>

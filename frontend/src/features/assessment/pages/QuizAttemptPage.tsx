@@ -86,6 +86,7 @@ export function QuizAttemptPage({ quizTitle, questions, answers, currentIndex, o
                     <ButtonBase onClick={() => onNavigate(index)} aria-current={current ? 'step' : undefined} aria-label={`Question ${index + 1}, ${done ? 'answered' : 'not answered'}`}
                         sx={{
                             width: 44, height: 44, borderRadius: '50%', fontWeight: 600, fontSize: '0.9375rem', bgcolor: done ? control.primary : roles.bg.surface, color: done ? roles.control.primary.text : roles.text.primary,
+                            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: done ? control.primaryHover : roles.bg.hover } },
                             border: done ? 0 : `1.5px solid ${roles.line.strong}`, boxShadow: current ? `0 0 0 3px ${roles.bg.canvas}, 0 0 0 5px ${roles.accent.progress}` : 'none'
                         }}>{index + 1}</ButtonBase>
                 </Box>;
@@ -623,6 +624,7 @@ export function LiveQuizAttemptPage({ courseId, quizId }: { courseId: string; qu
                                             width: 44, height: 44, borderRadius: '50%', fontWeight: 600, fontSize: '0.9375rem',
                                             bgcolor: done ? control.primary : roles.bg.surface,
                                             color: done ? roles.control.primary.text : roles.text.primary,
+                                            '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: done ? control.primaryHover : roles.bg.hover } },
                                             border: diff ? `2px solid ${roles.tone.butter.strong}` : done ? 0 : `1.5px solid ${roles.line.strong}`,
                                             boxShadow: isCur ? `0 0 0 3px ${roles.bg.canvas}, 0 0 0 5px ${roles.accent.progress}` : 'none',
                                         }}

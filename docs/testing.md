@@ -88,7 +88,7 @@ A Docker Engine able to build that Dockerfile is required; no host database,
 Compose stack, fixed database port or real `.env` is required.
 
 The base uses the `test` profile and a MOCK web environment. Flyway applies the
-current V001–V009 migrations and Hibernate validates the schema. The
+current V001–V013 migrations and Hibernate validates the schema. The
 [test profile](../backend/src/test/resources/application-test.yml) disables the
 general scheduler and supplies explicit disabled reminder (`false/1000/90/2`)
 and quiz-auto-submit (`false/1000/2`) inputs, plus synthetic
@@ -212,6 +212,20 @@ proof. Keep suite-specific pools bounded and close private contexts. Flyway may
 need a second connection during initialization: SH05's attempted maximum of one
 failed before the corrected maximum of two qualified.
 
+The notification saturation probe owns a private application context and two-connection
+pool, with test-only acquisition, statement and socket bounds. Cancel pending work
+and prove bounded worker termination before deleting fixtures; an unsettled worker
+fences shared cleanup and subsequent tests. The exact delivery-count assertion runs
+without a competing reader; ordinary reads verify recovery after the callbacks settle.
+Gate the first admitted delivery before transaction acquisition while the other callback
+completes. Callback and acquisition gates wait interruptibly for controller-owned release;
+the delayed-controller case outlives the former worker deadlines without expiring them.
+Require one admission skip and no subscription failure for those event IDs;
+delivery count alone also admits an acquisition-timeout false pass. The Java caller
+allowlist uses the JDK compiler with annotation processing disabled, including Unicode
+translation and resolved invocation/member-reference identity; parse or resolution errors
+fail the oracle rather than yielding an empty caller inventory.
+
 ## Frontend validation
 
 Use Node.js satisfying `^22.12.0 || ^24.0.0` and the committed npm lockfile:
@@ -230,6 +244,8 @@ environment/listeners and cancellation state. Unmount and settle/cancel owned
 work, then restore globals even on failure. Avoid concurrent scenarios that share
 DOM/history/global state. Assertions should exercise requests, visible states,
 navigation and denied effects rather than freeze incidental implementation details.
+Guidance focus regressions distinguish owned committed removal from explicit blur and
+document departure; the completion harness includes Chromium Tab out of desktop Home.
 
 ### FE23 reporting verification
 
@@ -274,6 +290,30 @@ npm run test:browser -- --playwright <path-to-@playwright/test>
 npm run test:browser -- --layout
 ```
 
+`--exploratory` derives the production route inventory from the actual router and
+checks that controlled-response scenarios cover every route pattern. It reads literal
+route metadata with Vite’s TypeScript AST parser without executing the source;
+unsupported expressions or public JSX children require an explicit harness update.
+Whitespace and JSX comments are ignored; concrete scenario pathnames must resolve
+to their discovered route ID. Controlled API delegates validate HTTP method/path
+pairs, including membership GET/PUT/DELETE. It records
+populated-state markers, API mismatches, page errors, geometry and screenshots
+at desktop/mobile widths in Light and Dark. Creation, access-denied and Not Found
+states supplement the route set. Inspect the images separately: a captured image
+or geometry pass alone is not visual acceptance. `--case <substring>` (or comma-separated substrings) narrows a
+focused rerun; the report distinguishes routes, additional states and omissions.
+After text-size or layout changes, settle rendering before sampling header hit
+targets; document scroll width alone cannot exclude overlapping controls.
+
+`--layout` distinguishes initial tall-field entry from caret movement, including
+collapsed selections at position zero and subsequent resize.
+
+`--refinement` runs DESIGN r15 navigation, identity, Theme accessibility,
+enlarged-text header/skip-link and Course Detail action regressions against production routes with controlled REST
+responses, plus shared Q&A presentation. It supports `--engine chromium,webkit`
+and `--case <substring>`; it proves presentation and interaction, not backend
+persistence, real authorization, physical-device or screen-reader acceptance.
+
 `--layout` runs only the DESIGN.md width-policy geometry checks (Lesson reader and
 stacked aside, stacked row height, Form columns, landing section edges) on preview
 screens and controlled production routes. Production Lesson checks cover long-code
@@ -299,6 +339,27 @@ remain distinct from passes; an engine launch failure is not a passing run.
 Preserve the harness's documented WebKit `no-preference` emulation exception
 without treating it as whole-engine coverage. Geometry, DOM semantics and sampled
 contrast do not establish human screen-reader or full accessibility acceptance.
+
+`npm run test:browser -- --completion --engine chromium,webkit` checks the production
+Home, Course, Lesson and Teaching compositions with controlled owner responses in
+Light and Dark at 390 and 1440 px, with reduced motion, native targets, retained
+pager focus, explicit retry, long titles and hit-tested access to the last aside
+action. It rejects an unsupported `--case` filter. It does not establish backend,
+physical-device or screen-reader acceptance.
+
+`NotificationRepositoryIntegrationTest` covers the notification and Up next
+persistence: V009 → V013 migration preserving a legacy read row, V011's orphan-Quiz
+negative control and atomic V012 validation, closed-shape constraints, immutable
+metadata, deduplication, foreign-account concealment, unread typed-activity paging,
+grading and question counts, and the deadline, result and reply projections (no
+notices, completed membership, latest submitted results, hidden or bound Lesson
+admission, Course filters). `InteractionAdminIntegrationTest` covers the real
+after-commit producers. Strict client tests cover every destination kind, malformed
+metadata, native links and explicit read controls. The `PR340` journey in
+`adaptive-flow.spec.ts` uses real publication and submission producers on the
+managed disposable stack, marks every notice read before checking the
+existing-resource cards, and checks two owned Course populations and the Lesson,
+reply and quiz-result destinations.
 
 For the real suite, install frontend dependencies first, then from `e2e/`:
 
@@ -599,8 +660,12 @@ preserved mastery-skip labels, and non-vacuous zero-Lesson behavior. Stored memb
 status and computed progress differ; LEFT history and rejoin semantics remain
 intact. Explicit visits update pointer/time atomically; reads/prefetch do not.
 Use observed PostgreSQL waits and independent committed outcomes for publication,
-completion, leave and visit races. V008→V009 upgrade tests must verify only the
-reviewed pre-migration deferral and post-migration hardening, rejecting history/drift.
+completion, leave and visit races. V008-to-current real-backend upgrade tests
+derive the expected successful migration count from the contiguous source inventory;
+the historical V008 stage remains explicit. Verify the reviewed pre-migration
+deferral and complete post-migration matrix, rejecting history/drift. Recovery
+preflight tests cover the V009–V013 notification cutover states and refuse an old
+V009 release after V010 commits, before any image-only rollback.
 
 The Course atomic participant accepts only the permitted caller transaction,
 Course marker and ordered Enrollment/progress scope. It never relabels an already
@@ -958,7 +1023,10 @@ constructor that fails after committed setup must delete its own FK-safe rows an
 rethrow the identical RuntimeException/Error with cleanup failures suppressed and
 an isolation fence if cleanup cannot settle.
 
-IN15's four actual handlers are AFTER_COMMIT/REQUIRES_NEW with fallback disabled.
+IN15's notification handlers use AFTER_COMMIT with fallback disabled and non-waiting
+pool admission before programmatic REQUIRES_NEW (ADR012 §8). Verify saturation with
+independent producers held at completion, plus an unsaturated control, durable
+producer rows, bounded notification loss, ordinary-read recovery and released connections.
 Rollback/outside-transaction publication does not notify; an Interaction failure
 cannot undo the committed producer. Adaptive remains synchronous in the producer's
 physical transaction. CT26 retains captured recipients but rereads publication;

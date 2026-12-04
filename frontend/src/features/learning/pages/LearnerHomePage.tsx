@@ -14,7 +14,7 @@ import { useAuth } from '../../auth/hooks/useAuth';
 import { getMyEnrolledCourses, getMyResume, getPublishedLearningCourse, listMyCourseProgress } from '../api/learningApi';
 import type { MembershipOptions } from '../api/learningApi';
 import type { CourseProgressView } from '../types/learningTypes';
-import { radius, roles } from '../../../app/theme/theme';
+import { interactionTransition, radius, roles } from '../../../app/theme/theme';
 
 export interface ContinueLessonView {
     courseTitle?: string; chapterTitle?: string; lessonTitle: string; position?: number;
@@ -24,7 +24,7 @@ export interface ContinueLessonView {
 export interface HomeCourseView {
     id: string; title: string; description?: string;
     progress?: CourseProgressView;
-    /** Preview can show a lesson title; the production summary supplies only its ID. */
+    /** Authoritative title from the same progress snapshot as nextLessonId. */
     nextLessonTitle?: string;
     nextLessonHref?: string;
     isComplete?: boolean;
@@ -35,6 +35,7 @@ export interface LearnerHomePageProps {
     learnerName: string; subtitle?: string; continueLesson?: ContinueLessonView; showContinue?: boolean;
     courses: HomeCourseView[];
     guidance?: GuidanceEntryData[];
+    activity?: import('react').ReactNode;
     onBrowse: () => void;
     moreCourses?: { label: string; href: string; onOpen: () => void };
     coursesState?: ElementState; progressState?: ElementState; continueState?: ElementState; guidanceState?: ElementState;
@@ -56,12 +57,12 @@ function VisitedTime({ instant }: { instant: string }) {
 
 /** S6 presentation shared with preview. Production only supplies the approved three owner reads. */
 export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you left off, or follow your next recommendation.', continueLesson, showContinue = !!continueLesson,
-    courses, guidance, onBrowse, moreCourses, coursesState, progressState, continueState, guidanceState, guidancePaging }: LearnerHomePageProps) {
+    courses, guidance, onBrowse, moreCourses, coursesState, progressState, continueState, guidanceState, guidancePaging, activity }: LearnerHomePageProps) {
     const stacked = !useMediaQuery(useTheme().breakpoints.up('lg'));
-    const upNext = guidance !== undefined || guidanceState ? <Box component="section" aria-label="Up next">
+    const upNext = guidance !== undefined || guidanceState || activity ? <Box component="section" aria-label="Up next">
         {guidanceState?.loading ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><LoadingView message="Loading recommendations…" count={1} /></>
             : guidanceState?.error ? <><Typography variant="h2" sx={{ mb: 3 }}>Up next</Typography><ErrorView headingLevel="h3" title="Couldn't load recommendations" message={guidanceState.error} onRetry={guidanceState.onRetry} /></>
-                : <GuidanceStack title="Up next" entries={guidance ?? []} emptyOnly emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'Nothing needs your attention right now.'} />}
+                : <GuidanceStack title="Up next" entries={guidance ?? []} emptyText={guidancePaging && guidancePaging.pages > 1 ? 'No recommendations on this page.' : 'No current recommendations.'} />}
         {guidancePaging && <Box component="nav" aria-label="Recommendation pages" sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', '& [aria-disabled="true"]': { color: 'text.disabled' } }}>
             {/* Keep endpoint controls focusable so loading and changed bounds never discard keyboard focus. */}
             <Button aria-disabled={!guidancePaging.previous} onClick={guidancePaging.previous} aria-label="Previous recommendation page">Previous</Button>
@@ -70,6 +71,7 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                     : guidancePaging.pages === 0 ? 'No recommendation pages.' : `Page ${guidancePaging.page + 1} of ${guidancePaging.pages}`}</Typography>
             <Button aria-disabled={!guidancePaging.next} onClick={guidancePaging.next} aria-label="Next recommendation page">Next</Button>
         </Box>}
+        {activity}
     </Box> : undefined;
     return <Page aside={!stacked ? upNext : undefined} asideLabel="Up next">
         <PageHeader title={`Welcome back, ${learnerName}`} subtitle={subtitle} />
@@ -96,8 +98,12 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                     : courses.length === 0 ? <EmptyView icon="catalogue" headingLevel="h3" title="You haven't joined a course yet" message="Browse the catalogue to find one." /> :
                         <Box component="ul" aria-label="Your active courses" sx={{ listStyle: 'none', m: 0, p: 0, bgcolor: roles.bg.surface, borderRadius: `${radius.lg}px`, overflow: 'hidden' }}>
                             {courses.map((course) => <Box component="li" key={course.id} sx={{
-                                position: 'relative', p: { xs: 2.5, sm: 3 }, borderBottom: `1px solid ${roles.line.hairline}`, '&:last-child': { borderBottom: 0 },
-                                display: 'grid', columnGap: 2, rowGap: 1.5, alignItems: 'center', '&:hover': { bgcolor: roles.bg.rowHover },
+                                position: 'relative', p: { xs: 2.5, sm: 3 }, borderBottom: `1px solid ${roles.line.hairline}`,
+                                display: 'grid', columnGap: 2, rowGap: 1.5, alignItems: 'center', transition: interactionTransition,
+                                '&:first-child': { borderTopLeftRadius: `${radius.lg}px`, borderTopRightRadius: `${radius.lg}px` },
+                                '&:last-child': { borderBottom: 0, borderBottomLeftRadius: `${radius.lg}px`, borderBottomRightRadius: `${radius.lg}px` },
+                                '@media (hover: hover) and (pointer: fine)': { '&:hover': { bgcolor: roles.bg.rowHover } },
+                                '& [data-tile-link]::after': { borderRadius: 0 },
                                 '&:has([data-tile-link]:focus-visible)': { outline: `2px solid ${roles.focus.ring}`, outlineOffset: -2 },
                                 gridTemplateColumns: { xs: '32px minmax(0, 1fr)', md: course.progress ? '32px minmax(0, 1.2fr) minmax(0, 1fr) auto' : '32px minmax(0, 1.2fr) minmax(0, 1fr)' },
                                 '& > :nth-child(n+3)': { gridColumn: { xs: '2', md: 'auto' } }
@@ -106,8 +112,8 @@ export function LearnerHomePage({ learnerName, subtitle = 'Pick up where you lef
                                 <TileTitleLink component="h3" variant="h4" href={course.href} onClick={course.onOpen}>{course.title}</TileTitleLink>
                                 {course.progress ? <>
                                     <ProgressLine completed={course.progress.completed} total={course.progress.total} percent={course.progress.percent} label={`${course.title} progress`} />
-                                    <TileLayer sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{course.nextLessonHref
-                                        ? <Button component={Link} to={course.nextLessonHref} aria-label={`Next lesson in ${course.title}`}>Next lesson</Button>
+                                    <TileLayer sx={{ minWidth: 0, maxWidth: { md: 280 }, overflowWrap: 'anywhere' }}>{course.nextLessonHref
+                                        ? <Button component={Link} to={course.nextLessonHref} sx={{ maxWidth: '100%', whiteSpace: 'normal', textAlign: 'left', overflowWrap: 'anywhere' }} aria-label={`Next lesson in ${course.title}${course.nextLessonTitle ? `: ${course.nextLessonTitle}` : ''}`}>{course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'Next lesson'}</Button>
                                         : <Typography variant="body2" sx={{ color: 'text.secondary' }}>{course.progress.total === 0 ? 'No lessons published yet' : course.isComplete ? 'All lessons completed' : course.nextLessonTitle ? `Next: ${course.nextLessonTitle}` : 'Next lesson unavailable'}</Typography>}</TileLayer>
                                 </> : course.detail && <Typography variant="body2" sx={{ color: 'text.secondary', minWidth: 0, overflowWrap: 'anywhere' }}>{course.detail}</Typography>}
                             </Box>)}
@@ -152,7 +158,7 @@ function useHomeRead<T>(resource: string, read: ((options: MembershipOptions) =>
 }
 
 /** Production CT22 reads; the route supplies Mastery's independently owned recommendation presentation. */
-export function LearnerHome({ guidance, guidanceState, guidancePaging }: Pick<LearnerHomePageProps, 'guidance' | 'guidanceState' | 'guidancePaging'>) {
+export function LearnerHome({ guidance, guidanceState, guidancePaging, activity }: Pick<LearnerHomePageProps, 'guidance' | 'guidanceState' | 'guidancePaging' | 'activity'>) {
     const auth = useAuth(), navigate = useNavigate();
     const readCourses = useCallback(async (options: MembershipOptions) => {
         const data = await getMyEnrolledCourses(0, 'active', options);
@@ -187,12 +193,13 @@ export function LearnerHome({ guidance, guidanceState, guidancePaging }: Pick<Le
             detail: `Instructor · ${course.instructorDisplayName ?? 'Instructor name unavailable'}`,
             progress: summary ? { completed: summary.completedLessons, total: summary.totalLessons, percent: summary.progressPercentage } : undefined,
             isComplete: summary?.isComplete,
+            nextLessonTitle: summary?.nextLessonTitle ?? undefined,
             nextLessonHref: summary?.nextLessonId ? `${href}/lessons/${encodeURIComponent(summary.nextLessonId)}` : undefined };
     });
     const href = position ? `/courses/${encodeURIComponent(position.courseId)}/lessons/${encodeURIComponent(position.lessonId)}` : undefined;
     const more = memberships.data && memberships.data.totalElements > courses.length ? memberships.data.totalElements : 0;
     return <LearnerHomePage learnerName={auth.user?.displayName ?? ''} subtitle="Your active courses and where to continue."
-        courses={courses} guidance={guidance} guidanceState={guidanceState} guidancePaging={guidancePaging}
+        courses={courses} activity={activity} guidance={guidance} guidanceState={guidanceState} guidancePaging={guidancePaging}
         continueLesson={position ? { ...titles.data, lessonTitle: titles.data?.lessonTitle ?? 'Pick up where you left off', href,
             visitedAt: position.lastVisitedAt, titlesLoading: titles.loading, titleError: !!titles.error, onRetryTitles: titles.retry, onResume: () => navigate(href!) } : undefined}
         coursesState={{ loading: memberships.loading, error: memberships.error ? failure(memberships.error) : null, onRetry: memberships.retry }}

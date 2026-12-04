@@ -21,7 +21,7 @@ const steps: { icon: PresentationIconName; title: string; body: string }[] = [
 
 const onChrome = { '&& :focus-visible:not([tabindex="-1"]), && .Mui-focusVisible': { outline: `2px solid ${roles.focus.onChrome}`, outlineOffset: 2 } };
 
-const headerSx = { display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 2, sm: 4 }, height: { xs: 64, sm: 80 }, maxWidth: 1440, mx: 'auto' } as const;
+const headerSx = { display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, px: { xs: 2, sm: 4 }, minHeight: { xs: 64, sm: 80 }, flexWrap: 'wrap', py: 1, boxSizing: 'border-box', maxWidth: 1440, mx: 'auto' } as const;
 
 /**
  * The landing page while the ADR014 restore runs (S25, F2): the same ink header with the lockup and
@@ -31,7 +31,7 @@ const headerSx = { display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 },
 export function LandingRestoringView() {
     return <Box sx={{ bgcolor: roles.bg.frame, minHeight: '100dvh', ...onChrome }}>
         <Box component="header" sx={headerSx}>
-            <BrandWordmark size={presentationTokens.brandMark} />
+            <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />
             <Box sx={{ flex: 1 }} />
             <ThemeControl />
         </Box>
@@ -47,15 +47,14 @@ export function LandingRestoringView() {
  */
 export function LandingPage({ exampleMap }: LandingPageProps) {
     return <Box sx={{ bgcolor: roles.bg.frame, minHeight: '100dvh', ...onChrome }}>
-        <Box component="a" href="#main-content" sx={{ position: 'absolute', left: 16, top: -64, zIndex: 10, px: 2, py: 1.25, borderRadius: `${radius.sm}px`, bgcolor: roles.control.onChrome.background, color: roles.control.onChrome.text, fontWeight: 600,
+        <Box component="a" className="cm-skip-link" href="#main-content" sx={{ position: 'absolute', left: 16, top: -64, zIndex: 10, px: 2, py: 1.25, borderRadius: `${radius.sm}px`, bgcolor: roles.control.onChrome.background, color: roles.control.onChrome.text, fontWeight: 600,
             '&:focus': { top: 12 } }}>Skip to main content</Box>
         <Box component="header" sx={headerSx}>
-            <BrandWordmark size={presentationTokens.brandMark} />
-            <Box sx={{ flex: 1 }} />
-            <Box component="nav" aria-label="Main navigation" sx={{ display: 'flex', alignItems: 'center', gap: { xs: .5, sm: 1.5 } }}>
-                <Button component={Link} to="/courses" variant="text" color="inherit" sx={{ display: { xs: 'none', sm: 'inline-flex' }, color: roles.text.onChrome, px: { xs: 1.25, sm: 2 } }}>Catalogue</Button>
-                {/* Catalogue → Theme → Sign in → Create account: the utility sits between navigation and the two
-                    adjacent account actions, in DOM, tab and reading order (DESIGN.md › S25, D13-2). */}
+            <BrandWordmark size={presentationTokens.brandMark} hideTextBelow={360} />
+            <Box component="nav" aria-label="Main navigation" sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
+                <Button component={Link} to="/courses" variant="text" color="inherit" sx={{ color: roles.text.onChrome }}>Catalogue</Button>
+            </Box>
+            <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: { xs: .5, sm: 1.5 } }}>
                 <ThemeControl />
                 <Button component={Link} to="/login" variant="text" color="inherit" sx={{ color: roles.text.onChrome, px: { xs: 1.25, sm: 2 } }}>Sign in</Button>
                 <Button component={Link} to="/register" variant="contained" color="onChrome" size="small" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Create account</Button>
@@ -63,8 +62,8 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
         </Box>
         <Box component="main" id="main-content" tabIndex={-1}>
             <Box component="section" aria-labelledby="landing-title" sx={{ px: { xs: 2, sm: 4 }, pt: { xs: 6, md: 10 }, pb: { xs: 8, md: 12 }, maxWidth: 1440, mx: 'auto', color: roles.text.onChrome,
-                display: 'grid', gap: 6, gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 6fr)' }, alignItems: 'center' }}>
-                <Box>
+                display: 'grid', gap: 6, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 5fr) minmax(0, 6fr)' }, alignItems: 'center' }}>
+                <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Typography id="landing-title" component="h1" variant="display">Learn programming at the pace of what you actually know.</Typography>
                     <Typography sx={{ mt: 3, color: roles.chrome.muted, fontSize: '1.125rem', maxWidth: '46ch' }}>CodeMastery is a course-based platform for first programming courses. Quizzes show which skills you have mastered, and the next step comes with a reason.</Typography>
                     <Box sx={{ mt: 5, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
@@ -72,7 +71,7 @@ export function LandingPage({ exampleMap }: LandingPageProps) {
                         <Button component={Link} to="/register" variant="outlined" color="onChrome">Create account</Button>
                     </Box>
                 </Box>
-                <Box sx={{ bgcolor: roles.bg.canvas, borderRadius: `${radius.xl}px`, p: { xs: 1.5, sm: 2.5 }, color: roles.text.primary }}>{exampleMap}</Box>
+                <Box sx={{ minWidth: 0, bgcolor: roles.bg.canvas, borderRadius: `${radius.xl}px`, p: { xs: 1.5, sm: 2.5 }, color: roles.text.primary }}>{exampleMap}</Box>
             </Box>
             <Box sx={{ bgcolor: roles.bg.canvas, borderRadius: { xs: `${radius.lg}px ${radius.lg}px 0 0`, sm: `${radius.xl}px ${radius.xl}px 0 0` }, px: { xs: 2, sm: 4 }, py: { xs: 6, md: 10 } }}>
                 {/* Same content edges and column split as the hero (1440 px less its 32 px padding; 5fr / 6fr from

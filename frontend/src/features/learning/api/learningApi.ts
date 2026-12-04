@@ -87,7 +87,9 @@ function decodeLessonProgressEntry(value: unknown): LessonProgressEntry {
 }
 
 function decodeCourseProgressSummary(value: unknown): CourseProgressSummary {
-    const row = object(value, ['courseId', 'title', 'membershipStatus', 'completedLessons', 'totalLessons', 'progressPercentage', 'isComplete', 'nextLessonId']);
+    const hasTitle = isRecord(value) && Object.hasOwn(value, 'nextLessonTitle');
+    const row = object(value, ['courseId', 'title', 'membershipStatus', 'completedLessons', 'totalLessons', 'progressPercentage', 'isComplete', 'nextLessonId', ...(hasTitle ? ['nextLessonTitle'] : [])]);
+    if (hasTitle && (row.nextLessonId === null ? row.nextLessonTitle !== null : typeof row.nextLessonTitle !== 'string' || !row.nextLessonTitle.trim())) throw protocolError();
     if (
         typeof row.courseId !== 'string' || !uuid.test(row.courseId) ||
         typeof row.title !== 'string' || !row.title.trim() ||
@@ -111,6 +113,7 @@ function decodeCourseProgressSummary(value: unknown): CourseProgressSummary {
         progressPercentage: row.progressPercentage,
         isComplete: row.isComplete,
         nextLessonId: row.nextLessonId as string | null,
+        ...(hasTitle ? { nextLessonTitle: row.nextLessonTitle as string | null } : {}),
     };
 }
 

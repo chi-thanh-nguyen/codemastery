@@ -229,7 +229,9 @@ it('serves the public landing page at / with public navigation and no request', 
     for (let attempt = 0; attempt < 50 && !host.textContent?.includes('Illustration'); attempt++) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     expect(host.querySelector('main h1')?.textContent).toBe('Learn programming at the pace of what you actually know.');
     const nav = host.querySelector('nav[aria-label="Main navigation"]')!;
-    expect([...nav.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Catalogue', '/courses'], ['Sign in', '/login'], ['Create account', '/register']]);
+    expect([...nav.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Catalogue', '/courses']]);
+    expect(host.querySelector('header a[href="/login"]')?.textContent).toBe('Sign in');
+    expect(host.querySelector('header a[href="/register"]')?.textContent).toBe('Create account');
     expect(host.querySelector('a[href="#main-content"]')?.textContent).toBe('Skip to main content');
     expect(host.textContent).toContain('Illustration · not learner data');
     expect(fetcher).not.toHaveBeenCalled();
@@ -269,9 +271,9 @@ it('keeps active memberships visible while independently rendering approved FE33
     expect(list.querySelector('a')?.getAttribute('href')).toBe(`/courses/${id}`);
     // Null resume is omitted, a successful null recommendation page has the specified empty slot.
     expect(host.textContent).not.toMatch(/Continue learning|lessons ·|Resume/);
-    expect(host.textContent).toContain('Nothing needs your attention right now.');
+    expect(host.textContent).toContain('No current recommendations.');
     expect(host.textContent).toContain('Your courses changed');
-    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/course-progress', '/api/me/resume', '/api/me/recommendations', '/api/me/notifications/unread-count'].includes(new URL(url).pathname))).toBe(true);
+    expect(fetcher.mock.calls.every(([url]) => ['/api/auth/login', '/api/courses', '/api/me/courses', '/api/me/course-progress', '/api/me/resume', '/api/me/recommendations', '/api/me/notifications/unread-count', '/api/me/up-next/deadlines', '/api/me/up-next/results', '/api/me/up-next/replies'].includes(new URL(url).pathname))).toBe(true);
 });
 it('links "See all N active courses" to My courses filtered by Active, which reads ?status= and keeps Joined as the default', async () => {
     // 25 active memberships: Home lists the first 20 and links to the rest.
@@ -376,14 +378,14 @@ describe('FE34 theme preference across routes and the session', () => {
         expect(themeButton()?.getAttribute('aria-label')).toBe('Theme: Light');
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
-    it('orders the landing header Catalogue → Theme → Sign in → Create account in the DOM, so tab and reading order follow (D13-2)', async () => {
+    it('separates landing primary navigation from utilities while preserving DOM and tab order (D15-1)', async () => {
         vi.stubGlobal('matchMedia', desktopMedia);
         vi.stubGlobal('ResizeObserver', class { observe() { /* test double */ } unobserve() { /* test double */ } disconnect() { /* test double */ } });
         fetcher.mockResolvedValueOnce(unauthorized());
         window.history.replaceState(null, '', '/');
         await act(async () => root.render(<App />));
-        const nav = host.querySelector('header nav[aria-label="Main navigation"]')!;
-        expect([...nav.querySelectorAll('a, button')].map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent))
+        const header = host.querySelector('header')!;
+        expect([...header.querySelectorAll('a, button')].map((node) => node.getAttribute('aria-label')?.startsWith('Theme:') ? 'Theme' : node.textContent))
             .toEqual(['Catalogue', 'Theme', 'Sign in', 'Create account']);
     });
     it('keeps "Create account" out of the mobile drawer while the restore runs, with the drawer Theme control still there (F2)', async () => {
@@ -1071,6 +1073,24 @@ it('a cancelled editor logo navigation and a modified click never consume the pe
 
 
 describe('B1-F02 navigation-scoped delayed heading focus', () => {
+    it('retains native main focus on a same-page skip fragment', async () => {
+        await mount('/');
+        const main = host.querySelector<HTMLElement>('main')!;
+        main.tabIndex = -1; main.focus();
+        await go('/#main-content');
+        expect(document.activeElement).toBe(main);
+        await go('/#other-section');
+        expect(document.activeElement).toBe(main);
+    });
+    it('owns discussion entry but preserves native focus when leaving the fragment', async () => {
+        window.history.replaceState(null, '', '/courses');
+        await act(async () => root.render(<ThemeProvider theme={appTheme}><BrowserRouter><AuthProvider><Probe /><AppRouter catalogue={<><h1>Course catalogue</h1><section id="discussion">Discussion</section></>} /></AuthProvider></BrowserRouter></ThemeProvider>));
+        await go('/courses#discussion');
+        expect(document.activeElement).toBe(host.querySelector('#discussion'));
+        const main = host.querySelector<HTMLElement>('main')!; main.tabIndex = -1; main.focus();
+        await go('/courses#main-content');
+        expect(document.activeElement).toBe(main);
+    });
     const deferredHeading = () => {
         let resolve!: () => void;
         const promise = new Promise<void>((done) => { resolve = done; });
