@@ -1606,3 +1606,691 @@ no current-head acceptance.
 <a id="pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026"></a>
 
 - [pr 312 jdbc lease retirement ci remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026).
+
+
+## SD05 expanded-v1 author verification — 4 December 2026
+
+Authority: `CT15-SD05-2026-12-04-r1`, [SD05 #341](https://github.com/chi-thanh-nguyen/codemastery/issues/341).
+Incoming `main`: `55f0b19321e956634708e403a551df486c6313b8`. OpenAI Codex
+performed author verification and focused subagent reviews; no independent
+CODEOWNER/QA13 acceptance, protected integration, deployment or release is claimed.
+
+**Baseline and application regressions.** From `backend/`:
+
+```bash
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=SampleDataSeedIntegrationTest
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=MasteryProgressTransactionIntegrationTest,InteractionAdminIntegrationTest,InteractionReportIntakeIntegrationTest,AuthorizationIntegrationTest,EnrollmentIntegrationTest,FileStorageIntegrationTest
+```
+
+Results: 262 seed testcase identities, then 910 application identities; zero
+failures/errors/skips, both BUILD SUCCESS. The second run took 4 min 27 s. Existing
+five seed files and original `sample-slides.pdf` remain byte-identical to incoming
+main. Real migration inputs on this revision are V001–V009. No migration changed.
+
+**Expanded inventory and provisioning.** From the repository root:
+
+```bash
+python3 -B sample-data/expanded-v1/test_provision.py -v
+python3 sample-data/expanded-v1/provision.py provision --state-dir ../sd05-expanded-v1-final-state
+# Same command again for exact rerun.
+CODEMASTERY_SD05_TEST_STATE=/absolute/private/state python3 -B sample-data/expanded-v1/test_provision.py --live -v
+```
+
+Offline: 12 tests passed, including exact pending-answer reconciliation after a
+focused review found that comparing two resumed snapshots could falsely mark an
+unsaved answer batch as settled. The correction compares exact Question IDs and
+Boolean masks; an unmatched pending write stays unknown and is never replayed.
+Live guards: five tests passed (wrong cluster, unattested owned test database,
+conflicting row, duplicate identity and first-Attempt membership freeze), each with
+unchanged domain counts. Full fresh provisioning passed in **152.338 s** and exact
+rerun in **50.621 s**, preserving every actual domain/count group. Credential
+generation used the application Spring encoder, `$2b$14$`; cached randomized
+hashes were reused. Full normal-path verification preceded the focused pending
+branch correction; the corrected branch has explicit offline regression evidence.
+
+Actual SD05 additions: 24 Courses (20 published, four hidden; eight adaptive and
+twelve published nonadaptive), 64 Chapters, 168 Lessons (160 published), 168 text,
+24 video and 16 protected PDF materials, 100 Skills, 102 DAG edges, 172 mappings,
+600 original Questions, 136 Quizzes/928 memberships, 24 Assignments, 60 Learners
+and eight Instructors. Real APIs produced 180 memberships, 150 graded Attempts,
+30 ZIP submissions (20 graded), 60 discussion messages and ten reports (five
+dismissed). One additional Learner was registered through Auth.
+
+Baseline+SD05 fresh totals: 75 Users, 28 Courses, 72 Chapters, 192 Lessons,
+234 materials, 120 Skills, 720 Questions, 218 Quizzes, 26 Assignments,
+183 memberships, 150 Attempts, 30 submissions, 60 discussion messages, ten reports,
+225 actual notifications and nine audit entries. A separate baseline L01 PDF was
+uploaded through CT09. All **47** application-produced file objects passed MinIO
+stat; protected owner/Learner bytes matched originals, and anonymous/nonmember/
+foreign-owner PDF reads were refused. Object payload **2,212,623 bytes**; database
+**13,162,163 bytes**. Retained versioned educational assets total **3,164,831 bytes**
+in 230 files; the complete dataset directory size is reported by Git inventory.
+One observed in-run resource snapshot: backend 487.8 MiB/98.83% CPU, MinIO
+210.5 MiB, PostgreSQL 53.14 MiB and frontend 8.449 MiB. These are point samples,
+not peak measurements. BCrypt cost and application activity dominate warm runs.
+
+**Content.** Pinned resource and adaptation SHA-256 checks passed. Sixteen actual
+CS50 PDFs passed strict parsing, active-content checks, text extraction and first-
+page rendered inspection. Twenty-four official video IDs passed oEmbed, privacy-
+enhanced embed and player `OK`/`playableInEmbed` checks. No browser playback PASS.
+The 160 Lesson topics/Skill mappings were reviewed; thirteen applicable factual
+corrections were made only in adaptations, plus four short original gap bridges.
+Original pinned bytes remain unchanged. All 600 original answer keys received
+separate focused review; selected Python/C17/C++17/Java25/JavaScript/TypeScript
+probes passed. C# and DOM items have semantic review only; SQLite checks cover
+only overlapping SQL semantics, not PostgreSQL-specific execution. Exact/near-
+duplicate review corrected three low-value cross-language variants and one valid
+CSS-selector distractor. No educational-effectiveness result is claimed.
+
+**Production browser.** Isolated Chromium checked 18 surfaces/cases: public
+Catalogue; Learner home, memberships, actual attributed Lesson, Mastery Map,
+notifications and Profile; populated/empty Instructor teaching, grading, content
+and Learners; Administrator overview/users/Courses/reports/audit; Learner mobile
+390×844. No page errors; mobile horizontal overflow absent. Browser credentials
+were read privately in memory, with no storage-state or session artifacts saved.
+
+**Remaining limits.** The optional API verifier acknowledged Course/Chapter/
+Lesson/material create/edit/order/publication, graph/mapping operations, cycle and
+foreign-Skill refusal, conditional settings 428/412/200 and incomplete-readiness409,
+and Question create/update. Its delete probe expected204 while the real controller
+returns200; the verifier expectation is corrected. Before readback reconciliation,
+the local Docker daemon and owned backend became unavailable; target verification
+refused continuation and no identity guard was relaxed. An extra API-created lab
+and acknowledged history remain in that retained private target, outside the
+versioned 24-Course counts; its final hide and later mastery/fallback/timer/
+moderation probes were not reached. The first full trial stack's ownership-aware
+cleanup passed; final-target cleanup cannot be claimed while its daemon is
+unavailable. No shared Docker restart was performed.
+
+[capabilities.json](../sample-data/expanded-v1/capabilities.json) marks verified,
+partial and unrun scenarios individually. Profile editing is unavailable; SMTP
+delivery and live deadline reminders are unverified. The full-feature acceptance
+criterion therefore remains open despite every mandatory dataset volume passing.
+Hosted CI, eligible independent review, integration and operational acceptance
+remain separate gates.
+
+Repository checks: authored tooling/docs pass `git diff --cached --check` with the
+`sample-data/materials/expanded-v1/` snapshot directory excluded. Imported source
+bytes and stable adapted payloads intentionally retain source whitespace; the
+full whitespace check reports those resource lines. No snapshot was silently
+renormalized after its pinned checksum or runtime readback. All 241 dataset files
+were scanned against both runs' generated credential roots, passwords and cached
+hashes: no matching sensitive value was found. Total versioned dataset bytes:
+4,481,244 before this verification prose; no production dependency was added.
+
+
+Post-publication findings at initial head `204eb8c`: CodeQL identified redirectable
+credential stdout, and Sonar identified three quadratic list-flattening expressions
+and duplicate wrong-answer branches. Credential lookup now requires `/dev/tty`,
+refuses a missing controlling terminal and emits no secret to stdout/stderr; two
+focused regressions cover refusal and checked-terminal delivery. Flattening uses
+`itertools.chain.from_iterable`; identical branches are consolidated. No rule or
+suppression changed. The resulting 14 offline cases pass. Full runtime cost/count
+evidence above remains at the initial content-identical profile; Docker's ongoing
+unavailability prevents a fresh complete runtime rerun of this small delta.
+
+
+## SD05 dataset management modernization — 4 December 2026
+
+Author checks against incoming PR #342 `43e5e81dd4ddb281f74ce35037b37773271347fd`
+and `main`/merge base `55f0b19321e956634708e403a551df486c6313b8`, with the
+`CT15-SD05-MANAGEMENT-2026-12-04-r1` tooling delta. The backend/frontend trees,
+five SQL seeds, original slides, all expanded educational resources and four
+canonical JSON manifests are unchanged. Independent QA13/CT36/CODEOWNER acceptance
+is not inferred from these results; the PR remains draft.
+
+| Executed check | Actual result |
+| --- | --- |
+| `python3 -B sample-data/manage.py validate --profile interim-v1` | PASS; two ordered seed files, only two baseline accounts; no Docker/custody |
+| Same command with `final-v1` | PASS; five ordered seed files, six baseline accounts |
+| Same command with `expanded-v1` | PASS; five baseline files, 251 resource records / 230 distinct retained files, source-snapshot checksums included |
+| `python3 -B sample-data/tooling/test_manage.py -v` | 20 tests PASS: profile isolation/order, duplicate JSON keys, nonfinite numbers, source-byte tampering, path/symlink refusal, Course-local references, credential reuse, daemon failure/retry, busy capability verifier and four captured-byte integrity regressions |
+| `python3 -B sample-data/expanded-v1/test_provision.py -v` | Existing 14 tests PASS through compatibility entrypoint |
+| Incoming/final payload and full load-call equivalence | 242 protected files byte-identical; generated relational JSON 1,925,217 bytes with fixed synthetic test inputs, SHA-256 `43c4fc2ce2d78c84b9f0578cb6a1ea9c37fcb43067c6a82a72a26b7870b3e67f`; all six SQL/input invocations identical, including video rows/quoting |
+| `cd backend && ./mvnw -o -B test -Dtest=MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest` | 51 tests PASS, zero failure/error/skip; initial sandbox attempt could not attach Mockito, same command outside sandbox passed |
+| `cd frontend && npm test -- src/shared/components/MarkdownRenderer.test.tsx src/features/catalogue/pages/CourseCataloguePage.test.tsx src/features/learning/pages/learning.test.tsx src/features/mastery/api/masteryApi.test.ts` | 320 tests / four files PASS; existing dependency cache reused; sandbox cache-write restriction required running outside sandbox |
+| Relocated `tooling/Credentials.java` on actual backend runtime classpath | Two distinct randomized `$2b$14$` hashes, both actual BCrypt matches; plaintext/hashes captured only in process memory, no emitted secret values |
+| `python3 -B sample-data/manage.py provision --state-dir ../sd05-modernization-verification-state` | SAFE REFUSAL: local Unix Docker daemon did not settle within the 20-second command bound; only custody lock exists, no credential root/hash/inventory or target resources created |
+| Python syntax and authored diff whitespace | PASS |
+
+The incoming unmatched-custody failure and unchecked `sourceSha256` were reproduced
+against the exact incoming source before validating the fixes. The unchanged
+business-runtime methods were compared structurally; extraction did not replace
+API-generated outcomes with SQL. Validation additionally rejects unrecorded assets,
+unknown resource aliases, incomplete license/provenance and foreign Assignments.
+
+**Runtime qualification remains blocked by local Docker availability.** A separate
+15-second daemon probe also timed out. No shared Docker restart, resource adoption
+or guard relaxation was attempted. Thus fresh/rerun live qualification of all three
+shared workflows, live conflict/wrong-target/unknown-mutation probes, real MinIO
+readback, full seed/Adaptive integration suites, optional API mastery/fallback/
+expiry/moderation scenarios and production browser E2E were NOT_RUN for this delta.
+The focused frontend tests above are component/API regressions, not live UI evidence.
+Earlier 152.338 s fresh / 50.621 s rerun, 47 objects / 2,212,623 bytes and 18 browser
+cases in the preceding SD05 record remain historical incoming author evidence;
+they are not refreshed measurements or acceptance of this modernization.
+
+`expanded-v1/capabilities.json` retains revision-bound earlier observations and
+explicit incomplete rows; it has not been relabeled as a final-head runtime pass.
+Profile editing remains unavailable. SMTP delivery, deadline-reminder live execution
+and real provider video playback remain outside verified local showcase behavior.
+Run the documented live commands once Docker is healthy; do not mark them complete
+from static equivalence or CI. Default CI and infrastructure costs are unchanged.
+
+
+### SD05 Docker/CI recheck and captured-byte integrity
+
+The follow-up inspection confirmed all 21 PR #342 checks SUCCESS at `521eacdb`,
+including all CodeQL analyses/gate and SonarCloud. This is revision-bound CI evidence,
+not a live sample-data qualification. Docker still timed out after 20 seconds;
+`/_ping` and `/version` on the selected local Unix socket independently timed out
+at eight seconds each. No daemon restart or alternate target was attempted.
+
+A post-admission file edit was independently reproduced: the old payload builder
+accepted the edited Lesson without checking its pinned checksum again. The fix
+hashes the exact captured buffer used for each Lesson payload and PDF upload;
+all baseline seed buffers are captured and checked before the first SQL stage.
+There is no reopen between verification and consumption. Twenty shared-tooling
+and fourteen existing offline tests pass, including late seed/Lesson/PDF drift
+refusal and single-read buffer consumption. The same fixed-input full SQL/payload
+comparison remains identical to the incoming implementation. Protected content,
+seed bytes, schemas and business flows are unchanged. Full live qualification
+remains blocked by Docker; the follow-up commit's CI must be assessed separately.
+
+## SD05 targeted technical qualification — 4 December 2026
+
+Active delivery is [PR #347](https://github.com/chi-thanh-nguyen/codemastery/pull/347),
+following incoming `32a3c75df2089da27238678def4e429124dd8880` against
+`main`/merge base `55f0b19321e956634708e403a551df486c6313b8`.
+All four #342→#347 commit pairs independently match in tree, message, original
+timestamps and corresponding ancestry; final incoming tree is
+`b03989c1fba42fe53a1a9b639c36920feecbad3d`. Attribution changes are not review.
+Historical author measurements above retain their original revision boundaries.
+
+This qualification explicitly excludes educational/factual accuracy. Existing
+Question masks are fixture inputs for scoring, not independently accepted answers.
+Content-only automated findings remain `OUT_OF_SCOPE_EDUCATIONAL_CONTENT` and
+unresolved. Structural, resource-byte and rendering-security checks remain in scope.
+OpenAI Codex assisted the bounded recovery corrections and regression verification.
+
+| Technical finding | Correction and executed regression obligation |
+| --- | --- |
+| R01 verifier recovery / stale PASS | Every new response is checked; durable subscenario checkpoints and bounded restored PUT cycles prevent stale reads or duplicate attempts. Faults cover hide/read/restore, mastery transitions and timer hide before its phase checkpoint. Unknown outcomes refuse replay. |
+| R02 interrupted Admin role/status | Reconcile only the exact journal-authorized temporary account fields; unrelated drift refuses. Original role/status readback precedes canonical verification. |
+| R03 deadline-expiry resume | Completed exact loads retain input identity and full canonical row fingerprints for read-only reruns. Extra baseline graph/Question/published-Lesson/diagnostic and seeded Quiz membership guards remain effective. Incomplete/legacy expired loads and unexecuted expired submissions have explicit fresh-installation boundaries; no deadline rewriting. |
+| R04 ambiguous resource creation | Quiesce independently validated known writers while retaining ambiguous resources. One failed writer shutdown does not skip other known writers; no removal until every required shutdown/identity settles. |
+| R05 interrupted cleanup | Persist retirement before shutdown; provision, credentials, target verification and mutations refuse retired custody. Status and cleanup remain available; acknowledged exact deletion can reconcile. |
+| R06 interrupted initial attestation | Match control-file and SQL cluster identities, require all application tables empty for pending initial attestation, retain intention before ALTER and verify stored readback. Never overwrite conflicts or repair a missing completed attestation. |
+| R07 evidence matrix | Correct locked-Learner and eight-language bindings; Course detail, ZIP/PDF/replacement submission and dismissal/hide moderation status now reflect partial historical evidence. Preserve original observations separately. |
+| R08/R09 verifier integrity / notifications | Authoring consumes captured checksum-verified buffers. Each reversible publication execution retains its original notification baseline and matches the exact effective producer message. |
+| R10 profile-admission drift | Pass the admitted profile into the runtime; changed completed inputs refuse before Admin recovery. |
+
+| Executed command/check | Observed result |
+| --- | --- |
+| `python3 -B sample-data/manage.py list` | Three composed profiles; no custody/network required |
+| `python3 -B sample-data/manage.py validate --profile interim-v1` | VALID, two seed files |
+| Same with `final-v1` / `expanded-v1` | VALID, five seeds each; Expanded has 251 resource records |
+| `python3 -B sample-data/tooling/test_manage.py -v` | 46 PASS: existing 20 plus lifecycle/loading/admission regressions |
+| `python3 -B sample-data/expanded-v1/test_provision.py -v` | 24 PASS: existing 14 plus verifier recovery/evidence regressions |
+| `cd backend && ./mvnw -o -B test -Dtest=MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest` | 51 PASS outside sandbox, 5.612 s; first sandbox execution failed Mockito JVM attachment, not a passing run |
+| Actual `Credentials.java` with application runtime classpath | Two unique random `$2b$14$` hashes, both BCrypt matches; secrets captured in memory only |
+| Exact incoming content/tree comparisons | 239 explicitly protected files unchanged: five seeds, 231 materials and three catalogue/Question/resource manifests; production/backend/frontend/E2E/infrastructure unchanged |
+| Fixed-input fresh SQL comparison | All six mutating SQL/parameter calls byte-identical to incoming. Added snapshot call is read-only. The historical `43c4…` fixture inputs were unavailable, so its specific checksum is not re-asserted. |
+| Python in-memory compilation / `git diff --check` | PASS |
+
+Predicate-level negative controls use the emitted selection predicates over small
+SQLite fixtures; they verify additional-row detection, not PostgreSQL execution.
+Interrupted initial credentials-before-inventory persistence retains a tested
+fail-closed manual-reconciliation boundary; original root is preserved, never rotated.
+Legacy verifier journals lacking safe subscenario checkpoints are retained and
+refused with an explicit fresh-disposable-qualification boundary.
+
+**Runtime qualification remains blocked.** The selected local `desktop-linux`
+Unix socket did not answer privileged `docker version`/`docker info` probes within
+15 s; a later version probe timed out at 12 s. The actual documented
+`python3 -B sample-data/manage.py provision --profile expanded-v1 --state-dir ../qualification-expanded-state`
+then refused within its 20-second daemon bound. Custody contains only `lock`:
+no credential root/hash/inventory or target resources were created. No daemon
+restart, unrelated container stop, global prune or alternate/shared target was used.
+
+Fresh/rerun/authenticated credential/cleanup qualification for **all three profiles**,
+full-scale Expanded execution, final runtime counts/size/durations, protected MinIO
+bytes, live recovery negatives, optional APIs and production-browser scenarios are
+NOT_RUN for this delta. Auth, Course, Assessment, Adaptive, Interaction and Admin
+coverage remains historical/partial as recorded in `capabilities.json`. PDF submission
+and replacement, complete moderation visibility and per-language detail still need
+execution. Profile editing is unavailable; SMTP, live reminders and provider
+playback are not claimed. Hosted generic CI does not execute the standalone runner.
+
+The incoming exact head's Frontend rerun passed 3,304 tests (57 files, attempt 2),
+after three 5-second timeouts on attempt 1; no unrelated frontend change was made.
+All 21 incoming checks passed. Backend logs include 262 seed integration cases and
+108 mastery transaction cases within 1,578 integration cases; these are hosted
+baseline evidence, not local/final-head runtime qualification. Final pushed-head
+CI/review status is maintained on PR #347 and must be checked independently.
+The pre-existing medium CodeQL alert #2 in `e2e/fixtures/lifecycle.test.mjs` at
+`main` is outside this unchanged SD05 scope and was not dismissed.
+
+Independent technical delta review and CODEOWNER approval are separate from author
+tests. Full runtime/QA acceptance, formal approval and protected integration remain
+open. The earlier run left PR #342 open under its then-current instruction;
+the subsequent focused-final instruction confirms it is closed without merging
+and requires it to stay closed and unchanged.
+No educational accuracy acceptance, unrestricted feature acceptance or release is
+claimed. This execution authorizes no merge or auto-merge. Technical recommendations
+are not approval; future protected integration is a separate decision. Only an
+authorized human may eventually merge manually after the applicable gates pass.
+
+### SD05 focused final technical follow-up — 4 December 2026
+
+Incoming PR #347 HEAD is `827af2421841b5c897d3c68747b60efd28673813`;
+refreshed `main` and merge base are `55f0b19321e956634708e403a551df486c6313b8`.
+All 21 incoming checks passed, including Backend, Frontend, four browser jobs/E2E,
+VM, CodeQL and SonarCloud. The complete CodeRabbit review `6190274370`, its inline
+threads and retained architectural concerns were inspected. Unchanged R01–R10
+source/offline evidence above is retained rather than promoted to fresh execution.
+
+| Finding | Disposition and evidence boundary |
+| --- | --- |
+| R11 date-sensitive fixtures | FIXED_AND_VERIFIED offline: the entire LoadingRecovery class uses a controlled 2035 clock and 2036 deadlines; completed reruns use 2040. An outer 2045 clock still passes. Removing clock control fails fresh admission. Production deadline validation is unchanged. |
+| R12 Auth overclaim | FIXED_AND_VERIFIED as an evidence correction: auth.access is partial with all three missing scenario outcomes listed. Adjacent auth.session is partial for unrecorded post-logout refresh denial. Historical claims remain. The runner now explicitly checks Learner-to-Instructor, anonymous protected API and ended-session refresh denial; offline adverse responses refuse. Actual execution remains blocked. |
+| R13 captured Lesson buffer | FIXED_AND_VERIFIED offline: the first file open supplies pinned bytes; subsequent opens fail, including asset aliases and text/binary paths. A deliberate verify-then-reopen mutation fails. Educational bytes are unchanged. |
+| R14 durable mastery/timer oracle | FIXED_AND_VERIFIED offline: fresh Probe reconstruction reads only the last successful atomic disk journal; prior process memory is discarded while server effects survive. Before/after-save mastery and timer-expiry checkpoints resume; hidden-timer done resumes; unsaved hide acknowledgement retains pending and refuses replay. Omitting durable intention or replaying completed checkpoints fails negative controls. |
+| R15 canonical snapshot SQL | FIXED_AND_VERIFIED offline: a SQLite dialect adapter executes emitted selection and full-row projection over actual fixture rows. Seeded/extra Quiz members, unrelated exclusion, non-ID fingerprint changes, missing rows, read-only behavior and existing graph/bank/Lesson/diagnostic guards pass. Removing Quiz closure or projecting IDs alone fails. This is not PostgreSQL execution. |
+| R16 backing-service quiescence | FIXED_AND_VERIFIED offline: validated application writers stop first, then positively owned MinIO/PostgreSQL can stop despite a late ambiguous storage-verifier creation. Failed/unresolved application shutdown preserves backing services; failed backing shutdown still attempts the other owned service. Retirement survives interruption and cleanup resumes. Ambiguous/mismatched resources are preserved and deletion stays blocked. |
+| R17 endpoint replacement | Source/offline correction verified; live boundary BLOCKED_WITH_EXPLICIT_LIMITATION. Core and optional conditional HTTP use an immutable-ID Docker exec relay, avoiding host-port replacement. Tests cover credential/token stdin confinement, isolated cookies, conditional headers, binary/chunked/error/redirect behavior, missing/unowned backend, truncated/bounded output and no host fallback. Reverting to host HTTP fails. A real disposable host-loopback Bash relay preserves 61,440 binary bytes; this does not establish execution in the Docker image or provisioning performance. |
+| R18 educational boundary | FIXED_AND_VERIFIED in the owning CT15 record: earlier applicable content/assessment acceptance requirements remain unresolved; this exclusion neither retires nor satisfies them. Content-only findings remain OUT_OF_SCOPE_EDUCATIONAL_CONTENT and unresolved. |
+| R19 integration authority | FIXED_AND_VERIFIED in current documentation: this execution permits no merge, recommendations are not approval, and any future protected integration requires a separate decision and authorized human manual merge. #342 remains closed without merging; #347 remains open. |
+
+Executed follow-up checks: `python3 -B sample-data/tooling/test_manage.py -v`
+**54 PASS** and `python3 -B sample-data/expanded-v1/test_provision.py -v`
+**26 PASS**; all three offline profile admissions pass. Deliberate negative
+controls for R11 and R13–R17 fail for the protected behavior. All **239** protected
+seed/material/catalogue/Question/resource files remain byte-identical to incoming;
+all six fixed-input fresh mutating SQL/parameter calls are identical
+(SHA-256 `5cba7e48a94ef0639543c51eced5e3584a7a22d59b28d3ff69e7c89627f68c36`
+for this fixture). Python compilation and `git diff --check` pass. Unchanged
+production/backend/frontend/E2E integration is covered by incoming exact-head CI;
+no expensive full-suite rerun or educational-example execution was performed.
+
+The container relay uses the existing backend image's `/bin/bash`, `cat`, `head`
+and `/usr/bin/timeout`. Request bytes stay on stdin; the pinned daemon executes
+against the recorded, positively validated backend ID. A stopped/disappeared
+container fails without host fallback. The response and remote process have bounds,
+redirects remain disabled and sensitive diagnostics stay withheld. No application
+image, production code, public API or business rule changed. Access by an actor
+who controls Docker or the backend itself is outside this guarantee; manually
+opened browser URLs still depend on their host listener. Container compatibility,
+full provisioning latency and runtime fault injection require the unavailable daemon.
+
+**Verdict: TECHNICAL_CLOSURE_BLOCKED.** Outside-sandbox `desktop-linux` checks
+confirmed `unix:///Users/nguyenchithanh/.docker/run/docker.sock` exists and belongs
+to the operator, but both `docker version` and `docker info` timed out after 20 s.
+The initial sandbox probe was permission-denied; the outside-sandbox timeouts are
+an independent daemon-availability failure, not invalid GitHub authentication.
+No daemon restart/reset, context switch, pruning or unrelated stop was attempted.
+
+For each of `interim-v1`, `final-v1` and `expanded-v1`, fresh provisioning, exact
+rerun, private credential retrieval/login, actual counts/size/durations, protected
+MinIO readbacks, live recovery and cleanup remain NOT_RUN for this follow-up.
+Full-scale Expanded, remaining API feature scenarios and real production-browser
+Learner/Instructor/Admin journeys are likewise blocked; historical observations
+retain their original revisions. SMTP, live reminders and provider playback are
+not claimed. Hosted generic CI does not execute this standalone workflow.
+
+OpenAI Codex assisted these bounded corrections. Author tests and independent
+source/offline delta review do not establish formal CODEOWNER acceptance, live
+runtime acceptance, educational accuracy, protected integration or deployment.
+Final exact-head automated checks/review and independent delta outcome are
+reported on PR #347; unresolved runtime acceptance remains required regardless.
+
+### SD05 additional automated-review corrections — 4 December 2026
+
+Review `6190960938` at `1d2b6c8bab0ef12eddfd506dd8a71893ab9305ca`
+introduced these bounded follow-up obligations; no educational content was audited.
+
+| Finding | Disposition and evidence |
+| --- | --- |
+| R20 denied-response oracle | FIXED_AND_VERIFIED offline: Auth 401/403 probes match the actual CT18 safe ProblemDetail fields, exact generic detail/path, media type, no-store and Bearer challenge where required. Expected status with extra protected payload, unsafe detail or wrong path fails without printing the response. |
+| R21 ended refresh credential | FIXED_AND_VERIFIED offline: retain the post-rotation cm_refresh value only in RAM, independently assert logout removes the cookie, then present that exact retained value through the owned transport and require safe 401. The real CookieJar/HTTP adapter fixture distinguishes missing credentials from a revoked retained credential; a broken-revocation control fails. No credential is journaled or reported. |
+| R22 Learner browser evidence | FIXED_AND_VERIFIED as a record correction: frontend.learner and adjacent Instructor/Admin workspace rows are partial; historical observations remain and unrecorded activity/cohort/pagination, full editor/insight and role-specific responsive checks are listed. No new browser execution is claimed. |
+| R23 unresolved temporary Admin recovery | FIXED_AND_VERIFIED offline: a positively observed, journal-authorized temporary role/status whose restoration refuses is durably retired before best-effort shutdown of independently owned frontend/backend IDs. Unknown outcomes, database, objects and journal remain; no HTTP/SQL replay or removal. Frontend failure does not skip backend; mismatched IDs are not stopped. Fresh reconstruction refuses provision/credential/API/optional verification; status/cleanup remain. Exact-original pending readback still settles without retirement. Shutdown failure remains explicit. An abrupt killed process can retain its temporary account until a subsequent recovery/cleanup attempt; no watchdog guarantee is claimed. |
+| R24 ID-less creation | DUPLICATE of the documented R04/R16 ownership boundary: pending creation cannot distinguish unsent from applied-with-lost-ID. Retirement/quiescence are available, deletion requires external reconciliation, and no name adoption or automatic create replay is permitted. |
+| R25 initial custody pair | DUPLICATE of the tested credentials-before-inventory manual-reconciliation boundary. The original root is retained, never rotated; daemon-unavailable initialization is a separate corrected case. No atomic two-file initialization or automatic partial-custody repair is claimed. |
+
+Executed follow-up: **57 shared + 27 expanded tests PASS**, all three admissions,
+three additional negative controls, compilation/whitespace checks, protected-input
+byte equivalence and the same six-call fixed-input SQL hash above.
+
+These corrections do not establish live Auth, PostgreSQL/MinIO, browser or recovery
+acceptance. The daemon limitation and TECHNICAL_CLOSURE_BLOCKED verdict above remain.
+Final revision, focused independent rereview and automated checks are reported on
+PR #347; original 1d2b6c8b results remain revision-bound historical evidence.
+
+Hosted `1d2b6c8b` CI completed with 19 successful checks; Chromium and the dependent
+E2E aggregate failed. Chromium recorded 99 passes, four skips and a 15-second
+new-page timeout at `e2e/tests/adaptive-flow.spec.ts:1497` (FE19 modifier-click);
+cleanup succeeded. Those frontend/E2E/application paths are unchanged, and the
+standalone SD05 runtime is not invoked by this workflow. No SD05 causal defect is
+established and no unrelated frontend/test change or old-head rerun was made.
+The corrective follow-up's exact-head results must be assessed separately.
+
+Focused independent follow-up found one additional R20 oracle gap: permissive
+JSON parsing discarded earlier duplicate fields. Raw denial parsing now rejects
+duplicate keys/non-finite constants, including media parameters containing the
+string `application/json`, before comparison. Raw-wire safe/unsafe controls pass;
+no current backend disclosure is alleged. The final suite is **58 shared + 27
+expanded PASS**; the original 57/27 result remains bound to `8f31a303`.
+
+
+### SD05 final lifecycle and probe corrections — 4 December 2026
+
+CodeRabbit review `6191344368` at `5d224a6c` exposed the following affected
+mechanisms. Independent source models reproduced the uncertain-start and
+initially-Hidden publication cases; no broader R01–R10 review was repeated.
+
+| Finding | Correction and verification boundary |
+| --- | --- |
+| R26 role evidence | Preserve the historical observation text, but qualify Instructor Teaching/Grading/content/Learners populated/empty views and Administrator Overview/Users/Courses/Reports/Audit separately. The mobile observation belongs only to Learner; all three statuses remain partial. |
+| R27 frontend shutdown oracle | Assert frontend and backend shutdown in the normal case; injected frontend failure must be attempted, reported unresolved and leave backend independently stopped. |
+| R28 recovery Ctrl+C | Positively observed, journal-authorized temporary fields are contained on handled interruption/readback failure, with durable retirement and owned application shutdown before propagating KeyboardInterrupt. Exact-original pending reconciliation remains non-retiring. |
+| R29 refresh rotation | Capture the login cookie only in RAM and require a distinct valid post-refresh cookie. A 200 response without cookie replacement fails. |
+| R30 bearer revocation | Require refresh PublicUser identity, then use the exact refreshed bearer on the existing enrolled Course Mastery Map and verify courseId/learnerId before logout. Require safe denial for that same bearer afterward. Invalid and wrong-identity positive-read controls fail; no invented current-user endpoint. |
+| R31 original Admin failure | Contain refused, unknown and handled-interrupt outcomes during the original temporary role/status cycles, without waiting for rerun. Preserve unknown promotion/restoration journals, no replay/removal; failed final restoration readback also retires. |
+| R32 pending Docker start | Persist not_submitted → pending before dispatch → done only after acknowledgement. Pending and absent legacy markers block start replay, backing shutdown and all removal despite a non-running snapshot; independently known applications can still stop. Crash-before-dispatch, lost ack, ack-before-save, delayed start and legacy controls preserve uncertainty. No legacy marker is inferred from current state. |
+| R33 publication ownership | Owner-read all Lesson/Quiz originals before any visibility PUT, refuse initially Hidden fixtures, persist originals/target bindings before changes and use them on restart. Active legacy or changed originals refuse. Explicit --ack-exclusive-use is required before custody/API access. Pre-read plus exclusive-use acknowledgement is not atomic CAS; concurrent outside edits remain unsupported and require a separate product/operational decision if needed. |
+
+These are source/offline corrections, not live Docker/PostgreSQL/MinIO or browser
+acceptance. The most recent actual guarded command at `5d224a6c`, fresh
+`interim-v1` custody, refused unavailable Docker after 20.102 s with exit 2 and
+only a private lock file; no credentials, inventory or resources were created.
+Shared daemon unavailability made repeating that attempt for Final/Expanded
+unnecessary. The later source revision does not promote this into live execution.
+Runtime acceptance remains TECHNICAL_CLOSURE_BLOCKED; final checks and independent
+affected-delta outcome are recorded on PR #347.
+
+Executed for this delta: **63 shared + 31 expanded tests PASS**; seven new adverse
+mutants are rejected, including no frontend stop, uncaught recovery interruption,
+missing rotation/positive-bearer checks, deferred original containment, unsettled
+start backing shutdown and static publication originals. All three admissions and
+six fixed-input fresh SQL calls remain equivalent; protected resource bytes are
+unchanged. The prior `5d224a6c` head completed all 21 hosted checks successfully;
+its final CodeRabbit review is the source of R26–R33 above. New-head automated
+results remain separate.
+
+Independent pre-publication review of `48f123e4` found two further causal gaps:
+R34 applied publication capture to unrelated chapter/lesson reorder cycles; R35
+let malformed Admin page/row shapes escape retirement via KeyError/TypeError.
+Publication capture is now an explicit mode only for the two visibility cycles;
+real-helper reorder controls preserve the existing Course readbacks. Admin final
+readback validates its page/list/row shape and actual userId/email/role/status,
+with malformed/wrong-target results converted to contained refusal. No application
+API or educational input changes. The corrected suite is **64 shared + 32 expanded
+PASS**; restoring either defect fails its focused regression.
+
+The `36cf44c5` CodeRabbit review `6192181049` identified six further scoped gaps;
+its architectural initial-read concern duplicates R37 below. These corrections
+supersede the affected R14/R23/R28/R31 source mechanisms, without changing the
+earlier revision-bound measurements or runtime limitations.
+
+| Finding | Correction and offline oracle |
+| --- | --- |
+| R36 mastery fixture owner read | Use the actual publication-capture helper, model owner Quiz GET with its real published boolean, and require that GET before every injected mastery/timer interruption. Bypassing capture fails the fixture. |
+| R37 initial recovery read | First SQL read, malformed rows and unrelated drift are inside containment. An unsettled journal triggers retirement/shutdown on read refusal or Ctrl+C; completed history with no observed temporary state does not. Exact-original pending restoration still reconciles without retirement. |
+| R38 restore acknowledgement | A readback showing the journaled temporary role/status triggers containment even when restoration is marked done. An acknowledged-but-ineffective restore is never replayed; role/status controls retain the temporary row and stop both owned applications. |
+| R39 journal persistence failure | Catch OSError after a temporary Admin change may have been submitted; attempt retirement persistence and each owned application shutdown even if persistence fails. Transient/permanent failures after promotion and restoration are injected. Permanent write failure reports retirement persistence UNVERIFIED and requires manual reconciliation before further commands; durable fencing cannot be guaranteed by an unwritable filesystem. No deletion or mutation replay. |
+| R40 interruption oracle | The recovery-read Ctrl+C case now explicitly requires a backend stop attempt and stopped readback, alongside frontend containment. Interrupted shutdown and mismatched ownership retain their separate limitations. |
+| R41 post-restore notification resume | Persist observed/restored cycle phases, result and original baseline. Reconstruction resumes only post-restore reads after successful observation/restoration, including delayed genuine notification visibility, with exactly one hide/restore pair. A failed temporary-state observation may open a distinct cycle after acknowledged restoration; unknown writes still refuse. Active legacy cycles lack this proof and require manual reconciliation. |
+
+Executed **67 shared + 32 expanded tests PASS** on this corrective tree. All six
+restored-defect mutants fail their targeted regression. The three profile
+admissions pass; all 239 protected inputs and the six fixed-input mutating SQL
+calls remain identical to incoming. Python compilation and whitespace checks pass.
+These are source/offline corrections; real PostgreSQL/Docker/MinIO/application
+qualification remains blocked. This does not establish runtime acceptance,
+independent CODEOWNER approval, educational acceptance or merge authority.
+Independent delta review ran 11 focused checks, rejected six independently built
+mutants, and terminated child processes after real atomic observed/restored
+checkpoint writes. Disk-only reconstruction retained a nonempty original baseline,
+attempt 1 and exactly one hide/publish pair, including a completed rerun. No
+reproducible actionable finding remained in this assessed source delta; runtime
+acceptance and formal review remain open.
+
+Review `6192535957` on `2a066dfb` added the following bounded follow-up. The
+architecture concerns were independently reproduced before correction; they do
+not broaden runtime or educational acceptance.
+
+| Finding | Disposition and verification boundary |
+| --- | --- |
+| R42 unsaved shutdown result | FIXED_AND_VERIFIED offline: track result persistence separately from durable retirement. A failed final save reports unresolved roles before propagating interruption, even if initial retirement was saved. Backend stop failure/Ctrl+C plus final OSError controls inspect the older disk inventory and require the warning. |
+| R43 acknowledged restore without readback | FIXED_AND_VERIFIED offline: owner-read Lesson/Quiz publication after restore; actual lab chapter/lesson ordering callbacks read the Course's exact original order. Ineffective 200 and failed GET keep the cycle restored, not done; retries only read the acknowledged restoration. Real lab call-site controls reject bad chapter/lesson restores. Completed historical cycles retain their original evidence boundary. |
+| R44 retry before Admin reconciliation | FIXED_AND_VERIFIED offline: an unsettled Admin journal triggers guarded load/reconciliation before prepare_stack can restart listeners; successful preload is not repeated. Target, retained-input, malformed-target, stopped-backend and pending-start refusal controls run the real CLI/load path, preserve all guards, retire and independently stop only positively owned applications. Same-daemon verification is required before any stop; unavailable/changed daemon leaves shutdown unresolved. Pure admission still precedes custody access; invalid source cannot trigger automatic containment and requires an operator cleanup decision. |
+| R45 independent resource containment | FIXED_AND_VERIFIED offline: malformed inspection becomes safe Refused, including non-boolean running state. A bad frontend inspect cannot skip the validated backend. Pending-deletion inspection timeout/OSError leaves that resource unresolved, continues other writer shutdown, and preserves backing/removal barriers. No malformed result is interpreted as absence or ownership. |
+| R46 definitively rejected optional restore | BLOCKED_WITH_EXPLICIT_LIMITATION: intentional manual-reconciliation boundary. Unlike an unknown outcome, rejection is known, but the optional verifier still does not replay it or open another cycle. Explicit diagnostic/documentation and real disk reconstruction prove zero retry requests; the fixture can remain temporarily hidden until operator reconciliation. No automatic-recovery claim is made. |
+| R47 notification baseline oracle | FIXED_AND_VERIFIED offline: seed an older notification with the exact expected message. Disk-only resume must reject that old ID, then accept a delayed matching new ID with no extra publication PUT and the original nonempty baseline. |
+
+The corrective tree passes **72 shared + 35 expanded tests**. All three admissions,
+239 protected input files, six fixed-input mutating SQL calls, Python compilation
+and whitespace checks remain unchanged/passing. Actual runtime remains blocked.
+Seven author mutants and nine independently constructed mutants are rejected.
+Independent review passes 11 focused checks plus real CLI/load positive controls:
+exact-original pending restoration settles with one preload, SELECT-only SQL and
+no HTTP or lifecycle mutation; completed history keeps normal ordering. Additional
+malformed-running-state and deletion-OSError controls retain ownership/backing/
+removal barriers. No actionable finding remains in the assessed source delta.
+
+Review `6192813021` on `2497d539` added four precise follow-ups:
+
+| Finding | Correction and offline evidence |
+| --- | --- |
+| R48 first daemon admission | FIXED_AND_VERIFIED: initial provision daemon admission is inside the unsettled-Admin failure boundary. A transient failure or Ctrl+C records retirement and a separately verified containment probe can stop owned apps. Persistent daemon refusal records both shutdowns unresolved and sends no per-ID command. Fresh admission failure still creates no custody pair. |
+| R49 restore ACK before verified checkpoint | FIXED_AND_VERIFIED: done restoration alone is insufficient. A separate readback_verified=true checkpoint follows exact canonical account readback or the identity-bound final Admin API readback. Legacy ACKs without proof preflight before startup; pending promotion stays unresolved. Atomic marker-write failure rolls RAM proof back, preserves unverified disk custody and triggers containment. Exact-original pending or done ACKs settle read-only without restore replay. |
+| R50 unverified stop oracle | FIXED_AND_VERIFIED: every malformed frontend inspection case requires absence of a frontend stop event, alongside independent backend shutdown and retained removal barriers. |
+| R51 active reorder recovery | FIXED_AND_VERIFIED: independently reproduced the bot's initially unverified report. A failed temporary observation plus ineffective restore ACK previously allowed a new reorder. Separate restore_check validates original Course order before any new cycle; wrong order refuses without another PUT. Disk-only repair/resume controls then allow the required new temporary observation. |
+
+The corrective tree passes **74 shared + 36 expanded tests**. Runtime qualification
+remains blocked; the new Admin checkpoint changes no educational input, stored
+credential, deadline, target guard, SQL insert or production API.
+Five author mutants and five independent mutants fail. Independent review passes
+10 focused checks, real CLI/load positives for pending, legacy done ACK and proven
+done journals, and real child termination immediately after a durable ineffective
+ACK. Fresh reconstruction stays unresolved and retires before prepare, without
+replay/removal. Literal-True proof and pending-promotion controls pass; no actionable
+finding remains in the assessed source delta. This is not live acceptance.
+Main subsequently advanced externally to `0f24e666` (PR #340). The feature-branch
+sync retains upstream documentation plus the exact prior SD05 inventory sections;
+all product/backend/frontend/E2E/infrastructure files match that main revision.
+The integrated tree repeats **74 + 36 PASS**, unchanged six-call SQL hash and all
+239 protected inputs. Notification destination/type fields are additive; the
+retained CT26 producer message is unchanged. Real profile qualification on this
+integrated application remains blocked; no upstream product delta is claimed as
+newly authored SD05 work or fresh runtime evidence.
+Independent integration review confirms 692 indexed product files equal upstream,
+exact conflict-section preservation, unchanged verifier AST/runtime/dataset/SQL,
+compatible consumed DTO/denial/cookie contracts and additive notification fields.
+Its admission/response-shape controls pass; actual migration/runtime and formal
+acceptance remain unverified.
+
+### SD05 runtime qualification — 5 December 2026
+
+Incoming PR #347 HEAD is `5b4dbfcfabb7e8011883a81c4633af8c46fa46c6`;
+main/merge base remains `0f24e6660c538d8da3eedf5293d8c75b3a691548`.
+After the operator restarted Docker, the selected local `desktop-linux` daemon
+responded normally (Docker 29.8.1, Linux arm64). Earlier unavailable-daemon
+observations remain historical. This pass used new, distinct operator-owned
+private custody and disposable networks/containers; no existing stack was adopted.
+
+| New finding | Correction and evidence |
+| --- | --- |
+| R52 baseline material-count admission | FIXED_AND_VERIFIED: Interim contains four published **and one hidden** seeded material; Final adds twenty text materials and the protected L01 PDF. Expected totals are corrected from 4/25 to **5/26**, without changing a seed or resource. Actual Interim initially refused at its final count check; corrected fresh/rerun and Final fresh/rerun pass. The structural seed-row regression fails before the correction; independent controls reject each old count separately. |
+| R53 interrupted network deletion | FIXED_AND_VERIFIED: this Docker daemon reports `Error response from daemon: network <full-ID> not found`. A real acknowledged network deletion followed by injected ACK loss left durable `deleting` custody that the old matcher could not settle. Cleanup now accepts this exact message only for the recorded 64-character lowercase network ID on the pinned daemon. The same live custody then cleans successfully. Wrong-ID, permission and generic-not-found controls refuse; independent container-kind/short-ID/uppercase-ID controls also refuse. No name adoption or additional removal is introduced. |
+
+Both corrections received focused independent source/offline delta review with no
+actionable finding. The reviewer ran seven Profile tests and twenty lifecycle
+tests plus independent adverse controls. This is technical review evidence, not
+formal CODEOWNER/QA acceptance or independently executed runtime evidence.
+
+#### Actual profile workflow
+
+Commands used explicit private `--state-dir` values outside the checkout:
+
+```bash
+python3 -B sample-data/manage.py provision --profile <profile> --state-dir <new-private-state>
+python3 -B sample-data/manage.py status --profile <profile> --state-dir <same-private-state>
+python3 -B sample-data/manage.py credential baseline/instructor --profile <profile> --state-dir <same-private-state>
+python3 -B sample-data/manage.py cleanup --profile <profile> --state-dir <same-private-state>
+```
+
+The selected credential CLI was captured only through a private ephemeral PTY and
+compared in memory, without logging its output. Real logins passed for both
+Interim accounts, all six Final accounts and representative Expanded roles.
+Backend health and production frontend HTTP readbacks passed. Exact reruns kept
+resource identities, credential root/hashes/deadlines, canonical snapshot and
+activity counts unchanged. The initial failed Interim installation was retained
+for designated fault probes and cleaned; the successful fresh Interim below used
+new custody. No retired custody was reset or reused.
+
+| Profile | Fresh / exact rerun wall seconds | Actual relational boundaries | DB bytes after rerun | Active storage objects / bytes |
+| --- | --- | --- | ---: | --- |
+| interim-v1 | 44.366 / 9.679 | 2 users, 3 Courses, 4 Lessons, 5 materials; no assessment/activity rows | 9,361,075 | 0 / 0 |
+| final-v1 | 49.968 / 23.618 | 6 users, 4 Courses, 24 Lessons, 26 materials, 20 Skills, 120 Questions, 82 Quizzes, 2 Assignments, 3 Enrollments; no Attempts/submissions | 9,909,939 | 1 / 676,545 |
+| expanded-v1 | 524.320 / 153.443 | Baselines plus the full canonical Expanded inventory and actual application activity below | 13,326,003 | 47 / 2,212,623 |
+
+Expanded additions measured 24 Courses (20 published/4 hidden), 64 Chapters,
+168 Lessons (160 published), 168 text/24 video/16 PDF materials, 100 Skills,
+600 Questions, 136 Quizzes, 928 memberships and 24 Assignments. Actual business
+activity was 180 Enrollments, 150 graded Attempts, 30 submissions (20 graded),
+30 discussion roots/30 replies and 10 reports (5 resolved). Combined initial
+totals were 75 users, 28 Courses, 192 Lessons, 234 materials, 720 Questions,
+218 Quizzes, 183 Enrollments, 255 notifications and 9 audit records. These are
+database readbacks, not intended loop counts. All protected material/submission
+bytes passed application readback; the baseline PDF is outside the sixteen SD05
+PDF additions. Initial fresh DB size was 13,276,851 bytes.
+
+#### Security, recovery and capability evidence
+
+- The actual built backend image supplies Bash/cat/head/timeout. Real application
+  login, isolated cookies, refresh/logout, JSON, conditional API and protected
+  binary exchanges use the immutable-container relay. A separate container made
+  from that same image ran a synthetic wire fixture: JSON, 61,440 exact binary
+  bytes, stdin-only synthetic bearer, non-followed redirect, refused invalid JSON,
+  truncation/oversize, unowned/stopped target and no replacement-host fallback all
+  pass. A slow exchange refuses after 60.385 seconds. Wire faults are synthetic;
+  they are not claimed as naturally occurring application responses.
+- The production snapshot SQL executed twenty real PostgreSQL read-only snapshot
+  queries against a small separate structural fixture: extra graph/Question/Quiz
+  membership rows, missing rows and non-ID fingerprints change the snapshot;
+  unrelated lab/hidden rows do not. Real Final and post-lab Expanded completed
+  loads verify read-only without loader replay. A controlled 2040 process clock
+  proves completed-load verification and incomplete-load expiry refusal against
+  the real Final DB without changing retained deadlines or the host clock.
+- A new minimal PostgreSQL-only fixture proves durable initial-attestation
+  interruption, nonempty-pending refusal, single-write resume, wrong-cluster
+  refusal and preservation of a conflicting setting. A designated Interim API
+  Course creation followed by injected ACK loss retains a durable unknown journal
+  and refuses replay. Real interrupted container/network cleanup proves durable
+  retirement, independent writer shutdown before backing services, and exact
+  absence reconciliation. A restarted backend's changed ephemeral host port was
+  refused; no recorded binding was rewritten to continue. Remaining pending-start,
+  permanent-write-failure and historical fault permutations retain their prior
+  independent/offline evidence and manual-reconciliation boundaries.
+- The existing `test_provision.py --live -v` suite, explicitly bound through
+  `CODEMASTERY_SD05_TEST_STATE`, passes **5/5** wrong-cluster, unattested-DB,
+  conflict/duplicate and Attempt-frozen-membership guards with unchanged counts.
+- `verify_api.py --state <owned-state> --execute --ack-exclusive-use` passes
+  **153 checks** across all four phases: lab, mastery, content publication and
+  moderation. A bounded supplemental pass reaches **210 cumulative checks**:
+  all twenty public Course details/eight language tracks; PDF upload, ungraded ZIP
+  replacement, protected owner bytes, foreign-Learner refusal and grading;
+  Administrator hide of the optional owner-published lab, final Hidden state and
+  audit. Real mastery observes Unknown/Mastered/Weak/Learning and actual one-second
+  expiry. Generated recommendation history contains continue=4, skip=76 and
+  remedial=14; no scores/mastery/notifications/audit history were inserted directly.
+- Production Chrome verifies eleven primary Learner routes, real History-to-Quiz
+  Result handoff, protected PDF download (209,061 bytes), distinct catalogue pages
+  of 20/3 items and no-Enrollment Home/My Courses. Instructor verifies thirteen
+  primary/editor routes and three empty-cohort routes. Admin verifies all five
+  workspaces, distinct Users pages of 20/20 rows and empty search results. Each
+  role has a representative 390px viewport with document width 390px. No mock,
+  preview, educational accuracy audit or provider-playback claim was used.
+
+Optional lab/activity is separate from canonical floors: one hidden authoring
+Course (four Lessons, two Skills, two Questions, one Quiz/Assignment), one hidden
+one-second Quiz, four extra Attempts, one membership, three posts/two reports and
+one graded replacement submission. Post-lab canonical readback still matches;
+both Admin restoration readback proofs are durable and no Admin probe is
+unsettled. Active protected objects become 48 / 2,212,775 bytes; DB size is
+13,579,955 bytes. All installations and auxiliary fixtures were ownership-cleaned,
+exact owned resource absence confirmed, private custody/images retained, and
+temporary browser sessions closed. Existing unrelated containers were not stopped.
+
+#### Test selection and remaining gates
+
+**76 shared tests PASS**, all three pure profile admissions and whitespace checks
+pass. All **239 protected inputs** are byte-identical to incoming; loader/payload/
+HTTP methods are unchanged, so the prior six-call fixed-input SQL equivalence and
+unaffected 36 expanded offline tests remain applicable without another run.
+Full local Backend/Frontend/multi-browser/VM matrices and another broad R01–R51
+audit are `NOT_NECESSARY_WITH_JUSTIFICATION`: unchanged product/dependencies,
+applicable incoming 21/21 hosted checks and new targeted runtime evidence.
+Final remote-head CI/automated-review state is recorded on PR #347 separately;
+incoming checks are never promoted to a later SHA.
+
+`capabilities.json` now records 45 technically VERIFIED rows, one partial external
+video row and five NOT_RUN unavailable/externally unconfigured rows. SMTP delivery,
+live reminders, profile editing, unsupported selectors/producers and provider
+playback remain outside the established runtime evidence. Permanent filesystem
+failure, unknown outcomes, rejected optional restoration (R46) and pending/legacy
+starts retain their documented manual boundaries. Educational/assessment-content
+accuracy, formal QA/CODEOWNER acceptance, conversation resolution and protected
+integration remain separate. No PR merge, auto-merge, production seeding/deployment,
+security/ownership bypass or fabricated approval occurred. OpenAI Codex assisted
+the corrections, qualification and evidence; independent source review is bounded
+as stated above.
+
+### SD05 targeted finding remediation — 5 December 2026
+
+The Leader authorized named, substantiated educational errata and same-cause
+occurrences in PR #347. Its initial repository-wide ownership proposal is
+superseded by the later sample-data-only instruction. Incoming runtime
+baseline: `9a53c9e08db7f70f533d9fffb6b3b96de20d9ac7`; its runtime results above
+remain historical. This delta corrects 89 lesson adaptations and four question
+wordings, reconciles checksums/bytes and SQL source coordinates, and retains all
+600 answer masks/identities. The five open CodeRabbit threads are covered by the
+DOM/reference-link fixes. Raw-source-only errors outside selected published
+excerpts are disclosed in `resources.json.knownSourceErrata`; pinned references
+are preserved. The intended TypeScript spelling correction was already correct;
+intentional misspellings in the diagnostic example remain intentional.
+
+Delta verification: `python3 -m unittest discover -s sample-data/expanded-v1 -p
+test_provision.py -k Inventory -v` passes **7 tests**, including new MDN/reference
+and SGML-location regressions. All three `provision.py --profile <profile>
+validate` admissions pass. C array-bound/input, allocation and struct examples,
+and C++ failed-input/Point examples compile and execute with AddressSanitizer and
+UndefinedBehaviorSanitizer (**11 input cases**); the actual repaired Python
+initializers pass both `can_fly` values. TypeScript **7.0.2** strict checking of
+the named type/method witnesses reports zero diagnostics. Parsing the 89 changed
+Markdown lessons preserves **318 links, 1,309 inline-code spans and 335 fenced
+blocks**, without the reported broken raw-host links or empty inline-code spans.
+A new local Chrome session passes **18 targeted DOM checks**, including connected
+and disconnected comparison, alternative removal/reattachment, reentrant `once`,
+cancelable form submission and the actual listener/delegation examples; it is closed.
+
+Preservation checks compare all **68** retained source/Markdown/license/PDF and
+baseline-seed files byte-for-byte with the incoming commit, all 600 masks, the
+596 unchanged questions, and all non-provenance catalogue fields. The repository-wide
+catch-all verified at `04d8426` is historical and superseded. The ownership-only
+follow-up restores the pre-`fa060a6` map outside `sample-data/`, with a sole
+`/sample-data/ @chi-thanh-nguyen` rule inside it. Validation compares effective
+owners for **254 sample-data paths**, **739 other tracked paths** and **112
+future-path probes**: PASS. All **87** non-sample rules and their order are
+byte-identical to that baseline. GitHub CODEOWNERS syntax is checked after push;
+`git diff --check` passes and the completed `sample-data/` tree is unchanged.
+No application/runtime tests are repeated for this ownership/documentation delta.
+Base-branch review eligibility and branch protection are unchanged.
+No full technical review, full runtime installation, PDF/course/bank audit or
+C# compiler run is claimed. No C# toolchain is installed; the named corrections
+were checked against the retained declarations and official language guidance.
+Independent educational/key acceptance and protected human integration remain
+separate. Hosted CI/scanner results must be assessed on the pushed delta head;
+incoming-head successes do not qualify that new SHA.
