@@ -656,16 +656,26 @@ integration or deployment authorization.
 - **Returns.** `PageHeader` back links and breadcrumbs, and workflow returns
   (`useReturnTo`) after their unsaved-edit confirmation, navigate in the
   application. They take `navigate(-n)` only to a recorded origin entry that still
-  exists (a replaced entry is dropped) and otherwise push the canonical path as an
-  upward step that records no origin. Contextual targets come from the route
+  exists (a replaced entry is dropped) and, where React Router's browser history
+  reports both entries' positions, lies exactly `n` entries back; a navigation run
+  later (after a confirmation) steps only if the reader is still on the entry it was
+  resolved for. Otherwise they push the canonical path as an upward step that
+  records no origin. Contextual targets come from the route
   registry (`returnPlace`): live for the role, same `courseId`, outside the current
   page's lineage and never an attempt, form or editor. Labels come from that
   registry, not from history data; only same-origin application paths qualify.
-  Authored Markdown links to application paths (`MarkdownRenderer`) navigate in
-  the application on a plain primary click; `CircleAction` and every such link keep
-  native modified, middle and new-tab clicks.
+  Authored Markdown links (`MarkdownRenderer`) navigate in the application on a
+  plain primary click only for a workspace route; API, file, asset and external
+  destinations stay native. Link activations (back links and breadcrumbs without
+  their own `onClick`, Markdown links) go through the shell navigation guard, so a
+  mounted editor with unsaved edits asks first; workflow returns run after their own
+  confirmation. `CircleAction` and every such link keep native modified, middle and
+  new-tab clicks.
 - **Restoration.** `useEntryState` keeps plain presentation values per entry; pages
-  read their server data again. While the provider is mounted,
+  read their server data again. A page that stays mounted adopts the returned
+  entry's value in the same render (render-time checks see it), keeps its on-screen
+  value for a new entry and starts from its initial value in a new session. Entries
+  the browser discards on a new navigation are forgotten. While the provider is mounted,
   `history.scrollRestoration` is `manual`: a pushed page scrolls to the top, and
   Back/Forward re-apply the saved position while the page renders, until it
   settles, the reader scrolls or presses a key, or a bounded time passes. Route
@@ -675,7 +685,8 @@ integration or deployment authorization.
   ResizeObserver callback (before paint) instead of through React state. The
   canvas reach is a small state machine (`nextReachShape`): slide, in-place rise
   (closed at the target, style flushed, then raised) and in-place sink by mask
-  height with a proportional edge overlap; jumps for first placement, layout,
+  height with a proportional edge overlap, a sink freezing the painted position of
+  an interrupted slide; jumps for first placement, layout,
   breakpoint and navigation-set changes; no transition with reduced motion.
 
 Timed Quiz and Diagnostic identity, answer durability, cancellation, session
