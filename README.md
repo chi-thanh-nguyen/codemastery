@@ -278,3 +278,17 @@ Contributors must record further actual tools, services, purposes and content
 sources in the project documentation. The normal pull-request process still applies.
 
 </details>
+
+
+### Optional expanded sample catalogue
+
+[SD05 expanded-v1](sample-data/expanded-v1/README.md) provides a separately opt-in
+local showcase catalogue. Its [resource inventory](sample-data/expanded-v1/resources.json)
+and [third-party notices](sample-data/expanded-v1/NOTICE.md) identify original
+authors, pinned revisions, transformations and licenses. Imported CC BY-SA,
+CC BY-NC-SA, CC BY and PostgreSQL-licensed materials are excluded from the project
+MIT license. CS50 PDFs are retained for the academic, noncommercial showcase
+under CC BY-NC-SA 4.0. OpenAI Codex assisted SD05 curation, original assessment
+authoring, provisioning and verification; it is development assistance, not an
+AI-based adaptive engine. Source inspection, author verification, independent
+acceptance, integration and deployment remain separate.

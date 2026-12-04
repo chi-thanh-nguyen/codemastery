@@ -1538,3 +1538,114 @@ no current-head acceptance.
 <a id="pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026"></a>
 
 - [pr 312 jdbc lease retirement ci remediation — 29 november 2026](https://github.com/chi-thanh-nguyen/codemastery/blob/490f7bf6fb826a7d7a3fb80b5a4f024b6a153493/docs/testing.md#pr-312-jdbc-lease-retirement-ci-remediation--29-november-2026).
+
+
+## SD05 expanded-v1 author verification — 4 December 2026
+
+Authority: `CT15-SD05-2026-12-04-r1`, [SD05 #341](https://github.com/chi-thanh-nguyen/codemastery/issues/341).
+Incoming `main`: `55f0b19321e956634708e403a551df486c6313b8`. OpenAI Codex
+performed author verification and focused subagent reviews; no independent
+CODEOWNER/QA13 acceptance, protected integration, deployment or release is claimed.
+
+**Baseline and application regressions.** From `backend/`:
+
+```bash
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=SampleDataSeedIntegrationTest
+./mvnw -B verify -Dtest=NoSuchUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=MasteryProgressTransactionIntegrationTest,InteractionAdminIntegrationTest,InteractionReportIntakeIntegrationTest,AuthorizationIntegrationTest,EnrollmentIntegrationTest,FileStorageIntegrationTest
+```
+
+Results: 262 seed testcase identities, then 910 application identities; zero
+failures/errors/skips, both BUILD SUCCESS. The second run took 4 min 27 s. Existing
+five seed files and original `sample-slides.pdf` remain byte-identical to incoming
+main. Real migration inputs on this revision are V001–V009. No migration changed.
+
+**Expanded inventory and provisioning.** From the repository root:
+
+```bash
+python3 -B sample-data/expanded-v1/test_provision.py -v
+python3 sample-data/expanded-v1/provision.py provision --state-dir ../sd05-expanded-v1-final-state
+# Same command again for exact rerun.
+CODEMASTERY_SD05_TEST_STATE=/absolute/private/state python3 -B sample-data/expanded-v1/test_provision.py --live -v
+```
+
+Offline: 12 tests passed, including exact pending-answer reconciliation after a
+focused review found that comparing two resumed snapshots could falsely mark an
+unsaved answer batch as settled. The correction compares exact Question IDs and
+Boolean masks; an unmatched pending write stays unknown and is never replayed.
+Live guards: five tests passed (wrong cluster, unattested owned test database,
+conflicting row, duplicate identity and first-Attempt membership freeze), each with
+unchanged domain counts. Full fresh provisioning passed in **152.338 s** and exact
+rerun in **50.621 s**, preserving every actual domain/count group. Credential
+generation used the application Spring encoder, `$2b$14$`; cached randomized
+hashes were reused. Full normal-path verification preceded the focused pending
+branch correction; the corrected branch has explicit offline regression evidence.
+
+Actual SD05 additions: 24 Courses (20 published, four hidden; eight adaptive and
+twelve published nonadaptive), 64 Chapters, 168 Lessons (160 published), 168 text,
+24 video and 16 protected PDF materials, 100 Skills, 102 DAG edges, 172 mappings,
+600 original Questions, 136 Quizzes/928 memberships, 24 Assignments, 60 Learners
+and eight Instructors. Real APIs produced 180 memberships, 150 graded Attempts,
+30 ZIP submissions (20 graded), 60 discussion messages and ten reports (five
+dismissed). One additional Learner was registered through Auth.
+
+Baseline+SD05 fresh totals: 75 Users, 28 Courses, 72 Chapters, 192 Lessons,
+234 materials, 120 Skills, 720 Questions, 218 Quizzes, 26 Assignments,
+183 memberships, 150 Attempts, 30 submissions, 60 discussion messages, ten reports,
+225 actual notifications and nine audit entries. A separate baseline L01 PDF was
+uploaded through CT09. All **47** application-produced file objects passed MinIO
+stat; protected owner/Learner bytes matched originals, and anonymous/nonmember/
+foreign-owner PDF reads were refused. Object payload **2,212,623 bytes**; database
+**13,162,163 bytes**. Retained versioned educational assets total **3,164,831 bytes**
+in 230 files; the complete dataset directory size is reported by Git inventory.
+One observed in-run resource snapshot: backend 487.8 MiB/98.83% CPU, MinIO
+210.5 MiB, PostgreSQL 53.14 MiB and frontend 8.449 MiB. These are point samples,
+not peak measurements. BCrypt cost and application activity dominate warm runs.
+
+**Content.** Pinned resource and adaptation SHA-256 checks passed. Sixteen actual
+CS50 PDFs passed strict parsing, active-content checks, text extraction and first-
+page rendered inspection. Twenty-four official video IDs passed oEmbed, privacy-
+enhanced embed and player `OK`/`playableInEmbed` checks. No browser playback PASS.
+The 160 Lesson topics/Skill mappings were reviewed; thirteen applicable factual
+corrections were made only in adaptations, plus four short original gap bridges.
+Original pinned bytes remain unchanged. All 600 original answer keys received
+separate focused review; selected Python/C17/C++17/Java25/JavaScript/TypeScript
+probes passed. C# and DOM items have semantic review only; SQLite checks cover
+only overlapping SQL semantics, not PostgreSQL-specific execution. Exact/near-
+duplicate review corrected three low-value cross-language variants and one valid
+CSS-selector distractor. No educational-effectiveness result is claimed.
+
+**Production browser.** Isolated Chromium checked 18 surfaces/cases: public
+Catalogue; Learner home, memberships, actual attributed Lesson, Mastery Map,
+notifications and Profile; populated/empty Instructor teaching, grading, content
+and Learners; Administrator overview/users/Courses/reports/audit; Learner mobile
+390×844. No page errors; mobile horizontal overflow absent. Browser credentials
+were read privately in memory, with no storage-state or session artifacts saved.
+
+**Remaining limits.** The optional API verifier acknowledged Course/Chapter/
+Lesson/material create/edit/order/publication, graph/mapping operations, cycle and
+foreign-Skill refusal, conditional settings 428/412/200 and incomplete-readiness409,
+and Question create/update. Its delete probe expected204 while the real controller
+returns200; the verifier expectation is corrected. Before readback reconciliation,
+the local Docker daemon and owned backend became unavailable; target verification
+refused continuation and no identity guard was relaxed. An extra API-created lab
+and acknowledged history remain in that retained private target, outside the
+versioned 24-Course counts; its final hide and later mastery/fallback/timer/
+moderation probes were not reached. The first full trial stack's ownership-aware
+cleanup passed; final-target cleanup cannot be claimed while its daemon is
+unavailable. No shared Docker restart was performed.
+
+[capabilities.json](../sample-data/expanded-v1/capabilities.json) marks verified,
+partial and unrun scenarios individually. Profile editing is unavailable; SMTP
+delivery and live deadline reminders are unverified. The full-feature acceptance
+criterion therefore remains open despite every mandatory dataset volume passing.
+Hosted CI, eligible independent review, integration and operational acceptance
+remain separate gates.
+
+Repository checks: authored tooling/docs pass `git diff --cached --check` with the
+`sample-data/materials/expanded-v1/` snapshot directory excluded. Imported source
+bytes and stable adapted payloads intentionally retain source whitespace; the
+full whitespace check reports those resource lines. No snapshot was silently
+renormalized after its pinned checksum or runtime readback. All 241 dataset files
+were scanned against both runs' generated credential roots, passwords and cached
+hashes: no matching sensitive value was found. Total versioned dataset bytes:
+4,481,244 before this verification prose; no production dependency was added.
