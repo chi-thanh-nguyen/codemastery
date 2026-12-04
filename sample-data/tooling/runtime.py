@@ -9,6 +9,7 @@ import datetime as dt
 import fcntl
 import hashlib
 import hmac
+import http.client
 import http.cookiejar
 import io
 from itertools import chain
@@ -24,6 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 import zipfile
 
@@ -192,6 +194,63 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class OwnedBackendSocket:
+    """One bounded HTTP exchange inside an immutable, positively owned backend.
+
+    Docker exec selects the recorded ID atomically. Losing its host port cannot
+    redirect credentials to a replacement listener. Secrets travel only on stdin;
+    the fixed shell program uses tools already in the Ubuntu backend image.
+    """
+    LIMIT = 24 * 1024 * 1024 + 256 * 1024 + 1
+    PROGRAM = ('exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1; exec 4<&0; '
+               'cat <&4 >&3 & writer=$!; head -c ' + str(LIMIT) + ' <&3; wait "$writer"')
+
+    def __init__(self, task, identity, timeout):
+        self.task, self.identity, self.timeout = task, identity, timeout
+        self.buffers = []
+
+    def sendall(self, data):
+        self.buffers.append(bytes(data))
+
+    def makefile(self, mode):
+        try:
+            result = subprocess.run(["docker", "exec", "-i", self.identity,
+                "/usr/bin/timeout", "65", "/bin/bash", "-c", self.PROGRAM],
+                input=b"".join(self.buffers), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=self.task.docker_env(), timeout=self.timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Refused("Owned backend HTTP outcome UNKNOWN; no mutation replay.") from None
+        if result.returncode or len(result.stdout) >= self.LIMIT:
+            raise Refused("Owned backend HTTP transport did not settle; sensitive diagnostics withheld.")
+        return io.BytesIO(result.stdout)
+
+    def close(self):
+        self.buffers.clear()
+
+
+class OwnedBackendConnection(http.client.HTTPConnection):
+    def __init__(self, task, host, **kwargs):
+        super().__init__(host, **kwargs)
+        self.task = task
+
+    def connect(self):
+        self.task.require_active()
+        self.task.identify_daemon()
+        backend = self.task.owned("backend", running=True)
+        self.sock = OwnedBackendSocket(self.task, backend["Id"], self.timeout)
+
+
+class OwnedBackendHandler(urllib.request.HTTPHandler):
+    def __init__(self, task):
+        super().__init__()
+        self.task = task
+
+    def http_open(self, req):
+        if req.host != urllib.parse.urlsplit(self.task.state["api"]).netloc:
+            raise Refused("HTTP transport is restricted to the owned backend.")
+        return self.do_open(lambda host, **kwargs: OwnedBackendConnection(self.task, host, **kwargs), req)
+
+
 class Provisioner:
     def __init__(self, state_dir: Path, profile="expanded-v1", *, admitted_profile=None):
         # The CLI passes the registry it already admitted, rather than reopening a
@@ -218,7 +277,7 @@ class Provisioner:
         # cookie would revoke that actor's session under ADR014 login replacement.
         if actor not in self.clients:
             self.clients[actor] = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
-                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                OwnedBackendHandler(self), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         return self.clients[actor]
 
     def save(self):
@@ -729,11 +788,11 @@ class Provisioner:
                                               "rows": self.relational_readback(identities)}
         self.save()
 
-    def request(self, method, path, actor=None, body=None, *, authenticated=True, raw=None, content_type=None):
+    def request(self, method, path, actor=None, body=None, *, authenticated=True, raw=None, content_type=None, headers=None):
         self.require_active()
         if not path.startswith("/") or path.startswith("//"):
             raise Refused("Invalid local API path.")
-        headers = {"Origin": self.state["frontend"], "Accept": "application/json"}
+        headers = {"Origin": self.state["frontend"], "Accept": "application/json", **(headers or {})}
         if authenticated:
             if actor is None:
                 raise Refused("Authenticated request requires an explicit actor.")
@@ -748,12 +807,18 @@ class Provisioner:
             response = self.client(actor).open(request, timeout=60)
         except urllib.error.HTTPError as failure:
             response = failure
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, http.client.HTTPException):
             raise Refused("API outcome UNKNOWN for " + method + " " + path + "; no mutation replay.") from None
         with response:
-            data = response.read(24 * 1024 * 1024 + 1)
+            try:
+                data = response.read(24 * 1024 * 1024 + 1)
+            except http.client.HTTPException:
+                raise Refused("API response was incomplete; no mutation replay.") from None
             if len(data) > 24 * 1024 * 1024:
                 raise Refused("Local API response exceeds its bound.")
+            framing = response.fp if isinstance(response, urllib.error.HTTPError) else response
+            if getattr(framing, "length", 0):
+                raise Refused("API response was incomplete; no mutation replay.")
             status = response.status
             if content_type == "application/octet-stream":
                 return status, data, dict(response.headers)
@@ -1191,6 +1256,12 @@ done
         status, _, _ = self.request("GET", "/api/admin/users?page=0&size=20", learner)
         if status != 403:
             raise Refused("Learner-to-Administrator role isolation failed.")
+        status, _, _ = self.request("GET", "/api/instructor/courses?page=0&size=20", learner)
+        if status != 403:
+            raise Refused("Learner-to-Instructor role isolation failed.")
+        status, _, _ = self.request("GET", "/api/me/courses", authenticated=False)
+        if status != 401:
+            raise Refused("Anonymous protected API read was not rejected.")
         hidden = next(course for course in catalogue["courses"] if course["publication_status"] == "hidden")
         status, _, _ = self.request("GET", "/api/courses/" + uid(hidden["key"]), authenticated=False)
         if status != 404:
@@ -1207,11 +1278,15 @@ done
         status, _, _ = self.request("POST", "/api/auth/logout", learner, authenticated=False)
         if status != 204:
             raise Refused("Actual session logout failed.")
+        status, _, _ = self.request("POST", "/api/auth/refresh", learner, authenticated=False)
+        if status != 401:
+            raise Refused("Logged-out session retained refresh access.")
         status, _, _ = self.request("GET", "/api/me/courses", learner)
         if status != 401:
             raise Refused("Logged-out session retained protected access.")
         self.tokens.pop(learner, None)
-        self.state["phases"]["auth_boundaries"] = "locked=401, role=403, hidden=404, recovery=202, refresh=200, logout=204, revoked=401"
+        self.state["phases"]["auth_boundaries"] = ("locked=401, admin=403, instructor=403, anonymous=401, "
+            "hidden=404, recovery=202, refresh=200, logout=204, ended-refresh=401, revoked=401")
         self.save()
 
     def verify_counts(self, catalogue, questions, resources):
@@ -1377,6 +1452,23 @@ done
                     # validated writer from being quiesced. Removal still waits
                     # for every writer and every inventory entry to settle.
                     shutdown_failed.append(role)
+        # A late ambiguous storage-verifier creation still blocks deletion, but
+        # need not leave positively owned backing services running. First settle
+        # the known application writers; never stop a mismatched backing service.
+        writers_unresolved = shutdown_failed or any(
+            role in unsettled or role in invalid for role in ("frontend", "backend", "initializer"))
+        if not writers_unresolved:
+            for role in ("minio", "postgres"):
+                if role in validated:
+                    try:
+                        item = self.owned(role)
+                        if item["State"]["Running"]:
+                            self.docker(["stop", "--time", "30", resources[role]["id"]],
+                                        timeout=60, label="Owned backing service shutdown")
+                        if self.owned(role)["State"]["Running"]:
+                            raise Refused("Owned backing service did not quiesce.")
+                    except Refused:
+                        shutdown_failed.append(role)
         if unsettled or invalid or shutdown_failed:
             raise Refused("Installation retired; resource removal refused because creation, ownership or writer shutdown "
                           "is unresolved. Reconcile and retry cleanup; no resources were adopted or removed.")

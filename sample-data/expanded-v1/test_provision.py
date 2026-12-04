@@ -2,6 +2,7 @@
 import collections
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -416,8 +417,18 @@ class CapabilityRecovery(unittest.TestCase):
         path = lesson['content_path']; original = p.asset(path)
         with patch.dict(p.verified_asset.__globals__, {'asset': lambda selected: original + b'changed'}):
             with self.assertRaises(p.Refused): self.v.captured_lessons([lesson], resources)
-        with patch.dict(p.verified_asset.__globals__, {'asset': lambda selected: original}):
+        original_open = Path.open
+        reads = []
+        def once(selected, mode='r', *args, **kwargs):
+            if Path(selected).resolve() != (REPO / path).resolve():
+                return original_open(Path(selected), mode, *args, **kwargs)
+            reads.append(str(selected))
+            if len(reads) > 1:
+                raise AssertionError('Verified Lesson was reopened')
+            return io.BytesIO(original) if 'b' in mode else io.StringIO(original.decode())
+        with patch.object(Path, 'open', once), patch('builtins.open', once):
             captured = self.v.captured_lessons([lesson], resources)
+        self.assertEqual(len(reads), 1)
         self.assertEqual(captured[path], original.decode())
 
     def test_capability_bindings_and_partial_evidence_are_truthful(self):
@@ -426,17 +437,27 @@ class CapabilityRecovery(unittest.TestCase):
         catalogue = {row['key']: row for row in read('catalogue.json')['courses']}
         bound = rows['course.details']['dataset_bindings']['course_logical_keys']
         self.assertEqual(len({catalogue[key]['language'] for key in bound}), 8)
-        for key in ('course.details', 'assessment.submission', 'admin.moderation'):
+        for key in ('auth.access', 'auth.session', 'course.details', 'assessment.submission', 'admin.moderation'):
             self.assertEqual(rows[key]['status'], 'PARTIALLY_VERIFIED')
             self.assertTrue(rows[key]['historical_observations'])
 
     def test_mastery_resume_skips_prior_states_and_never_starts_duplicate_attempts(self):
-        self.mastery_resume('weak-final')
+        for persisted in (False, True):
+            with self.subTest(persisted=persisted):
+                self.mastery_resume('weak-final', persisted)
 
     def test_timer_hidden_before_phase_checkpoint_resumes_without_hidden_quiz_read(self):
-        self.mastery_resume('timer-hide')
+        self.mastery_resume('timer-hide', True)
 
-    def mastery_resume(self, point):
+    def test_timer_hide_acknowledged_only_in_memory_refuses_unknown_replay(self):
+        self.mastery_resume('timer-hide', False)
+
+    def test_timer_expiry_checkpoint_recovers_from_last_durable_save(self):
+        for persisted in (False, True):
+            with self.subTest(persisted=persisted):
+                self.mastery_resume('timer-expiry', persisted)
+
+    def mastery_resume(self, point, persisted):
         class Interrupted(BaseException): pass
         skill = 'course/cpp-fundamentals/skill/1'
         bank = {key: {'skill': skill, 'difficulty': 'hard', 'correct_options': [True, False]}
@@ -449,8 +470,12 @@ class CapabilityRecovery(unittest.TestCase):
         policy = {'weak': {'numerator': 1, 'denominator': 2}}
         cat = {'courses': [course], 'policy': policy}
         state = {'mastery': 'unknown', 'hard_hidden': False, 'timer_hidden': False,
-                 'attempts': {}, 'initial_reads': 0, 'crashed': False}
+                 'attempts': {}, 'initial_reads': 0}
         probe = self.probe()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        journal = Path(directory.name) / 'journal.json'
+        crashed = False
         def request(method, path, actor, body=None, headers=None, authenticated=True):
             if method == 'GET' and path.endswith('/mastery-map') and '/instructor/' not in path:
                 if state['mastery'] == 'unknown': state['initial_reads'] += 1
@@ -483,16 +508,38 @@ class CapabilityRecovery(unittest.TestCase):
                 return 200, {'status': 'submitted', 'scorePercentage': 0, 'startedAt': 'start', 'expiresAt': 'expiry', 'submittedAt': 'end'}, {}
             return 200, {}, {}
         def save():
-            reached = ('mastery/attempt/weak-final' in probe.report.get('checkpoints', {}) if point == 'weak-final'
+            nonlocal crashed
+            checkpoint = {'weak-final': 'mastery/attempt/weak-final', 'timer-expiry': 'timer/expiry-readback'}
+            reached = (checkpoint[point] in probe.report.get('checkpoints', {}) if point in checkpoint
                        else probe.report['operations'].get('timer/hide', {}).get('state') == 'done')
-            if not state['crashed'] and reached:
-                state['crashed'] = True
+            if reached and not crashed and not persisted:
+                crashed = True
+                raise Interrupted()
+            p.private_write(journal, probe.report)
+            if reached and not crashed:
+                crashed = True
                 raise Interrupted()
         probe.request = request; probe.save = save
         with self.assertRaises(Interrupted): self.v.mastery(probe, cat, bank)
         self.assertEqual(state['mastery'], 'weak' if point == 'weak-final' else 'learning')
         self.assertEqual(len(state['attempts']), 2 if point == 'weak-final' else 4)
-        resumed = self.probe(probe.report); resumed.request = request
+        durable = p.private_read(journal)
+        if point == 'weak-final':
+            self.assertEqual('mastery/attempt/weak-final' in durable.get('checkpoints', {}), persisted)
+        if point == 'timer-hide':
+            self.assertEqual(durable['operations']['timer/hide']['state'], 'done' if persisted else 'pending')
+        # Discard all process memory. Only server effects and the last successful
+        # atomic journal write survive, including an unresolved mutation intention.
+        probe.report.clear()
+        resumed = self.probe(durable); resumed.request = request
+        resumed.save = lambda: p.private_write(journal, resumed.report)
+        if point == 'timer-hide' and not persisted:
+            with self.assertRaisesRegex(p.Refused, 'reconcile before retry'):
+                self.v.mastery(resumed, cat, bank)
+            self.assertEqual(len(state['attempts']), 4)
+            self.assertTrue(state['timer_hidden'])
+            self.assertEqual(p.private_read(journal)['operations']['timer/hide']['state'], 'pending')
+            return
         self.v.mastery(resumed, cat, bank)
         self.assertEqual(state['mastery'], 'learning')
         self.assertEqual(len(state['attempts']), 4)  # diagnostic, two finals, one separate timer

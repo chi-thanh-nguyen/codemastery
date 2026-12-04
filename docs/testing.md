@@ -1805,6 +1805,73 @@ The pre-existing medium CodeQL alert #2 in `e2e/fixtures/lifecycle.test.mjs` at
 
 Independent technical delta review and CODEOWNER approval are separate from author
 tests. Full runtime/QA acceptance, formal approval and protected integration remain
-open; PR #342 stays open until its authorized supersession conditions are met.
+open. The earlier run left PR #342 open under its then-current instruction;
+the subsequent focused-final instruction confirms it is closed without merging
+and requires it to stay closed and unchanged.
 No educational accuracy acceptance, unrestricted feature acceptance or release is
-claimed. Never merge or enable auto-merge; human manual merge remains required.
+claimed. This execution authorizes no merge or auto-merge. Technical recommendations
+are not approval; future protected integration is a separate decision. Only an
+authorized human may eventually merge manually after the applicable gates pass.
+
+### SD05 focused final technical follow-up — 4 December 2026
+
+Incoming PR #347 HEAD is `827af2421841b5c897d3c68747b60efd28673813`;
+refreshed `main` and merge base are `55f0b19321e956634708e403a551df486c6313b8`.
+All 21 incoming checks passed, including Backend, Frontend, four browser jobs/E2E,
+VM, CodeQL and SonarCloud. The complete CodeRabbit review `6190274370`, its inline
+threads and retained architectural concerns were inspected. Unchanged R01–R10
+source/offline evidence above is retained rather than promoted to fresh execution.
+
+| Finding | Disposition and evidence boundary |
+| --- | --- |
+| R11 date-sensitive fixtures | FIXED_AND_VERIFIED offline: the entire LoadingRecovery class uses a controlled 2035 clock and 2036 deadlines; completed reruns use 2040. An outer 2045 clock still passes. Removing clock control fails fresh admission. Production deadline validation is unchanged. |
+| R12 Auth overclaim | FIXED_AND_VERIFIED as an evidence correction: auth.access is partial with all three missing scenario outcomes listed. Adjacent auth.session is partial for unrecorded post-logout refresh denial. Historical claims remain. The runner now explicitly checks Learner-to-Instructor, anonymous protected API and ended-session refresh denial; offline adverse responses refuse. Actual execution remains blocked. |
+| R13 captured Lesson buffer | FIXED_AND_VERIFIED offline: the first file open supplies pinned bytes; subsequent opens fail, including asset aliases and text/binary paths. A deliberate verify-then-reopen mutation fails. Educational bytes are unchanged. |
+| R14 durable mastery/timer oracle | FIXED_AND_VERIFIED offline: fresh Probe reconstruction reads only the last successful atomic disk journal; prior process memory is discarded while server effects survive. Before/after-save mastery and timer-expiry checkpoints resume; hidden-timer done resumes; unsaved hide acknowledgement retains pending and refuses replay. Omitting durable intention or replaying completed checkpoints fails negative controls. |
+| R15 canonical snapshot SQL | FIXED_AND_VERIFIED offline: a SQLite dialect adapter executes emitted selection and full-row projection over actual fixture rows. Seeded/extra Quiz members, unrelated exclusion, non-ID fingerprint changes, missing rows, read-only behavior and existing graph/bank/Lesson/diagnostic guards pass. Removing Quiz closure or projecting IDs alone fails. This is not PostgreSQL execution. |
+| R16 backing-service quiescence | FIXED_AND_VERIFIED offline: validated application writers stop first, then positively owned MinIO/PostgreSQL can stop despite a late ambiguous storage-verifier creation. Failed/unresolved application shutdown preserves backing services; failed backing shutdown still attempts the other owned service. Retirement survives interruption and cleanup resumes. Ambiguous/mismatched resources are preserved and deletion stays blocked. |
+| R17 endpoint replacement | Source/offline correction verified; live boundary BLOCKED_WITH_EXPLICIT_LIMITATION. Core and optional conditional HTTP use an immutable-ID Docker exec relay, avoiding host-port replacement. Tests cover credential/token stdin confinement, isolated cookies, conditional headers, binary/chunked/error/redirect behavior, missing/unowned backend, truncated/bounded output and no host fallback. Reverting to host HTTP fails. A real disposable host-loopback Bash relay preserves 61,440 binary bytes; this does not establish execution in the Docker image or provisioning performance. |
+| R18 educational boundary | FIXED_AND_VERIFIED in the owning CT15 record: earlier applicable content/assessment acceptance requirements remain unresolved; this exclusion neither retires nor satisfies them. Content-only findings remain OUT_OF_SCOPE_EDUCATIONAL_CONTENT and unresolved. |
+| R19 integration authority | FIXED_AND_VERIFIED in current documentation: this execution permits no merge, recommendations are not approval, and any future protected integration requires a separate decision and authorized human manual merge. #342 remains closed without merging; #347 remains open. |
+
+Executed follow-up checks: `python3 -B sample-data/tooling/test_manage.py -v`
+**54 PASS** and `python3 -B sample-data/expanded-v1/test_provision.py -v`
+**26 PASS**; all three offline profile admissions pass. Deliberate negative
+controls for R11 and R13–R17 fail for the protected behavior. All **239** protected
+seed/material/catalogue/Question/resource files remain byte-identical to incoming;
+all six fixed-input fresh mutating SQL/parameter calls are identical
+(SHA-256 `5cba7e48a94ef0639543c51eced5e3584a7a22d59b28d3ff69e7c89627f68c36`
+for this fixture). Python compilation and `git diff --check` pass. Unchanged
+production/backend/frontend/E2E integration is covered by incoming exact-head CI;
+no expensive full-suite rerun or educational-example execution was performed.
+
+The container relay uses the existing backend image's `/bin/bash`, `cat`, `head`
+and `/usr/bin/timeout`. Request bytes stay on stdin; the pinned daemon executes
+against the recorded, positively validated backend ID. A stopped/disappeared
+container fails without host fallback. The response and remote process have bounds,
+redirects remain disabled and sensitive diagnostics stay withheld. No application
+image, production code, public API or business rule changed. Access by an actor
+who controls Docker or the backend itself is outside this guarantee; manually
+opened browser URLs still depend on their host listener. Container compatibility,
+full provisioning latency and runtime fault injection require the unavailable daemon.
+
+**Verdict: TECHNICAL_CLOSURE_BLOCKED.** Outside-sandbox `desktop-linux` checks
+confirmed `unix:///Users/nguyenchithanh/.docker/run/docker.sock` exists and belongs
+to the operator, but both `docker version` and `docker info` timed out after 20 s.
+The initial sandbox probe was permission-denied; the outside-sandbox timeouts are
+an independent daemon-availability failure, not invalid GitHub authentication.
+No daemon restart/reset, context switch, pruning or unrelated stop was attempted.
+
+For each of `interim-v1`, `final-v1` and `expanded-v1`, fresh provisioning, exact
+rerun, private credential retrieval/login, actual counts/size/durations, protected
+MinIO readbacks, live recovery and cleanup remain NOT_RUN for this follow-up.
+Full-scale Expanded, remaining API feature scenarios and real production-browser
+Learner/Instructor/Admin journeys are likewise blocked; historical observations
+retain their original revisions. SMTP, live reminders and provider playback are
+not claimed. Hosted generic CI does not execute this standalone workflow.
+
+OpenAI Codex assisted these bounded corrections. Author tests and independent
+source/offline delta review do not establish formal CODEOWNER acceptance, live
+runtime acceptance, educational accuracy, protected integration or deployment.
+Final exact-head automated checks/review and independent delta outcome are
+reported on PR #347; unresolved runtime acceptance remains required regardless.

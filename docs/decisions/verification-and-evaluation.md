@@ -3703,11 +3703,22 @@ Preserve educational content, stored answer keys, resource bytes, baseline seeds
 identities and CT36 oracles. Educational/factual accuracy review is explicitly
 excluded from this qualification; structural integrity, captured-byte checks,
 rendering security and application scoring against stored masks remain required.
-Prior content-review requirements and revision-pinned observations are retained
-as history, not claimed as executed or accepted by this technical qualification.
+Prior revision-pinned observations remain historical evidence. Earlier applicable
+content-review and independent assessment-key requirements remain unresolved
+unless separately satisfied; this technical exclusion neither supersedes, retires
+nor satisfies them. No educational accuracy acceptance is claimed here.
 Recovery must retain exact-match drift detection, positively owned target
 identity, durable teardown intention and unknown-mutation refusal. Neither
 offline regressions nor hosted generic CI establish sample-data runtime execution.
 Independent subagent review is technical evidence only; CODEOWNER approval,
 protected integration and human manual merge remain separate. No merge,
 auto-merge, production seeding or deployment is authorized.
+
+The subsequent “PR #347 Focused Final Runtime Qualification, Recovery & Technical
+Closure” instruction preserves this technical boundary and authorizes the bounded
+R11–R19 follow-up in the existing inventory. It supersedes only the earlier #342
+lifecycle condition: #342 is already closed without merging and must stay closed
+and unchanged; #347 remains the sole open delivery PR. This execution authorizes
+no merge, and technical recommendations are not approval. Future protected
+integration is a separate decision: only an authorized human may eventually
+merge manually after the applicable acceptance, review and protection gates pass.

@@ -4,6 +4,8 @@ import copy
 import importlib.util
 import io
 import json
+import re
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -191,7 +193,7 @@ class LifecycleRecovery(unittest.TestCase):
         task = r.Provisioner(directory)
         run = 'unit-owned-run'
         identities = {name: letter * 64 for name, letter in
-                      [('network', 'a'), ('backend', 'b'), ('frontend', 'c'), ('postgres', 'd')]}
+                      [('network', 'a'), ('backend', 'b'), ('frontend', 'c'), ('postgres', 'd'), ('minio', 'e')]}
         task.state = {'schema': r.SCHEMA, 'owner': r.os.getuid(), 'checkout': str(r.REPO),
                       'profile': 'expanded-v1', 'status': 'ready', 'run': run,
                       'resources': {}, 'journal': {}, 'phases': {}}
@@ -233,7 +235,10 @@ class LifecycleRecovery(unittest.TestCase):
             self.assertEqual(r.private_read(Path(temp) / 'inventory.json')['status'], 'retiring')
             self.assertFalse(inventory['b' * 64]['State']['Running'])
             self.assertFalse(inventory['c' * 64]['State']['Running'])
-            self.assertTrue(inventory['d' * 64]['State']['Running'])
+            self.assertFalse(inventory['d' * 64]['State']['Running'])
+            self.assertFalse(inventory['e' * 64]['State']['Running'])
+            stops = [call[-1] for call in events if call[0] == 'stop']
+            self.assertEqual(stops, ['c' * 64, 'b' * 64, 'e' * 64, 'd' * 64])
             self.assertFalse(any(call[0] == 'rm' or call[:2] == ('network', 'rm') for call in events))
             self.assertTrue(all(call[-1] in inventory for call in events))
             self.assertNotIn('id', task.state['resources']['storage-verifier'])
@@ -245,6 +250,48 @@ class LifecycleRecovery(unittest.TestCase):
             with self.assertRaises(d.Refused): task.cleanup()
             self.assertEqual(events, [])
             self.assertEqual(task.state['status'], 'retiring')
+
+    def test_ambiguous_backend_preserves_backing_services_and_all_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            task, inventory, events = self.installation(Path(temp))
+            task.state['resources']['backend'] = {'kind': 'container', 'state': 'pending'}
+            with self.assertRaises(d.Refused): task.cleanup()
+            self.assertTrue(inventory['d' * 64]['State']['Running'])
+            self.assertTrue(inventory['e' * 64]['State']['Running'])
+            self.assertFalse(any(call[0] == 'rm' for call in events))
+
+    def test_failed_backing_shutdown_attempts_other_owned_service_without_removal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            task, inventory, events = self.installation(Path(temp))
+            original = task.docker
+            def fail_minio(args, **kwargs):
+                if args[0] == 'stop' and args[-1] == 'e' * 64:
+                    raise d.Refused('Controlled backing shutdown failure')
+                return original(args, **kwargs)
+            task.docker = fail_minio
+            with self.assertRaises(d.Refused): task.cleanup()
+            self.assertTrue(inventory['e' * 64]['State']['Running'])
+            self.assertFalse(inventory['d' * 64]['State']['Running'])
+            self.assertFalse(any(call[0] == 'rm' for call in events))
+
+    def test_interrupted_backing_shutdown_resumes_from_durable_retirement(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            task, inventory, events = self.installation(Path(temp))
+            original = task.docker
+            def interrupt(args, **kwargs):
+                result = original(args, **kwargs)
+                if args[0] == 'stop' and args[-1] == 'e' * 64:
+                    raise KeyboardInterrupt()
+                return result
+            task.docker = interrupt
+            with self.assertRaises(KeyboardInterrupt): task.cleanup()
+            resumed = r.Provisioner(Path(temp))
+            self.assertEqual(resumed.state['status'], 'retiring')
+            resumed.docker = original
+            resumed.identify_daemon = lambda: None
+            resumed.cleanup()
+            self.assertEqual(resumed.state['status'], 'cleaned')
+            self.assertEqual(inventory, {})
 
     def test_one_failed_shutdown_does_not_leave_other_owned_writers_unattempted(self):
         for failed_role, other_role in [('frontend', 'backend'), ('backend', 'frontend')]:
@@ -494,7 +541,132 @@ class Recovery(unittest.TestCase):
             self.assertFalse((directory / 'inventory.json').exists())
 
 
+
+class EndpointTransport(unittest.TestCase):
+    def task(self):
+        task = object.__new__(r.Provisioner)
+        task.state = {'status': 'ready', 'api': 'http://127.0.0.1:54321',
+                      'frontend': 'http://127.0.0.1:54322'}
+        task.tokens, task.clients = {}, {}
+        task.credentials = {'root': 'dW5pdC10ZXN0LW9ubHk=', 'accounts': {'actor': 'actor@example.test'}}
+        task.identify_daemon = lambda: None
+        task.owned = lambda role, **kwargs: {'Id': 'b' * 64}
+        task.docker_env = lambda: {'DOCKER_HOST': 'unix:///unit-only.sock'}
+        return task
+
+    def test_logins_tokens_cookies_and_conditional_headers_use_exact_container_stdin(self):
+        task = self.task()
+        calls = []
+        def exchange(args, **kwargs):
+            request = kwargs['input']; calls.append((args, kwargs))
+            if b'/api/auth/login ' in request:
+                body = b'{"accessToken":"unit-token"}'
+                cookie = b'Set-Cookie: refresh=unit-cookie; Path=/api\r\n'
+            else:
+                body = b'{"ok":true}'; cookie = b''
+            return subprocess.CompletedProcess(args, 0, b'HTTP/1.1 200 OK\r\n'+cookie+
+                b'Content-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body, b'')
+        with patch.object(r.subprocess, 'run', side_effect=exchange), \
+                patch.object(r.socket, 'create_connection', side_effect=AssertionError('Replaced host listener contacted')):
+            self.assertEqual(task.request('PUT', '/api/test', 'actor', {'value': 1}, headers={'If-Match': '"v1"'})[:2], (200, {'ok': True}))
+            task.request('GET', '/api/test', authenticated=False)
+        self.assertEqual(len(calls), 3)
+        for args, kwargs in calls:
+            self.assertEqual(args[:4], ['docker', 'exec', '-i', 'b' * 64])
+            self.assertEqual(args[4:], ['/usr/bin/timeout', '65', '/bin/bash', '-c', r.OwnedBackendSocket.PROGRAM])
+            self.assertNotIn('unit-token', str(args)+str(kwargs['env']))
+            self.assertNotIn('unit-cookie', str(args)+str(kwargs['env']))
+            self.assertNotIn(r.password(task.credentials['root'], 'actor'), str(args)+str(kwargs['env']))
+        self.assertIn(b'Authorization: Bearer unit-token', calls[1][1]['input'])
+        self.assertIn(b'If-Match: "v1"', calls[1][1]['input'])
+        self.assertIn(b'Cookie: refresh=unit-cookie', calls[1][1]['input'])
+        self.assertNotIn(b'Authorization:', calls[2][1]['input'])
+        self.assertNotIn(b'Cookie:', calls[2][1]['input'])
+        self.assertIn(b'Connection: close', calls[1][1]['input'])
+
+    def test_binary_chunked_errors_and_redirects_preserve_http_semantics(self):
+        task = self.task()
+        responses = [
+            b'HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n\x00PDF\r\n0\r\n\r\n',
+            b'HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}',
+            b'HTTP/1.1 302 Found\r\nLocation: http://unrelated.test/\r\nContent-Length: 0\r\n\r\n']
+        with patch.object(r.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0, raw, b'') for raw in responses]) as run:
+            self.assertEqual(task.request('GET', '/pdf', authenticated=False)[:2], (200, b'\x00PDF'))
+            self.assertEqual(task.request('GET', '/protected', authenticated=False)[:2], (401, {}))
+            self.assertEqual(task.request('GET', '/redirect', authenticated=False)[0], 302)
+            self.assertEqual(run.call_count, 3)
+
+    def test_disappearing_or_unowned_backend_fails_without_host_fallback_or_secret_diagnostics(self):
+        task = self.task()
+        for outcome in (subprocess.CompletedProcess([], 1, b'', b'unit-secret'), subprocess.TimeoutExpired('docker', 60)):
+            with self.subTest(outcome=type(outcome).__name__), \
+                    patch.object(r.subprocess, 'run', side_effect=outcome if isinstance(outcome, Exception) else None,
+                                 return_value=outcome), \
+                    patch.object(r.socket, 'create_connection', side_effect=AssertionError('Host fallback')):
+                with self.assertRaises(d.Refused) as failure:
+                    task.request('POST', '/login', body={'password': 'unit-secret'}, authenticated=False)
+                self.assertNotIn('unit-secret', str(failure.exception))
+        task.owned = lambda *args, **kwargs: (_ for _ in ()).throw(d.Refused('Ownership mismatch'))
+        with patch.object(r.subprocess, 'run', side_effect=AssertionError('Unowned backend contacted')):
+            with self.assertRaises(d.Refused): task.request('GET', '/read', authenticated=False)
+
+    def test_incomplete_or_oversized_responses_fail_closed(self):
+        task = self.task()
+        responses = [b'HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\nshort',
+                     b'x' * r.OwnedBackendSocket.LIMIT]
+        for raw in responses:
+            with self.subTest(size=len(raw)), patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, raw, b'')):
+                with self.assertRaises(d.Refused): task.request('GET', '/read', authenticated=False)
+
+    def test_auth_verifier_requires_each_declared_denial_without_promoting_runtime_evidence(self):
+        catalogue = {'accounts': [{'key': 'locked', 'email': 'locked@example.test', 'account_status': 'locked'}],
+                     'courses': [{'key': 'hidden', 'publication_status': 'hidden'}]}
+        for broken in (None, 'locked', 'admin', 'instructor', 'anonymous', 'ended-refresh'):
+            with self.subTest(broken=broken):
+                task = self.task(); task.state['phases'] = {}; task.save = lambda: None
+                task.token = lambda actor: 'unit-token'
+                refreshes = 0
+                def request(method, path, actor=None, **kwargs):
+                    nonlocal refreshes
+                    if path == '/api/auth/login': label, status = 'locked', 401
+                    elif path.startswith('/api/admin/'): label, status = 'admin', 403
+                    elif path.startswith('/api/instructor/'): label, status = 'instructor', 403
+                    elif path == '/api/me/courses':
+                        label, status = ('anonymous' if kwargs.get('authenticated') is False else 'revoked'), 401
+                    elif path == '/api/auth/refresh':
+                        refreshes += 1
+                        label, status = ('refresh', 200) if refreshes == 1 else ('ended-refresh', 401)
+                    elif path == '/api/auth/logout': label, status = 'logout', 204
+                    elif path == '/api/auth/password-reset-requests': label, status = 'recovery', 202
+                    else: label, status = 'hidden', 404
+                    return (200 if label == broken else status), {'accessToken': 'unit-token'}, {}
+                task.request = request
+                if broken:
+                    with self.assertRaises(d.Refused): task.verify_auth_boundaries(catalogue, 'actor')
+                    self.assertNotIn('auth_boundaries', task.state['phases'])
+                else:
+                    task.verify_auth_boundaries(catalogue, 'actor')
+                    self.assertIn('ended-refresh=401', task.state['phases']['auth_boundaries'])
+
+
 class LoadingRecovery(unittest.TestCase):
+    # Both the fresh clock and fixture deadlines are beyond the old January 2027
+    # boundary. No test in this class consults the execution date.
+    class BeforeDeadlines(r.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2035, 1, 1, tzinfo=r.dt.timezone.utc)
+
+    class AfterDeadlines(r.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2040, 1, 1, tzinfo=r.dt.timezone.utc)
+
+    def setUp(self):
+        clock = patch.object(r.dt, 'datetime', self.BeforeDeadlines)
+        clock.start()
+        self.addCleanup(clock.stop)
+
     @classmethod
     def setUpClass(cls):
         _, cls.catalogue, cls.bank, cls.resources = d.validate_profile('expanded-v1')
@@ -502,8 +674,8 @@ class LoadingRecovery(unittest.TestCase):
     def task(self, directory, profile='expanded-v1'):
         task = r.Provisioner(directory, profile)
         task.state = {'system_identifier': '123', 'phases': {}, 'journal': {}, 'status': 'preparing'}
-        task.credentials = {'deadlines': {'baseline/loops': '2027-01-01T00:00:00+00:00',
-            'baseline/files': '2027-01-02T00:00:00+00:00', **{a['key']: '2027-01-01T00:00:00+00:00'
+        task.credentials = {'deadlines': {'baseline/loops': '2036-01-01T00:00:00+00:00',
+            'baseline/files': '2036-01-02T00:00:00+00:00', **{a['key']: '2036-01-01T00:00:00+00:00'
             for c in self.catalogue['courses'] for a in c['assignments']}},
             'hashes': {**{a['key']: 'fixture-only' for a in self.catalogue['accounts']},
                        **{'baseline/' + key: 'fixture-only' for key in task.profile['accounts']}}}
@@ -521,10 +693,6 @@ class LoadingRecovery(unittest.TestCase):
                 r.Provisioner(Path(directory), 'final-v1', admitted_profile=profile)
 
     def test_completed_load_uses_exact_read_only_snapshot_after_deadline_expiry(self):
-        class Later(r.dt.datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return cls(2030, 1, 1, tzinfo=r.dt.timezone.utc)
         with tempfile.TemporaryDirectory() as directory:
             task = self.task(Path(directory))
             row_id = d.uid('user/learner-001')
@@ -536,7 +704,7 @@ class LoadingRecovery(unittest.TestCase):
             original = copy.deepcopy(task.credentials)
             self.assertEqual(len(writes), 6)
             writes.clear()
-            with patch.object(r.dt, 'datetime', Later):
+            with patch.object(r.dt, 'datetime', self.AfterDeadlines):
                 task.load(self.catalogue, self.bank, self.resources)
             self.assertEqual(writes, [])
             self.assertEqual(task.credentials, original)
@@ -556,6 +724,11 @@ class LoadingRecovery(unittest.TestCase):
             writes.clear()
             task.credentials['hashes']['baseline/p1'] = 'different-original-salt'
             with self.assertRaisesRegex(d.Refused, 'inputs differ'):
+                task.load({'accounts': [], 'courses': []}, {}, [])
+            self.assertEqual(writes, [])
+            task.credentials['hashes']['baseline/p1'] = 'fixture-only'
+            actual['users'].clear()
+            with self.assertRaisesRegex(d.Refused, 'drifted'):
                 task.load({'accounts': [], 'courses': []}, {}, [])
             self.assertEqual(writes, [])
 
@@ -581,39 +754,58 @@ class LoadingRecovery(unittest.TestCase):
             with self.assertRaisesRegex(d.Refused, 'inputs differ'):
                 task.load(self.catalogue, self.bank, self.resources)
 
-    def test_snapshot_preserves_whole_baseline_graph_and_question_bank_guards(self):
-        # Execute the actual emitted selection predicates over a small relational
-        # fixture. SQLite exercises row selection only, not PostgreSQL execution.
-        import sqlite3
+    def snapshot_fixture(self):
+        # Execute emitted predicates AND projections through a small SQLite
+        # dialect adapter. This is an offline oracle, not PostgreSQL qualification.
         database = sqlite3.connect(':memory:')
+        self.addCleanup(database.close)
         database.row_factory = sqlite3.Row
         columns = {'skills': ',course_id text', 'skill_prerequisites': ',course_id text',
                    'lesson_skills': ',lesson_id text,skill_id text', 'questions': ',skill_id text',
                    'lessons': ',chapter_id text,publication_status text', 'chapters': ',course_id text',
-                   'quizzes': ',course_id text,kind text,publication_status text', 'quiz_questions': ',quiz_id text'}
+                   'quizzes': ',course_id text,kind text,publication_status text',
+                   'quiz_questions': ',quiz_id text,position integer'}
         tables = ('users','courses','chapters','lessons','learning_materials','skills','skill_prerequisites',
                   'lesson_skills','questions','quizzes','quiz_questions','assignments','enrollments')
-        for table in tables: database.execute('CREATE TABLE '+table+' (id text'+columns.get(table, '')+')')
-        course, skill, chapter, lesson = (d.uid('course/python', 'final-v1'), d.uid('baseline-skill'),
-                                          d.uid('baseline-chapter'), d.uid('baseline-lesson'))
-        database.execute('INSERT INTO skills VALUES (?,?)', (skill,course))
-        database.execute('INSERT INTO chapters VALUES (?,?)', (chapter,course))
-        database.execute('INSERT INTO lessons VALUES (?,?,?)', (lesson,chapter,'published'))
-        identities = {table: [] for table in tables};identities['skills'] = [skill]
-        task = object.__new__(r.Provisioner)
+        for table in tables:
+            database.execute('CREATE TABLE '+table+' (id text'+columns.get(table, '')+')')
+        queries = []
         def read(sql):
+            queries.append(sql)
+            self.assertTrue(sql.startswith('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; '))
+            self.assertNotRegex(sql.upper(), r'\b(INSERT|UPDATE|DELETE|ALTER|TRUNCATE|DROP|CREATE)\b')
             result = {}
+            changes = database.total_changes
             for table in tables:
-                remaining = sql.split('FROM public.'+table+' t WHERE ', 1)[1]
+                projection, remaining = sql.split('FROM public.'+table+' t WHERE ', 1)
+                projection = projection.rsplit('(SELECT ', 1)[1].strip()
                 depth = 0
                 for end, char in enumerate(remaining):
                     if char == ')' and depth == 0: break
                     if char == '(': depth += 1
                     if char == ')': depth -= 1
                 where = remaining[:end].replace('::uuid','').replace('public.','')
-                result[table] = [dict(row) for row in database.execute('SELECT * FROM '+table+' t WHERE '+where)]
+                fields = [row['name'] for row in database.execute('PRAGMA table_info('+table+')')]
+                full_row = 'json_object('+','.join("'"+name+"',t."+name for name in fields)+')'
+                projection = (projection.replace('to_jsonb(t)', full_row)
+                              .replace('jsonb_build_object', 'json_object')
+                              .replace('jsonb_agg', 'json_group_array')
+                              .replace(' ORDER BY id', '').replace('::jsonb', ''))
+                result[table] = json.loads(database.execute('SELECT '+projection+' FROM '+table+' t WHERE '+where).fetchone()[0])
+            self.assertEqual(database.total_changes, changes)
             return json.dumps(result)
+        task = object.__new__(r.Provisioner)
         task.psql = read
+        return database, task, {table: [] for table in tables}, queries
+
+    def test_snapshot_preserves_whole_baseline_graph_and_question_bank_guards(self):
+        database, task, identities, _ = self.snapshot_fixture()
+        course, skill, chapter, lesson = (d.uid('course/python', 'final-v1'), d.uid('baseline-skill'),
+                                          d.uid('baseline-chapter'), d.uid('baseline-lesson'))
+        database.execute('INSERT INTO skills VALUES (?,?)', (skill,course))
+        database.execute('INSERT INTO chapters VALUES (?,?)', (chapter,course))
+        database.execute('INSERT INTO lessons VALUES (?,?,?)', (lesson,chapter,'published'))
+        identities['skills'] = [skill]
         original = task.relational_readback(identities)
         for table, values in [('skills',(d.uid('extra-skill'),course)),
                               ('skill_prerequisites',(d.uid('extra-edge'),course)),
@@ -631,7 +823,6 @@ class LoadingRecovery(unittest.TestCase):
         database.execute('INSERT INTO quizzes VALUES (?,?,?,?)', (d.uid('hidden-diagnostic'),course,'diagnostic','hidden'))
         database.execute('INSERT INTO quizzes VALUES (?,?,?,?)', (d.uid('published-practice'),course,'practice','published'))
         self.assertEqual(task.relational_readback(identities), original)
-        database.close()
 
     def test_interrupted_relational_load_never_records_completion_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -649,27 +840,30 @@ class LoadingRecovery(unittest.TestCase):
             self.assertNotIn('relational', task.state['phases'])
 
     def test_snapshot_reads_full_columns_and_rejects_extra_quiz_memberships(self):
-        with tempfile.TemporaryDirectory() as directory:
-            task = self.task(Path(directory))
-            tables = ('users', 'courses', 'chapters', 'lessons', 'learning_materials', 'skills',
-                      'skill_prerequisites', 'lesson_skills', 'questions', 'quizzes', 'quiz_questions',
-                      'assignments', 'enrollments')
-            identities = {table: [] for table in tables}
-            quiz = d.uid('fixture/quiz'); member = d.uid('fixture/member')
-            identities['quizzes'] = [quiz]
-            identities['quiz_questions'] = [member]
-            observed = {table: [] for table in tables}
-            observed['quiz_questions'] = [{'id': member, 'quiz_id': quiz, 'position': 1}]
-            queries = []
-            def read(sql, **kwargs):
-                queries.append(sql)
-                return json.dumps(observed)
-            task.psql = read
-            expected = task.relational_readback(identities)
-            observed['quiz_questions'].append({'id': d.uid('fixture/extra-member'), 'quiz_id': quiz, 'position': 2})
-            self.assertNotEqual(task.relational_readback(identities), expected)
-            self.assertTrue(all('READ ONLY' in query and 'OR quiz_id IN' in query for query in queries))
-            self.assertTrue(all('INSERT ' not in query and 'UPDATE ' not in query for query in queries))
+        database, task, identities, queries = self.snapshot_fixture()
+        quiz, member, extra, unrelated = [d.uid('fixture/'+key) for key in ('quiz','member','extra','unrelated')]
+        identities['quizzes'] = [quiz]
+        identities['quiz_questions'] = [member]
+        database.execute('INSERT INTO quizzes VALUES (?,?,?,?)', (quiz,d.uid('other-course'),'test','published'))
+        database.execute('INSERT INTO quiz_questions VALUES (?,?,?)', (member,quiz,1))
+        expected = task.relational_readback(identities)
+        self.assertEqual(set(expected['quiz_questions']), {member})
+        database.execute('INSERT INTO quiz_questions VALUES (?,?,?)', (extra,quiz,2))
+        with_extra = task.relational_readback(identities)
+        self.assertEqual(set(with_extra['quiz_questions']), {member,extra})
+        self.assertNotEqual(with_extra, expected)
+        database.execute('DELETE FROM quiz_questions WHERE id=?', (extra,))
+        database.execute('INSERT INTO quiz_questions VALUES (?,?,?)', (unrelated,d.uid('unrelated-quiz'),3))
+        self.assertEqual(task.relational_readback(identities), expected)
+        database.execute('UPDATE quiz_questions SET position=9 WHERE id=?', (member,))
+        self.assertNotEqual(task.relational_readback(identities), expected)
+        database.execute('UPDATE quiz_questions SET position=1 WHERE id=?', (member,))
+        self.assertEqual(task.relational_readback(identities), expected)
+        database.execute('DELETE FROM quiz_questions WHERE id=?', (member,))
+        missing = task.relational_readback(identities)
+        self.assertEqual(missing['quiz_questions'], {})
+        self.assertNotEqual(missing, expected)
+        self.assertEqual(len(queries), 6)
 
     def test_admin_role_and_status_recover_before_exact_reload(self):
         for field, temporary, change, restore, suffix in (

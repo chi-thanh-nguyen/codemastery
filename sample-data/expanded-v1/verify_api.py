@@ -2,7 +2,7 @@
 """Bounded SD05 author-side API probes. Requires explicit --execute after fresh readiness.
 No repository mutation, database activity inserts, external target override or credential output.
 """
-import argparse, collections, datetime, hashlib, importlib.util, json, sys, time, urllib.error, urllib.request
+import argparse, collections, datetime, hashlib, importlib.util, json, sys, time
 from pathlib import Path
 sys.dont_write_bytecode=True
 REPO=Path(__file__).resolve().parents[2]
@@ -84,26 +84,9 @@ class Probe:
    self.scope=previous
  def request(self,method,path,actor,body=None,headers=None,authenticated=True):
   if not path.startswith('/') or path.startswith('//'):raise module.Refused('Probe path refused.')
-  if not headers:
-   status,value,response_headers=self.p.request(method,path,actor,body,authenticated=authenticated)
-   if isinstance(value,bytes) and 'json' in response_headers.get('Content-Type',''):
-    try:value=json.loads(value)
-    except ValueError:pass
-   return status,value,response_headers
-  send={'Origin':self.p.state['frontend'],'Accept':'application/json',**headers}
-  if authenticated:send['Authorization']='Bearer '+self.p.token(actor)
-  raw=None
-  if body is not None:raw=json.dumps(body).encode();send['Content-Type']='application/json'
-  request=urllib.request.Request(self.p.state['api']+path,data=raw,headers=send,method=method)
-  try:response=self.p.client(actor).open(request,timeout=60)
-  except urllib.error.HTTPError as error:response=error
-  except (OSError,TimeoutError):raise module.Refused('Conditional API outcome UNKNOWN; probe journal retained.') from None
-  with response:
-   data=response.read(24*1024*1024+1)
-   if len(data)>24*1024*1024:raise module.Refused('Probe response bound exceeded.')
-   try:value=json.loads(data) if 'json' in response.headers.get('Content-Type','') else data
-   except ValueError:raise module.Refused('Invalid JSON; no mutation replay.') from None
-   return response.status,value,dict(response.headers)
+  # Conditional requests use the same immutable-container transport, cookie
+  # isolation, response bounds and no-redirect policy as the core runtime.
+  return self.p.request(method,path,actor,body,authenticated=authenticated,headers=headers)
  def call(self,key,method,path,actor,body=None,expected=(200,),headers=None,authenticated=True):
   key=self.scope+key
   mutation=method!='GET'

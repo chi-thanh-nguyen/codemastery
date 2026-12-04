@@ -94,13 +94,23 @@
         "POST /api/auth/logout",
         "Protected API denial after logout"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical author provisioning/session observations are retained; the declared ended-session refresh refusal has no explicit recorded outcome.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
       "limitations": [
-        "Session credentials and cookies must never enter evidence output."
+        "Session credentials and cookies must never enter evidence output.",
+        "Post-logout refresh refusal is not recorded; current source checks logout and protected-read refusal, but source is not runtime evidence."
+      ],
+      "historical_observations": [
+        {
+          "record_revision": "827af2421841b5c897d3c68747b60efd28673813",
+          "runtime_revision": "204eb8c787141e68729cf01044f50cd43bd72057",
+          "status": "VERIFIED",
+          "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+          "qualification": "Historical representative author claim retained; no scenario-specific post-logout refresh result was recorded."
+        }
       ]
     },
     {
@@ -143,12 +153,17 @@
         "POST /api/auth/login",
         "Protected API status and safe error body"
       ],
-      "status": "VERIFIED",
-      "observed_outcome": "Representative SD05 API scenario passed during full provisioning and exact rerun; actual-count and protected-byte readbacks passed.",
+      "status": "PARTIALLY_VERIFIED",
+      "observed_outcome": "Historical representative API and protected-file observations are retained; the three auth.access scenarios have no explicit recorded outcomes.",
       "runtime_evidence": [
         "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
       ],
-      "limitations": [],
+      "limitations": [
+        "Locked-account login refusal for user/learner-060 is not recorded.",
+        "Learner-session refusal for Instructor and Administrator operations is not recorded.",
+        "Anonymous protected API read refusal is not recorded for this row; protected PDF refusal is separate evidence.",
+        "Fresh runtime qualification remains blocked by the unavailable local Docker daemon."
+      ],
       "historical_observations": [
         {
           "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
@@ -1473,7 +1488,7 @@
         "Read result, mastery, progress and recommendation history together after commit.",
         "Use existing integration regressions for participant-failure rollback."
       ],
-      "expected_outcome": "Real synchronous Assessment\u2192Adaptive processing commits or rolls back the governed unit.",
+      "expected_outcome": "Real synchronous Assessment→Adaptive processing commits or rolls back the governed unit.",
       "readback": [
         "Attempt result",
         "Mastery Map",
@@ -1913,7 +1928,7 @@
           "line": 46
         }
       ],
-      "contract": "Current implemented CT11/CT26\u201329",
+      "contract": "Current implemented CT11/CT26–29",
       "dataset_bindings": {
         "account_roles": [],
         "account_logical_keys": [],
@@ -2231,7 +2246,7 @@
           "line": 367
         }
       ],
-      "contract": "CT16 routes; FE07\u2013FE10/FE25",
+      "contract": "CT16 routes; FE07–FE10/FE25",
       "dataset_bindings": {
         "account_roles": [
           "Learner"
