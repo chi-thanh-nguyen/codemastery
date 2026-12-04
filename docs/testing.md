@@ -1660,3 +1660,51 @@ focused regressions cover refusal and checked-terminal delivery. Flattening uses
 suppression changed. The resulting 14 offline cases pass. Full runtime cost/count
 evidence above remains at the initial content-identical profile; Docker's ongoing
 unavailability prevents a fresh complete runtime rerun of this small delta.
+
+
+## SD05 dataset management modernization — 4 December 2026
+
+Author checks against incoming PR #342 `43e5e81dd4ddb281f74ce35037b37773271347fd`
+and `main`/merge base `55f0b19321e956634708e403a551df486c6313b8`, with the
+`CT15-SD05-MANAGEMENT-2026-12-04-r1` tooling delta. The backend/frontend trees,
+five SQL seeds, original slides, all expanded educational resources and four
+canonical JSON manifests are unchanged. Independent QA13/CT36/CODEOWNER acceptance
+is not inferred from these results; the PR remains draft.
+
+| Executed check | Actual result |
+| --- | --- |
+| `python3 -B sample-data/manage.py validate --profile interim-v1` | PASS; two ordered seed files, only two baseline accounts; no Docker/custody |
+| Same command with `final-v1` | PASS; five ordered seed files, six baseline accounts |
+| Same command with `expanded-v1` | PASS; five baseline files, 251 resource records / 230 distinct retained files, source-snapshot checksums included |
+| `python3 -B sample-data/tooling/test_manage.py -v` | 16 tests PASS: profile isolation/order, duplicate JSON keys, nonfinite numbers, source-byte tampering, path/symlink refusal, Course-local references, credential reuse, daemon failure/retry and busy capability verifier |
+| `python3 -B sample-data/expanded-v1/test_provision.py -v` | Existing 14 tests PASS through compatibility entrypoint |
+| Incoming/final payload and full load-call equivalence | 242 protected files byte-identical; generated relational JSON 1,925,217 bytes with fixed synthetic test inputs, SHA-256 `43c4fc2ce2d78c84b9f0578cb6a1ea9c37fcb43067c6a82a72a26b7870b3e67f`; all six SQL/input invocations identical, including video rows/quoting |
+| `cd backend && ./mvnw -o -B test -Dtest=MasteryCalculatorTest,MasteryStateClassifierTest,AdaptiveDecisionEngineTest` | 51 tests PASS, zero failure/error/skip; initial sandbox attempt could not attach Mockito, same command outside sandbox passed |
+| `cd frontend && npm test -- src/shared/components/MarkdownRenderer.test.tsx src/features/catalogue/pages/CourseCataloguePage.test.tsx src/features/learning/pages/learning.test.tsx src/features/mastery/api/masteryApi.test.ts` | 320 tests / four files PASS; existing dependency cache reused; sandbox cache-write restriction required running outside sandbox |
+| Relocated `tooling/Credentials.java` on actual backend runtime classpath | Two distinct randomized `$2b$14$` hashes, both actual BCrypt matches; plaintext/hashes captured only in process memory, no emitted secret values |
+| `python3 -B sample-data/manage.py provision --state-dir ../sd05-modernization-verification-state` | SAFE REFUSAL: local Unix Docker daemon did not settle within the 20-second command bound; only custody lock exists, no credential root/hash/inventory or target resources created |
+| Python syntax and authored diff whitespace | PASS |
+
+The incoming unmatched-custody failure and unchecked `sourceSha256` were reproduced
+against the exact incoming source before validating the fixes. The unchanged
+business-runtime methods were compared structurally; extraction did not replace
+API-generated outcomes with SQL. Validation additionally rejects unrecorded assets,
+unknown resource aliases, incomplete license/provenance and foreign Assignments.
+
+**Runtime qualification remains blocked by local Docker availability.** A separate
+15-second daemon probe also timed out. No shared Docker restart, resource adoption
+or guard relaxation was attempted. Thus fresh/rerun live qualification of all three
+shared workflows, live conflict/wrong-target/unknown-mutation probes, real MinIO
+readback, full seed/Adaptive integration suites, optional API mastery/fallback/
+expiry/moderation scenarios and production browser E2E were NOT_RUN for this delta.
+The focused frontend tests above are component/API regressions, not live UI evidence.
+Earlier 152.338 s fresh / 50.621 s rerun, 47 objects / 2,212,623 bytes and 18 browser
+cases in the preceding SD05 record remain historical incoming author evidence;
+they are not refreshed measurements or acceptance of this modernization.
+
+`expanded-v1/capabilities.json` retains revision-bound earlier observations and
+explicit incomplete rows; it has not been relabeled as a final-head runtime pass.
+Profile editing remains unavailable. SMTP delivery, deadline-reminder live execution
+and real provider video playback remain outside verified local showcase behavior.
+Run the documented live commands once Docker is healthy; do not mark them complete
+from static equivalence or CI. Default CI and infrastructure costs are unchanged.

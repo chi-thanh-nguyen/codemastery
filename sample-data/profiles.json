@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "baselineFiles": [
+    {
+      "path": "sample-data/seed/01-users.sql",
+      "sha256": "2a4731f712b2c074c18c5e01b84cb41503db90064d6f9f16400611b2e4006b16"
+    },
+    {
+      "path": "sample-data/seed/02-course-python-fundamentals.sql",
+      "sha256": "0a67676857b46c124ece44ef6dd8c9d83a6b9d01ab39b823fb4fcf1f2d189f5e"
+    },
+    {
+      "path": "sample-data/seed/03-skill-graph-and-lesson-mapping.sql",
+      "sha256": "8bdcb2b937e952766c24ede70fbe012cb1a1dfeb8ec68c04f97bc88d0c63c5b0"
+    },
+    {
+      "path": "sample-data/seed/04-questions-quizzes-assignments.sql",
+      "sha256": "46cd7bd2205e4e407b4f510b7fe50fb14166cbdd47b74919a3dcd2c63371bf3c"
+    },
+    {
+      "path": "sample-data/seed/05-learner-profiles.sql",
+      "sha256": "86098a50f9ff05096aecc89992c3fc7c82702e8772ee52bf05a4ce5943ae2a6d"
+    },
+    {
+      "path": "sample-data/materials/sample-slides.pdf",
+      "sha256": "c4b05622b87a9b45e46563a87fba220e27c7da6a89340cd0c3f409bcadb9935d"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "interim-v1",
+      "extends": null,
+      "seeds": [
+        "sample-data/seed/01-users.sql",
+        "sample-data/seed/02-course-python-fundamentals.sql"
+      ],
+      "accounts": [
+        "instructor",
+        "learner"
+      ],
+      "counts": {
+        "users": 2,
+        "courses": 3,
+        "chapters": 2,
+        "lessons": 4,
+        "learning_materials": 4,
+        "skills": 0,
+        "skill_prerequisites": 0,
+        "lesson_skills": 0,
+        "questions": 0,
+        "quizzes": 0,
+        "quiz_questions": 0,
+        "assignments": 0,
+        "enrollments": 0,
+        "attempts": 0,
+        "learner_skill_masteries": 0,
+        "lesson_progress": 0,
+        "path_recommendations": 0,
+        "submissions": 0
+      }
+    },
+    {
+      "id": "final-v1",
+      "extends": "interim-v1",
+      "seeds": [
+        "sample-data/seed/03-skill-graph-and-lesson-mapping.sql",
+        "sample-data/seed/04-questions-quizzes-assignments.sql",
+        "sample-data/seed/05-learner-profiles.sql"
+      ],
+      "accounts": [
+        "admin",
+        "p1",
+        "p2",
+        "p3"
+      ],
+      "counts": {
+        "users": 6,
+        "courses": 4,
+        "chapters": 8,
+        "lessons": 24,
+        "learning_materials": 25,
+        "skills": 20,
+        "skill_prerequisites": 24,
+        "lesson_skills": 20,
+        "questions": 120,
+        "quizzes": 82,
+        "quiz_questions": 280,
+        "assignments": 2,
+        "enrollments": 3,
+        "attempts": 0,
+        "learner_skill_masteries": 0,
+        "lesson_progress": 0,
+        "path_recommendations": 0,
+        "submissions": 0
+      }
+    },
+    {
+      "id": "expanded-v1",
+      "extends": "final-v1",
+      "seeds": [],
+      "accounts": [],
+      "counts": null
+    }
+  ]
+}

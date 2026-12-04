@@ -813,3 +813,14 @@ local showcase entrypoint, generated credentials and ownership-aware cleanup. It
 creates its own disposable stack; it never seeds the normal Compose database or a
 shared target. Existing interim-v1/final-v1 procedures remain in the sample-data
 guide. Imported resources retain separate licenses and notices.
+
+
+### Unified local sample-data profiles
+
+For an owned disposable Interim, Final evaluation or expanded showcase installation,
+use [unified sample-data management](../sample-data/README.md#unified-local-management).
+`python3 sample-data/manage.py validate --profile expanded-v1` performs offline
+admission; `provision` prepares the complete showcase noninteractively with private
+credentials and real protected uploads. Other profiles use the same commands.
+The original seed bytes and advanced manually attested procedure remain available.
+See the linked verification limits before treating the new workflows as accepted.

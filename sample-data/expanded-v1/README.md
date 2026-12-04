@@ -2,6 +2,11 @@
 
 An explicitly opt-in, curated SD05 dataset under `CT15-SD05-2026-12-04-r1` and [Issue #341](https://github.com/chi-thanh-nguyen/codemastery/issues/341). It preserves the existing `interim-v1` and `final-v1` seeds and CT36 P1–P3 evaluation oracles. Historical SD05 profile work remains part of SD03.
 
+Use the [shared management entrypoint](../README.md#unified-local-management) for
+all three profiles. The commands below remain compatible and delegate to that
+same implementation; [architecture](../ARCHITECTURE.md) owns storage and lifecycle.
+The application-classpath credential helper now lives in `../tooling/Credentials.java`.
+
 ## Provision and retrieve one account
 
 Prerequisites: local Docker on a Unix socket, Python 3.9+, Java 25 and the checked-in Maven Wrapper. Run from the repository root; builds may need normal package/image network access. No production VM, shared environment, existing Compose database or operator-supplied passwords are used.
@@ -114,5 +119,8 @@ application-generated history. These are explicitly separate from the versioned
 catalogue floors. It exercises authoring/order/publication, cycle/ownership refusal,
 conditional settings, mastery transitions, practice fallback, real timer expiry and
 moderation. Unknown outcomes stop with the private journal retained.
+
+The capability verifier requires a recorded ready expanded stack and holds the same
+exclusive custody lock as provisioning/cleanup. It never creates a target as a side effect.
 
 Offline checks cover namespace, ownership, DAGs, coverage, masks, composition, content/provenance and private custody. Live guards cover wrong cluster, unattested database, exact conflict and duplicate rejection with unchanged counts. [docs/testing.md](../../docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026) owns actual commands, measured results and limitations.
