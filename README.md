@@ -1,5 +1,6 @@
 # CodeMastery
 
+
 Mastery-based programming learning for beginner university students.
 
 CodeMastery is a course-based, self-paced web application for introductory
