@@ -368,6 +368,27 @@ class CapabilityRecovery(unittest.TestCase):
         with self.assertRaises(p.Refused): probe.reversible('visibility', changes, lambda: None)
         self.assertEqual(len(calls), 1)
 
+    def test_known_rejected_restore_requires_manual_reconciliation_without_any_retry_request(self):
+        probe=self.probe(actual_publication_reads=True);visibility=['published'];calls=[]
+        with tempfile.TemporaryDirectory() as temp:
+            journal=Path(temp)/'probe.json';probe.save=lambda:p.private_write(journal,probe.report)
+            def request(method,path,actor,body=None,*args):
+                calls.append(method)
+                if method=='GET':return 200,{'published':visibility[0]=='published'},{}
+                if body['publicationStatus']=='published':return 403,{},{}
+                visibility[0]='hidden';return 200,{},{}
+            probe.request=request
+            changes=[('/api/courses/course/quizzes/quiz/publication','owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'})]
+            with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:None,publication=True)
+            durable=p.private_read(journal);probe.report.clear()
+            self.assertEqual(durable['operations']['visibility/1/restore/0']['state'],'rejected')
+            self.assertEqual(visibility[0],'hidden')
+            resumed=self.probe(durable,actual_publication_reads=True)
+            resumed.request=lambda *a,**kw:self.fail('Known rejected restoration was replayed or a new cycle opened')
+            with self.assertRaisesRegex(p.Refused,'definitively rejected'):
+                resumed.reversible('visibility',changes,lambda:self.fail('Observation replayed'),publication=True)
+            self.assertEqual(calls,['GET','PUT','PUT'])
+
     def test_checkpoint_resume_does_not_duplicate_business_create_or_extra(self):
         probe = self.probe(); calls = []
         probe.request = lambda *args: (calls.append(args) or (201, {'id': 'known-id'}, {}))
@@ -383,7 +404,9 @@ class CapabilityRecovery(unittest.TestCase):
             probe.call('create', 'POST', '/courses', 'owner', {'title': 'different'}, (201,))
 
     def test_publication_notification_requires_exact_lesson_and_recovers(self):
-        probe = self.probe(actual_publication_reads=True); notifications = []; visibility = ['published']; fail_after_restore = [True]; writes = []
+        probe = self.probe(actual_publication_reads=True)
+        notifications = [{'id':'old','message':'New lesson in "Fixture course": "Fixture lesson".'}]
+        visibility = ['published']; fail_after_restore = [True]; writes = []
         directory = tempfile.TemporaryDirectory(); self.addCleanup(directory.cleanup)
         journal = Path(directory.name)/'notification-journal.json'
         probe.save = lambda: p.private_write(journal,probe.report)
@@ -398,7 +421,7 @@ class CapabilityRecovery(unittest.TestCase):
             if method == 'GET' and '/api/instructor/' in path:
                 return 200, {'publicationStatus': visibility[0]}, {}
             if 'notifications' in path:
-                if fail_after_restore[0] and notifications:
+                if fail_after_restore[0] and writes and visibility[0]=='published':
                     fail_after_restore[0] = False
                     raise p.Refused('Interrupted read')
                 return 200, {'content': notifications[:]}, {}
@@ -420,7 +443,7 @@ class CapabilityRecovery(unittest.TestCase):
         self.assertEqual(visibility[0], 'published')
         self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['attempt'], 1)
         self.assertEqual(writes, ['hidden', 'published'])
-        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['baseline'], [])
+        self.assertEqual(probe.report['reversible_units']['content-publication/cycle']['baseline'], ['old'])
 
     def test_publication_requires_exclusive_ack_before_custody_or_target_access(self):
         with patch.object(self.v.module, 'validate_profile', side_effect=AssertionError('Admission touched')), \
@@ -433,6 +456,32 @@ class CapabilityRecovery(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertIn('--ack-exclusive-use',result.stderr)
             self.assertFalse(state.exists())
+
+    def test_acknowledged_but_ineffective_publication_restore_requires_read_only_reconciliation(self):
+        quiz='/api/courses/course/quizzes/quiz/publication'
+        for fault in ('ineffective','unavailable'):
+            with self.subTest(fault=fault):
+                probe=self.probe(actual_publication_reads=True);state=['published'];writes=[];fail_read=[True]
+                def request(method,path,actor,body=None,*args):
+                    if method=='PUT':
+                        writes.append(body['publicationStatus'])
+                        if body['publicationStatus']=='hidden' or fault=='unavailable':state[0]=body['publicationStatus']
+                        return 200,{},{}
+                    self.assertEqual(path,quiz.removesuffix('/publication'))
+                    if len(writes)==2 and fault=='unavailable' and fail_read[0]:return 503,{},{}
+                    return 200,{'published':state[0]=='published'},{}
+                probe.request=request
+                changes=[(quiz,'owner',{'publicationStatus':'hidden'},{'publicationStatus':'published'})]
+                with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:None,publication=True)
+                self.assertEqual(probe.report['reversible_units']['visibility']['state'],'restored')
+                probe=self.probe(probe.report,actual_publication_reads=True);probe.request=request
+                with self.assertRaises(p.Refused):probe.reversible('visibility',changes,lambda:self.fail('Observation replayed'),publication=True)
+                self.assertEqual(writes,['hidden','published'])
+                # External reconciliation repairs the fixture; the verifier only reads.
+                state[0]='published';fail_read[0]=False
+                probe.reversible('visibility',changes,lambda:self.fail('Observation replayed'),publication=True)
+                self.assertEqual(probe.report['reversible_units']['visibility']['state'],'done')
+                self.assertEqual(writes,['hidden','published'])
 
     def test_hidden_lesson_or_quiz_causes_zero_publication_writes(self):
         lesson='/api/instructor/courses/course/lessons/lesson/publication'
@@ -522,6 +571,51 @@ class CapabilityRecovery(unittest.TestCase):
             self.assertEqual(states[path],original)
         self.assertEqual(sum(method=='PUT' for method,_ in calls),4)
         self.assertEqual(sum(method=='GET' for method,_ in calls),2)
+
+    def test_actual_lab_order_restoration_reads_exact_course_order_before_completion(self):
+        class FinishedOrders(Exception):pass
+        admission=p.validate_profile('expanded-v1')
+        for fault in (None,'chapters','lessons'):
+            with self.subTest(fault=fault):
+                probe=self.probe(actual_publication_reads=True);probe.admission=admission
+                base='/api/instructor/courses/lab';chapters={};order=[];puts=[];count=0
+                def request(method,path,actor,body=None,*args):
+                    nonlocal count
+                    if method=='GET':
+                        if actor==self.v.OTHER:return 404,{},{}
+                        if path!=base:return 200,{'id':'workshop','publicationStatus':'hidden'},{}
+                        return 200,{'chapters':[{'id':cid,'lessons':[{'id':lid} for lid in chapters[cid]]} for cid in order]},{}
+                    if method=='POST':
+                        if path=='/api/instructor/courses':return 201,{'id':'lab'},{}
+                        count+=1;identity='item-'+str(count)
+                        if path.endswith('/chapters'):chapters[identity]=[];order.append(identity)
+                        else:chapters[path.split('/')[-2]].append(identity)
+                        return 201,{**body,'id':identity},{}
+                    if path.endswith('/order'):
+                        kind='chapters' if path==base+'/chapters/order' else 'lessons'
+                        puts.append((kind,body['orderedIds'][:]))
+                        restoring=sum(k==kind for k,_ in puts)>1
+                        if kind==fault and restoring:return 200,{},{}
+                        if kind=='chapters':order[:]=body['orderedIds']
+                        else:chapters[path.split('/')[-3]][:]=body['orderedIds']
+                    elif body and 'owner revision' in body.get('title',''):raise FinishedOrders()
+                    return 200,{},{}
+                probe.request=request
+                if fault is None:
+                    with self.assertRaises(FinishedOrders):self.v.lab(probe,admission[1])
+                    self.assertTrue(all(v['state']=='done' for v in probe.report['reversible_units'].values()))
+                    continue
+                with self.assertRaises(p.Refused):self.v.lab(probe,admission[1])
+                key='lab/chapter-order' if fault=='chapters' else 'lab/lesson-order'
+                self.assertEqual(probe.report['reversible_units'][key]['state'],'restored')
+                with self.assertRaises(p.Refused):self.v.lab(probe,admission[1])
+                self.assertEqual(sum(k==fault for k,_ in puts),2,'Retry rewrote an acknowledged order')
+                original=probe.report['reversible_units'][key]['captured_changes'][0][3]['orderedIds']
+                if fault=='chapters':order[:]=original
+                else:chapters[order[0]][:]=original
+                with self.assertRaises(FinishedOrders):self.v.lab(probe,admission[1])
+                self.assertEqual(probe.report['reversible_units'][key]['state'],'done')
+                self.assertEqual(sum(k==fault for k,_ in puts),2)
 
     def test_authoring_consumes_only_the_captured_verified_lesson_buffer(self):
         _, catalogue, _, resources = p.validate_profile('expanded-v1')
@@ -649,7 +743,7 @@ class CapabilityRecovery(unittest.TestCase):
                 raise Interrupted()
         probe.request = request; probe.save = save
         with self.assertRaises(Interrupted): self.v.mastery(probe, cat, bank)
-        self.assertEqual(owner_quiz_reads, ['owner'])
+        self.assertEqual(owner_quiz_reads, ['owner','owner'])
         self.assertEqual(state['mastery'], 'weak' if point == 'weak-final' else 'learning')
         self.assertEqual(len(state['attempts']), 2 if point == 'weak-final' else 4)
         durable = p.private_read(journal)

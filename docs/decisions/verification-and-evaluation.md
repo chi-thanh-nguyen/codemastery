@@ -3738,3 +3738,8 @@ recovery read fails; actual temporary readback overrides a completed restore ACK
 If custody persistence fails, attempt both positively owned application shutdowns
 and report durability as unverified; permanent filesystem failure requires manual
 reconciliation before further commands and provides no durable-fencing guarantee.
+For an unsettled Admin probe, run guarded reconciliation before restarting the
+stack; refusal may contain only same-daemon, positively owned applications.
+Keep per-resource inspection/deletion uncertainty without skipping other known
+writers. Confirm actual restored publication/order before new verifier cycle
+completion; known rejected optional restorations require manual reconciliation.

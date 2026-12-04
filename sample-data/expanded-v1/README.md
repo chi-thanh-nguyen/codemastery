@@ -141,6 +141,15 @@ Admin recovery contains failed initial reads and contradictory restore readbacks
 If private-journal writes fail, it still attempts both owned application shutdowns;
 `retirement persistence UNVERIFIED` requires manual reconciliation before any
 further command. Permanent filesystem failure cannot provide durable fencing.
+Restore acknowledgement is followed by owner publication or exact Course-order
+readback before a new cycle completes. Failed readbacks retry only those reads.
+A definitively rejected optional restoration also requires manual fixture/journal
+reconciliation; it is not retried automatically and can leave content hidden.
+Provisioning reconciles an unsettled Admin probe before restarting listeners.
+If the existing stack cannot pass target/input/start admission, it retires and
+attempts independently owned application shutdown instead; changed/unavailable
+daemon identity leaves shutdown unresolved. Pure source admission still happens
+before custody access, so invalid source requires an explicit operator cleanup.
 Educational accuracy is excluded from the current technical qualification; stored
 answer masks are fixture inputs for application scoring and Adaptive verification.
 

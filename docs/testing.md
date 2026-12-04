@@ -1987,3 +1987,26 @@ checkpoint writes. Disk-only reconstruction retained a nonempty original baselin
 attempt 1 and exactly one hide/publish pair, including a completed rerun. No
 reproducible actionable finding remained in this assessed source delta; runtime
 acceptance and formal review remain open.
+
+Review `6192535957` on `2a066dfb` added the following bounded follow-up. The
+architecture concerns were independently reproduced before correction; they do
+not broaden runtime or educational acceptance.
+
+| Finding | Disposition and verification boundary |
+| --- | --- |
+| R42 unsaved shutdown result | FIXED_AND_VERIFIED offline: track result persistence separately from durable retirement. A failed final save reports unresolved roles before propagating interruption, even if initial retirement was saved. Backend stop failure/Ctrl+C plus final OSError controls inspect the older disk inventory and require the warning. |
+| R43 acknowledged restore without readback | FIXED_AND_VERIFIED offline: owner-read Lesson/Quiz publication after restore; actual lab chapter/lesson ordering callbacks read the Course's exact original order. Ineffective 200 and failed GET keep the cycle restored, not done; retries only read the acknowledged restoration. Real lab call-site controls reject bad chapter/lesson restores. Completed historical cycles retain their original evidence boundary. |
+| R44 retry before Admin reconciliation | FIXED_AND_VERIFIED offline: an unsettled Admin journal triggers guarded load/reconciliation before prepare_stack can restart listeners; successful preload is not repeated. Target, retained-input, malformed-target, stopped-backend and pending-start refusal controls run the real CLI/load path, preserve all guards, retire and independently stop only positively owned applications. Same-daemon verification is required before any stop; unavailable/changed daemon leaves shutdown unresolved. Pure admission still precedes custody access; invalid source cannot trigger automatic containment and requires an operator cleanup decision. |
+| R45 independent resource containment | FIXED_AND_VERIFIED offline: malformed inspection becomes safe Refused, including non-boolean running state. A bad frontend inspect cannot skip the validated backend. Pending-deletion inspection timeout/OSError leaves that resource unresolved, continues other writer shutdown, and preserves backing/removal barriers. No malformed result is interpreted as absence or ownership. |
+| R46 definitively rejected optional restore | BLOCKED_WITH_EXPLICIT_LIMITATION: intentional manual-reconciliation boundary. Unlike an unknown outcome, rejection is known, but the optional verifier still does not replay it or open another cycle. Explicit diagnostic/documentation and real disk reconstruction prove zero retry requests; the fixture can remain temporarily hidden until operator reconciliation. No automatic-recovery claim is made. |
+| R47 notification baseline oracle | FIXED_AND_VERIFIED offline: seed an older notification with the exact expected message. Disk-only resume must reject that old ID, then accept a delayed matching new ID with no extra publication PUT and the original nonempty baseline. |
+
+The corrective tree passes **72 shared + 35 expanded tests**. All three admissions,
+239 protected input files, six fixed-input mutating SQL calls, Python compilation
+and whitespace checks remain unchanged/passing. Actual runtime remains blocked.
+Seven author mutants and nine independently constructed mutants are rejected.
+Independent review passes 11 focused checks plus real CLI/load positive controls:
+exact-original pending restoration settles with one preload, SELECT-only SQL and
+no HTTP or lifecycle mutation; completed history keeps normal ordering. Additional
+malformed-running-state and deletion-OSError controls retain ownership/backing/
+removal barriers. No actionable finding remains in the assessed source delta.

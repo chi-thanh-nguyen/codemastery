@@ -334,33 +334,39 @@ class Provisioner:
                 "--label", "com.codemastery.sd05.role=" + role]
 
     def owned(self, role, *, running=False):
-        record = self.state["resources"].get(role)
-        if not record or not record.get("id"):
-            raise Refused("Unsettled creation intention for " + role + "; no automatic adoption or replay.")
-        kind = record["kind"]
-        result = json.loads(self.docker(["inspect", "--type", kind, record["id"]]))
-        if len(result) != 1 or result[0]["Id"] != record["id"]:
-            raise Refused("Resource identity mismatch for " + role + ".")
-        item = result[0]
-        labels = item.get("Config", {}).get("Labels", {}) if kind == "container" else item.get("Labels", {})
-        if labels.get("com.codemastery.sd05.run") != self.state["run"] or labels.get("com.codemastery.sd05.owner") != str(os.getuid()):
-            raise Refused("Resource ownership mismatch for " + role + ".")
-        if kind == "container":
-            if item["Image"] != record["image"]:
-                raise Refused("Resource image mismatch for " + role + ".")
-            if running and not item["State"]["Running"]:
-                raise Refused("Owned service is stopped: " + role + ".")
-            if role != "initializer":
-                network = self.state["resources"]["network"]["id"]
-                connected = network in [entry["NetworkID"] for entry in item["NetworkSettings"]["Networks"].values()]
-                # Docker records NetworkMode at create, but fills NetworkID only on start.
-                # Admit the pre-start state solely with its exact recorded network ID;
-                # a running/exited container must retain the actual network attachment.
-                created_on_owned_network = (item["State"]["Status"] == "created"
-                    and item.get("HostConfig", {}).get("NetworkMode") == network)
-                if not connected and not created_on_owned_network:
-                    raise Refused("Resource left the owned network: " + role + ".")
-        return item
+        try:
+            record = self.state["resources"].get(role)
+            if not record or not record.get("id"):
+                raise Refused("Unsettled creation intention for " + role + "; no automatic adoption or replay.")
+            kind = record["kind"]
+            result = json.loads(self.docker(["inspect", "--type", kind, record["id"]]))
+            if len(result) != 1 or result[0]["Id"] != record["id"]:
+                raise Refused("Resource identity mismatch for " + role + ".")
+            item = result[0]
+            labels = item.get("Config", {}).get("Labels", {}) if kind == "container" else item.get("Labels", {})
+            if labels.get("com.codemastery.sd05.run") != self.state["run"] or labels.get("com.codemastery.sd05.owner") != str(os.getuid()):
+                raise Refused("Resource ownership mismatch for " + role + ".")
+            if kind == "container":
+                if (not isinstance(item.get("State"), dict) or type(item["State"].get("Running")) is not bool
+                        or not isinstance(item["State"].get("Status"), str)):
+                    raise Refused("Resource running state is malformed for " + role + ".")
+                if item["Image"] != record["image"]:
+                    raise Refused("Resource image mismatch for " + role + ".")
+                if running and not item["State"]["Running"]:
+                    raise Refused("Owned service is stopped: " + role + ".")
+                if role != "initializer":
+                    network = self.state["resources"]["network"]["id"]
+                    connected = network in [entry["NetworkID"] for entry in item["NetworkSettings"]["Networks"].values()]
+                    # Docker records NetworkMode at create, but fills NetworkID only on start.
+                    # Admit the pre-start state solely with its exact recorded network ID;
+                    # a running/exited container must retain the actual network attachment.
+                    created_on_owned_network = (item["State"]["Status"] == "created"
+                        and item.get("HostConfig", {}).get("NetworkMode") == network)
+                    if not connected and not created_on_owned_network:
+                        raise Refused("Resource left the owned network: " + role + ".")
+            return item
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise Refused("Resource inspection is malformed for " + role + "; ownership is unverified.") from None
 
     def create_network(self):
         if "network" in self.state["resources"]:
@@ -567,26 +573,29 @@ class Provisioner:
 
     def verify_targets(self):
         self.require_active()
-        self.identify_daemon()
-        for role in ("postgres", "minio", "backend"):
-            self.owned(role, running=True)
-        values = dict(entry.split("=", 1) for entry in self.owned("backend")["Config"]["Env"])
-        ports = self.owned("backend")["NetworkSettings"]["Ports"].get("8080/tcp", [])
-        if (len(ports) != 1 or ports[0]["HostIp"] != "127.0.0.1"
-                or self.state["api"] != "http://127.0.0.1:" + ports[0]["HostPort"]):
-            raise Refused("Application loopback binding no longer matches the owned backend.")
-        expected = self.service_secrets()
-        if any(values.get(key) != expected[key] for key in ("DB_NAME", "DB_USER", "DB_PASSWORD", "STORAGE_ACCESS_KEY",
-                                                            "STORAGE_SECRET_KEY", "STORAGE_BUCKET")):
-            raise Refused("Application database or object-store identity mismatch.")
-        if values.get("DB_HOST") != "postgres" or values.get("STORAGE_ENDPOINT") != "http://minio:9000":
-            raise Refused("Application endpoints do not bind the owned services.")
-        actual = self.psql("SELECT system_identifier FROM pg_catalog.pg_control_system();\n")
-        if actual != self.state["system_identifier"]:
-            raise Refused("Connected database identity mismatches the control-file identity.")
-        attestation = self.database_attestation()
-        if attestation != "codemastery.seed_target=disposable:" + actual:
-            raise Refused("Stored disposable-target attestation mismatches; it was not rewritten.")
+        try:
+            self.identify_daemon()
+            for role in ("postgres", "minio", "backend"):
+                self.owned(role, running=True)
+            values = dict(entry.split("=", 1) for entry in self.owned("backend")["Config"]["Env"])
+            ports = self.owned("backend")["NetworkSettings"]["Ports"].get("8080/tcp", [])
+            if (len(ports) != 1 or ports[0]["HostIp"] != "127.0.0.1"
+                    or self.state["api"] != "http://127.0.0.1:" + ports[0]["HostPort"]):
+                raise Refused("Application loopback binding no longer matches the owned backend.")
+            expected = self.service_secrets()
+            if any(values.get(key) != expected[key] for key in ("DB_NAME", "DB_USER", "DB_PASSWORD", "STORAGE_ACCESS_KEY",
+                                                                "STORAGE_SECRET_KEY", "STORAGE_BUCKET")):
+                raise Refused("Application database or object-store identity mismatch.")
+            if values.get("DB_HOST") != "postgres" or values.get("STORAGE_ENDPOINT") != "http://minio:9000":
+                raise Refused("Application endpoints do not bind the owned services.")
+            actual = self.psql("SELECT system_identifier FROM pg_catalog.pg_control_system();\n")
+            if actual != self.state["system_identifier"]:
+                raise Refused("Connected database identity mismatches the control-file identity.")
+            attestation = self.database_attestation()
+            if attestation != "codemastery.seed_target=disposable:" + actual:
+                raise Refused("Stored disposable-target attestation mismatches; it was not rewritten.")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise Refused("Target inspection is malformed; no restoration or data mutation is permitted.") from None
 
     def prepare_credentials(self, accounts):
         mapping = {row["key"]: row["email"] for row in accounts}
@@ -672,6 +681,13 @@ class Provisioner:
         except (ValueError, TypeError, KeyError):
             raise Refused("Canonical relational readback is malformed; sensitive rows withheld.") from None
 
+    def admin_probe_unsettled(self):
+        journal = self.state.get("journal", {})
+        return any(journal.get(change, {}).get("state") == "pending" or
+                   (journal.get(change, {}).get("state") == "done" and journal.get(restore, {}).get("state") != "done")
+                   for change, restore in (("admin/role/instructor", "admin/role/restore-learner"),
+                                           ("admin/status/lock", "admin/status/restore-active")))
+
     def restore_admin_probe(self, catalogue, payload):
         """Reconcile only the known temporary Admin fields, never arbitrary row drift."""
         journal = self.state.get("journal", {})
@@ -698,11 +714,6 @@ class Provisioner:
         actions = (("role", "instructor", "admin/role/instructor", "admin/role/restore-learner", "/role", {"role": "Learner"}),
                    ("account_status", "locked", "admin/status/lock", "admin/status/restore-active", "/account-status", {"accountStatus": "active"}))
         observed = None
-        def unsettled():
-            return any(journal.get(change, {}).get("state") == "pending" or
-                       (journal.get(change, {}).get("state") == "done" and
-                        journal.get(restore, {}).get("state") != "done")
-                       for _, _, change, restore, _, _ in actions)
         try:
             observed = read()
             if {key: value for key, value in observed.items() if key not in ("role", "account_status")} != {
@@ -725,14 +736,14 @@ class Provisioner:
                 observed = read()
             if observed != expected:
                 raise Refused("Admin recovery did not restore the exact original account.")
-            if unsettled():
+            if self.admin_probe_unsettled():
                 raise Refused("Admin recovery retains an unsettled temporary mutation intention.")
         except (Refused, KeyboardInterrupt, OSError) as failure:
             observed_temporary = any(
                 isinstance(observed, dict) and observed.get(field) == temporary
                 and journal.get(change, {}).get("state") in ("pending", "done")
                 for field, temporary, change, restore, _, _ in actions)
-            if self.state.get("status") != "retiring" and (unsettled() or observed_temporary):
+            if self.state.get("status") != "retiring" and (self.admin_probe_unsettled() or observed_temporary):
                 unresolved = self.retire_admin_recovery()
                 if not isinstance(failure, KeyboardInterrupt):
                     raise Refused("Temporary Admin recovery did not settle; "
@@ -754,7 +765,16 @@ class Provisioner:
         # One unavailable or mismatched frontend must not leave a validated
         # backend unattempted. Each stop uses the independently inspected full ID.
         unresolved = []
+        daemon_verified = False
+        try:
+            self.identify_daemon()
+            daemon_verified = True
+        except (Refused, OSError, KeyboardInterrupt) as failure:
+            interrupted = interrupted or isinstance(failure, KeyboardInterrupt)
         for role in ("frontend", "backend"):
+            if not daemon_verified:
+                unresolved.append(role)
+                continue
             try:
                 item = self.owned(role)
                 if item["State"]["Running"]:
@@ -766,14 +786,21 @@ class Provisioner:
                 unresolved.append(role)
                 interrupted = interrupted or isinstance(failure, KeyboardInterrupt)
         self.state.setdefault("phases", {})["retirement_shutdown_unresolved"] = unresolved
+        shutdown_result_saved = False
         try:
             self.save()
             self.retirement_durable = True
+            shutdown_result_saved = True
         except (OSError, Refused, KeyboardInterrupt) as failure:
             interrupted = interrupted or isinstance(failure, KeyboardInterrupt)
         if not self.retirement_durable:
             print("[sd05] Retirement persistence UNVERIFIED; application shutdown attempted. "
                   "Retain custody and reconcile manually before any further command.", file=sys.stderr)
+        if not shutdown_result_saved:
+            print("[sd05] Shutdown result persistence UNVERIFIED; "
+                  + ("unresolved applications: " + ", ".join(unresolved) if unresolved
+                     else "both owned applications observed quiesced")
+                  + ". Reconcile retained custody manually.", file=sys.stderr)
         if interrupted:
             raise KeyboardInterrupt()
         return unresolved
@@ -1560,8 +1587,12 @@ done
                 unsettled.append(role)
                 continue
             if record.get("state") == "deleting":
-                probe = subprocess.run(["docker", "inspect", "--type", record["kind"], record["id"]],
-                    env=self.docker_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
+                try:
+                    probe = subprocess.run(["docker", "inspect", "--type", record["kind"], record["id"]],
+                        env=self.docker_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
+                except (subprocess.TimeoutExpired, OSError):
+                    invalid.append(role)
+                    continue
                 if probe.returncode and (b"No such object" in probe.stderr or b"No such container" in probe.stderr
                                          or b"No such network" in probe.stderr):
                     # Acknowledged absence on the same pinned daemon settles this exact deletion.
@@ -1687,8 +1718,25 @@ def main(argv=None):
             return
         _, catalogue, questions, resources = data
         start = time.monotonic()
+        # Reconcile a retained Admin probe on the existing stack before any
+        # container can be restarted or its listener republished. Full target and
+        # retained-input guards still precede restoration writes; their refusal
+        # must not prevent containment of independently owned applications.
+        preloaded = False
+        if args.profile == "expanded-v1" and task.admin_probe_unsettled():
+            try:
+                if any(record["kind"] == "container" and record.get("start_state") not in ("not_submitted", "done")
+                       for record in task.state["resources"].values()):
+                    raise Refused("Admin recovery retains an unsettled container start; reconcile manually.")
+                task.load(catalogue, questions, resources)
+                preloaded = True
+            except (Refused, OSError, KeyboardInterrupt):
+                if task.state.get("status") != "retiring" and task.admin_probe_unsettled():
+                    task.retire_admin_recovery()
+                raise
         task.prepare_stack()
-        task.load(catalogue, questions, resources)
+        if not preloaded:
+            task.load(catalogue, questions, resources)
         if args.profile == "expanded-v1":
             task.activities(catalogue, questions, resources)
             task.verify_counts(catalogue, questions, resources)

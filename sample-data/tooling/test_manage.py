@@ -252,6 +252,42 @@ class LifecycleRecovery(unittest.TestCase):
             self.assertEqual(events, [])
             self.assertEqual(task.state['status'], 'retiring')
 
+    def test_malformed_frontend_inspection_cannot_skip_independent_backend_shutdown(self):
+        for raw in ('{','[{}]','[null]',None,'config','running','networks'):
+            for action in ('admin','cleanup'):
+                with self.subTest(raw=raw,action=action),tempfile.TemporaryDirectory() as temp:
+                    task,inventory,events=self.installation(Path(temp));original=task.docker
+                    if raw=='config':inventory['c'*64]['Config']=None
+                    if raw=='running':inventory['c'*64]['State']['Running']='unknown'
+                    if raw=='networks':inventory['c'*64]['NetworkSettings']['Networks']=None
+                    def docker(args,**kwargs):
+                        if args[0]=='inspect' and args[-1]=='c'*64 and raw not in ('config','running','networks'):
+                            return raw
+                        return original(args,**kwargs)
+                    task.docker=docker
+                    if action=='admin':self.assertEqual(task.retire_admin_recovery(),['frontend'])
+                    else:
+                        with self.assertRaises(d.Refused):task.cleanup()
+                    self.assertFalse(inventory['b'*64]['State']['Running'])
+                    self.assertTrue(inventory['c'*64]['State']['Running'] is True or raw=='running')
+                    self.assertFalse(any(call[0]=='rm' for call in events))
+                    self.assertEqual(r.private_read(Path(temp)/'inventory.json')['status'],'retiring')
+
+    def test_pending_deletion_inspection_timeout_preserves_barrier_but_stops_other_writer(self):
+        for role,identity,other in (('frontend','c'*64,'b'*64),('backend','b'*64,'c'*64)):
+            with self.subTest(role=role),tempfile.TemporaryDirectory() as temp:
+                task,inventory,events=self.installation(Path(temp))
+                task.state['docker_endpoint']='unix:///unit-owned-docker.sock'
+                task.state['resources'][role]['state']='deleting';task.save()
+                with patch.object(r.subprocess,'run',side_effect=subprocess.TimeoutExpired(['docker','inspect'],30)):
+                    with self.assertRaises(d.Refused):task.cleanup()
+                self.assertFalse(inventory[other]['State']['Running'])
+                self.assertTrue(inventory[identity]['State']['Running'])
+                self.assertTrue(inventory['d'*64]['State']['Running'])
+                self.assertTrue(inventory['e'*64]['State']['Running'])
+                self.assertEqual(task.state['resources'][role]['state'],'deleting')
+                self.assertFalse(any(call[0]=='rm' for call in events))
+
     def test_ambiguous_backend_preserves_backing_services_and_all_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             task, inventory, events = self.installation(Path(temp))
@@ -1100,6 +1136,49 @@ class LoadingRecovery(unittest.TestCase):
                 self.assertEqual(task.state['journal'][change]['state'], 'done')
                 self.assertEqual(task.state['journal'][restore]['state'], 'done')
 
+    def test_cli_admin_recovery_refusal_contains_before_any_stack_restart(self):
+        for fault in ('target','malformed-target','signature','pending-start','stopped-backend'):
+            with self.subTest(fault=fault),tempfile.TemporaryDirectory() as temp:
+                task,inventory,events=LifecycleRecovery().installation(Path(temp))
+                task.credentials.update(self.task(Path(temp)).credentials)
+                task.state.update(system_identifier='123',api='http://127.0.0.1:18080')
+                values={**task.service_secrets(),'DB_HOST':'postgres','STORAGE_ENDPOINT':'http://minio:9000'}
+                inventory['b'*64]['Config']['Env']=[key+'='+value for key,value in values.items()]
+                inventory['b'*64]['NetworkSettings']['Ports']={'8080/tcp':[{'HostIp':'127.0.0.1','HostPort':'18080'}]}
+                task.state['journal']={'admin/role/instructor':{'state':'done'},'admin/role/restore-learner':{'state':'pending'}}
+                task.state['relational_snapshot']={'schema':1,'source_sha256':'retained-input-mismatch','rows':{}}
+                if fault=='target':inventory['b'*64]['Config']['Env'].append('DB_HOST=unrelated')
+                if fault=='malformed-target':inventory['b'*64]['Config']['Env']=None
+                if fault=='pending-start':task.state['resources']['backend']['start_state']='pending'
+                if fault=='stopped-backend':inventory['b'*64]['State']['Running']=False
+                task.database_attestation=lambda:'codemastery.seed_target=disposable:123'
+                reads=[]
+                def psql(sql,**kwargs):
+                    reads.append(sql)
+                    self.assertTrue(sql.startswith('SELECT '),'Mutation before recovery admission')
+                    return '123'
+                task.psql=psql
+                task.request=lambda *a,**kw:self.fail('Restoration attempted after failed admission')
+                task.prepare_stack=lambda:self.fail('Stack restart preceded retained Admin recovery')
+                task.save()
+                with patch.object(r,'Provisioner',return_value=task):
+                    with self.assertRaises(d.Refused):r.main(['provision','--state-dir',str(Path(temp).resolve())])
+                self.assertEqual(r.private_read(Path(temp)/'inventory.json')['status'],'retiring')
+                for identity in ('b'*64,'c'*64):self.assertFalse(inventory[identity]['State']['Running'])
+                self.assertFalse(any(call[0] in ('start','rm') for call in events))
+                self.assertTrue(inventory['d'*64]['State']['Running'])
+                self.assertTrue(inventory['e'*64]['State']['Running'])
+
+    def test_admin_containment_preserves_daemon_identity_refusal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            task,inventory,events=LifecycleRecovery().installation(Path(temp))
+            task.identify_daemon=lambda:(_ for _ in ()).throw(d.Refused('Daemon identity changed'))
+            self.assertEqual(task.retire_admin_recovery(),['frontend','backend'])
+            self.assertEqual(events,[])
+            self.assertTrue(inventory['b'*64]['State']['Running'])
+            self.assertTrue(inventory['c'*64]['State']['Running'])
+            self.assertEqual(r.private_read(Path(temp)/'inventory.json')['phases']['retirement_shutdown_unresolved'],['frontend','backend'])
+
     def test_admin_recovery_refuses_unjournaled_or_unrelated_drift(self):
         for kind in ('unrelated', 'unjournaled', 'already-restored'):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
@@ -1255,6 +1334,35 @@ class LoadingRecovery(unittest.TestCase):
                         self.assertFalse(inventory[identity]['State']['Running'])
                         self.assertTrue(any(call[0]=='stop' and call[-1]==identity for call in events))
                     self.assertFalse(any(call[0]=='rm' for call in events))
+
+    def test_unsaved_shutdown_result_warns_even_after_durable_retirement(self):
+        for interrupt in (False,True):
+            with self.subTest(interrupt=interrupt),tempfile.TemporaryDirectory() as temp:
+                task,inventory,_=LifecycleRecovery().installation(Path(temp))
+                original_save=task.save;original_docker=task.docker;saves=0
+                def save():
+                    nonlocal saves
+                    saves+=1
+                    if saves==2:raise OSError('Final result write failed')
+                    original_save()
+                def docker(args,**kwargs):
+                    if args[0]=='stop' and args[-1]=='b'*64:
+                        if interrupt:raise KeyboardInterrupt()
+                        raise d.Refused('Backend stop unavailable')
+                    return original_docker(args,**kwargs)
+                task.save=save;task.docker=docker;stderr=io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    if interrupt:
+                        with self.assertRaises(KeyboardInterrupt):task.retire_admin_recovery()
+                    else:self.assertEqual(task.retire_admin_recovery(),['backend'])
+                durable=r.private_read(Path(temp)/'inventory.json')
+                self.assertEqual(durable['status'],'retiring')
+                self.assertNotIn('retirement_shutdown_unresolved',durable.get('phases',{}))
+                self.assertTrue(task.retirement_durable)
+                self.assertIn('Shutdown result persistence UNVERIFIED',stderr.getvalue())
+                self.assertIn('unresolved applications: backend',stderr.getvalue())
+                self.assertTrue(inventory['b'*64]['State']['Running'])
+                self.assertFalse(inventory['c'*64]['State']['Running'])
 
     def test_original_admin_probe_contains_refusal_unknown_and_interrupt_without_later_resume(self):
         active=[a['key'] for a in self.catalogue['accounts'] if a['role']=='learner' and a['account_status']=='active']
