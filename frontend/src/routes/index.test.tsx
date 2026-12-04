@@ -2,10 +2,12 @@
 import { act, StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
+import type { ReactNode } from 'react';
+import { BrowserRouter, matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { currentSection, isDestinationLive, notificationsAvailable, returnPlace, roleNavigation, roleStartPath, ROUTE_PATHS, WORKSPACE_ROUTES } from './routePaths';
 import { NavigationHistoryProvider, useEntryState } from '../shared/hooks/useNavigationHistory';
 import { PageHeader } from '../shared/components/PageHeader';
+import { AssignmentDetailPage } from '../features/assessment/pages/AssignmentDetailPage';
 import { MarkdownRenderer } from '../shared/components/MarkdownRenderer';
 import type { Crumb } from '../shared/components/PageHeader';
 import type { UserRole } from '../features/auth/types/authTypes';
@@ -15,7 +17,8 @@ import type { NavigateFunction } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRouter } from './index';
-import { useNavigationGuard } from '../layouts/DashboardLayout';
+import { ShellNavigationContext, useNavigationGuard, useShellNavigationRegistry } from '../layouts/DashboardLayout';
+import type { NavigationGuard } from '../layouts/DashboardLayout';
 import { AuthProvider } from '../app/providers/AuthProvider';
 import type { AuthContextValue } from '../app/providers/AuthProvider';
 import { useAuth } from '../features/auth/hooks/useAuth';
@@ -1806,13 +1809,125 @@ describe('PR #345 navigation semantics: returns, history memory and restoration'
         const middle = await press(backLink(), { button: 1 });
         expect(middle.defaultPrevented).toBe(false);
     });
-    it('opens an in-app link in authored Markdown in the application, keeping external and modified clicks native', async () => {
+    const routable = (pathname: string) => !!matchRoutes(WORKSPACE_ROUTES, pathname);
+    /** A shell whose guard (an editor with unsaved edits) holds every navigation until `held` is called. */
+    function GuardedShell({ children, guard }: { children: ReactNode; guard?: NavigationGuard }) {
+        const shell = useShellNavigationRegistry();
+        return <ShellNavigationContext.Provider value={shell}>{guard && <Guard guard={guard} />}{children}</ShellNavigationContext.Provider>;
+    }
+    function Guard({ guard }: { guard: NavigationGuard }) { useNavigationGuard(guard); return null; }
+    it('opens an in-app link in authored Markdown in the application, keeping external, API, file and modified clicks native', async () => {
         await act(async () => root.render(null));
-        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><Where /><MarkdownRenderer markdown={`[Next](${c}/lessons/l2) and [Docs](https://example.test/docs)`} /></MemoryRouter>));
-        const [inApp, external] = [...host.querySelectorAll('a')];
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null} routable={routable}><Where />
+            <MarkdownRenderer markdown={`[Next](${c}/lessons/l2) and [Docs](https://example.test/docs) and [File](/api/files/f.pdf) and [Asset](/assets/a.png)`} /></NavigationHistoryProvider></MemoryRouter>));
+        const [inApp, external, api, asset] = [...host.querySelectorAll('a')];
         expect((await press(inApp, { metaKey: true })).defaultPrevented).toBe(false); expect(at.pathname).toBe('/courses');
         expect((await press(external)).defaultPrevented).toBe(false);
+        // Same-origin paths that are not application routes load natively (the server answers them).
+        expect((await press(api)).defaultPrevented).toBe(false); expect((await press(asset)).defaultPrevented).toBe(false); expect(at.pathname).toBe('/courses');
         expect((await press(inApp)).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/lessons/l2`);
+    });
+    it('asks a mounted editor with unsaved edits before a Markdown link or a back link leaves it (Stay and Leave)', async () => {
+        let held: (() => void) | null = null;
+        const guard: NavigationGuard = (proceed) => { held = proceed; return true; };
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')} routable={routable}><Where />
+            <GuardedShell guard={guard}>{routes}<MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`);
+        const markdownLink = () => [...host.querySelectorAll('a')].find((link) => link.textContent === 'Next')!;
+        // Stay: the guard takes over, nothing navigates and nothing loads natively.
+        expect((await press(markdownLink())).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/assessments`); expect(held).not.toBeNull();
+        expect((await press(backLink())).defaultPrevented).toBe(true); expect(at.pathname).toBe(`${c}/assessments`);
+        // Leave: the held return takes its history step.
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assessments`);
+        held = null; await press(markdownLink()); await act(async () => held!()); expect(at.pathname).toBe(`${c}/lessons/l2`);
+        // A clean page is never asked: the guard declines and the link navigates at once.
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/courses']}><NavigationHistoryProvider scope="s1" describe={() => null} routable={routable}><Where />
+            <GuardedShell guard={() => false}><MarkdownRenderer markdown={`[Next](${c}/lessons/l2)`} /></GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await press(markdownLink()); expect(at.pathname).toBe(`${c}/lessons/l2`);
+    });
+    it('opens the canonical destination when a confirmed return runs after the reader moved to another entry', async () => {
+        let held: (() => void) | null = null;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <GuardedShell guard={(proceed) => { held = proceed; return true; }}>{routes}</GuardedShell></NavigationHistoryProvider></MemoryRouter>));
+        await go(`${c}/assessments`); await press(backLink());
+        // Before Leave, the reader goes elsewhere (browser history, which no guard intercepts).
+        await go('/my-courses');
+        await act(async () => held!()); expect(at.pathname).toBe(`${c}/learn`);
+        await act(async () => navigate(-1)); expect(at.pathname).toBe('/my-courses');
+    });
+    it('keeps a restored page through render-time filter checks on a direct history jump (the page stays mounted)', async () => {
+        function Paged() {
+            const [params] = useSearchParams(), filter = params.get('status') ?? 'active';
+            const [paging, setPaging] = useEntryState('test.paging', { filter, page: 0 });
+            if (paging.filter !== filter) setPaging({ filter, page: 0 });
+            const page = paging.filter === filter ? paging.page : 0;
+            return <><button type="button" onClick={() => setPaging({ filter, page: page + 1 })}>Next page</button><output>{`${filter}:${page}`}</output></>;
+        }
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/my-courses']}><NavigationHistoryProvider scope="s1" describe={() => null}><Where />
+            <Routes><Route path="/my-courses" element={<Paged />} /><Route path="/courses/:courseId" element={<Screen title="Course details" />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        const next = () => press([...host.querySelectorAll('button')].find((b) => b.textContent === 'Next page')!), shown = () => host.querySelector('output')!.textContent;
+        await next(); await next(); expect(shown()).toBe('active:2');
+        await go(c); await go('/my-courses?status=completed'); expect(shown()).toBe('completed:0');
+        await next(); expect(shown()).toBe('completed:1');
+        // Two entries back in one step, to the same mounted page with another filter: its own page returns.
+        await act(async () => navigate(-2)); expect(shown()).toBe('active:2');
+        await act(async () => navigate(2)); expect(shown()).toBe('completed:1');
+        await act(async () => navigate(-2)); expect(shown()).toBe('active:2');
+        // Changing the filter in place still starts at page 0.
+        await go('/my-courses?status=completed'); expect(shown()).toBe('completed:0');
+    });
+    it('starts entry state from its initial value when the session changes under a mounted page', async () => {
+        await start('/courses');
+        await press([...host.querySelectorAll('button')].find((b) => b.textContent === 'List')!); expect(host.querySelector('output')!.textContent).toBe('list');
+        await start('/courses', 's2', false); expect(host.querySelector('output')!.textContent).toBe('graph');
+    });
+    it('opens the canonical destination when the browser index shows the recorded origin is not one step back', async () => {
+        vi.useRealTimers();
+        window.history.replaceState(null, '', `${c}/learn`);
+        await act(async () => root.render(null));
+        await act(async () => root.render(<BrowserRouter><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />{routes}</NavigationHistoryProvider></BrowserRouter>));
+        // An entry the application never rendered (two navigations batched into one render) lies in between.
+        window.history.pushState({ ...window.history.state, key: 'unseen', idx: (window.history.state as { idx: number }).idx + 1 }, '', `${c}/mastery`);
+        await go(`${c}/assessments`);
+        expect(backLink().textContent).toBe('Course path');
+        const entries = history.length;
+        await press(backLink()); expect(at.pathname).toBe(`${c}/learn`); expect(history.length).toBe(entries + 1);
+    });
+    it('keeps the closed-assignment "Back to assessments" button working, as a real link to Assessments', async () => {
+        const assessments = `${c}/assessments`;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/learn`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{routes.props.children}<Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentDetailPage assignment={{ id: 'a1', title: 'Closed work', instructions: [], deadlineLabel: 'Oct 1', deadlineState: 'closed' }}
+                upload={{ kind: 'idle' }} onSelectFile={() => undefined} back={{ label: 'Assessments', href: assessments, contextual: true }} />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await go(assessments); await go(`${c}/assignments/a1`);
+        const button = () => [...host.querySelectorAll('a')].find((link) => link.textContent === 'Back to assessments')!;
+        expect(button().getAttribute('href')).toBe(assessments);
+        expect((await press(button(), { metaKey: true })).defaultPrevented).toBe(false);
+        expect((await press(button())).defaultPrevented).toBe(true); expect(at.pathname).toBe(assessments);
+        await act(async () => navigate(1)); expect(at.pathname).toBe(`${c}/assignments/a1`);
+        // After a direct entry it opens Assessments as a new entry.
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={[`${c}/assignments/a1`]}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{routes.props.children}<Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentDetailPage assignment={{ id: 'a1', title: 'Closed work', instructions: [], deadlineLabel: 'Oct 1', deadlineState: 'closed' }}
+                upload={{ kind: 'idle' }} onSelectFile={() => undefined} back={{ label: 'Assessments', href: assessments, contextual: true }} />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await press(button()); expect(at.pathname).toBe(assessments);
+        await act(async () => navigate(-1)); expect(at.pathname).toBe(`${c}/assignments/a1`);
+    });
+    it('returns Course details contextually to My courses or Home, and to the catalogue it came from', async () => {
+        const detail = <Route path="/courses/:courseId" element={<Screen title="Course details" back={{ label: 'Catalogue', href: '/courses', contextual: true }} />} />;
+        await act(async () => root.render(null));
+        await act(async () => root.render(<MemoryRouter initialEntries={['/my-courses']}><NavigationHistoryProvider scope="s1" describe={(pathname) => returnPlace(pathname, 'Learner')}><Where />
+            <Routes>{detail}<Route path="/my-courses" element={<Screen title="My courses" />} /><Route path="/home" element={<Screen title="Home" />} /><Route path="/courses" element={<Screen title="Catalogue" />} /></Routes></NavigationHistoryProvider></MemoryRouter>));
+        await go(c); expect(backLink().textContent).toBe('My courses'); expect(backLink().getAttribute('href')).toBe('/my-courses');
+        await press(backLink()); expect(title()).toBe('My courses');
+        await go('/home'); await go(c); expect(backLink().textContent).toBe('Home');
+        await go('/courses'); await go(c); expect(backLink().textContent).toBe('Catalogue');
+        await press(backLink()); expect(title()).toBe('Catalogue'); await act(async () => navigate(1)); expect(title()).toBe('Course details');
     });
     it('starts a new page at the top and returns Back to the saved position, with manual browser restoration', async () => {
         const scrollTo = vi.fn((options: ScrollToOptions) => { Object.defineProperty(window, 'scrollY', { configurable: true, value: options.top }); });

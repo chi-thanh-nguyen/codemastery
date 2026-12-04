@@ -245,10 +245,13 @@ function Catalogue() {
 }
 function CourseDetail() {
     const { courseId } = useParams(), auth = useAuth();
-    // Back to the catalogue is a history step when the reader came from it, so its search, page and scroll return.
+    // "Back to catalogue" is a history step when the reader came from the catalogue, so its search, page and scroll
+    // return; the header's back link is contextual (My courses, Home or the course workspace also open this page).
     const back = useReturnLink({ label: 'Catalogue', href: ROUTE_PATHS.COURSES });
     return <CourseDetailPage key={courseId} courseId={courseId!} onBack={() => back?.go?.()} membershipActions={<CourseMembershipActions key={`${courseId}:${auth.generation}`} courseId={courseId!} />} />;
 }
+/** In-app links (authored Markdown) open in the application only for a workspace route; anything else loads natively. */
+const isWorkspacePath = (pathname: string) => !!matchRoutes(WORKSPACE_ROUTES, pathname);
 /** CT16 F1: route owner composes the existing catalogue and mastery clients. */
 function LearningRoute({lesson=false}:{lesson?:boolean}) {
     const {courseId,lessonId}=useParams(), auth=useAuth(), location=useLocation(), navigate=useNavigate();
@@ -500,7 +503,7 @@ export function AppRouter({ catalogue, preview }: { catalogue?: ReactNode; previ
     };
     const role = auth.isAuthenticated ? auth.user?.role : undefined;
     const describe = useCallback((pathname: string) => returnPlace(pathname, role), [role]);
-    return <SessionEndProvider><NavigationHistoryProvider scope={`${auth.generation}|${auth.user?.id ?? ''}`} describe={describe}><Routes>
+    return <SessionEndProvider><NavigationHistoryProvider scope={`${auth.generation}|${auth.user?.id ?? ''}`} describe={describe} routable={isWorkspacePath}><Routes>
         <Route path="/" element={<Landing />} />
         <Route path={PREVIEW_PATH} element={preview ?? <Navigate to="/courses" replace />} />
         <Route path="/login" element={<SignIn />} />

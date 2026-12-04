@@ -57,15 +57,26 @@ export interface PageHeaderProps {
     titleId?: string;
 }
 
-function CrumbLink({ crumb, children }: { crumb: Crumb; children: (label: string) => ReactNode }) {
-    const link = useReturnLink(crumb.href ? { label: crumb.label, href: crumb.href, contextual: crumb.contextual } : undefined);
-    return <Link href={link?.href ?? '#'} onClick={(event: MouseEvent) => {
+/**
+ * A crumb resolved as a link: its real destination (`href`, what modified clicks and new tabs open), its label and
+ * the plain-click handler. Shared by `PageHeader` and by a page's own button for the same return.
+ */
+export function useCrumbLink(crumb: Crumb | undefined) {
+    const link = useReturnLink(crumb?.href ? { label: crumb.label, href: crumb.href, contextual: crumb.contextual } : undefined);
+    if (!crumb) return undefined;
+    const onClick = (event: MouseEvent) => {
         // Modified and non-primary clicks keep the native behaviour (new tab or window) for a real destination.
         if (event.defaultPrevented || (crumb.href && !isPlainClick(event))) return;
         if (crumb.onClick) { event.preventDefault(); crumb.onClick(); return; }
         if (link?.go) { event.preventDefault(); link.go(); }
-    }}
-        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 44, maxWidth:'100%', overflowWrap:'anywhere', '& > svg':{flexShrink:0}, '&:hover': { color: 'text.primary' } }}>{children(link?.label ?? crumb.label)}</Link>;
+    };
+    return { href: link?.href ?? '#', label: link?.label ?? crumb.label, onClick };
+}
+
+function CrumbLink({ crumb, children }: { crumb: Crumb; children: (label: string) => ReactNode }) {
+    const link = useCrumbLink(crumb)!;
+    return <Link href={link.href} onClick={link.onClick}
+        sx={{ color: 'text.secondary', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: .5, minHeight: 44, maxWidth:'100%', overflowWrap:'anywhere', '& > svg':{flexShrink:0}, '&:hover': { color: 'text.primary' } }}>{children(link.label)}</Link>;
 }
 
 /** Title row: h1 (route focus target), description, actions, search (DESIGN.md › Page header). */

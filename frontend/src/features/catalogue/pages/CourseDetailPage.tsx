@@ -19,7 +19,11 @@ export interface CourseDetailPageProps {
     membershipActions?: ReactNode;
 }
 
-const back = (onBack: () => void) => ({ label: 'Catalogue', href: '/courses', onClick: onBack });
+/**
+ * The header's back link is contextual (DESIGN.md › Navigation semantics): the catalogue, My courses, Home and the
+ * course workspace all open this page, so it returns to the one the reader came from, else to the catalogue.
+ */
+const back = { label: 'Catalogue', href: '/courses', contextual: true };
 
 /** S4 Course detail: published description, Instructor, prerequisites and syllabus headings (FE07). */
 export function CourseDetailPage({ courseId, onBack, membershipActions }: CourseDetailPageProps) {
@@ -39,10 +43,10 @@ export function CourseDetailPage({ courseId, onBack, membershipActions }: Course
         return () => { current = false; controller.abort(); };
     }, [courseId, revision]);
 
-    if (loading) return <Page><PageHeader title="Course details" back={back(onBack)} /><LoadingView message="Loading course syllabus..." variant="block" /></Page>;
+    if (loading) return <Page><PageHeader title="Course details" back={back} /><LoadingView message="Loading course syllabus..." variant="block" /></Page>;
     if (error || !course) {
         const missing = error instanceof ApiError && error.status === 404;
-        return <Page><PageHeader title={missing ? 'Course not available' : 'Course details'} back={back(onBack)} />
+        return <Page><PageHeader title={missing ? 'Course not available' : 'Course details'} back={back} />
             <ErrorView title={missing ? 'Course not available' : "Couldn't load this course"}
                 message={missing ? "This course doesn't exist or isn't published." : error instanceof ApiError ? error.message : error ?? 'Failed to load course details.'}
                 onRetry={() => retry((value) => value + 1)} action={<Button variant="outlined" size="small" onClick={onBack}>Back to catalogue</Button>} />
@@ -51,7 +55,7 @@ export function CourseDetailPage({ courseId, onBack, membershipActions }: Course
     const lessonCount = course.syllabus.reduce((total, chapter) => total + chapter.lessons.length, 0);
     // Keep the PageHeader at the same tree position in every state so route focus stays on the h1.
     return <Page>
-            <PageHeader title={course.title} back={back(onBack)}
+            <PageHeader title={course.title} back={back}
                 meta={<Typography sx={{ color: 'text.secondary' }}>Instructor · {instructorLabel(course.instructorDisplayName)}</Typography>}
                 actions={membershipActions} />
             <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(260px, 1fr)' }, alignItems: 'start', overflowWrap: 'anywhere' }}>
