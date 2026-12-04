@@ -56,6 +56,7 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void registerTestProperties(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> JWT_SECRET);
+        registry.add("spring.datasource.hikari.connection-timeout", () -> "600");
     }
 
     @Autowired
@@ -537,6 +538,156 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired private LearnerActivityRepository resourceActivities;
 
+    @Autowired private javax.sql.DataSource dataSource;
+    @Autowired private org.springframework.context.ApplicationEventPublisher events;
+    @Autowired private org.springframework.web.context.WebApplicationContext web;
+    @Autowired private com.codemastery.modules.auth.infrastructure.security.JwtTokenProvider tokens;
+    @Autowired private com.codemastery.modules.adaptive.application.mastery.AdaptiveSettingsService adaptive;
+
+    @Test
+    void readinessPagesOwnedCoursesAndReusesStoredEnablementRequirementsWithoutWriting() {
+        UUID owner = user(), foreign = user();
+        var courses = new java.util.ArrayList<UUID>();
+        String policy = "{\"weak\":{\"numerator\":1,\"denominator\":2},\"mastered\":{\"numerator\":4,\"denominator\":5},\"minimumQuestionsPerSkill\":2}";
+        try {
+            jdbc.update("UPDATE users SET role='instructor' WHERE id IN (?,?)", owner, foreign);
+            for (int stage = 0; stage < 6; stage++) {
+                UUID course = ownedCourse(owner); courses.add(course);
+                jdbc.update("UPDATE courses SET title=?,adaptive_settings=?::jsonb WHERE id=?", "Readiness " + stage, stage == 0 ? null : policy, course);
+                if (stage < 2) continue;
+                UUID skill = UUID.randomUUID(); jdbc.update("INSERT INTO skills(id,course_id,name) VALUES (?,?,'Skill')", skill, course);
+                if (stage < 3) continue;
+                UUID chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
+                jdbc.update("INSERT INTO chapters(id,course_id,title,position) VALUES (?,?,'Chapter',1)", chapter, course);
+                jdbc.update("INSERT INTO lessons(id,chapter_id,title,position,publication_status) VALUES (?,?,'Lesson',1,'published')", lesson, chapter);
+                if (stage < 4) continue;
+                jdbc.update("INSERT INTO lesson_skills(id,lesson_id,skill_id) VALUES (?,?,?)", UUID.randomUUID(), lesson, skill);
+                if (stage == 5) for (int n = 0; n < 2; n++) jdbc.update("INSERT INTO questions(id,skill_id,prompt,kind,difficulty,options,correct_options) VALUES (?,?,'Question','true_false','easy',ARRAY['True','False'],ARRAY[true,false])", UUID.randomUUID(), skill);
+            }
+            var principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(owner, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            var first = adaptive.teachingReadiness(0, 5); var last = adaptive.teachingReadiness(1, 5);
+            assertEquals(6, first.totalElements()); assertEquals(2, first.totalPages());
+            assertEquals(courses.subList(0, 5), first.content().stream().map(r -> r.courseId()).toList());
+            for (int n = 0; n < 5; n++) assertTrue(!first.content().get(n).problems().isEmpty(), "stage " + n);
+            assertEquals(List.of("Configure an adaptive policy first."), first.content().getFirst().problems());
+            assertEquals(courses.getLast(), last.content().getFirst().courseId()); assertEquals(List.of(), last.content().getFirst().problems());
+            assertEquals(0, adaptive.teachingReadiness(2, 5).content().size());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM courses WHERE instructor_id=? AND adaptive_enabled", Integer.class, owner));
+            assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM courses WHERE instructor_id=? AND adaptive_settings=?::jsonb", Integer.class, owner, policy));
+            principal = new com.codemastery.modules.auth.infrastructure.security.AuthenticatedUser(foreign, com.codemastery.modules.auth.domain.model.Role.INSTRUCTOR);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+            assertEquals(0, adaptive.teachingReadiness(0, 5).totalElements());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            jdbc.update("DELETE FROM questions WHERE skill_id IN (SELECT s.id FROM skills s JOIN courses c ON c.id=s.course_id WHERE c.instructor_id=?)", owner);
+            jdbc.update("DELETE FROM lesson_skills WHERE skill_id IN (SELECT s.id FROM skills s JOIN courses c ON c.id=s.course_id WHERE c.instructor_id=?)", owner);
+            jdbc.update("DELETE FROM skills WHERE course_id IN (SELECT id FROM courses WHERE instructor_id=?)", owner);
+            jdbc.update("DELETE FROM lessons WHERE chapter_id IN (SELECT ch.id FROM chapters ch JOIN courses c ON c.id=ch.course_id WHERE c.instructor_id=?)", owner);
+            jdbc.update("DELETE FROM chapters WHERE course_id IN (SELECT id FROM courses WHERE instructor_id=?)", owner);
+            jdbc.update("DELETE FROM courses WHERE instructor_id=?", owner);
+            jdbc.update("DELETE FROM users WHERE id IN (?,?)", owner, foreign);
+        }
+    }
+
+    @Test
+    void activityHttpReadsKeepRoleAdmissionNoStoreAndEndpointSpecificQueryRules() throws Exception {
+        UUID learner = user(), owner = user(), session = UUID.randomUUID(), otherSession = UUID.randomUUID();
+        try {
+            jdbc.update("UPDATE users SET role='instructor' WHERE id=?", owner);
+            for (var pair : List.of(new UUID[]{session, learner}, new UUID[]{otherSession, owner}))
+                jdbc.update("INSERT INTO refresh_sessions(id,user_id,created_at,expires_at) VALUES(?,?,now(),now()+interval '1 hour')", pair[0], pair[1]);
+            var http = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                    .addFilters(new org.springframework.web.filter.DelegatingFilterProxy("springSecurityFilterChain", web)).build();
+            String learnerToken = "Bearer " + tokens.createToken(learner, session), ownerToken = "Bearer " + tokens.createToken(owner, otherSession);
+            for (String path : List.of("/api/me/up-next/deadlines", "/api/me/up-next/results", "/api/me/up-next/replies",
+                    "/api/me/teaching/grading", "/api/me/teaching/questions", "/api/me/teaching/readiness", "/api/me/notifications/activity")) {
+                boolean upNext = path.contains("up-next"), activity = path.endsWith("activity");
+                String admitted = upNext ? learnerToken : ownerToken;
+                var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path);
+                assertEquals(401, http.perform(get).andReturn().getResponse().getStatus(), path);
+                assertEquals(activity ? 200 : 403, http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                        .header("Authorization", upNext ? ownerToken : learnerToken)).andReturn().getResponse().getStatus(), path);
+                var valid = http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path).header("Authorization", admitted)).andReturn().getResponse();
+                assertEquals(200, valid.getStatus(), path); assertTrue(valid.getHeader("Cache-Control").contains("no-store"));
+                for (String query : List.of("page=0&page=1", "size=", "page=-1", "page=+1", "page=1.5", "page=2147483648", "size=101", "unknown=1"))
+                    assertEquals(400, http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + "?" + query).header("Authorization", admitted)).andReturn().getResponse().getStatus(), path + "?" + query);
+                assertEquals(upNext ? 200 : 400, http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                        .param("courseId", UUID.randomUUID().toString()).header("Authorization", admitted)).andReturn().getResponse().getStatus(), path);
+                assertEquals(path.endsWith("readiness") ? 400 : 200, http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                        .param("size", "6").header("Authorization", admitted)).andReturn().getResponse().getStatus(), path);
+            }
+        } finally {
+            jdbc.update("DELETE FROM refresh_sessions WHERE user_id IN (?,?)", learner, owner);
+            jdbc.update("DELETE FROM users WHERE id IN (?,?)", learner, owner);
+        }
+    }
+
+    @Test
+    void saturatedProducerCallbacksSkipWithoutAConnectionCycleAndThePoolRecovers() throws Exception {
+        var f = activityFixture();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        var pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int maximum = pool.getMaximumPoolSize(), minimum = pool.getMinimumIdle();
+        long timeout = pool.getConnectionTimeout();
+        var ready = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        var callbackFailures = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
+        try {
+            for (UUID quiz : List.of(first, second)) jdbc.update("INSERT INTO quizzes(id,course_id,title,kind,time_limit_seconds,publication_status) VALUES (?,?,'Before','practice',60,'published')", quiz, f.course());
+            pool.setMinimumIdle(0); pool.setMaximumPoolSize(2); pool.setConnectionTimeout(600);
+            pool.getHikariPoolMXBean().softEvictConnections();
+            var tx = new TransactionTemplate(transactionManager);
+            java.util.function.Consumer<UUID> publish = quiz -> tx.executeWithoutResult(status -> {
+                jdbc.update("UPDATE quizzes SET title='Committed' WHERE id=?", quiz);
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public int getOrder() { return Integer.MIN_VALUE; }
+                            @Override public void afterCompletion(int outcome) {
+                                try {
+                                    assertEquals(STATUS_COMMITTED, outcome);
+                                    ready.countDown();
+                                    assertTrue(release.await(5, TimeUnit.SECONDS));
+                                } catch (Throwable failure) { callbackFailures.add(failure); }
+                            }
+                        });
+                events.publishEvent(com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.of(
+                        com.codemastery.modules.assessment.application.event.AssessmentActivityEvent.Kind.QUIZ_PUBLISHED,
+                        f.course(), quiz));
+            });
+            try (var workers = Executors.newFixedThreadPool(3)) {
+                var a = workers.submit(() -> publish.accept(first));
+                var b = workers.submit(() -> publish.accept(second));
+                try {
+                    assertTrue(ready.await(5, TimeUnit.SECONDS));
+                    assertEquals(2, pool.getHikariPoolMXBean().getActiveConnections());
+                    var read = workers.submit(() -> jdbc.queryForObject("SELECT 1", Integer.class));
+                    release.countDown();
+                    a.get(5, TimeUnit.SECONDS); b.get(5, TimeUnit.SECONDS);
+                    assertEquals(1, read.get(5, TimeUnit.SECONDS));
+                } finally { release.countDown(); }
+            }
+            assertTrue(callbackFailures.isEmpty(), callbackFailures.toString());
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM quizzes WHERE id IN (?,?) AND title='Committed'", Integer.class, first, second));
+            assertEquals(1, notifications.countUnread(f.learner()), "one callback skips, releasing a connection for the admitted delivery");
+            publish.accept(first); // Control without overlapping producers must still deliver.
+            assertEquals(2, notifications.countUnread(f.learner()));
+            assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections());
+        } finally {
+            release.countDown();
+            pool.setMaximumPoolSize(maximum); pool.setMinimumIdle(minimum); pool.setConnectionTimeout(timeout);
+            jdbc.update("DELETE FROM notifications WHERE user_id IN (?,?)", f.owner(), f.learner());
+            jdbc.update("DELETE FROM quizzes WHERE id IN (?,?)", first, second);
+            jdbc.update("DELETE FROM enrollments WHERE course_id=?", f.course());
+            jdbc.update("DELETE FROM lessons WHERE id=?", f.lesson());
+            jdbc.update("DELETE FROM chapters WHERE course_id=?", f.course());
+            jdbc.update("DELETE FROM courses WHERE id=?", f.course());
+            jdbc.update("DELETE FROM users WHERE id IN (?,?)", f.owner(), f.learner());
+        }
+    }
+
     private record ActivityFixture(UUID owner, UUID learner, UUID course, UUID lesson) {}
     private ActivityFixture activityFixture() {
         UUID owner = user(), learner = user(), course = ownedCourse(owner), chapter = UUID.randomUUID(), lesson = UUID.randomUUID();
@@ -549,13 +700,16 @@ class NotificationRepositoryIntegrationTest extends AbstractIntegrationTest {
     @Test void existingDeadlinesDoNotNeedNotificationsAndExcludeSubmittedExpiredHiddenForeignAndLeft() {
         inRolledBackTransaction(() -> {
             var f = activityFixture();
-            UUID due = assignment(f.course()), expired = assignment(f.course()), hidden = assignment(f.course());
+            UUID due = assignment(f.course()), expired = assignment(f.course()), hidden = assignment(f.course()), boundary = assignment(f.course());
             jdbc.update("UPDATE assignments SET publication_status='published',deadline_at=CURRENT_TIMESTAMP+INTERVAL '2 hours',lesson_id=? WHERE id=?", f.lesson(), due);
             jdbc.update("UPDATE assignments SET publication_status='published',deadline_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE id=?", expired);
             jdbc.update("UPDATE assignments SET deadline_at=CURRENT_TIMESTAMP+INTERVAL '1 hour' WHERE id=?", hidden);
+            jdbc.update("UPDATE assignments SET publication_status='published',deadline_at=CURRENT_TIMESTAMP WHERE id=?", boundary);
             var rows = resourceActivities.deadlines(f.learner(), null, PageRequest.of(0, 3));
             assertEquals(1, rows.getTotalElements());
             assertEquals(due, rows.getContent().getFirst().resourceId());
+            jdbc.update("UPDATE enrollments SET status='active' WHERE course_id=?", f.course());
+            assertEquals(1, resourceActivities.deadlines(f.learner(), null, PageRequest.of(0, 3)).getTotalElements());
             assertEquals(0, resourceActivities.deadlines(user(), null, PageRequest.of(0, 3)).getTotalElements());
             assertEquals(0, resourceActivities.deadlines(f.learner(), UUID.randomUUID(), PageRequest.of(0, 3)).getTotalElements());
             jdbc.update("UPDATE lessons SET publication_status='hidden' WHERE id=?", f.lesson());

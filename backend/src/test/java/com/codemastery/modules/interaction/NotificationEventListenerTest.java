@@ -28,7 +28,6 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.event.EventListener;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -46,7 +45,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -104,7 +102,7 @@ class NotificationEventListenerTest {
     // ------------------------------------------------------------------------------- wiring
 
     @Test
-    void everySubscriptionIsAfterCommitAndRequiresNew_andNoPlainEventListenerExists() {
+    void everySubscriptionIsAfterCommitWithProgrammaticAdmissionAndNoPlainEventListenerExists() {
         List<Method> handlers = Arrays.stream(NotificationEventListener.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(TransactionalEventListener.class)).toList();
 
@@ -116,8 +114,7 @@ class NotificationEventListenerTest {
             assertEquals(TransactionPhase.AFTER_COMMIT, handler.getAnnotation(TransactionalEventListener.class).phase());
             assertFalse(handler.getAnnotation(TransactionalEventListener.class).fallbackExecution());
             Transactional tx = handler.getAnnotation(Transactional.class);
-            assertNotNull(tx, handler.getName());
-            assertEquals(Propagation.REQUIRES_NEW, tx.propagation(), handler.getName());
+            assertNull(tx, "admission must precede transaction acquisition: " + handler.getName());
         }
         assertTrue(Arrays.stream(NotificationEventListener.class.getDeclaredMethods())
                 .noneMatch(m -> m.isAnnotationPresent(EventListener.class)),
@@ -413,6 +410,26 @@ class NotificationEventListenerTest {
         when(notifications.create(anyCollection())).thenThrow(new IllegalStateException("foreign key"));
 
         assertDoesNotThrow(() -> listener.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1)));
+    }
+
+    @Test
+    void acquisitionAndCommitFailuresReleaseAdmissionWithoutRetryingDelivery() {
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenThrow(new org.springframework.transaction.CannotCreateTransactionException("Synthetic acquisition"))
+                .thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        org.mockito.Mockito.doThrow(new IllegalStateException("Synthetic commit")).doNothing().when(manager).commit(any());
+        when(catalogue.readCourseContext(COURSE, Set.of())).thenReturn(Optional.of(course("published")));
+        try (var pool = new com.zaxxer.hikari.HikariDataSource()) {
+            pool.setMaximumPoolSize(2);
+            var guarded = new NotificationEventListener(notifications, catalogue, assignments, quizzes, enrollments, manager, pool);
+            for (int i = 0; i < 3; i++) assertDoesNotThrow(() -> guarded.onQuizSubmitted(quiz(UUID.randomUUID(), "test", 1)));
+            var definition = ArgumentCaptor.forClass(org.springframework.transaction.TransactionDefinition.class);
+            verify(manager, org.mockito.Mockito.times(3)).getTransaction(definition.capture());
+            assertTrue(definition.getAllValues().stream().allMatch(d -> d.getPropagationBehavior()
+                    == org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW));
+            verify(notifications, org.mockito.Mockito.times(2)).create(anyCollection());
+            verify(manager, org.mockito.Mockito.times(2)).commit(any());
+        }
     }
 
     // ------------------------------------------------------------------------------- fixtures

@@ -556,7 +556,7 @@ behave differently by design:
 | Subscriber | Phase and transaction | Failure effect |
 | --- | --- | --- |
 | Adaptive `QuizSubmittedEventListener` (ADR011) | Plain `@EventListener`: same thread, **inside** the producer's transaction, invoked synchronously by `publishEvent` | Mandatory: any exception in ADR011 §4 steps 1–7 propagates out of `publishEvent` and rolls back the whole unit (quiz result, mastery, progress, recommendations), ADR011 §5 |
-| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
+| Interaction `NotificationEventListener` (this record) | `@TransactionalEventListener(AFTER_COMMIT)` + admitted `REQUIRES_NEW`: runs only after that unit **committed**, in its own transaction | Best effort: its failure never rolls back or fails the committed unit |
 
 Spring's default multicaster (no executor is configured or approved) invokes
 listeners synchronously. For a plain listener, an exception propagates to the
@@ -570,10 +570,12 @@ AFTER_COMMIT phase from `afterCompletion` on `STATUS_COMMITTED`, and
 `TransactionSynchronizationUtils.invokeAfterCompletion` logs, not rethrows, its
 exceptions.)
 
-**Approved mechanism: after-commit subscription.** Every Batch 7 notification
-subscription is a method of Interaction's existing `NotificationEventListener`
-annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
-`fallbackExecution = false`) and `@Transactional(propagation = REQUIRES_NEW)`:
+**Approved mechanism: after-commit subscription.** `CT11-DELIVERY-ADMISSION-2026-12-04-r1`,
+under the Leader's [PR #340](https://github.com/chi-thanh-nguyen/codemastery/pull/340)
+review/remediation delegation, refines only connection admission. Each subscription
+keeps `@TransactionalEventListener(phase = AFTER_COMMIT)` with
+`fallbackExecution = false`; after non-waiting admission, a `TransactionTemplate`
+opens the independent `REQUIRES_NEW` transaction:
 
 - It runs only after the producer's transaction **committed**, so a rolled-back
   publication, grade, submission or recommendation never notifies.
@@ -586,21 +588,23 @@ annotated `@TransactionalEventListener(phase = AFTER_COMMIT)` (default
 - Producers publish only inside an active transaction, with
   `ApplicationEventPublisher.publishEvent`, after their rows are flushed. Registering
   the Interaction subscription adds no failure path to publishing and cannot change
-  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent` and
+  the producer's outcome. For `ContentPublishedEvent`, `AssignmentGradedEvent`, `AssessmentActivityEvent` and
   `RecommendationCreatedEvent`, Interaction's after-commit method is the **only**
   subscriber, so publishing them cannot throw because of a subscriber. For
   `QuizSubmittedEvent`, `publishEvent` still runs Adaptive's in-transaction listener
   and propagates its exceptions exactly as ADR011 §5 requires; this record neither
   catches nor weakens that. **No additional plain `@EventListener`** may subscribe to
-  any of the four events: it would join the producer transaction and could fail it.
-- The listener needs a second pooled connection while the producer's is still held.
-  If every pooled connection is held by a producer waiting in its listener, each
-  listener waits for the pool's acquisition timeout, the producer's response is
-  delayed by that timeout and the notification is lost (logged). Producers still
-  succeed, so ADR011 §4 holds, but latency depends on the subscriber. Qualification
-  item: the maximum pool size must exceed the maximum number of concurrent producer
-  threads (request and scheduler threads), recorded with the runtime inputs; no value
-  is selected here.
+  any of these events: it would join the producer transaction and could fail it.
+- Delivery still needs a second pooled connection while the producer's is held.
+  Across all notification subscriptions, at most `Hikari maximumPoolSize - 1`
+  deliveries may acquire or use it concurrently. Excess callbacks skip immediately;
+  a one-connection pool skips all delivery. This breaks the pool-only producer wait
+  cycle without selecting a larger pool, executor or queue. Admission is released
+  after success, acquisition failure or rollback; acquisition and commit failures
+  share the identifier-only failure handler. Skipped notifications are not retried.
+  Runtime qualification must still record pool capacity and request/scheduler load:
+  slow delivery, other database work and database faults can delay producers, and
+  overload can lose notifications. This is no latency or delivery guarantee.
 
 <a id="adr012-notification-events-and-subscriptions"></a>
 

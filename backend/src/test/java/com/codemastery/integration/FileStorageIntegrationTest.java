@@ -130,7 +130,8 @@ class FileStorageIntegrationTest extends AbstractIntegrationTest {
         // Do not retain ten idle connections in the shared JVM's cached Spring context.
         // Flyway holds its migration lock connection while acquiring another connection, and an
         // after-commit notification subscription (ADR012 section 8) opens its REQUIRES_NEW transaction
-        // before the committing request returns its connection: two concurrent submitters need four.
+        // before the committing request returns its connection. Four connections let both concurrent
+        // submitters deliver without exercising overload shedding.
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
         registry.add("spring.datasource.hikari.minimum-idle", () -> "0");
         registry.add("spring.datasource.hikari.idle-timeout", () -> "10000");

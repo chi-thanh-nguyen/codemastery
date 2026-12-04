@@ -1007,7 +1007,10 @@ constructor that fails after committed setup must delete its own FK-safe rows an
 rethrow the identical RuntimeException/Error with cleanup failures suppressed and
 an isolation fence if cleanup cannot settle.
 
-IN15's four actual handlers are AFTER_COMMIT/REQUIRES_NEW with fallback disabled.
+IN15's notification handlers use AFTER_COMMIT with fallback disabled and non-waiting
+pool admission before programmatic REQUIRES_NEW (ADR012 §8). Verify saturation with
+independent producers held at completion, plus an unsaturated control, durable
+producer rows, bounded notification loss, ordinary-read recovery and released connections.
 Rollback/outside-transaction publication does not notify; an Interaction failure
 cannot undo the committed producer. Adaptive remains synchronous in the producer's
 physical transaction. CT26 retains captured recipients but rereads publication;
