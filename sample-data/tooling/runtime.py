@@ -1612,8 +1612,11 @@ done
                 except (subprocess.TimeoutExpired, OSError):
                     invalid.append(role)
                     continue
+                network_absent = (record["kind"] == "network" and re.fullmatch(r"[0-9a-f]{64}", record["id"])
+                    and probe.stderr.strip() == b"Error response from daemon: network "
+                    + record["id"].encode("ascii") + b" not found")
                 if probe.returncode and (b"No such object" in probe.stderr or b"No such container" in probe.stderr
-                                         or b"No such network" in probe.stderr):
+                                         or b"No such network" in probe.stderr or network_absent):
                     # Acknowledged absence on the same pinned daemon settles this exact deletion.
                     record["state"] = "removed"
                     self.save()

@@ -34,6 +34,20 @@ class Profiles(unittest.TestCase):
         self.assertEqual(final['accounts'], ['instructor', 'learner', 'admin', 'p1', 'p2', 'p3'])
         self.assertEqual(expanded['composition'], ['interim-v1', 'final-v1', 'expanded-v1'])
 
+    def test_baseline_material_counts_include_hidden_seed_and_final_pdf(self):
+        # Count only structural row headers, without interpreting lesson text.
+        sql = d.asset('sample-data/seed/02-course-python-fundamentals.sql').decode()
+        material_seed = sql[sql.index('CREATE TEMP TABLE sd02_material_seed'):]
+        row_header = (r"^\s*\('[0-9a-f-]{36}', '[0-9a-f-]{36}', '(?:[^']|'')*', "
+                      r"'text', '(published|hidden)', \$sd02_text\$")
+        interim, final = material_seed.split('\\if :sd02_final_dataset', 1)
+        interim_rows = re.findall(row_header, interim, re.MULTILINE)
+        final_rows = re.findall(row_header, final, re.MULTILINE)
+        self.assertEqual(interim_rows.count('hidden'), 1)
+        self.assertEqual(d.load_profile('interim-v1')['counts']['learning_materials'], len(interim_rows))
+        self.assertEqual(d.load_profile('final-v1')['counts']['learning_materials'],
+                         len(interim_rows) + len(final_rows) + 1)  # protected L01 PDF
+
     def test_bad_profile_dependency_or_order_fails_closed(self):
         original = d.read_json(d.REPO / 'sample-data/profiles.json')
         for kind in ('cycle', 'unknown', 'duplicate', 'order', 'foreign-account', 'sql-inventory'):
@@ -418,6 +432,31 @@ class LifecycleRecovery(unittest.TestCase):
             self.assertFalse(inventory['b' * 64]['State']['Running'])
             self.assertTrue(inventory['d' * 64]['State']['Running'])
             self.assertFalse(any(call[0] == 'rm' for call in events))
+
+    def test_interrupted_network_removal_matches_exact_daemon_absence(self):
+        for outcome in ('exact', 'other-id', 'permission', 'generic-not-found'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temp, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                task, inventory, events = self.installation(Path(temp))
+                network = task.state['resources']['network']
+                network['state'] = 'deleting'
+                task.state['resources'] = {'network': network}
+                inventory.clear()  # the real deletion succeeded before acknowledgement was lost
+                task.docker_env = lambda: {}
+                identity = network['id'] if outcome == 'exact' else 'f' * 64
+                stderr = ('Error response from daemon: network ' + identity + ' not found\n').encode()
+                if outcome == 'permission': stderr = b'permission denied while inspecting network\n'
+                if outcome == 'generic-not-found': stderr = b'Error: endpoint not found\n'
+                absent = subprocess.CompletedProcess([], 1, b'[]\n', stderr)
+                with patch.object(r.subprocess, 'run', return_value=absent):
+                    if outcome == 'exact':
+                        task.cleanup()
+                        self.assertEqual(task.state['status'], 'cleaned')
+                        self.assertEqual(network['state'], 'removed')
+                    else:
+                        with self.assertRaises(d.Refused): task.cleanup()
+                        self.assertEqual(network['state'], 'deleting')
+                self.assertFalse(any(call[0] == 'rm' or call[:2] == ('network', 'rm') for call in events))
 
     def attestation(self, *, recorded=None, pending=False, setting='', nonempty=False):
         task = object.__new__(r.Provisioner)

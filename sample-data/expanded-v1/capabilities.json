@@ -3,8 +3,8 @@
   "dataset": "expanded-v1",
   "baseline_sha": "55f0b19321e956634708e403a551df486c6313b8",
   "authority": "CT15-SD05-2026-12-04-r1",
-  "inspection_date": "2026-12-04",
-  "verification_boundary": "Author evidence at main baseline 55f0b193; each row states actual scenario limits. This is not independent acceptance or full-feature certification. Statuses retain historical observations; corrections at PR #347 do not promote them to final-head execution evidence. Educational-content accuracy acceptance is excluded.",
+  "inspection_date": "2026-12-05",
+  "verification_boundary": "The original baseline_sha records historical provenance. Rows explicitly dated 5 December 2026 record new owned-Docker runtime qualification at incoming PR #347 HEAD 5b4dbfcf with the accompanying bounded material-count and cleanup corrections, consuming main 0f24e666. Other observations retain their historical applicability and limits. Author runtime evidence and focused independent source review are not formal CODEOWNER, QA or educational-content acceptance. SMTP, live reminders, unavailable features and provider playback remain explicitly limited.",
   "binding_boundary": "Account, Course and entity logical references must be bound to the final catalogue before a scenario can be claimed executable.",
   "status_values": [
     "VERIFIED",
@@ -94,15 +94,13 @@
         "POST /api/auth/logout",
         "Protected API denial after logout"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical author provisioning/session observations are retained; the declared ended-session refresh refusal has no explicit recorded outcome.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real owned-container login, distinct refresh-cookie rotation, refreshed-bearer positive identity, cookie deletion, retained rotated refresh rejection and same-bearer logout revocation passed during fresh and rerun.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Session credentials and cookies must never enter evidence output.",
-        "Post-logout refresh revocation with the retained rotated credential and cookie deletion have source/offline checks only; no explicit runtime outcome is recorded."
-      ],
+      "limitations": [],
       "historical_observations": [
         {
           "record_revision": "827af2421841b5c897d3c68747b60efd28673813",
@@ -153,17 +151,13 @@
         "POST /api/auth/login",
         "Protected API status and safe error body"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical representative API and protected-file observations are retained; the three auth.access scenarios have no explicit recorded outcomes.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Locked login 401, Learner-to-Instructor/Admin 403, anonymous protected API 401, strict safe-denial bodies/headers and hidden/protected-resource refusals passed live.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Locked-account login refusal for user/learner-060 is not recorded.",
-        "Learner-session refusal for Instructor and Administrator operations is not recorded.",
-        "Anonymous protected API read refusal is not recorded for this row; protected PDF refusal is separate evidence.",
-        "Fresh runtime qualification remains blocked by the unavailable local Docker daemon."
-      ],
+      "limitations": [],
       "historical_observations": [
         {
           "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
@@ -504,14 +498,13 @@
         "GET /api/courses/{courseId}",
         "/courses/{courseId}"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical representative Course/API and production-route readbacks passed. The retained record does not establish an individually executed detail scenario for all eight language tracks.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Anonymous public detail/readback passed for all 20 published expanded Courses across all eight language tracks.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "All eight Course bindings are now executable; per-track detail/readback execution remains required before full verification."
-      ],
+      "limitations": [],
       "historical_observations": [
         {
           "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
@@ -559,15 +552,13 @@
         "PUT /api/instructor/courses/{courseId}",
         "PUT /api/instructor/courses/{courseId}/publication"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional API lab completed Course create/edit/restore/publication/hide and owner/foreign-owner checks; final hidden owner state verified. Production Instructor editor readbacks passed.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed.",
-        "An extra API-created authoring lab was published by the optional probe before interruption; it is not part of the 24 deterministic Course inventory. Final hide remains unverified."
-      ]
+      "limitations": []
     },
     {
       "id": "course.structure",
@@ -607,14 +598,13 @@
         "Public syllabus",
         "GET /api/courses/{courseId}/lessons/{lessonId}"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional API lab completed Chapter/Lesson create/edit and reversible ordering with exact restoration readbacks; Lesson hide/restore produced a real recipient notification.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "course.markdown",
@@ -699,13 +689,13 @@
         "Actual video embed"
       ],
       "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "observed_outcome": "Real full-scale provisioning retained all 24 configured external-video materials and browser lesson rendering passed. Provider playback was not exercised; original curation evidence remains revision-bound.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
       "limitations": [
         "Backend URL grammar does not prove a real/public/embeddable video; third-party checks remain distinct from deterministic CI.",
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed.",
         "24 exact public/embed-enabled player IDs verified at curation; browser playback and future third-party availability are not guaranteed."
       ]
     },
@@ -879,15 +869,14 @@
       "readback": [
         "POST/GET/PUT/DELETE /api/courses/{courseId}/questions/{questionId}"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Question create/update/delete passed, including documented DELETE 200 and subsequent 404; stored fixture masks were used without educational validation.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
       "limitations": [
-        "Assessment authoring checks do not independently validate pedagogical accuracy; original Question content needs a separate content/key audit.",
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed.",
-        "Create/update acknowledged; delete returned the documented200, but a probe expected204. Retained journal requires readback reconciliation before continuation."
+        "Educational-content and answer-key accuracy acceptance remains excluded and unresolved separately."
       ]
     },
     {
@@ -928,9 +917,11 @@
         "PUT /api/courses/{courseId}/quizzes/{quizId}/publication",
         "GET /api/courses/{courseId}/quizzes"
       ],
-      "status": "NOT_RUN",
-      "observed_outcome": null,
-      "runtime_evidence": [],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Quiz create/update/reorder/publish/hide passed; real timed Quiz and application attempts were observed separately.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
       "limitations": []
     },
     {
@@ -1013,13 +1004,12 @@
         "Attempt expiresAt/status",
         "Submitted result and history"
       ],
-      "status": "NOT_RUN",
-      "observed_outcome": null,
-      "runtime_evidence": [],
-      "limitations": [
-        "A timed read/write scenario or existing approved Clock seam must actually run before marking verified.",
-        "The real one-second expiry probe was not reached; existing focused regressions are separate evidence."
-      ]
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: The actual configured scheduler submitted a one-second Quiz with zero score; durable expiry readback preceded final hiding.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
     },
     {
       "id": "assessment.history-review",
@@ -1104,9 +1094,11 @@
         "GET /api/courses/{courseId}/assignments",
         "PUT .../owned-assignments/{assignmentId}/publication"
       ],
-      "status": "NOT_RUN",
-      "observed_outcome": null,
-      "runtime_evidence": [],
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Assignment create/update/publish/hide passed with its retained deadline; production Assignment editor readback passed.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
       "limitations": []
     },
     {
@@ -1148,14 +1140,13 @@
         "GET .../submission/file",
         "GET .../owned-assignments/{assignmentId}/submissions/{submissionId}/file"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical full provisioning created 30 ZIP submissions and compared each protected Learner download with its submitted ZIP buffer. PDF course-material downloads are separate evidence.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Fresh full-scale ZIP submissions/grading passed. Supplemental PDF upload, ungraded ZIP replacement, exact protected byte readbacks, owner download, foreign-Learner denial and replacement grading all passed.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "PDF Assignment submission, ungraded replacement, owner submission download and foreign-Learner submission denial were not established by the cited run; remain unverified."
-      ],
+      "limitations": [],
       "historical_observations": [
         {
           "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
@@ -1252,14 +1243,13 @@
       "readback": [
         "GET/PUT /api/courses/{courseId}/adaptive-settings"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real ETag-based conditional settings checks passed: missing 428, stale 412, same-value ready policy preserved, and historical-policy mutation refused 409.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.readiness",
@@ -1298,14 +1288,13 @@
         "Adaptive settings write/readback",
         "Skill graph and Question coverage readbacks"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Incomplete lab readiness refused enablement; populated canonical Course readiness accepted same-value conditional configuration without changing the policy.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.skills",
@@ -1346,14 +1335,13 @@
         "PUT/DELETE .../skills/{skillId}/prerequisites/{prerequisiteSkillId}",
         "PUT/DELETE .../lessons/{lessonId}/skills/{skillId}"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Optional lab Skill create/update/delete, prerequisite/mapping changes, cycle rejection, foreign-Skill denial and graph readback passed.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.placement",
@@ -1394,14 +1382,13 @@
         "Actual diagnostic Attempt/result",
         "Actual /courses/{courseId}/diagnostic"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Unknown-state placement was offered, the actual diagnostic completed, and repeat placement was refused 409.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.mastery-states",
@@ -1441,15 +1428,13 @@
         "GET /api/courses/{courseId}/mastery-map",
         "Actual submitted Attempt results"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real API observations established Unknown, Mastered, Weak and Learning through stored-mask scripted attempts, without derived-state inserts.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "No direct inserts of mastery, scores or derived history are permitted.",
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.atomic-effects",
@@ -1495,14 +1480,13 @@
         "Course progress",
         "Recommendation history"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real submitted attempts produced mastery, Course progress and guidance readbacks. Transactional failure-branch evidence remains in the applicable prior independent/offline controls.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.guidance",
@@ -1543,14 +1527,13 @@
         "GET /api/courses/{courseId}/progress",
         "Actual Lesson UI"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Application-generated history contains continue=4, skip=76 and remedial=14 after the optional scenarios; current guidance and target visibility were read through APIs/UI.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.practice",
@@ -1588,14 +1571,13 @@
       "readback": [
         "GET /api/courses/{courseId}/lessons/{lessonId}/practice-recommendation"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Actual easy and hard selection plus medium fallback after a reversible hard-Quiz visibility cycle passed; original publication was owner-read after restoration.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "adaptive.learner-reads",
@@ -1820,14 +1802,13 @@
         "GET /api/me/notifications",
         "GET /api/me/notifications/unread-count"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Source/inventory and representative readbacks or acknowledged authoring probes passed; the complete capability scenario remains unverified.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Actual Quiz/Recommendation/Assignment/Q&A activity and Lesson republishing produced in-app notifications; the newly matching recipient notification was distinct from the captured baseline.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "Additional bounded API verification stopped when the local Docker daemon became unavailable; no full capability PASS is claimed."
-      ]
+      "limitations": []
     },
     {
       "id": "interaction.deadline-reminders",
@@ -2036,12 +2017,12 @@
         "Public catalogue",
         "Audit logs"
       ],
-      "status": "NOT_RUN",
-      "observed_outcome": null,
-      "runtime_evidence": [],
-      "limitations": [
-        "Production Admin Course list rendered; actual Course publication mutation was not executed in this pass."
-      ]
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Administrator hid an owner-published optional lab Course; final owner Hidden state, anonymous 404 and audit readback passed. Canonical Course visibility was unchanged.",
+      "runtime_evidence": [
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
+      ],
+      "limitations": []
     },
     {
       "id": "admin.moderation",
@@ -2082,14 +2063,13 @@
         "Learner Lesson/discussion readback",
         "Audit logs"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical full provisioning created ten reports and dismissed five. The optional hide/visibility probe was not reached.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Real dismiss/hide decisions passed: dismissed post remained visible, designated hidden post disappeared, and audit was read back.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
-      "limitations": [
-        "A reported post/Lesson hide decision and resulting Learner visibility must execute before marking the complete scenario VERIFIED."
-      ],
+      "limitations": [],
       "historical_observations": [
         {
           "record_revision": "32a3c75df2089da27238678def4e429124dd8880",
@@ -2274,16 +2254,14 @@
         "/courses/{courseId}/mastery",
         "/notifications"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical representative production Learner screens and one mobile viewport passed; the full declared workspace/state matrix remains incomplete.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: 11 primary routes plus real Attempt History to Quiz Result handoff, protected PDF download, distinct catalogue pages 20/3, active/no-Enrollment cohorts and 390px viewport passed.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
       "limitations": [
-        "Attempts and Assignments browser checks are not recorded.",
-        "Active versus no-Enrollment cohort comparison is not recorded.",
-        "Meaningful pagination checks are not recorded.",
-        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
       ],
       "historical_observations": [
         {
@@ -2336,15 +2314,14 @@
         "/teach/learners",
         "/teach/courses/{courseId}"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical representative production workspace routes passed; the full declared state, feature and responsive matrix remains incomplete.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: Teaching/Grading/Learners, content/Skill/assessment/settings/Q&A/Learner-insight/Lesson/Quiz/Assignment editors, empty Instructor cohort and 390px viewport passed. Authoring writes were qualified through real APIs.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
       "limitations": [
-        "Complete content/Skill/assessment/settings/Q&A editor and Learner-insight browser checks are not individually recorded.",
-        "Instructor responsive browser presentation is not recorded.",
-        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
       ],
       "historical_observations": [
         {
@@ -2397,15 +2374,14 @@
         "/admin/reports",
         "/admin/audit"
       ],
-      "status": "PARTIALLY_VERIFIED",
-      "observed_outcome": "Historical representative production workspace routes passed; the full declared state, feature and responsive matrix remains incomplete.",
+      "status": "VERIFIED",
+      "observed_outcome": "5 December 2026 runtime qualification: Production Chrome: Overview/Users/Courses/Reports/Audit, distinct Users pages 20/20, empty search result and 390px viewport passed.",
       "runtime_evidence": [
-        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026"
+        "docs/testing.md#sd05-expanded-v1-author-verification--4-december-2026",
+        "docs/testing.md#sd05-runtime-qualification--5-december-2026"
       ],
       "limitations": [
-        "Populated/empty/filter/pagination browser comparisons are not individually recorded.",
-        "Administrator mobile viewport is not recorded.",
-        "Fresh production-browser qualification remains blocked by local Docker unavailability."
+        "Representative Chrome journeys; the complete multi-browser matrix is covered by applicable hosted CI, not repeated locally."
       ],
       "historical_observations": [
         {

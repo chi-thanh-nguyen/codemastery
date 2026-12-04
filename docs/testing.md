@@ -2110,3 +2110,140 @@ exact conflict-section preservation, unchanged verifier AST/runtime/dataset/SQL,
 compatible consumed DTO/denial/cookie contracts and additive notification fields.
 Its admission/response-shape controls pass; actual migration/runtime and formal
 acceptance remain unverified.
+
+### SD05 runtime qualification — 5 December 2026
+
+Incoming PR #347 HEAD is `5b4dbfcfabb7e8011883a81c4633af8c46fa46c6`;
+main/merge base remains `0f24e6660c538d8da3eedf5293d8c75b3a691548`.
+After the operator restarted Docker, the selected local `desktop-linux` daemon
+responded normally (Docker 29.8.1, Linux arm64). Earlier unavailable-daemon
+observations remain historical. This pass used new, distinct operator-owned
+private custody and disposable networks/containers; no existing stack was adopted.
+
+| New finding | Correction and evidence |
+| --- | --- |
+| R52 baseline material-count admission | FIXED_AND_VERIFIED: Interim contains four published **and one hidden** seeded material; Final adds twenty text materials and the protected L01 PDF. Expected totals are corrected from 4/25 to **5/26**, without changing a seed or resource. Actual Interim initially refused at its final count check; corrected fresh/rerun and Final fresh/rerun pass. The structural seed-row regression fails before the correction; independent controls reject each old count separately. |
+| R53 interrupted network deletion | FIXED_AND_VERIFIED: this Docker daemon reports `Error response from daemon: network <full-ID> not found`. A real acknowledged network deletion followed by injected ACK loss left durable `deleting` custody that the old matcher could not settle. Cleanup now accepts this exact message only for the recorded 64-character lowercase network ID on the pinned daemon. The same live custody then cleans successfully. Wrong-ID, permission and generic-not-found controls refuse; independent container-kind/short-ID/uppercase-ID controls also refuse. No name adoption or additional removal is introduced. |
+
+Both corrections received focused independent source/offline delta review with no
+actionable finding. The reviewer ran seven Profile tests and twenty lifecycle
+tests plus independent adverse controls. This is technical review evidence, not
+formal CODEOWNER/QA acceptance or independently executed runtime evidence.
+
+#### Actual profile workflow
+
+Commands used explicit private `--state-dir` values outside the checkout:
+
+```bash
+python3 -B sample-data/manage.py provision --profile <profile> --state-dir <new-private-state>
+python3 -B sample-data/manage.py status --profile <profile> --state-dir <same-private-state>
+python3 -B sample-data/manage.py credential baseline/instructor --profile <profile> --state-dir <same-private-state>
+python3 -B sample-data/manage.py cleanup --profile <profile> --state-dir <same-private-state>
+```
+
+The selected credential CLI was captured only through a private ephemeral PTY and
+compared in memory, without logging its output. Real logins passed for both
+Interim accounts, all six Final accounts and representative Expanded roles.
+Backend health and production frontend HTTP readbacks passed. Exact reruns kept
+resource identities, credential root/hashes/deadlines, canonical snapshot and
+activity counts unchanged. The initial failed Interim installation was retained
+for designated fault probes and cleaned; the successful fresh Interim below used
+new custody. No retired custody was reset or reused.
+
+| Profile | Fresh / exact rerun wall seconds | Actual relational boundaries | DB bytes after rerun | Active storage objects / bytes |
+| --- | --- | --- | ---: | --- |
+| interim-v1 | 44.366 / 9.679 | 2 users, 3 Courses, 4 Lessons, 5 materials; no assessment/activity rows | 9,361,075 | 0 / 0 |
+| final-v1 | 49.968 / 23.618 | 6 users, 4 Courses, 24 Lessons, 26 materials, 20 Skills, 120 Questions, 82 Quizzes, 2 Assignments, 3 Enrollments; no Attempts/submissions | 9,909,939 | 1 / 676,545 |
+| expanded-v1 | 524.320 / 153.443 | Baselines plus the full canonical Expanded inventory and actual application activity below | 13,326,003 | 47 / 2,212,623 |
+
+Expanded additions measured 24 Courses (20 published/4 hidden), 64 Chapters,
+168 Lessons (160 published), 168 text/24 video/16 PDF materials, 100 Skills,
+600 Questions, 136 Quizzes, 928 memberships and 24 Assignments. Actual business
+activity was 180 Enrollments, 150 graded Attempts, 30 submissions (20 graded),
+30 discussion roots/30 replies and 10 reports (5 resolved). Combined initial
+totals were 75 users, 28 Courses, 192 Lessons, 234 materials, 720 Questions,
+218 Quizzes, 183 Enrollments, 255 notifications and 9 audit records. These are
+database readbacks, not intended loop counts. All protected material/submission
+bytes passed application readback; the baseline PDF is outside the sixteen SD05
+PDF additions. Initial fresh DB size was 13,276,851 bytes.
+
+#### Security, recovery and capability evidence
+
+- The actual built backend image supplies Bash/cat/head/timeout. Real application
+  login, isolated cookies, refresh/logout, JSON, conditional API and protected
+  binary exchanges use the immutable-container relay. A separate container made
+  from that same image ran a synthetic wire fixture: JSON, 61,440 exact binary
+  bytes, stdin-only synthetic bearer, non-followed redirect, refused invalid JSON,
+  truncation/oversize, unowned/stopped target and no replacement-host fallback all
+  pass. A slow exchange refuses after 60.385 seconds. Wire faults are synthetic;
+  they are not claimed as naturally occurring application responses.
+- The production snapshot SQL executed twenty real PostgreSQL read-only snapshot
+  queries against a small separate structural fixture: extra graph/Question/Quiz
+  membership rows, missing rows and non-ID fingerprints change the snapshot;
+  unrelated lab/hidden rows do not. Real Final and post-lab Expanded completed
+  loads verify read-only without loader replay. A controlled 2040 process clock
+  proves completed-load verification and incomplete-load expiry refusal against
+  the real Final DB without changing retained deadlines or the host clock.
+- A new minimal PostgreSQL-only fixture proves durable initial-attestation
+  interruption, nonempty-pending refusal, single-write resume, wrong-cluster
+  refusal and preservation of a conflicting setting. A designated Interim API
+  Course creation followed by injected ACK loss retains a durable unknown journal
+  and refuses replay. Real interrupted container/network cleanup proves durable
+  retirement, independent writer shutdown before backing services, and exact
+  absence reconciliation. A restarted backend's changed ephemeral host port was
+  refused; no recorded binding was rewritten to continue. Remaining pending-start,
+  permanent-write-failure and historical fault permutations retain their prior
+  independent/offline evidence and manual-reconciliation boundaries.
+- The existing `test_provision.py --live -v` suite, explicitly bound through
+  `CODEMASTERY_SD05_TEST_STATE`, passes **5/5** wrong-cluster, unattested-DB,
+  conflict/duplicate and Attempt-frozen-membership guards with unchanged counts.
+- `verify_api.py --state <owned-state> --execute --ack-exclusive-use` passes
+  **153 checks** across all four phases: lab, mastery, content publication and
+  moderation. A bounded supplemental pass reaches **210 cumulative checks**:
+  all twenty public Course details/eight language tracks; PDF upload, ungraded ZIP
+  replacement, protected owner bytes, foreign-Learner refusal and grading;
+  Administrator hide of the optional owner-published lab, final Hidden state and
+  audit. Real mastery observes Unknown/Mastered/Weak/Learning and actual one-second
+  expiry. Generated recommendation history contains continue=4, skip=76 and
+  remedial=14; no scores/mastery/notifications/audit history were inserted directly.
+- Production Chrome verifies eleven primary Learner routes, real History-to-Quiz
+  Result handoff, protected PDF download (209,061 bytes), distinct catalogue pages
+  of 20/3 items and no-Enrollment Home/My Courses. Instructor verifies thirteen
+  primary/editor routes and three empty-cohort routes. Admin verifies all five
+  workspaces, distinct Users pages of 20/20 rows and empty search results. Each
+  role has a representative 390px viewport with document width 390px. No mock,
+  preview, educational accuracy audit or provider-playback claim was used.
+
+Optional lab/activity is separate from canonical floors: one hidden authoring
+Course (four Lessons, two Skills, two Questions, one Quiz/Assignment), one hidden
+one-second Quiz, four extra Attempts, one membership, three posts/two reports and
+one graded replacement submission. Post-lab canonical readback still matches;
+both Admin restoration readback proofs are durable and no Admin probe is
+unsettled. Active protected objects become 48 / 2,212,775 bytes; DB size is
+13,579,955 bytes. All installations and auxiliary fixtures were ownership-cleaned,
+exact owned resource absence confirmed, private custody/images retained, and
+temporary browser sessions closed. Existing unrelated containers were not stopped.
+
+#### Test selection and remaining gates
+
+**76 shared tests PASS**, all three pure profile admissions and whitespace checks
+pass. All **239 protected inputs** are byte-identical to incoming; loader/payload/
+HTTP methods are unchanged, so the prior six-call fixed-input SQL equivalence and
+unaffected 36 expanded offline tests remain applicable without another run.
+Full local Backend/Frontend/multi-browser/VM matrices and another broad R01–R51
+audit are `NOT_NECESSARY_WITH_JUSTIFICATION`: unchanged product/dependencies,
+applicable incoming 21/21 hosted checks and new targeted runtime evidence.
+Final remote-head CI/automated-review state is recorded on PR #347 separately;
+incoming checks are never promoted to a later SHA.
+
+`capabilities.json` now records 45 technically VERIFIED rows, one partial external
+video row and five NOT_RUN unavailable/externally unconfigured rows. SMTP delivery,
+live reminders, profile editing, unsupported selectors/producers and provider
+playback remain outside the established runtime evidence. Permanent filesystem
+failure, unknown outcomes, rejected optional restoration (R46) and pending/legacy
+starts retain their documented manual boundaries. Educational/assessment-content
+accuracy, formal QA/CODEOWNER acceptance, conversation resolution and protected
+integration remain separate. No PR merge, auto-merge, production seeding/deployment,
+security/ownership bypass or fabricated approval occurred. OpenAI Codex assisted
+the corrections, qualification and evidence; independent source review is bounded
+as stated above.
